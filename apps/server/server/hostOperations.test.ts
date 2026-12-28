@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FEATURES } from './features.ts';
 import { aliasOf, asked, has, hostRoute, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
-import { negotiate, parseHello, parseInventory } from './hosts/protocol.ts';
+import { negotiate, parseHello, parseInventory, parseOwn } from './hosts/protocol.ts';
 import { operations, within } from './hosts/execute.ts';
 import { DomainError } from './errors.ts';
 import { fingerprint } from './hosts/launches.ts';
@@ -139,4 +139,12 @@ test('what a host says of sessions that ended there is checked', () => {
   const said = parseInventory({ t: 'state', epoch: 'e', windows: [], starting: [], past })!.past!;
   assert.deepEqual(said[0], { uid: 'a1', worktree: '~/w', fork: { parentTitle: 'p' }, continued: { linkId: 'lk-1', fromUid: null, fromHarness: 'codex', fromTitle: '', kind: 'fork', strategy: '', at: 0 }, interrupted: { ...cut, lastSeenAt: 4 } });
   assert.deepEqual(said.slice(1), ['a2', 'a3'].map((uid) => ({ uid, worktree: null, fork: null, continued: null, interrupted: null })));
+});
+
+test('what a host says of one message is read whole, or as nothing at all', () => {
+  const own = { at: 5, turn: 'ended', reply: { text: 'All green', at: 7 }, shared: true, over: true, moved: true };
+  assert.deepEqual(parseOwn({ ...own, more: 1 }), own);
+  assert.deepEqual([parseOwn(null), parseOwn({ at: null, turn: 'taken' }), parseOwn({ at: 0, turn: 'did', reply: { text: 5 }, shared: 'yes', moved: 1 })], [null, { at: null, turn: 'taken' }, { at: 0, turn: 'did' }]);
+  // Too old to say, or not to be read: nothing is known, which is never "it isn't there".
+  for (const v of [undefined, 'x', [], {}, { at: -1, turn: 'did' }, { at: 1.5, turn: 'did' }, { at: '5', turn: 'did' }, { at: 5 }, { at: 5, turn: 'other' }]) assert.equal(parseOwn(v), undefined, JSON.stringify(v));
 });

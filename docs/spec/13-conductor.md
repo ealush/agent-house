@@ -466,7 +466,72 @@ transcript's length as `mark`) → `acceptedAt` (Send answered) → `queuedAt` /
 `observedAt` (the message is in the session's own transcript) → `finishedAt` (its turn
 ended with a reply). A run succeeds when the message was observed and the session
 settled with a reply (`until: finished`, default), or when observed (`until: delivered`).
-A session that ends first fails the run (retryable); so does the timeout.
+Which reply is its own is told by one thing, the place of its message in the conversation: the
+last the agent said after that message in the same turn, whenever it was written. The
+place is the line the session's queue saw the message land in, by its id; where no id is known, the
+one line with its words. Neither the time of an answer nor a session at rest says whose it is.
+What has become of its turn is told by two things: how that turn stands in the conversation since its message, and whether
+the session's agent is still in its window. This table is the whole rule (`server/jobs/turn.ts`, a row of its test for each
+line). *At rest* is the session neither working nor waiting for you.
+
+| How its turn stands | Its agent there | Its agent gone from the window | Another turn has begun since, or the conversation goes on in another file |
+|---|---|---|---|
+| **Ended by itself**: the agent's own mark says so (Claude Code's `end_turn`, Codex's `final_answer` and `task_complete`) | done, at rest | done | done |
+| **Words are the last**, of an agent that marks nothing | done, at rest | not sure | done |
+| **A command's result is the last** | done with what it last said, if anything, after 10 s at rest with nothing written | not sure | not sure |
+| **A command has no result**, or its words say it goes on ("I'll look") | awaited, however quiet | not sure | not sure |
+| **Nothing yet** since the message | awaited | not sure | not sure |
+| **Broken off**: an error (a usage limit, a sign-in), or its agent was gone in the middle of it | after an error awaited; after its agent went, not sure, also once you start it again | not sure | not sure |
+| **ah had it go on** after that, and nothing came yet | awaited | not sure | not sure |
+| **Stopped** by a person | not sure, at rest | not sure | not sure |
+| Which message is its own can't be told | not sure, at rest | not sure | not sure |
+
+- *Done* carries the last the agent said in that turn after the message. *Not sure* is **`uncertain`**, with why: never done, and
+  not said again by itself. Only this one alerts you.
+- *Awaited* goes on till the run's time limit. An agent that has taken the message by then may have done half of it: not sure.
+- The whole window closed, or its machine restarted, says no more than its agent gone: done when the turn had ended by itself, not
+  sure in the middle of it, at once.
+- *Gone* counts after 10 s, and not while ah is about to start that agent again and have it go on (automatic recovery).
+- Another message is in the same turn when it comes before the agent has done anything, or behind a command's result: that's
+  where agents take one while at work. That turn's last words answer both, so the run is done all the same, and wherever its
+  answer is shown it says *Answered together with another message* (`outcome.shared`). Behind anything else it begins another
+  turn, and what's said then isn't this run's.
+- After a turn broke off, only two things lead to an answer: ah's own go-on, or that turn going on by itself. Somebody else's
+  message in between, also right behind ah's go-on, leaves it not sure. What was said before the break is no answer, nor is
+  the error's own notice.
+- *Send now* over this turn is no stop of yours: ah puts the message back in line, and the answer of its next turn counts.
+- A turn that ended with a background task or a subagent still at work is done, with its last words. What the agent says
+  once that comes back is another turn's.
+- Compacting stays in the same file. Only a conversation that was cleared, or was resumed as a copy, goes on in another.
+
+While the message isn't in the conversation, what counts is how far ah got it (`Went` in `server/jobs/turn.ts`, noted with
+the session as it's typed). **A job says its message again by itself only when ah knows it never went in.** Typed in and
+not found, for whatever reason, it's not sure, and yours to send again.
+
+| How far it got | Meanwhile | At the time limit | The session ended |
+|---|---|---|---|
+| **It waits**: in the session's queue, never typed, or its words taken back out of the agent's box | awaited | the run fails, and the next try asks for that very message | the run fails and is tried again |
+| **It's out of the queue, never typed**: taken out by hand, say | awaited | the run fails and is tried again | the run fails and is tried again |
+| **It was refused**: nothing was typed or started | the run fails and is tried again | | |
+| **Typed in**, or about to be as ah stopped, and not in the conversation | awaited, and looked for | not sure | not sure |
+| **Typed in, and the session went on in another conversation** since | looked for in both; in neither after 30 s, not sure | not sure | not sure |
+
+- It's looked for in the conversation it was typed into and, when the session has gone on in another, there too: a new
+  session's file is found seconds late, and by then it may have been cleared.
+- A launch's prompt that still waits comes out of the old session's queue before a new session is started for it. When that
+  can't be said (it's being typed in by then, its machine doesn't answer), it's followed where it is.
+
+On another machine that machine says all this. An older ah there can't: only what came after the message was
+first seen there counts, and only while no other message came; that its agent went isn't known then, nor how far a message
+got, so one it doesn't show is asked for under its id, which is typed once there, and never in a new session.
+An agent whose conversation ah can't read has done it once its session is at rest, and is not sure when it's gone by then.
+`timeoutSeconds` counts from when the agent took the message, from when it was typed in while that isn't seen, and from
+when the try began while it waits.
+A try that ends with its message still waiting leaves it there, and the next one asks for that very message: the queue
+holds and types an id once, on another machine and after a restart too. If it has gone in by then, that try only follows it,
+and has its answer, also one given while that machine was away. One that asks for something else by then (the job was edited)
+has the old one taken out, once the new one is in a queue.
+While it's in the queue, or taken out of it, the same words in the conversation are another message's, and so is their answer.
 
 ### Never twice on a guess
 
@@ -477,11 +542,11 @@ A session that ends first fails the run (retryable); so does the timeout.
 - **One executor.** A run is claimed by a conditional update (eligible → running).
 - **Evidence after a crash.** Runs the previous process held are decided by what's there:
   a launch whose session never came to exist is launched again (same uid); a message in
-  the session's queue (its queue id is the run id) or in its transcript is on its way and
+  the session's queue (its queue id is the run id, or that of the try it asks for again) or in its transcript is on its way and
   watched; a launched session whose prompt is nowhere gets it queued again under the
   same id (a second copy can't be queued). A message that may have been typed without
   its arrival being recorded becomes **`uncertain`**: never re-sent on its own; *Send
-  again* or *Leave it* is yours. Dependents a crash cut off are created at start.
+  again* or *Leave it* is yours, as for a run whose answer can't be told (above). Dependents a crash cut off are created at start.
 - **Bounded.** `jobs.maxConcurrent` (3) runs at once; `jobs.maxLaunchesPerHour` (20)
   sessions started by jobs; `jobs.maxRetriesPerMinute` (10). Past a limit a run waits
   its turn (still `eligible`); nothing is dropped. The places are for work that costs something:
@@ -526,7 +591,7 @@ A session that ends first fails the run (retryable); so does the timeout.
 Job = { id, name, state, action, trigger, policy, nextRunAt, runCount, createdAt, updatedAt, lastRun: Run | null }
 Run = { id, jobId, seq, state, triggeredBy, scheduledFor, attempt, sessionUid, delivery, outcome: { reply?, body?, decision?: 'approved' | 'declined' | 'answered' | 'expired', choice?, answer?, note?, skippedBecause? }, error, startedAt, endedAt, createdAt }
 JobsState = { next: [{ id, name, at }], running: [{ id, name, runId, sessionUid }],
-              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt?, askedAt?, from?: { uid, title, agent } }], uncertain: [{ id, name, runId }] }   // also the state's `jobs`
+              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt?, askedAt?, from?: { uid, title, agent } }], uncertain: [{ id, name, runId, why }] }   // also the state's `jobs`
 ```
 
 Decisions and failures notify your devices (Web Push and APNs, as "needs you").

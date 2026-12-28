@@ -8,7 +8,7 @@ import { errorText } from './errors.ts';
 import { JobEditor, editable } from './JobEditor.tsx';
 import { AhMenu, dangerApart } from './AhMenu.tsx';
 import { Icon, type IconName } from './icons.tsx';
-import { cronWords, isOver, jobGroups, nextWords, triggerWords, whenWords } from './jobWords.ts';
+import { capital, cronWords, isOver, jobGroups, nextWords, triggerWords, whenWords } from './jobWords.ts';
 import { NewButton, SectionLabel } from './PageHead.tsx';
 import { PageHead } from './PageTitle.tsx';
 import { Keycaps } from './shortcuts.tsx';
@@ -17,7 +17,7 @@ import { useSteady } from './steadyCards.ts';
 import { EmptyState, Loading } from './loadingStates.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 
-const RUN_WORD: Record<string, string> = { eligible: 'Waiting its turn', running: 'Running', succeeded: 'Done', failed: 'Failed', uncertain: 'Not sure it arrived', cancelled: 'Cancelled', skipped: 'Skipped', waiting: 'Needs you' };
+const RUN_WORD: Record<string, string> = { eligible: 'Waiting its turn', running: 'Running', succeeded: 'Done', failed: 'Failed', uncertain: 'Not sure how it went', cancelled: 'Cancelled', skipped: 'Skipped', waiting: 'Needs you' };
 
 /** What can be done to a job: the same list for its buttons, its menu, its keys and its swipe. */
 type Verb = { id: 'run' | 'pause' | 'resume' | 'edit' | 'cancel'; label: string; icon: IconName; key: string; danger?: boolean; run: () => void };
@@ -95,12 +95,14 @@ export function JobsView({ state, client, narrow, onOpenSession }: Props) {
       )}
       {uncertain.length > 0 && (
         <>
-          <SectionLabel first={!waiting.length}>Not sure it arrived</SectionLabel>
-          <p className="hint">ah stopped while delivering these. Check the session, then send again or leave it.</p>
+          <SectionLabel first={!waiting.length}>Not sure how it went</SectionLabel>
           <ul className="rows">
             {uncertain.map((u) => (
-              <li key={u.runId} className="row quiet">
-                <span className="grow">{u.name}</span>
+              <li key={u.runId} className="row job-unsure">
+                <span className="grow" dir="auto">
+                  {u.name}
+                  <span className="hint">{capital(u.why || 'it may not have arrived')}.</span>
+                </span>
                 <button className="btn small" onClick={() => void client.resolveRun(u.runId, true).then(reload, (e) => setError(errorText(e)))}>
                   Send again
                 </button>
@@ -261,6 +263,7 @@ function JobDetail({ job: j, runs, verbs, machineOf, canOpen, onOpenSession }: {
                 </span>
                 <span className="job-run-note" dir="auto">
                   {note}
+                  {r.outcome.shared && !r.error && <span className="job-run-shared">Answered together with another message</span>}
                 </span>
                 {/* Only while it's there to open. */}
                 {r.sessionUid && canOpen(r.sessionUid) && (

@@ -1,0 +1,138 @@
+{
+  "jobs": [
+    {
+      "id": "jb-19f24667",
+      "name": "Docs",
+      "state": "scheduled",
+      "action": {
+        "kind": "send",
+        "target": "3dee04c7",
+        "text": "SLOW 300 STOPPED Run the docs checks"
+      },
+      "trigger": {
+        "kind": "manual"
+      },
+      "policy": {},
+      "nextRunAt": null,
+      "runCount": 1,
+      "createdBy": "open",
+      "createdAt": 1798408976,
+      "updatedAt": 1798408976,
+      "lastRun": {
+        "id": "jr-b4361d7c",
+        "jobId": "jb-19f24667",
+        "seq": 1,
+        "state": "uncertain",
+        "triggeredBy": "manual",
+        "scheduledFor": 1798408976,
+        "attempt": 1,
+        "sessionUid": "3dee04c7",
+        "delivery": {
+          "dispatchingAt": 1798408976,
+          "mark": 2904,
+          "text": "SLOW 300 STOPPED Run the docs checks",
+          "outcome": "delivered",
+          "typedAt": 1798408976,
+          "acceptedAt": 1798408976,
+          "observedAt": 1798408977
+        },
+        "outcome": {},
+        "error": "its turn was stopped before it was done (check the session, then send again or leave it)",
+        "startedAt": 1798408976,
+        "endedAt": null,
+        "createdAt": 1798408976
+      }
+    },
+    {
+      "id": "jb-d2fa5099",
+      "name": "Checks",
+      "state": "scheduled",
+      "action": {
+        "kind": "send",
+        "target": "3dee04c7",
+        "text": "SLOW 300 JOINED Run the checks"
+      },
+      "trigger": {
+        "kind": "manual"
+      },
+      "policy": {},
+      "nextRunAt": null,
+      "runCount": 1,
+      "createdBy": "open",
+      "createdAt": 1798408969,
+      "updatedAt": 1798408976,
+      "lastRun": {
+        "id": "jr-28fe7ea3",
+        "jobId": "jb-d2fa5099",
+        "seq": 1,
+        "state": "succeeded",
+        "triggeredBy": "manual",
+        "scheduledFor": 1798408969,
+        "attempt": 1,
+        "sessionUid": "3dee04c7",
+        "delivery": {
+          "dispatchingAt": 1798408969,
+          "mark": 1290,
+          "text": "SLOW 300 JOINED Run the checks",
+          "outcome": "delivered",
+          "typedAt": 1798408970,
+          "acceptedAt": 1798408970,
+          "observedAt": 1798408971,
+          "finishedAt": 1798408976
+        },
+        "outcome": {
+          "reply": "Got: SLOW 300 JOINED Run the checks",
+          "shared": true
+        },
+        "error": null,
+        "startedAt": 1798408969,
+        "endedAt": 1798408976,
+        "createdAt": 1798408969
+      }
+    },
+    {
+      "id": "jb-d6ffc46c",
+      "name": "Nightly there",
+      "state": "scheduled",
+      "action": {
+        "kind": "launch",
+        "preset": "claude",
+        "cwd": "/home/me/far-host/files/proj",
+        "prompt": "Go",
+        "hostId": "4f23bbdc-8a8d-4bf9-863e-819e1fdcd64f"
+      },
+      "trigger": {
+        "kind": "cron",
+        "expr": "0 4 * * *",
+        "tz": "UTC"
+      },
+      "policy": {},
+      "nextRunAt": 1798430400,
+      "runCount": 0,
+      "createdBy": "open",
+      "createdAt": 1798408961,
+      "updatedAt": 1798408961,
+      "lastRun": null
+    }
+  ],
+  "state": {
+    "next": [
+      {
+        "id": "jb-d6ffc46c",
+        "name": "Nightly there",
+        "at": 1798430400
+      }
+    ],
+    "running": [],
+    "waiting": [],
+    "uncertain": [
+      {
+        "id": "jb-19f24667",
+        "name": "Docs",
+        "runId": "jr-b4361d7c",
+        "why": "its turn was stopped before it was done (check the session, then send again or leave it)"
+      }
+    ],
+    "over": []
+  }
+}

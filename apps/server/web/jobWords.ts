@@ -120,7 +120,7 @@ export function triggerWords(t: JobTrigger, jobs: Array<Pick<Job, 'id' | 'name'>
   }
 }
 
-const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+export const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /**
  * When a job runs next, beside its schedule: only what the schedule doesn't already say. "Every

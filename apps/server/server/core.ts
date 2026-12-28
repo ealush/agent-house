@@ -3,6 +3,7 @@
 // (launch, resume, send). HTTP, SSE and the CLI are all thin views over this.
 import type { ReviewState } from './review/service.ts';
 import type { JobsState } from './jobs/scheduler.ts';
+import type { Went } from './jobs/turn.ts';
 import type { RecoveryView } from './recovery/engine.ts';
 import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
@@ -304,6 +305,8 @@ async function screenSettles(target: string, quietMs: number, ms: number): Promi
 
 /** A transcript written within this long is one the agent may be mid-turn in. */
 const WRITING_MS = 2000;
+/** How old a look for conversation files may be when one a message went into is waited for: a new one's file is found late. */
+const FOUND_LATE_MS = 4000;
 /** How long a Stop waits for a send in progress to finish typing before it goes in anyway. */
 const STOP_WAIT_MS = 1000;
 /** How long Send Now waits for a prompt its stop hands back to be drawn, where nothing says it won't be (handedBack). */
@@ -1936,6 +1939,35 @@ export class Core {
     return known && (known.outcome === 'queued' ? 'queued' : 'delivered');
   }
 
+  /** Whether the message its sender named `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. Not of another machine's session. */
+  messageWaits(ref: string, id: string): boolean {
+    return this.recordsOf(ref).some((r) => this.queues.waits(r.id, id));
+  }
+
+  /** Where that message stands in its conversation, as the queue that typed it saw; that it `waits` still; that it was `typed` in, with no line known; null: not known here. */
+  messagePlace(ref: string, id: string): { file: string; turn: number } | 'waits' | 'typed' | null {
+    const uids = this.recordsOf(ref).map((r) => r.id);
+    // First: one a stop handed back waits again, wherever it stood.
+    if (uids.some((uid) => this.queues.waits(uid, id))) return 'waits';
+    return uids.map((uid) => this.queues.placeOf(uid, id)).find(Boolean) ?? (uids.some((uid) => this.queues.wentIn(uid, id)) ? 'typed' : null);
+  }
+
+  /** The conversation message `id` was typed into: its agent's id for it, its file once there is one, when it was typed, and how long that was then. Null when that isn't known. */
+  async messageInto(ref: string, id: string): Promise<{ conversation: string; file: string | null; at: number; size: number } | null> {
+    const [r, into] = this.recordsOf(ref).map((r) => [r, this.queues.intoOf(r.id, id)] as const).find(([, into]) => into) ?? [];
+    return r && into?.conversation ? { ...into, conversation: into.conversation, file: await this.transcriptFile(r.id, into.conversation, FOUND_LATE_MS) } : null;
+  }
+
+  /** What's known here of how far message `id` got: whether it only waits, or may have reached the agent (`Went`). */
+  messageWent(ref: string, id: string): Went {
+    const records = this.recordsOf(ref);
+    const waits = records.some((r) => this.queues.waits(r.id, id));
+    if (!records.some((r) => this.queues.wentIn(r.id, id) || this.queues.placeOf(r.id, id))) return waits ? 'waits' : 'none';
+    // Still seen to: the queue finds it, or says that it can't.
+    if (waits) return 'sent';
+    return records.some((r) => ((c) => !!c && !!r.harnessId && c !== r.harnessId)(this.queues.intoOf(r.id, id)?.conversation)) ? 'moved' : 'sent';
+  }
+
   private applyLaunchChange(uid: string, change: LaunchChange) {
     if (change.model !== undefined) this.registry.setMeta(uid, 'ah.launch.model', change.model === 'default' ? undefined : change.model);
     if (change.effort !== undefined) this.registry.setMeta(uid, 'ah.launch.effort', change.effort === 'default' ? undefined : change.effort);
@@ -1953,28 +1985,45 @@ export class Core {
   private async transcriptMark(w: WindowView): Promise<ConversationMark | null> {
     const adapter = this.feedOf(w.uid, w.agent);
     if (!confirms(adapter)) return null;
-    return markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId));
+    const conversation = w.harnessId ?? this.registry.get(w.uid)?.harnessId;
+    return { ...(await markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId))), ...(conversation ? { conversation } : {}) };
+  }
+
+  /** The file of the conversation a message was typed into; null while there's none. */
+  private async fileOfMark(uid: string, mark: ConversationMark): Promise<string | null> {
+    return mark.file ?? (mark.conversation ? await this.transcriptFile(uid, mark.conversation) : null) ?? (await this.transcriptFile(uid));
   }
 
   /** For each message ah typed into the session, whether its conversation has it after its mark. */
   private async landed(uid: string, sought: Sought[]): Promise<Landing[]> {
-    const now = sought.some((s) => !s.mark.file) ? await this.transcriptFile(uid) : null;
-    const files = sought.map((s) => s.mark.file ?? now);
     // Its first message, and still no conversation once the agent settled: agents write theirs
     // when they take one, so it wasn't taken (Grok's start screen kept it in its box).
     const found = sought.map((): Landing => ({ landed: 'no' }));
-    for (const file of new Set(files)) {
-      if (!file) continue;
-      const at = files.flatMap((f, i) => (f === file ? [i] : []));
-      const there = await findLanded(file, at.map((i) => sought[i]));
-      at.forEach((i, k) => (found[i] = there[k]));
+    const look = async (files: Array<string | null>, take: (i: number, there: Landing) => void) => {
+      for (const file of new Set(files)) {
+        if (!file) continue;
+        const at = files.flatMap((f, i) => (f === file ? [i] : []));
+        const there = await findLanded(file, at.map((i) => sought[i]));
+        at.forEach((i, k) => take(i, there[k]));
+      }
+    };
+    const into = await Promise.all(sought.map((s) => this.fileOfMark(uid, s.mark)));
+    await look(into, (i, there) => (found[i] = there));
+    // The session has gone on in another conversation since: it may be there, or in the first one's file, not found yet.
+    // One that's in neither may have been taken all the same: nobody can tell, so it's never typed again.
+    const current = this.registry.get(uid)?.harnessId;
+    const moved = sought.map(({ mark }, i) => !!current && !!mark.conversation && mark.conversation !== current && found[i].landed !== 'yes');
+    if (moved.some(Boolean)) {
+      const now = await this.transcriptFile(uid);
+      moved.forEach((m, i) => m && (found[i] = { landed: 'unsure', elsewhere: true }));
+      await look(moved.map((m, i) => (m && into[i] !== now ? now : null)), (i, there) => there.landed === 'yes' && (found[i] = there));
     }
     return found;
   }
 
   /** Whether the agent answered the first of `sought`, typed into it a moment ago with the rest (yes when nobody can tell). */
   private async answered(uid: string, sought: Sought[]): Promise<boolean> {
-    const file = sought[0].mark.file ?? (await this.transcriptFile(uid));
+    const file = await this.fileOfMark(uid, sought[0].mark);
     return file ? conversationAnswered(file, sought) : true;
   }
 
@@ -1999,11 +2048,11 @@ export class Core {
   }
 
   /** The session's conversation file, once its agent has written one and ah has tied it to the session. */
-  private async transcriptFile(uid: string, harnessId?: string | null): Promise<string | null> {
+  private async transcriptFile(uid: string, harnessId?: string | null, maxAgeMs = 15_000): Promise<string | null> {
     const id = harnessId ?? this.registry.get(uid)?.harnessId;
     const adapter = this.feedOf(uid, this.state?.windows.find((w) => w.uid === uid)?.agent ?? null);
     if (!id || !adapter) return null;
-    return (await discover(15_000).catch(() => [])).find((t) => t.harness === adapter && t.harnessId === id)?.file ?? null;
+    return (await discover(maxAgeMs).catch(() => [])).find((t) => t.harness === adapter && t.harnessId === id)?.file ?? null;
   }
 
   /** Each live session's last message (`WindowView.reply`). */
@@ -2462,8 +2511,14 @@ export class Core {
    * hand without a `match` that ah never saw is typed into as before, and one it saw isn't gone
    * while the process it saw lives, under whatever name (`ah.agentProcess`, sessions.ts).
    */
-  private agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
+  agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
     return !w.agent && this.agentSession(w.uid) && this.registry.get(w.uid)?.meta['ah.agentProcess'] === undefined;
+  }
+
+  /** The same of a session of this machine, by its last pass. One with no window has ended: that's told apart. */
+  async agentGoneFrom(uid: string): Promise<boolean> {
+    const w = (await this.current()).windows.find((x) => x.uid === uid);
+    return !!w && this.agentGone(w);
   }
 
   /**
@@ -3655,7 +3710,7 @@ export class Core {
 
   /** Whether the first of `sought` may still be handed back by a stop (yes when there's no conversation yet). */
   private async comesBack(uid: string, sought: Sought[]): Promise<boolean> {
-    const file = sought[0].mark.file ?? (await this.transcriptFile(uid));
+    const file = await this.fileOfMark(uid, sought[0].mark);
     return !file || mayComeBack(file, sought).catch(() => false);
   }
 

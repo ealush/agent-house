@@ -113,7 +113,8 @@ import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
 import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
-import { linesAfter, readAfter } from './jobs/transcript.ts';
+import { linesAfter, ownAfter, readAfter } from './jobs/transcript.ts';
+import type { OwnAsk } from './jobs/turn.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import { DOC_ADAPTERS } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
@@ -390,9 +391,24 @@ const portable = new PortableService(new PortableStore(getDb()), {
 core.afterTick.add(() => portable.reconcile());
 
 /** What was said in a session of this machine after that byte of its transcript. */
-async function saidHere(uid: string, from: number) {
+async function saidHere(uid: string, from: number, own?: OwnAsk) {
   const t = await sessions.transcriptOf(uid);
-  return t ? readAfter(t.file, t.adapter, from) : null;
+  if (!own) return t && readAfter(t.file, t.adapter, from);
+  // Before it's looked for: what's found is never taken for less than was known.
+  const went = core.messageWent(uid, own.id);
+  const unread = { size: 0, user: [], replies: [], own: null, went };
+  const rec = core.registry.get(uid);
+  const adapter = t?.adapter ?? core.presets().find((p) => p.id === rec?.harness)?.feed;
+  if (!adapter || !rec?.harnessId) return unread;
+  const place = core.messagePlace(uid, own.id);
+  // A new session's file is found seconds late: by then it may have gone on in another conversation.
+  const into = place === 'typed' ? await core.messageInto(uid, own.id) : null;
+  // A cleared conversation has no file until its next message.
+  const file = t?.file ?? (place && typeof place === 'object' && basename(place.file).includes(rec.harnessId) ? place.file : null);
+  // Asked first: an agent that's gone by now has written all it will.
+  const gone = await core.agentGoneFrom(uid);
+  const said = (await ownAfter(file, adapter, into?.size ?? from, own, place, into && into.conversation !== rec.harnessId ? into : null)) ?? unread;
+  return { ...said, went, ...(gone ? { gone } : {}) };
 }
 
 /** Whether an agent can be started so; on another host of the House, by what that host says it has. */
@@ -497,15 +513,19 @@ const scheduler = new Scheduler(getDb(), {
   record: (uid) => core.registry.get(uid),
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
+  waits: (uid, id) => core.messageWaits(uid, id),
+  went: (uid, id) => core.messageWent(uid, id),
   unqueue: (uid, id) => {
     if (!sessions.queueIds(uid).includes(id)) return false;
     void core.clearQueue(uid, id).catch((err) => console.warn(`taking a notice back from ${uid}'s queue:`, (err as Error).message));
     return true;
   },
-  readTranscript: async (uid, from) => {
+  unqueueThere: async (uid, id) => void (await elsewhere.ask(uid, 'queue.clear', {}, [id])),
+  readTranscript: async (uid, from, own) => {
     const rec = core.registry.get(uid);
-    return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from) : saidHere(uid, from);
+    return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from, own) : saidHere(uid, from, own);
   },
+  agentGone: (w) => core.agentGone(w),
   inputBox: async (uid) => {
     const w = (await core.current()).windows.find((x) => x.uid === uid);
     // One that holds messages may hold the very one that's asked about: nobody can tell.

@@ -116,7 +116,7 @@ export const HELP = `usage: ah <command>
                                               is edited, resumed and run there: here it can only be paused or cancelled
   job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]   (only where sign-in is off: otherwise you answer in ah, signed in)
                                               answer a job waiting on your decision: go ahead or stop, one of its options, or words
-  job resolve <run> resend|leave [--json]     a run that may or may not have arrived
+  job resolve <run> resend|leave [--json]     a run ah can't tell how it went
   heartbeat <target> --every <dur> [--text "…"] [--name N] [--allow-busy] [--wake-ended] [--until delivered|finished] [--max-runs N] [--json]
   heartbeat list [--target TARGET] [--json] | heartbeat stop|pause|resume <job-id> [--json]
                                               periodic heartbeat wakes on a session (skips if busy/ended by default)
@@ -1239,7 +1239,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       table([['ID', 'NAME', 'STATE', 'NEXT', 'LAST RUN'], ...jobs.map((j) => [j.id, j.name, j.state, j.nextRunAt ? new Date(j.nextRunAt * 1000).toLocaleString() : '', j.lastRun ? `${j.lastRun.state}${j.lastRun.error ? `: ${j.lastRun.error}` : ''}` : ''])]);
       const signIn = state.waiting.length > 0 && (await signInOn());
       for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ${howToDecide({ ...w, signIn })}`);
-      for (const u of state.uncertain) console.log(`\n? ${u.name}: may not have arrived (run ${u.runId}): ah job resolve ${u.runId} resend|leave`);
+      for (const u of state.uncertain) console.log(`\n? ${u.name}: ${u.why || 'may not have arrived'} (run ${u.runId}): ah job resolve ${u.runId} resend|leave`);
       return;
     }
     case 'job': {
@@ -1402,7 +1402,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const j = await call('GET', `/api/jobs/${encodeURIComponent(args[0] ?? '')}`);
         if (json) return console.log(JSON.stringify(j, null, 2));
         console.log(`${j.id}  ${j.name}  ${j.state}  trigger ${JSON.stringify(j.trigger)}`);
-        table([['RUN', 'STATE', 'TRY', 'STARTED', 'SESSION', 'RESULT'], ...j.runs.map((r) => [r.id, r.state, r.attempt, r.startedAt ? new Date(r.startedAt * 1000).toLocaleString() : '', r.sessionUid ?? '', (r.error ?? r.outcome.skippedBecause ?? r.outcome.reply ?? '').split('\n')[0].slice(0, 60)])]);
+        table([['RUN', 'STATE', 'TRY', 'STARTED', 'SESSION', 'RESULT'], ...j.runs.map((r) => [r.id, r.state, r.attempt, r.startedAt ? new Date(r.startedAt * 1000).toLocaleString() : '', r.sessionUid ?? '', `${(r.error ?? r.outcome.skippedBecause ?? r.outcome.reply ?? '').split('\n')[0].slice(0, 60)}${r.outcome.shared && !r.error ? ' (answered together with another message)' : ''}`])]);
         return;
       }
       if (['pause', 'resume', 'cancel', 'run'].includes(sub)) {

@@ -257,6 +257,12 @@ private func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
     #expect(try decode(MovedSessionDTO.self, "house-moved.json").resumed)
     guard case .launch(let start) = try decode(JobDTO.self, "house-job.json").action else { Issue.record("not a start"); return }
     #expect(start.hostId == far.id)
+    // What its sessions made of a job's message: answered (`outcome.shared`, new since, is no trouble), or not sure.
+    let asked = try decode(JobsList.self, "house-jobs.json")
+    let ran = Dictionary(asked.jobs.compactMap { j in j.lastRun.map { (j.name, $0) } }) { a, _ in a }
+    #expect(ran["Checks"]?.state == "succeeded" && ran["Checks"]?.outcome.reply?.hasPrefix("Got: ") == true)
+    #expect(ran["Docs"]?.state == "uncertain" && ran["Docs"]?.outcome.reply == nil && ran["Docs"]?.error != nil)
+    #expect(asked.state?.uncertain.map(\.name) == ["Docs"])
     // Settings → Version on the hub (`houseUpdate`): the other machine, and the commit it runs.
     let version = try decode(HostVersion.self, "house-version.json")
     let other = try #require(version.hosts?.first)

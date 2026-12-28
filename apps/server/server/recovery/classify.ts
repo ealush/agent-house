@@ -142,6 +142,40 @@ export function standing(adapter: string, lines: string[], entry?: (line: unknow
   return { answered: said.findLast((is) => is !== 'asked') === 'answer', last: said.at(-1) ?? null, went: said.includes('answer') };
 }
 
+/**
+ * What an agent's own line says of its turn, where it marks that (Claude Code and Codex):
+ * - `begins`: one begins, and its message comes next, whatever became of the one before;
+ * - `opens`: a message that isn't given during a turn: it opens one;
+ * - `goes on`: its words aren't its last;
+ * - `ends`: they are, unless a hook has it go on;
+ * - `over`: the turn has ended by itself;
+ * - `failed`: an error broke it off (a usage limit, a sign-in).
+ */
+export type TurnMark = 'begins' | 'opens' | 'goes on' | 'ends' | 'over' | 'failed';
+
+export function turnMark(adapter: string, d: any): TurnMark | null {
+  if (!d || typeof d !== 'object' || d.isSidechain) return null;
+  if (adapter === 'claude') {
+    if (d.isApiErrorMessage) return 'failed';
+    if (d.type === 'system') return d.subtype === 'turn_duration' ? 'over' : null;
+    // What it's given during a turn is an attachment.
+    if (d.type === 'user') return 'opens';
+    const why = d.type === 'assistant' ? d.message?.stop_reason : null;
+    if (why === 'tool_use' || why === 'pause_turn') return 'goes on';
+    return why === 'end_turn' || why === 'stop_sequence' || why === 'refusal' ? 'ends' : null;
+  }
+  if (adapter !== 'codex') return null;
+  const p = d.payload;
+  if (d.type === 'event_msg') {
+    if (p?.type === 'error' || p?.type === 'stream_error') return 'failed';
+    if (p?.type === 'task_started') return 'begins';
+    // A usage limit ends the turn with its error in this line, and no other says so.
+    return p?.type === 'task_complete' ? (p.error ? 'failed' : 'over') : null;
+  }
+  if (d.type !== 'response_item' || p?.type !== 'message' || p.role !== 'assistant') return null;
+  return p.phase === 'commentary' ? 'goes on' : p.phase === 'final_answer' ? 'ends' : null;
+}
+
 /** The model said or did something. A message sent to it isn't that, nor a note that it was stopped. */
 export function answered(e: Entry | null): boolean {
   return e?.role === 'assistant' && e.parts.some((p) => p.type !== 'notice');
