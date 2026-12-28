@@ -2542,11 +2542,13 @@ a.side-session {
 :is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
   --answer-on: var(--ask-ground);
   --answer-ground: color-mix(in srgb, var(--text) 10%, var(--answer-on));
-  --answer-hover: color-mix(in srgb, var(--text) 15%, var(--answer-on));
-  --answer-press: color-mix(in srgb, var(--text) 20%, var(--answer-on));
+  --answer-hover: color-mix(in srgb, var(--text) 14%, var(--answer-on));
+  --answer-press: color-mix(in srgb, var(--text) 18%, var(--answer-on));
   --answer-edge: var(--ask-edge);
   /* A description on it: the quiet greys are too quiet there. */
   --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
+  /* And further up under the pointer, as the fill comes nearer to it. */
+  --answer-quiet-over: color-mix(in srgb, var(--text) 50%, var(--text-2));
 }
 
 /* An agent's choices, and the answers to what its reply ends in, stand on the conversation. */
@@ -2592,6 +2594,10 @@ a.side-session {
 :is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary) {
   border-color: var(--answer-edge);
   background: var(--answer-ground);
+}
+
+:is(.ask-banner, .approval, .card-needs) .btn.primary:not(:disabled) {
+  border-color: var(--ask-lead-edge);
 }
 
 :where(:root:not([data-touch])) :is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary):hover {
@@ -10384,14 +10390,13 @@ ul.queue-items {
 }
 .ask-option.lead {
   background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  border-color: var(--ask-lead-edge);
   color: var(--accent-ink);
 }
 
 :where(:root:not([data-touch])) .ask-option.lead:hover,
 .ask-option.lead.on {
   background: var(--accent-hover);
-  border-color: var(--accent-hover);
 }
 
 .ask-option.lead.on {
@@ -10399,7 +10404,7 @@ ul.queue-items {
 }
 
 .ask-option.lead:active:not([aria-disabled='true'], [data-missed]) {
-  background: color-mix(in srgb, #000 16%, var(--accent-strong));
+  background: var(--accent-press);
 }
 
 .ask-option.lead:focus-visible {
@@ -10429,6 +10434,16 @@ ul.queue-items {
 
 :is(.ask-row, .ask-option) .ask-desc {
   color: var(--answer-quiet);
+}
+
+:where(:root:not([data-touch])) :is(.ask-row, .ask-option):hover .ask-desc,
+:is(.ask-row, .ask-option):active .ask-desc {
+  color: var(--answer-quiet-over);
+}
+
+/* On the filled one, in its ink. */
+.ask-option.lead .ask-desc {
+  color: inherit;
 }
 
 /* What a waiting agent asks (AskSummary), the same in the Inbox, the GUI and under
