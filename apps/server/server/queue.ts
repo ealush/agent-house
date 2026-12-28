@@ -10,6 +10,7 @@ import { couldBe, linesFor, squash, type ConversationMark, type Landing, type So
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
+import { settingUp } from './checkouts/setupModel.ts';
 import { unwrapMessage, type MessageFrom } from './envelope.ts';
 import { Removed } from './removed.ts';
 
@@ -396,7 +397,7 @@ export class QueueManager {
    * waited: a worker that finishes every nine minutes is told of all the same. One of yours said at
    * a usage limit (`past`) goes before all that waits for the reset, behind others like it.
    */
-  enqueue(uid: string, item: QueueItem): number {
+  enqueue(uid: string, item: QueueItem, /** Before all that waits. */ first = false): number {
     const items = this.items(uid);
     const from = theirs(item);
     const stale = from?.kind === 'event' ? items.findIndex((q) => sameEvent(theirs(q), from)) : -1;
@@ -406,8 +407,8 @@ export class QueueManager {
       items[stale] = item;
       for (let i = items.length - 1; i > stale; i--) if (sameEvent(theirs(items[i]), from!)) items.splice(i, 1);
     } else {
-      const first = item.past ? items.findIndex((q) => !q.past) : -1;
-      items.splice(first < 0 ? items.length : first, 0, item);
+      const before = first ? 0 : item.past ? items.findIndex((q) => !q.past) : -1;
+      items.splice(before < 0 ? items.length : before, 0, item);
     }
     this.store(uid, items);
     devlog.event('queue', { action: 'queued', uid, item: item.id, chars: item.text.length, position: items.indexOf(item) + 1, ...(from ? { from: from.kind } : {}) });
@@ -1095,6 +1096,10 @@ export class QueueManager {
         const since = this.oldest(w.uid);
         w.queueHeld = since === null ? null : { reason, since };
       };
+      if (settingUp(w)) {
+        hold(w.status === 'waiting' ? 'gate' : 'starting');
+        continue;
+      }
       if (w.status === 'busy') {
         hold((await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Waited long enough for a turn that may run for hours: into the turn, for an agent that

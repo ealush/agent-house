@@ -10,7 +10,7 @@ import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups } from './setup.ts';
-import { drawn, LINE_MAX, proposedIn, refusedLine, stateOf, suggested, type Answered } from './setupModel.ts';
+import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -23,8 +23,8 @@ test('a setup line is drawn whole, with a mark for whatever can’t be seen in i
 });
 
 test('a setup line is one that can be typed as it was seen', () => {
-  for (const ok of ['pnpm install', 'FOO="a b" make setup && ./bin/x | tee /dev/null', 'echo "שלום"', 'x'.repeat(LINE_MAX)]) assert.equal(refusedLine(ok), null, ok);
-  for (const [line, why] of [['', /empty/], ['  ', /empty/], ['a\nb', /line break/], ['a\rb', /line break/], ['a\u2028b', /line break/], ['ls\t', /TAB/], ['ls\x1b[8m', /ESC/], ['a\x00', /NUL/], ['a\x15rm -rf ~', /U\+0015/], ['a\u009b8m', /U\+009B/], ['a\u202eb', /U\+202E/], ['a\u200fb', /U\+200F/], ['a\u2066b', /U\+2066/], ['a\ud800', /U\+D800/], ['x'.repeat(LINE_MAX + 1), /longer/]] as const) assert.match(refusedLine(line) ?? 'fine', why, JSON.stringify(line).slice(0, 40));
+  for (const ok of ['pnpm install', 'FOO="a b" make setup && ./bin/x | tee /dev/null', 'echo "שלום"', 'echo a\\\\', '!echo && true', 'x'.repeat(LINE_MAX)]) assert.equal(refusedLine(ok), null, ok);
+  for (const [line, why] of [['', /empty/], ['  ', /empty/], ['a\nb', /line break/], ['a\rb', /line break/], ['a\u2028b', /line break/], ['ls\t', /TAB/], ['ls\x1b[8m', /ESC/], ['a\x00', /NUL/], ['a\x15rm -rf ~', /U\+0015/], ['a\u009b8m', /U\+009B/], ['a\u202eb', /U\+202E/], ['a\u200fb', /U\+200F/], ['a\u2066b', /U\+2066/], ['a\ud800', /U\+D800/], ['x'.repeat(LINE_MAX + 1), /longer/], ['pnpm install \\', /ends in a backslash/], ['echo a\\\\\\', /ends in a backslash/]] as const) assert.match(refusedLine(line) ?? 'fine', why, JSON.stringify(line).slice(0, 40));
 });
 
 test('what a project proposes is a line, to the letter, or nothing', () => {
@@ -36,6 +36,57 @@ test('a lockfile suggests what installs it', () => {
   assert.deepEqual(suggested(['README.md', 'pnpm-lock.yaml']), { command: 'pnpm install', from: ['pnpm-lock.yaml'] });
   assert.deepEqual(suggested(['uv.lock', 'package-lock.json', 'yarn.lock']), { command: 'npm ci && uv sync', from: ['package-lock.json', 'uv.lock'] });
   assert.equal(suggested(['Cargo.lock', 'package.json']), null);
+});
+
+test('what’s typed for a setup names a file, and nothing of the setup', () => {
+  const o = { note: '/g/due', dir: `/R&D (old)/it's $x\`y;~é"`, root: '/w', cwd: '/w/a b', agent: true };
+  const at = '/R\\&D\\ \\(old\\)/it\\\'s\\ \\$x\\`y\\;\\~é\\"';
+  for (const shell of ['bash', 'zsh', 'fish']) {
+    const { typed, files } = setupFiles(shell, 'make', o);
+    assert.deepEqual([typed, Object.keys(files).sort()], [` source ${at}/go`, ['fish', 'go', 'sh']], 'whichever of them its start files hand over to');
+  }
+  for (const shell of ['sh', 'dash']) assert.equal(setupFiles(shell, 'make', o).typed, ` . ${at}/sh`);
+  for (const shell of ['tcsh', 'nu', 'mksh', '']) assert.equal(setupFiles(shell, 'make', o).typed, ` sh ${at}/sh`);
+  assert.equal(nextByHand('/s/a b', ' source /s/a\\ b/go'), 'source /s/a\\ b/next');
+  assert.match(agentLine('/s/a b', 'claude --resume x', 'u1'), /; test "\$AH_SESSION_UID" = 'u1' && command sh -c 'trap "" INT; [^'\n]*dd bs=9999 [^'\n]*; mv "\$1\/next" "\$1\/got"' sh \/s\/a\\ b \|\| return 1 2>\/dev\/null \|\| exit 1\nclaude --resume x\ncommand sh -c '[^'\n]*\/ran"' sh \/s\/a\\ b\n$/);
+});
+
+test('a setup’s file is one chain on one line: its note is taken before anything runs', () => {
+  const line = `echo "it's" # don't`;
+  for (const agent of [true, false]) for (const shell of ['bash', 'dash', 'tcsh']) for (const [name, text] of Object.entries(setupFiles(shell, line, { note: '/g/it is', dir: '/s', root: '/w', cwd: '/w/x', agent, uid: 'u1' }).files)) {
+    assert.match(text, /^[^\n]+\n$/, `${shell}: ${name}`);
+    if (name === 'go') continue;
+    assert.match(text, /; test "\$AH_SESSION_UID" = 'u1' && (builtin|command) cd |^test "\$AH_SESSION_UID" = 'u1' && builtin cd /, `${shell}: ${name}: in its own window alone`);
+    const chain = text.split('; ').find((c) => /cd \/w /.test(c.replace("'/w'", '/w')))!;
+    const steps = text.slice(text.indexOf(chain)).split(' && ').slice(1);
+    assert.deepEqual([/cd '?\/w'?$/.test(steps[0]), steps[1]], [true, "command rm '/g/it is'"], `${shell}: ${name}: ${text}`);
+    assert.equal(text.includes('/s/next'), agent, 'a shell’s session waits for no agent');
+  }
+});
+
+test('a session’s row says how its setup went', () => {
+  const files = { copied: ['.env'], left: [{ path: 'x', why: 'is gone' }] };
+  const row = (kept: unknown, since = 0) => {
+    const r = rowSetup(kept, since);
+    return r && [r.state, r.at, r.exit, r.why, r.left.length];
+  };
+  assert.equal(row(undefined), null);
+  assert.deepEqual(row(files), ['done', null, null, null, 1]);
+  assert.deepEqual(row({ without: 'changed' }), ['without', null, null, 'changed', 0]);
+  assert.deepEqual(row({ ...files, command: 'make' }, 7), ['running', 7, null, null, 1]);
+  assert.deepEqual(row({ ...files, command: 'make', exit: 0, ended: 9 }), ['done', 9, 0, null, 1]);
+  assert.deepEqual(row({ ...files, command: 'make', exit: 2, ended: 9 }), ['failed', 9, 2, null, 1]);
+  assert.deepEqual(row({ ...files, command: 'make', exit: null, ended: 9 }), ['unknown', 9, null, null, 1], 'its shell couldn’t say');
+  assert.deepEqual(row({ ...files, command: 'make' }), ['unknown', null, null, null, 1], 'its window was closed meanwhile');
+  assert.deepEqual(row(undefined, 7), ['running', 7, null, null, 0], 'its record lost: nothing is typed there all the same');
+  const held = { text: 'Enter this there:', enter: 'source /s/go' };
+  assert.deepEqual(row({ command: 'make', held }, 7), ['running', 7, null, 'Enter this there: source /s/go', 0], 'it waits for you');
+  assert.deepEqual(setupGate({ command: 'make', held }, 7), { gate: { kind: 'setup', code: 'source /s/go' }, text: 'Enter this there:\n\nsource /s/go' });
+  assert.deepEqual([row({ command: 'make', held: { ...held, enter: null } }, 7)?.[3], setupGate({ held: { ...held, enter: null } }, 7)], ['Enter this there:', { gate: { kind: 'setup' }, text: 'Enter this there:' }], 'where no line helps');
+  assert.deepEqual(row({ command: 'make', held, exit: 0, ended: 9 }), ['done', 9, 0, null, 0]);
+  assert.deepEqual([setupGate({ command: 'make', held }, 0), setupGate({ command: 'make' }, 7), setupGate(undefined, 7)], [null, null, null]);
+  assert.match(setupFailedWords('make', 2), /failed \(exit code 2\): `make`/);
+  assert.match(setupFailedWords('make', 130), /was stopped: `make`/);
 });
 
 test('a setup holds for what was seen: anything else proposed since asks again, and runs nothing meanwhile', () => {
