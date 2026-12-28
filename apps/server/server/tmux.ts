@@ -673,14 +673,17 @@ export async function sendStartLine(target: string, text: string): Promise<void>
   await sendKeys(target, 'Enter', ...unset(target, STARTING));
 }
 
-/** A shell being replaced as ah was stopped, or as tmux failed at it: its window would stand there dead. It gets its shell, and nothing is typed. */
-export async function renewCutShort(): Promise<void> {
+/**
+ * Ends the replacing of a shell, in one window or in all: keys get in again, and its remain-on-exit is as it was. Left in the
+ * middle, as ah was stopped or tmux failed at it, it may stand there dead: it gets its shell, and nothing is typed.
+ */
+export async function renewCutShort(only?: string): Promise<void> {
   const out = await tmux('list-windows', '-a', '-F', `#{window_id} #{pane_dead} #{${RENEWING}}`).catch(() => '');
   for (const [id, dead, was] of out.split('\n').map((l) => l.split(' '))) {
-    if (!was?.startsWith('was:')) continue;
+    if (!was?.startsWith('was:') || (only && id !== only)) continue;
     const stays = was.slice(4);
     if (dead === '1') await tmux('respawn-pane', '-t', id);
-    await tmux('set-option', '-w', ...(stays ? ['-t', id, 'remain-on-exit', stays] : ['-q', '-u', '-t', id, 'remain-on-exit']), ...unset(id, RENEWING));
+    await tmux('select-pane', '-e', '-t', id, ';', 'set-option', '-w', ...(stays ? ['-t', id, 'remain-on-exit', stays] : ['-q', '-u', '-t', id, 'remain-on-exit']), ...unset(id, RENEWING));
   }
 }
 

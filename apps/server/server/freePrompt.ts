@@ -92,7 +92,7 @@ export function promptBefore(rows: string[], line: string, width: number): strin
   }
 }
 
-const F = ['pane_pid', 'pane_tty', 'pane_current_command', 'alternate_on', 'window_panes', 'pane_width', 'cursor_x', 'cursor_y', PROMPT, OURS, 'pane_start_command', 'default-command'];
+const F = ['pane_pid', 'pane_current_command', 'alternate_on', 'window_panes', 'pane_width', 'cursor_x', 'cursor_y', PROMPT, OURS, 'pane_start_command', 'default-command'];
 /** The place a look was taken at: tmux goes on only while it's the same. */
 const PLACE = '#{pane_pid}.#{cursor_x}.#{cursor_y}.#{history_size}.#{alternate_on}.#{pane_current_command}';
 
@@ -110,11 +110,11 @@ function shellInFront(all: Proc[], reads: boolean): boolean {
 const runsScript = (args: string[]) => args.some((a, i) => /^-\w*c\w*$/.test(a) || (!/^[-+]/.test(a) && !/^--(rcfile|init-file)$|^[-+][oO]$/.test(args[i - 1] ?? '')));
 
 
-type Look = { place: string; pid: string; tty: string; y: number; prompt: string };
+type Look = { place: string; pid: string; prompt: string };
 
 async function look(target: string): Promise<Look | 'program' | 'unclear'> {
   const out = await tmux('display-message', '-p', '-t', target, `${PLACE}\n${F.map((f) => `#{${f}}`).join('\n')}`, ';', 'capture-pane', '-p', '-t', target);
-  const [place, pid, tty, command, alternate, panes, w, cx, cy, kept, ours, started, usual, ...rest] = out.split('\n');
+  const [place, pid, command, alternate, panes, w, cx, cy, kept, ours, started, usual, ...rest] = out.split('\n');
   const [x, y, width] = [Number(cx), Number(cy), Number(w)];
   if (alternate === '1' || !shellPromptCommand(command)) return 'program';
   const under = descendants(await withArgv(await procTree(), [Number(pid)]), Number(pid), true);
@@ -129,7 +129,7 @@ async function look(target: string): Promise<Look | 'program' | 'unclear'> {
   const rows = (await tmux('capture-pane', '-p', '-J', '-t', target, '-S', '-', '-E', cy)).replace(/\n$/, '').split('\n');
   // ah's own line, left there without its Enter, is nobody's words.
   const free = isFree({ rows, x, width }, kept, ours) || (!!kept && !!ours && lineEndingAt(rows, rows.length - 1, kept, ours) !== null);
-  return free ? { place, pid, tty, y, prompt: kept } : 'unclear';
+  return free ? { place, pid, prompt: kept } : 'unclear';
 }
 
 /** Why a window's shell can't be replaced; null where it can. */
@@ -168,54 +168,70 @@ const words = (why: NotFree['why'], line: string) =>
 
 /**
  * Replaces the shell of a window that looks free by a fresh one, in the same pane: with this environment and these options, as
- * a window just opened has them, in one step with the look. What stood on the screen goes up into its history. The old shell is
- * killed, not hung up: one that heals from a hangup would run what it still holds, or its last words. Answers its prompt, for
- * `typeAlone`; or why not, with nothing done.
+ * a window just opened has them, in one step with the look. What stood on the screen goes up into its history, moved by tmux
+ * itself: written into the terminal it would wait for as long as somebody holds that with Ctrl+S. The old shell is killed, not
+ * hung up: one that heals from a hangup would run what it still holds, or its last words. From the look on no key gets into the
+ * window, till ah's line is entered (`typeAlone`, which has to follow): behind somebody's `touch x &&` that Enter would run it.
+ * Answers its prompt; or why not, with nothing done.
  */
 export async function freshShell(target: string, line: string, { cwd, env, options }: { cwd: string; env: Record<string, string>; options: Record<string, string> }): Promise<{ prompt: string } | NotFree> {
   // Kept on while its shell is dead for a moment, or the window would go with it; then as it was.
-  const stays = (await tmux('show-options', '-w', '-q', '-v', '-t', target, 'remain-on-exit')).trim();
+  const [scrolls, stays = ''] = (await tmux('display-message', '-p', '-t', target, '#{scroll-on-clear}', ';', 'show-options', '-w', '-q', '-v', '-t', target, 'remain-on-exit')).trim().split('\n');
   for (let i = 0; i < 3; i++) {
     const at = await look(target);
     if (typeof at === 'string') return { why: at, text: words(at, line) };
     const set = (name: string, value?: string) => ['set-option', '-w', ...(value ? [] : ['-q', '-u']), '-t', target, name, ...(value ? [value] : [])];
+    const scroll = (on: string) => (scrolls === '0' ? [['set-option', '-p', '-t', target, 'scroll-on-clear', on]] : []);
     const step = [
+      ['select-pane', '-d', '-t', target],
       set(RENEWING, `was:${stays}`),
       set('remain-on-exit', 'on'),
-      ['run-shell', `printf '\\033[r\\033[999;1H${'\\n'.repeat(at.y + 1)}' > ${at.tty}; sleep 0.1; kill -9 ${at.pid}`],
+      ...scroll('on'),
+      ['send-keys', '-R', '-t', target],
+      ...scroll('off'),
+      ['run-shell', `kill -9 ${at.pid}`],
       ['respawn-pane', '-k', '-t', target, '-c', cwd, ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])],
       set('remain-on-exit', stays),
       set(OURS),
       ...Object.entries(options).map(([k, v]) => set(k, v)),
-      set(RENEWING),
     ];
     // With values in them, never on a command line.
-    if (await whileAt(target, at.place, step, tmuxPrivately).catch(async (err) => { await renewCutShort(); throw err; })) return { prompt: at.prompt };
+    if (await whileAt(target, at.place, step, tmuxPrivately).catch(async (err) => { await renewCutShort(target); throw err; })) return { prompt: at.prompt };
   }
   return { why: 'unclear', text: words('unclear', line) };
 }
 
-/** How long a fresh shell may take to its prompt. */
+/** How long a fresh shell may take to its prompt; and how long another than the one that was kept stands there till it's taken for it. */
 const PROMPT_MS = 15_000;
 const OTHER_MS = 3000;
 /**
- * Types ah's line into a fresh shell, behind its prompt, and enters it once it's seen standing there alone: somebody may have
- * been typing in that very window as its shell was replaced. Null: it's entered. Otherwise why not.
+ * Types ah's line into a fresh shell, behind its prompt, and enters it once it's seen standing there alone. Keys get in again
+ * with that Enter, or with the answer why not. Null: it's entered.
  */
-export async function typeAlone(target: string, line: string, prompt: string): Promise<NotFree | null> {
-  let [seen, since] = ['', Date.now()];
-  for (const until = Date.now() + PROMPT_MS; ; await new Promise((r) => setTimeout(r, 50))) {
-    const [place, w, cx, y, command] = (await tmux('display-message', '-p', '-t', target, `${PLACE}\n#{pane_width}\n#{cursor_x}\n#{cursor_y}\n#{pane_current_command}`)).split('\n');
-    const rows = (await tmux('capture-pane', '-p', '-J', '-t', target, '-S', '-', '-E', y)).replace(/\n$/, '').split('\n');
-    const reads = PLAIN_SHELL.test(command) || (await editsLine(target)) !== false;
-    if (reads && atPrompt({ rows, x: Number(cx), width: Number(w) }, prompt) && (await whileAt(target, place, [['if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`], ['send-keys', '-t', target, '-l', '--', line], ['set-option', '-w', '-t', target, OURS, line]]))) break;
-    // It reads, and has long shown something else: another prompt than the one that was kept, or keys of somebody's.
-    if (rows.at(-1) !== seen || !seen || !reads) [seen, since] = [rows.at(-1) ?? '', Date.now()];
-    if (Date.now() - since > OTHER_MS || Date.now() >= until) return { why: 'unclear', text: words('unclear', line) };
+export async function typeAlone(target: string, line: string, kept: string): Promise<NotFree | null> {
+  try {
+    // In the one step ah's own keys go in, no other does.
+    const keys = (...args: string[]) => [['select-pane', '-e', '-t', target], ['send-keys', '-t', target, ...args], ['select-pane', '-d', '-t', target]];
+    let prompt = kept;
+    let [seen, since] = ['', Date.now()];
+    for (const until = Date.now() + PROMPT_MS; ; await new Promise((r) => setTimeout(r, 50))) {
+      const [place, w, cx, y, command] = (await tmux('display-message', '-p', '-t', target, `${PLACE}\n#{pane_width}\n#{cursor_x}\n#{cursor_y}\n#{pane_current_command}`)).split('\n');
+      const rows = (await tmux('capture-pane', '-p', '-J', '-t', target, '-S', '-', '-E', y)).replace(/\n$/, '').split('\n');
+      const row = (rows.at(-1) ?? '').trimEnd();
+      const reads = PLAIN_SHELL.test(command) || (await editsLine(target)) !== false;
+      if (row !== seen || !row || !reads) [seen, since] = [row, Date.now()];
+      // The branch in it is another by now, say: nobody's words can stand in this shell.
+      if (Date.now() - since > OTHER_MS) prompt = withoutRight(row, Number(w));
+      const there = reads && atPrompt({ rows, x: Number(cx), width: Number(w) }, prompt);
+      if (there && (await whileAt(target, place, [['if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`], ...keys('-l', '--', line), ['set-option', '-w', '-t', target, OURS, line], ['set-option', '-w', '-t', target, PROMPT, prompt]]))) break;
+      if (Date.now() >= until) return { why: 'unclear', text: words('unclear', line) };
+    }
+    const until = Date.now() + 5000;
+    for (let place; Date.now() < until && (place = await shownBehind(target, prompt, line, until)); ) if (await whileAt(target, place, keys('Enter'))) return null;
+    return { why: 'mixed', text: words('mixed', line) };
+  } finally {
+    await renewCutShort(target);
   }
-  const until = Date.now() + 5000;
-  for (let place; Date.now() < until && (place = await shownBehind(target, prompt, line, until)); ) if (await whileAt(target, place, [['send-keys', '-t', target, 'Enter']])) return null;
-  return { why: 'mixed', text: words('mixed', line) };
 }
 
 /** Keeps what stands before ah's line, just typed into a window it opened, as that window's prompt: once the shell took it. */

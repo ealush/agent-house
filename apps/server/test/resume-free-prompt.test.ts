@@ -136,23 +136,55 @@ test('Resume at a free prompt stays in its window, in a fresh shell, though the 
   }
 });
 
-test('somebody types there just as the shell is replaced: their words are not entered, nor is ah’s line behind them', { timeout: 90_000 }, async () => {
+test('what somebody enters there just as the shell is replaced doesn’t get in: the line behind it would run it', { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='$ '\nsleep 1\n");
+    // The shell takes a second to its prompt, and asks for the rest of a command with that very prompt.
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='$ '\nPS2='$ '\nsleep 1\n");
     const s = await gone(ah);
     const pid = option(ah, s.id, 'pane_pid');
-    const resumed = resume(ah, s.uid);
+    let done = false;
+    const resumed = resume(ah, s.uid).finally(() => (done = true));
     await until(() => option(ah, s.id, 'pane_dead') !== '1' && option(ah, s.id, 'pane_pid') !== pid, 10_000, 'a fresh shell');
-    ah.tmux('send-keys', '-t', s.id, '-l', '--', `touch ${join(ah.project, 'ran')}; `);
+    let times = 0;
+    for (; !done && option(ah, s.id, 'pane_input_off') === '1'; times++) {
+      keys(ah, s.id, `touch ${join(ah.project, 'ran')} &&`, 'Enter');
+      await zz(100);
+    }
     const r = await resumed;
-    assert.deepEqual([r.status, r.json().code], [409, 'window_not_free'], r.body);
-    assert.match(screen(ah, s.id), /\$ touch \S+ran;$/, 'theirs stands there as they typed it');
-    // Asked again, it goes on beside them.
-    const again = await resume(ah, s.uid);
-    assert.deepEqual([again.status, again.json().left], [201, s.id], again.body);
+    assert.ok(times > 3, `typed ${times} times`);
+    assert.deepEqual([r.status, r.json().id, r.json().left], [201, s.id, undefined], r.body);
     assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);
     assert.ok(!existsSync(join(ah.project, 'ran')));
+    assert.deepEqual([option(ah, s.id, 'pane_input_off'), option(ah, s.id, '@ah-renewing')], ['0', ''], 'keys get in again');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('Resume in a terminal held with Ctrl+S answers, and what was typed there unseen doesn’t run', { timeout: 90_000 }, async () => {
+  const ah = await startBed();
+  try {
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='$ '\nstty ixon\n");
+    const s = await gone(ah);
+    ah.tmux('send-keys', '-t', s.id, 'C-s');
+    await zz(200);
+    keys(ah, s.id, `touch ${join(ah.project, 'ran')} &&`, 'Enter');
+    await zz(300);
+    const seen = bare(screen(ah, s.id));
+    assert.match(seen, /\$$/, 'held: nothing of it shows');
+    const from = Date.now();
+    const r = await resume(ah, s.uid);
+    assert.deepEqual([r.status, r.json().id, r.json().left], [201, s.id, undefined], r.body);
+    assert.ok(Date.now() - from < 8000, `answered after ${Date.now() - from} ms`);
+    await back(ah, s.uid);
+    await exits(ah, s);
+    ah.tmux('send-keys', '-t', s.id, 'C-q');
+    assert.ok(!existsSync(join(ah.project, 'ran')));
+    assert.ok(bare(ah.tmux('capture-pane', '-p', '-J', '-S', '-', '-t', s.id)).includes(seen), 'what stood there can be scrolled up to');
+    // Nothing of the replacing is still to come: a command of one's own goes on to its end.
+    keys(ah, s.id, `sleep 2; touch ${join(ah.project, 'mine')}`, 'Enter');
+    await until(() => existsSync(join(ah.project, 'mine')), 8000, 'one’s own command done');
   } finally {
     await cleanup(ah);
   }
@@ -194,12 +226,13 @@ test('a window whose shell was being replaced as ah was killed has a shell again
     ah.proc.kill('SIGKILL');
     await once(ah.proc, 'exit');
     // As it stands between the two halves of that step.
-    ah.tmux('set-option', '-w', '-t', s.id, '@ah-renewing', 'was:', ';', 'set-option', '-w', '-t', s.id, 'remain-on-exit', 'on');
+    ah.tmux('select-pane', '-d', '-t', s.id, ';', 'set-option', '-w', '-t', s.id, '@ah-renewing', 'was:', ';', 'set-option', '-w', '-t', s.id, 'remain-on-exit', 'on');
     process.kill(Number(option(ah, s.id, 'pane_pid')), 'SIGKILL');
     await until(() => option(ah, s.id, 'pane_dead') === '1', 5000, 'dead');
     ah = Object.assign(await ah.restart(), { project: ah.project });
     await until(() => option(ah, s.id, 'pane_dead') !== '1' && option(ah, s.id, '@ah-renewing') === '', 10_000, 'a shell again');
     assert.equal(ah.tmux('show-options', '-w', '-q', '-v', '-t', s.id, 'remain-on-exit').trim(), '', 'and as other windows are');
+    assert.equal(option(ah, s.id, 'pane_input_off'), '0', 'keys get in');
     const r = await until(async () => { const got = await resume(ah, s.uid); return got.status === 201 ? got : null; }, 20_000, 'resumed');
     assert.equal(r.json().resumed, true);
     assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);

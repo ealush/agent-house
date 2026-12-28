@@ -1206,7 +1206,7 @@ export class Core {
       return { uid, windowId, ...(left ? { left: left.id } : {}) };
     } catch (err) {
       // One it had before stays, with the shell it has now.
-      if (!fresh) await t.killWindow(windowId).catch(() => {});
+      await (fresh ? t.renewCutShort(windowId) : t.killWindow(windowId)).catch(() => {});
       if (left) {
         await t.together(left.back).catch(() => {});
         this.registry.remove(left.uid);

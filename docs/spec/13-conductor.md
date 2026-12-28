@@ -708,7 +708,7 @@ own resume command, and continued once it's up.
 ah's Enter would run whatever stands half typed there, and no row says for certain that nothing does: some shells ask
 for the rest of a command with the prompt itself. So Resume and this restart enter nothing in the shell the agent left.
 Where the window looks free, that shell is replaced by a fresh one in the same window, with what a new window gets, and
-the line goes into that, entered once it's seen there alone; what stood on the screen goes up into the history. A wrong
+the line goes into that, entered once it's seen there alone; what stood on the screen goes up into the history. From the look until that Enter, no key gets into the window. A wrong
 "free" then costs a half typed line, and never runs one. A window looks free when, in all that stands below the last
 line ah typed there itself, its prompt (as it stood before ah's first line) stands once, at the cursor, and nothing else
 runs under its shell: a server or a job there would lose it. Anywhere else, after a command of yours there too, the
