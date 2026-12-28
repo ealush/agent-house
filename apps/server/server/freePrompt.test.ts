@@ -79,10 +79,23 @@ test("the prompt is what stood before ah's own line, and once the shell read it"
 });
 
 test('ah’s line that ends right at the window’s edge is told from the agent’s first words, which tmux joins to it', () => {
-  const width = '~/app $ codex resume 1'.length;
-  for (const w of [width, width / 2]) {
-    assert.equal(promptBefore(['~/app $ codex resume 1READY', 'more'], OURS, w), '~/app $');
-    assert.equal(isFree({ rows: ['~/app $ codex resume 1READY', 'Bye', '~/app $'], x: 8, width: w }, '~/app $', OURS), true);
-    assert.equal(isFree({ rows: ['~/app $ codex resume 1READY', '~/app $ touch x &&', '~/app $'], x: 8, width: w }, '~/app $', OURS), false);
+  // As tmux gives rows back: one that fills the window's width is joined with the next.
+  const rows = (width: number, ...lines: [text: string, cells: number][]) => lines.reduce<string[]>((all, [t], i) => (i && lines[i - 1][1] % width === 0 ? [...all.slice(0, -1), all.at(-1) + t] : [...all, t]), []);
+  for (const [prompt, cells] of [['~/app $', 7], ['~/日本 $', 8], ['🚀 ❯', 4], ['e\u0301 ❯', 3]] as const) {
+    const whole = cells + 1 + OURS.length;
+    for (const width of [whole, whole / 2, whole - 1, whole + 1, 100].filter(Number.isInteger)) {
+      const at = `${prompt} in ${width} columns, the line ends at ${whole}`;
+      const ran = rows(width, [`${prompt} ${OURS}`, whole], ['READY', 5], ['Bye', 3], [prompt, cells]);
+      assert.equal(promptBefore(ran, OURS, width), prompt, at);
+      assert.equal(isFree({ rows: ran, x: prompt.length, width }, prompt, OURS), true, at);
+      const half = rows(width, [`${prompt} ${OURS}`, whole], ['READY', 5], [`${prompt} touch x &&`, 1], [prompt, cells]);
+      assert.equal(isFree({ rows: half, x: prompt.length, width }, prompt, OURS), false, `${at}, and something half typed since`);
+    }
   }
+});
+
+test('what holds ah’s own line is never kept as a prompt', () => {
+  assert.equal(promptBefore([`${OURS}[10:02:11] ~/app $ ${OURS}`, 'READY'], OURS, 100), undefined, 'the shell came up behind the line');
+  assert.equal(promptBefore([`~/app $ ${OURS}READY ${OURS}`], OURS, 100), undefined);
+  assert.equal(promptBefore(['codex $ codex'], 'codex', 100), 'codex $', 'a folder may be called as the agent is');
 });

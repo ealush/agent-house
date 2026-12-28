@@ -6,6 +6,7 @@
 // prompt stands there once, at the cursor. Whatever else is there, or can't be read, is not free, and the session goes on in a
 // new window, the old one left as it stands.
 import { basename } from 'node:path';
+import { cellsIn } from './permission.ts';
 import { descendants, procTree, withArgv, type Proc } from './procs.ts';
 import { shellPromptCommand } from './sessions.ts';
 import { editsLine, OURS, PROMPT, RENEWING, renewCutShort, tmux, tmuxPrivately } from './tmux.ts';
@@ -67,7 +68,16 @@ function atPrompt({ rows, x, width }: Screen, prompt: string): boolean {
 /** Rows, with ah's line ending one: where it ends right at the window's edge, tmux joins what comes next to it, the agent's first words. */
 const apart = (rows: string[], line: string, width: number): string[] =>
   rows.flatMap((r) => {
-    for (let at = width; at < r.length; at += width) if (text(r.slice(0, at)).endsWith(text(` ${line}`))) return [r.slice(0, at), r.slice(at)];
+    let [cells, upTo] = [0, ''];
+    for (const c of r) {
+      const next = cellsIn(c);
+      // An edge: a wide letter that no longer fits goes to the next row whole.
+      if (next && upTo && (cells === width || cells + next > width)) {
+        if (text(upTo).endsWith(text(line))) return [upTo, r.slice(upTo.length)];
+        cells = 0;
+      }
+      [cells, upTo] = [cells + next, upTo + c];
+    }
     return [r];
   });
 
@@ -94,7 +104,11 @@ export function promptBefore(rows: string[], line: string, width: number): strin
     // Behind a blank on the prompt's row, and the rest of a long one on the rows below.
     let rest = '';
     for (let i = end; i >= 0 && bare(rest).length < whole.length; rest = all[i--] + rest) {
-      for (const { index } of all[i].matchAll(/\s(?=\S)/g)) if (bare(all[i].slice(index) + rest) === whole && all[i].slice(0, index).trim()) return all[i].slice(0, index).trimEnd();
+      for (const { index } of all[i].matchAll(/\s(?=\S)/g)) {
+        const before = all[i].slice(0, index).trimEnd();
+        // Never one with ah's own line in it (a single word can be the folder's name): that one is no shell's prompt.
+        if (bare(all[i].slice(index) + rest) === whole && before.trim() && !(/[\s/]/.test(line) && bare(before).includes(whole))) return before;
+      }
     }
   }
 }
