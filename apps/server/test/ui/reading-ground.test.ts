@@ -170,7 +170,7 @@ test("a palette's worked-out colors are there from the first frame of the next v
   await page.addInitScript((p) => localStorage.setItem('ah.palette', JSON.stringify(p)), palettes.find((p) => p.id === 'nord'));
   await page.reload();
   await page.locator('.rows .row', { hasText: chat.title }).first().waitFor();
-  assert.deepEqual(Object.entries(await now()).filter(([n, v]) => v === want[n]), []);
+  assert.deepEqual(Object.entries(await now()).filter(([n, v]) => v === want[n] && !v.endsWith('%')), [], 'its colors (two palettes may have a share in common)');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
