@@ -108,7 +108,8 @@ ground, pink cursor) use the same values.
   words are the theme's own grey, moved toward the text's colour only as far as 4.5:1 needs on the background and on the
   surface alike, and in your bubble, a card, a request and an opened step for each of them (`greyTone`): in most palettes
   that grey is a comment's, too faint for a time or a label. What an empty message box says reads at 4.5:1 on that box,
-  the caret in it or not (`--read-box-hint`). On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
+  the caret in it or not (`--read-box-hint`); so do the Mac's, measured on the box's glass, and its search field's. In a room
+  the small buttons beside a session's name (Review) are a step off its ground, in its color. On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
   a light theme and lighter in a dark one only as far as 4.5:1 needs on the background, the surface and a request, so the hue
   stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised

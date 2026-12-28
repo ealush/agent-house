@@ -312,7 +312,8 @@ edit, a question) marks the call it is about.
   code or diff ([docs/gui.md](../gui.md)). Choices are the same
   option rows as an agent's own question; digits pick.
   None has a box: a heading, prose or rows and a small button, on the words' own
-  edges. Only a question that waits for you is raised.
+  edges. Only a question that waits for you is raised. On an iPad and a Mac it has 8 points more over it and under it
+  than a paragraph has. "Table", which shows a chart's numbers, is grey: pink is for what needs you.
 - **Answered questions** fold to one line of what you said ("Asked: Postgres, Sign-ins"); pressed, it
   shows what was asked and the options.
 - **A request comes fully into view** when you are at the end, or at the request before it; one taller

@@ -182,7 +182,7 @@ struct UsageView: View {
                 Spacer()
                 Button(asTable ? "Chart" : "Table") { withAnimation(.moves(.snappy)) { asTable.toggle() } }
                     .font(.ah(.caption).weight(.semibold)).textCase(nil)
-                    .tint(MacCheck.on ? theme.text2 : nil)
+                    .tint(theme.text2)
             }
         }
     }

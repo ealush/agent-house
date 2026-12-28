@@ -16,8 +16,14 @@ struct ReadingTones: Hashable, Sendable {
     let quote: String
     let quoteWords: String
     let quoteCross: String
-    /// What the box says while it's empty.
+    /// What the box says while it's empty; and on a Mac, whose box is glass alone and lies a step nearer the text than `platter`.
     let placeholder: String
+    let glassPlaceholder: String
+    /// What the Mac's search field says while it's empty: its ground is the sidebar's with `searchGround` of the text on it.
+    let searchPlaceholder: String
+    /// A small button beside a session's name, and its words: a step off the page, in the room's color as the page is.
+    let tag: String
+    let tagWords: String
     /// `code`, and what's small and lifted.
     let raised: String
     /// A control in a row of them (the sub-sessions' strip): the palette's own raised tone.
@@ -34,6 +40,11 @@ struct ReadingTones: Hashable, Sendable {
     static let small = 1.1
     static let others = 1.06
     static let read = 7.0
+    /// How far the Mac's glass goes from `platter`, toward white in dark and black in light: 5% and 7% as drawn, and a little to spare.
+    /// No more than that: in a soft theme what the empty box says would look like words you wrote.
+    static func glass(dark: Bool) -> Double { dark ? 0.06 : 0.08 }
+    /// The text's part in the Mac's search field while the keyboard is in it, the most it has.
+    static let searchGround = 0.09
 
     init(_ palette: ThemePalette) {
         let page = palette.reading, dark = palette.isDark, far = dark ? "#ffffff" : "#000000"
@@ -74,6 +85,14 @@ struct ReadingTones: Hashable, Sendable {
         quoteWords = GreyTones.grey(palette.text2, on: [quoted], text: palette.text)
         quoteCross = GreyTones.grey(palette.muted, on: [quoted], text: palette.text)
         placeholder = GreyTones.grey(palette.faint, on: [box], text: palette.text)
+        // Past the text's own color where that's too soft for the glass (Everforest's).
+        let glass = ThemePalette.mix(box, far, Self.glass(dark: dark))
+        glassPlaceholder = Self.step(GreyTones.grey(palette.faint, on: [box, glass], text: palette.text), toward: far) { ThemePalette.contrast($0, glass) >= LinkTones.read }
+        let field = ThemePalette.mix(palette.background, palette.text, Self.searchGround)
+        searchPlaceholder = GreyTones.grey(palette.muted, on: [palette.background, field], text: palette.text)
+        let small = Self.step(page, toward: palette.text) { off($0) >= Self.small }
+        tag = small
+        tagWords = GreyTones.grey(palette.text2, on: [small], text: palette.text)
     }
 
     /// Your message as the web paints it: so much of a color over the page, and as far off it as that is off the background.
