@@ -523,14 +523,16 @@ export function pickerLast(tail: string[]): boolean {
 }
 
 /** A mark a list draws before each of its rows, at least one of them not picked: "○ Keep them", "[ ] Notes". */
-const MARKED = /^\s*[│┃|]?\s*(?:[○◯◉◎●]|\[[ xX✓✔*]\]|\([ xX*•●]\))\s+\S/;
-const UNPICKED = /^\s*[│┃|]?\s*(?:[○◯]|\[ \]|\( \))\s+\S/;
+const MARKED = /^\s*[│┃|]?\s*(?:\w\s+)?(?:[○◯◉◎●]|\[[ xX✓✔*]\]|\([ xX*•●○◯]\))\s+\S/;
+const UNPICKED = /^\s*[│┃|]?\s*(?:\w\s+)?(?:[○◯]|\[ \]|\([ ○◯]\))\s+\S/;
 /** "1. Move them", "2) Keep them", "(k) Keep them", with a cursor before it or none. */
 const LETTERED = /^\s*[│┃|]?\s*(?:[❯›>▸▶►➜➤→]\s*)?(?:\d{1,2}[.)]|[([][a-z\d]{1,2}[)\]]|[a-z]\))\s+\S/i;
 /** A cursor before a row, and where the row's words begin. */
 const POINTED = /^(\s*[│┃|]?\s*[❯›>▸▶►➜➤→]\s+)(?=\S)/;
 /** A line to write on, with nothing on it. */
 const EMPTY_FIELD = /^\s*(?:[│┃|]\s*)?[❯›>»$%#]\s*(?:[│┃|]\s*)?$/;
+/** The keys that pick a row, named under a list: "↑/↓ choose • enter confirm", "Enter to choose". */
+const PICK_KEYS = /(?:↑\s*[/·]?\s*↓|↓\s*[/·]?\s*↑)\s*(?:to\s+)?(?:navigate|select|choose|move|pick)|\b(?:enter|return|space)\]?\s*(?:to\s+)?(?:select|choose|confirm|pick|toggle)\b/i;
 const YES_NO = /[([]\s*y(?:es)?\s*\/\s*no?\b[^)\]]*[)\]]\s*[:?]?\s*$/i;
 
 /**
@@ -542,6 +544,7 @@ export function mayBeAsking(lines: string[]): boolean {
   const shown = lines.filter((l) => l.trim());
   if (!shown.length || ownBoxUp(shown) || shown.slice(-4).some((l) => EMPTY_FIELD.test(l))) return false;
   if (shown.slice(-2).some((l) => YES_NO.test(l))) return true;
+  if (shown.slice(-4).some((l) => PICK_KEYS.test(l))) return true;
   // Under a list stand its keys, seldom more than a few lines.
   const from = lines.lastIndexOf(shown.at(-9) ?? shown[0]!);
   const near = lines.slice(from);

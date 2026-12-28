@@ -560,3 +560,9 @@ test('what may be a list, whatever its foot, and what is no list', () => {
     ['1. orbit', '2. atlas', ...Array.from({ length: 12 }, (_, i) => `and then line ${i}`)],
   ]) assert.equal(mayBeAsking(at), false, at.join('\n'));
 });
+
+test("the agents' real pickers may be asking, and their real prompts are not", () => {
+  const at = (f: string) => readFileSync(new URL(`./fixtures/gates/${f}.txt`, import.meta.url), 'utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd());
+  for (const f of ['agy-0-color-scheme', 'agy-0-terms', 'crush-1-model-picker', 'hermes-1-no-provider', 'muse-2-login-picker', 'pi-2-login-method']) assert.equal(mayBeAsking(at(f)), true, f);
+  for (const f of ['copilot-2-prompt-signed-out', 'hermes-4-prompt-after-cancel', 'opencode-1-prompt-no-signin', 'pi-1-prompt-no-models']) assert.equal(mayBeAsking(at(f)), false, f);
+});
