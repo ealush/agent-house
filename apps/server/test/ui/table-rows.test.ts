@@ -42,6 +42,8 @@ after(async () => {
 type Said = { you?: string; agent?: string };
 type Way = { phone?: boolean; width?: number; height?: number; dark?: boolean; busy?: boolean; on?: Browser };
 const UID = 'a1b2c3d4';
+/** Another session, with the same conversation. */
+const OTHER = 'b2c3d4e5';
 /** 9:41 (UTC, the page's). */
 const AT = Date.UTC(2026, 0, 5, 9, 41);
 const entry = (s: Said, seq: number) => ({ seq, id: `e${seq}`, role: s.you === undefined ? 'assistant' : 'user', step: 'message', at: AT + seq * 1000, parts: [{ type: 'text', text: s.you ?? s.agent }] });
@@ -50,7 +52,7 @@ const entry = (s: Said, seq: number) => ({ seq, id: `e${seq}`, role: s.you === u
 async function open(said: Said[], { phone = false, width = phone ? 390 : 1280, height = phone ? 844 : 860, dark = false, busy = false, on = browser }: Way = {}) {
   const state = protocol('fixtures/state.json');
   const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', project: 'orbit', projectPath: '/home/dev/orbit', status: busy ? 'busy' : 'idle', ask: undefined, uid: UID, harnessId: UID, id: '@1', name: 'speed', title: 'Speed of the shop', cwd: '/home/dev/orbit' };
-  Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
+  Object.assign(state, { windows: [session, { ...session, uid: OTHER, harnessId: OTHER, id: '@2', name: 'another', title: 'Another' }], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
   const entries = said.map((s, i) => entry(s, i + 1));
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, floor: 0, head: entries.length, entries };
   const ctx = await on.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, deviceScaleFactor: SHOTS ? 2 : 1, timezoneId: 'UTC', colorScheme: dark ? 'dark' : 'light' });
@@ -141,14 +143,17 @@ async function picture(page: Page, name: string, of?: Locator) {
 /** To `el` as a hand goes there: the conversation follows its end until one does. */
 async function wheelTo(page: Page, el: Locator) {
   const room = (await page.locator('.gui-scroll').boundingBox())!;
-  await page.mouse.move(room.x + room.width / 2, room.y + 40);
-  for (let i = 0; i < 40; i++) {
+  // Well under the header, which on a phone lies over the conversation's top.
+  await page.mouse.move(room.x + room.width / 2, room.y + room.height / 3);
+  const went: number[] = [];
+  for (let i = 0; i < 80; i++) {
     const r = (await el.boundingBox())!;
+    went.push(Math.round(r.y));
     if (r.y >= room.y + 60 && r.y + r.height <= room.y + room.height - 120) return page.waitForTimeout(300);
     await page.mouse.wheel(0, r.y < room.y + 60 ? -120 : 120);
     await page.waitForTimeout(50);
   }
-  assert.fail('the row never came into view');
+  assert.fail(`the row never came into view (${Math.round(room.y)} to ${Math.round(room.y + room.height)}): ${went.join(' ')}`);
 }
 
 /** A finger across `el`, to the right (`to` > 0: quote) or to the left (react). */
@@ -399,6 +404,56 @@ test('phone: a long stacked table starts with four rows; “18 more” brings th
   await ctx.close();
 });
 
+test('phone: the row you read is where you left it, the page loaded again or another one between; what you left folded stays folded', { skip, timeout: 60_000 }, async () => {
+  const said = [...filler(4), { you: 'And the pages?' }, { agent: `The old ones:\n\n${long(9, 101)}\n\nAll of them:\n\n${long(22)}\n\nThat is all.` }, ...filler(8)];
+  const { ctx, page, errors } = await open(said, { phone: true });
+  const [old, all] = [table(page, 0), table(page, 1)];
+  await wheelTo(page, all.getByRole('button', { name: '18 more rows' }));
+  await all.getByRole('button', { name: '18 more rows' }).tap();
+  const read = row(page, 'Page 15');
+  await wheelTo(page, read);
+  await page.waitForTimeout(600);
+  const at = (await read.boundingBox())!.y;
+  const there = async (when: string) => {
+    await page.waitForFunction(() => document.querySelectorAll('.md-table').length === 2);
+    await page.waitForTimeout(500);
+    assert.deepEqual([await old.locator('tbody tr:not([hidden])').count(), await all.locator('tbody tr:not([hidden])').count()], [4, 22], `${when}: one open, one folded`);
+    const now = (await read.boundingBox())!.y;
+    assert.ok(near(now, at, 2), `${when}: the row you read is at ${now}, it was at ${at}`);
+  };
+  await there('before');
+  await page.reload();
+  await there('loaded again');
+  await page.evaluate(() => (location.hash = ''));
+  await old.waitFor({ state: 'detached' });
+  await page.evaluate((uid) => (location.hash = uid), UID);
+  await there('back from the Inbox');
+  await page.evaluate((uid) => (location.hash = uid), OTHER);
+  await page.locator('.session-title', { hasText: 'Another' }).waitFor();
+  await page.waitForTimeout(300);
+  await page.evaluate((uid) => (location.hash = uid), UID);
+  await there('back from another session');
+  // Nothing of what the tables say is kept for it.
+  assert.doesNotMatch((await page.evaluate(() => localStorage.getItem('ah.tables')))!, /Page|every order/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: a folded table told anew says how many follow now, and with few enough it’s whole', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, says } = await open([{ you: 'And the pages?' }, { agent: `All of them:\n\n${long(9)}` }], { phone: true });
+  const shown = () => page.locator('.md-table tbody tr:not([hidden]) td:first-child').allInnerTexts();
+  for (const n of [12, 7]) {
+    await says({ agent: `All of them:\n\n${long(n)}` }, 2);
+    await page.getByRole('button', { name: `${n - 4} more rows` }).waitFor();
+    assert.deepEqual((await shown()).map((t) => t.trim()), ['Page 1', 'Page 2', 'Page 3', 'Page 4']);
+  }
+  await says({ agent: `All of them:\n\n${long(3)}` }, 2);
+  await more(page).waitFor({ state: 'detached' });
+  assert.equal((await shown()).length, 3);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: by the keyboard, it goes on from the first row that came', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open([{ you: 'And the pages?' }, { agent: `All of them:\n\n${long(9)}\n\nThat is all.` }], { phone: true });
   await more(page).focus();
@@ -418,6 +473,21 @@ test('not folded: five rows, one whose columns fit, a computer’s narrow window
   const { ctx, page, errors } = await open([{ you: 'And the pages?' }, { agent: long(22) }], { width: 480 });
   assert.match((await table(page).getAttribute('class'))!, /stacked/);
   assert.deepEqual([await seen(page), await more(page).count()], [22, 0]);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('tablet: a table that fits, and then gets wider inside, can be scrolled by a finger; narrow again, a finger quotes its rows', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open([{ you: 'How fast is it now?' }, { agent: `Faster:\n\n${NUMBERS}` }], { phone: true, width: 834, height: 1112 });
+  const box = table(page);
+  const scrolls = () => box.evaluate((el) => [el.classList.contains('scrolls'), el.scrollWidth > el.clientWidth + 1]);
+  assert.deepEqual(await scrolls(), [false, false], 'it fits');
+  // As letters that come late do, only more so.
+  const wider = await page.addStyleTag({ content: '.md-table :is(td, th) { letter-spacing: 2em; white-space: nowrap; }' });
+  await box.and(page.locator('.scrolls')).waitFor();
+  assert.deepEqual(await scrolls(), [true, true], 'there is more of it to the side');
+  await wider.evaluate((el) => (el as Element).remove());
+  await page.waitForFunction(() => !document.querySelector('.md-table.scrolls'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -58,13 +58,25 @@ export function TableBox({ dir, className = '', onLaid, children }: { dir?: stri
     const el = box.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     let width = el.clientWidth;
+    let over = false;
+    let later = 0;
     const resized = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      lay.current(el);
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        return lay.current(el);
+      }
+      // Wider inside than it was laid for, as when the page's own letters come late. In the next frame: laid in this one, it would be resized while that's being said.
+      if (el.scrollWidth > width + 1 === over) return;
+      over = !over;
+      cancelAnimationFrame(later);
+      later = requestAnimationFrame(() => lay.current(el));
     });
     resized.observe(el);
-    return () => resized.disconnect();
+    if (el.firstElementChild) resized.observe(el.firstElementChild);
+    return () => {
+      cancelAnimationFrame(later);
+      resized.disconnect();
+    };
   }, []);
   return (
     <div className={`md-table ${className}`.trim()} dir={dir} ref={box}>

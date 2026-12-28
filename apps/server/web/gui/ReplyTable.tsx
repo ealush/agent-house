@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Components } from 'react-markdown';
 import { text } from '../bidiRuns.ts';
 import type { HastNode } from '../bidi.ts';
@@ -15,8 +15,33 @@ export const Writing = createContext(false);
 /** A folded table has these, and one of no more than so many isn't folded. */
 const SHOWN = 4;
 const FEW = 5;
-/** Those seen whole, by how they begin: they are as you come back to the conversation. */
-const seen = new Set<string>();
+/** Those seen whole, by how they begin: they are as you come back to the conversation. Where a table can fold they're kept
+ *  as your place in it is (GuiSurface.tsx), a page loaded again included: the place is where it was only among the same rows. */
+const WHOLE = 'ah.tables';
+const seen: Set<string> = (() => {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(WHOLE) ?? '[]'));
+  } catch {
+    return new Set();
+  }
+})();
+const folds = () => matchMedia('(pointer: coarse)').matches;
+function sawWhole(table: string) {
+  if (seen.has(table)) return;
+  seen.add(table);
+  if (!folds()) return;
+  // The newest 200.
+  while (seen.size > 200) seen.delete(seen.values().next().value!);
+  try {
+    localStorage.setItem(WHOLE, JSON.stringify([...seen]));
+  } catch {}
+}
+/** A table by a number of its first words, none of which are kept. FNV-1a. */
+function named(words: string) {
+  let n = 0x811c9dc5;
+  for (const c of words) n = Math.imul(n ^ c.codePointAt(0)!, 0x01000193) >>> 0;
+  return n.toString(36);
+}
 
 /** Something goes to `el`, or to what's in it: rows folded away are there first (`beforematch`, as the browser's own search says it). */
 export function unfold(el: Element) {
@@ -30,13 +55,16 @@ const length = (table?: HastNode) => (table?.children ?? []).filter((part) => pa
 export const ReplyTable: Components['table'] = ({ node, dir, children }) => {
   const writing = useContext(Writing);
   const more = useRef<HTMLButtonElement>(null);
-  const long = length(node as HastNode) > FEW;
-  const begins = long ? text(node as HastNode).slice(0, 160) : '';
-  /** How many rows are folded away: said once, as it first stands on the page. */
+  const rows = length(node as HastNode);
+  const long = rows > FEW;
+  const name = long ? named(text(node as HastNode).slice(0, 160)) : '';
+  /** How many rows are folded away: said as it first stands on the page, and as it's told anew with more or fewer. */
   const [folded, setFolded] = useState(0);
   const stood = useRef(false);
+  /** Some are, now: as it's folded, this render's effects still run with `folded` at 0, and would say you've seen it whole. */
+  const away = useRef(false);
   useEffect(() => {
-    if (long && !folded && stood.current) seen.add(begins);
+    if (long && !away.current && stood.current) sawWhole(name);
   });
   const onLaid = (box: HTMLElement) => {
     // A finger going sideways is the row's (swipeQuote.ts), but where the table itself has more to show that way.
@@ -46,14 +74,19 @@ export const ReplyTable: Components['table'] = ({ node, dir, children }) => {
     // Its page out of sight, it has no width yet.
     if (stood.current || !box.clientWidth) return;
     stood.current = true;
-    if (!long || !stacked || writing || seen.has(begins) || !matchMedia('(pointer: coarse)').matches) return;
+    if (long && stacked && !writing && !seen.has(name) && folds()) fold(box);
+  };
+  const fold = (box: Element) => {
     const rest = [...box.querySelectorAll('tbody tr')].slice(SHOWN);
+    if (SHOWN + rest.length <= FEW) return open(box);
     for (const row of rest) row.setAttribute('hidden', 'until-found');
+    away.current = true;
     setFolded(rest.length);
   };
   const open = (box: Element) => {
     const rest = [...box.querySelectorAll<HTMLElement>('tr[hidden]')];
     for (const row of rest) row.removeAttribute('hidden');
+    away.current = false;
     // The keyboard goes on from the first of them, where the button was.
     if (rest[0] && document.activeElement === more.current) {
       rest[0].tabIndex = -1;
@@ -61,6 +94,10 @@ export const ReplyTable: Components['table'] = ({ node, dir, children }) => {
     }
     setFolded(0);
   };
+  useLayoutEffect(() => {
+    if (folded) fold(more.current!.parentElement!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
   const latest = useRef(open);
   latest.current = open;
   useEffect(() => {

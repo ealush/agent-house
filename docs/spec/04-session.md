@@ -176,7 +176,8 @@ older pages on demand). Same live session; switching views restarts nothing.
   columns the table stands on a ground of its own, and a column of nothing but numbers is set to the right in figures of one
   width. In a browser on a phone, a table that's stacked (below) and longer than five rows shows four and says how many
   follow ("18 more"); pressed, they're there and stay. Never on a computer, nor one that fits, nor one you've
-  seen whole: while its answer was being written, or before. A search, a link and a quote that go to a hidden row
+  seen whole: while its answer was being written, or before, also after the page loaded again (kept on the device beside
+  your place in the conversation, which is where it was only among the same rows). A search, a link and a quote that go to a hidden row
   open it first. Tables in your messages, in documents and in Review have none of this. The app quotes a table whole.
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
   full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
