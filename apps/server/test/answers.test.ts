@@ -82,6 +82,18 @@ test("an answer's words, and what says more under them, read at 4.5:1 on its gro
       }
 });
 
+test("a press's light is the color an answer has while it's held down: over that or any fill of its own it goes no further, so its words read on it as they do then", () => {
+  const light = /\.closing-answer\)::after \{[^}]*background: ([^;]+);/.exec(styles)![1];
+  assert.equal(light, 'radial-gradient(closest-side, var(--press-light, var(--answer-press)), transparent) no-repeat');
+  assert.equal(rule(':is(.btn.primary, .ask-option.lead)::after')['--press-light'], 'var(--accent-press)');
+  // The chosen one under a reply is filled with its words' color.
+  const chosen = rule(".closing-answer[aria-pressed='true']::after");
+  for (const { id, vars } of stand.filter(({ id }) => id.endsWith('reply'))) {
+    const here = contrast(colour('--canvas', vars), colour('--press-light', { ...vars, ...chosen }));
+    assert.ok(here >= 4, `${id}: ${here.toFixed(2)}:1`);
+  }
+});
+
 test('the filled answer has an edge of 3:1 on its card in every palette, its own color where the fill has that, and its words read on it, at rest, pointed at and pressed', () => {
   const other: string[] = [];
   for (const { id, vars } of stand.filter(({ id }) => id.endsWith('on a card'))) {

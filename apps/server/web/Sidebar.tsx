@@ -125,7 +125,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
   /** Those it can be dragged among, only where the order is yours to set: what's pinned and the Chiefs always, the rest when it's ordered as arranged. */
   const groupOf = (w: Win) => (w.pinned || chief(w) || (order === 'manual' && sort !== 'recent') ? besides(sections.find((s) => s.windows.some((x) => x.key === w.key))?.windows ?? [], w) : []);
   const firstProject = sections.find((s) => s.kind === 'project')?.id;
-  const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'), madeRead);
+  const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'), madeRead, true);
 
   function dropSession(group: Win[], target: Win, after: boolean) {
     if (drag?.kind !== 'session') return;

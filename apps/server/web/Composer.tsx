@@ -1438,7 +1438,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       )}
       {trigger && (suggesting || !listed) && (
         box
-          ? <Finder sorry="suggest" {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} sessions={sessions} reviews={reviewState} stands={(features(reviewHere?.host ?? '')?.reviewPullStates ?? 0) >= 1} project={w?.project} />
+          ? <div className="popover opens up"><Finder sorry="picker" {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} sessions={sessions} reviews={reviewState} stands={(features(reviewHere?.host ?? '')?.reviewPullStates ?? 0) >= 1} project={w?.project} /></div>
           : <SuggestList sorry="suggest" {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />
       )}
       {whose && (

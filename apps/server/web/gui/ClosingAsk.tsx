@@ -4,6 +4,7 @@ import { boxSays, onBoxSays } from '../boxSays.ts';
 import { closingAsks } from '../closingAsk.ts';
 import { haptic } from '../haptic.ts';
 import { Icon } from '../icons.tsx';
+import { late } from '../motion.ts';
 import { words, type MdNode } from '../points.ts';
 import { quotes } from '../quotesLater.ts';
 
@@ -23,17 +24,25 @@ let pressed = { pick: '', at: -Infinity, x: Infinity, y: 0, stood: new WeakMap<E
 /** The second press of two comes down this near the first (still.ts has the same). */
 const AGAIN_PX = 24;
 /** That second press is the first one's, whatever it lands on now: another answer that came there, a message whose menu a tap opens, a link, the quote in the box.
- *  Only its click and a mouse's going down are heard: a scroll or a long press begun meanwhile goes on. */
-function second(e: MouseEvent) {
-  // A key's, a screen reader's: it's on what it's on.
-  if (e.detail === 0 || e.timeStamp - pressed.at >= SETTLE_MS || Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > AGAIN_PX) return;
+ */
+function goesOn(e: MouseEvent): boolean {
+  if (e.timeStamp - pressed.at >= SETTLE_MS || Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > AGAIN_PX) return false;
   const on = e.target as Element;
   // What you may have gone to in that time: Send, and a request's own answers, which have their guard (still.ts).
-  if (on.closest('.send-btn, .ask-panel')) return;
+  if (on.closest('.send-btn, .ask-panel')) return false;
   const answer = on.closest('.closing-answer');
   const was = answer && pressed.stood.get(answer);
   // It stood there already: another answer, pressed near its neighbour. (The same one twice is told below.)
-  if (was && e.clientX >= was.left && e.clientX <= was.right && e.clientY >= was.top && e.clientY <= was.bottom) return;
+  return !(was && e.clientX >= was.left && e.clientX <= was.right && e.clientY >= was.top && e.clientY <= was.bottom);
+}
+/** The same one again, as fast as that. */
+const again = (pick: string | null, at: number) => pick === pressed.pick && at - pressed.at < SETTLE_MS;
+/** Whether what's pressed there does nothing, for either reason: it doesn't light up either (pressLight.ts), or that answer would look taken. */
+late.spent = (e, key = false) => (!key && goesOn(e)) || again((e.target as Element).closest('.closing-answer')?.textContent ?? null, e.timeStamp);
+/** Only its click and a mouse's going down are heard: a scroll or a long press begun meanwhile goes on. */
+function second(e: MouseEvent) {
+  // A key's, a screen reader's: it's on what it's on.
+  if (e.detail === 0 || !goesOn(e)) return;
   e.preventDefault();
   e.stopPropagation();
 }
@@ -47,7 +56,7 @@ export function ClosingAsk({ uid, question, answers }: { uid: string; question: 
     <div className="closing-ask" role="group" aria-label={question}>
       {answers.map((pick) => (
         <button key={pick} type="button" className="closing-answer" dir="auto" aria-pressed={pick === picked} onClick={(e) => {
-          if (!mayAnswer(-Infinity) || (pick === pressed.pick && e.timeStamp - pressed.at < SETTLE_MS)) return;
+          if (!mayAnswer(-Infinity) || again(pick, e.timeStamp)) return;
           const all = e.currentTarget.parentElement!.children;
           // A key presses no place.
           pressed = { pick, at: e.timeStamp, x: e.detail ? e.clientX : Infinity, y: e.clientY, stood: new WeakMap([...all].map((a) => [a, a.getBoundingClientRect()])) };

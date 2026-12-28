@@ -154,8 +154,24 @@ go by what they're for: `--ease-fade` (a color changing in place), `--ease-settl
 dies down), `--ease-breathe` (back and forth). A transition names what it changes, never `all`. Views
 arrive from where they are (down/up the sidebar, iOS push/pop, workspaces
 sideways); one gliding selection per list (Glide); rows FLIP between sections;
-menus grow from their button; sheets rise; toasts rise and sink. Reduced
-motion leaves only a 1 ms scrim fade.
+what opens grows out of its button; sheets rise; toasts rise and sink. Reduced
+motion leaves a 1 ms scrim fade, and what opens fades in, in 120 ms.
+
+**What opens is one shape** (`.opens` in `styles.css`): it grows out of what you pressed, a menu, a popover, what
+stands on the message box, a pull request's card, the reactions. Its ground goes from the button's size to its own on one spring
+(`--spring-open`: response 0.30, damping 0.78, at rest after about 340 ms), 2 % past its place and back, with its corners round all
+the way. What's in it is uncovered by that edge and stands still: no scale, no slide, no cross-fade. Its lines take a key and a
+press from the first moment, uncovered or not, and what's under it takes none. On the message box there is never a gap.
+Only opening moves. What closes is gone at once, even while it's still growing.
+
+**An answer never moves under a press.** It lights up instead, from where the pointer came down (its middle for a key), in
+400 ms, under its words and inside its edge, which keeps its 3:1. The light is the fill an answer has while it's held down and goes
+no further than that, so its words read on it as they do then (4:1 or more for that moment). A finger's comes once it has
+rested there for 80 ms or is lifted, and goes out if it scrolls. A press that gives no answer (the second of two, a key held
+down) lights none. Every other button gives a little: 97 %, and springs back.
+
+**A menu's current line** is a shade off the menu, for the pointer and for a key alike; no ring stands round the menu. With Increase
+Contrast, and in the system's own colors, a key's has an edge of 2 px in the text's color too.
 
 **What arrives late moves nothing.** On the web a part still being read has its room from the first
 paint, so what stands under it is where it stays: the height it had last on this device (`useRoom`

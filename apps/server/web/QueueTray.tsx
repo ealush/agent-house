@@ -432,7 +432,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           />
         </button>
       )}
-      {open && <ul ref={listOf} className="popover up queue-rows" aria-label="Queued messages">{rows}</ul>}
+      {open && <div className="popover opens up"><ul ref={listOf} className="queue-rows" aria-label="Queued messages">{rows}</ul></div>}
     </div>
   );
 }));
