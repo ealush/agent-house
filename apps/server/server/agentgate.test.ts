@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mayBeAsking, callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
+import { mayBeAsking, ownBoxUp, callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -583,4 +583,22 @@ test("the agents' real pickers are held, and their real prompts take a message, 
     for (const answer of [['  1. orbit', '  2. atlas', '  3. studio'], ['  [x] orbit', '  [ ] atlas', '  [ ] studio'], ['  ○ orbit', '  ◉ atlas']]) for (const gap of [[], ['']])
       assert.equal(mayBeAsking(['  Three are left:', '', ...answer, ...gap, ...lines.slice(from, ends + 1)]), false, `${f} under ${answer[0]}`);
   }
+});
+
+test("OpenCode's, Pi's, Crush's and Qwen's boxes under real answers: words, a numbered list, a checklist", () => {
+  const dir = new URL('./fixtures/prompts/', import.meta.url);
+  const files = readdirSync(dir);
+  assert.equal(files.length, 24);
+  for (const f of files) {
+    const lines = readFileSync(new URL(f, dir), 'utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd());
+    const shown = lines.filter((l) => l.trim()).slice(-40);
+    assert.equal(ownBoxUp(shown), true, `${f}: its box is known`);
+    assert.equal(mayBeAsking(lines) || pickerLast(shown) || pickerAtBottom(shown), false, `${f}: takes a message`);
+    // A draft of two lines in it is no list either.
+    const drafted = lines.flatMap((l) => (/^\s*>\s/.test(l) && l === lines.findLast((o) => /^\s*>\s/.test(o)) ? [`${/^\s*/.exec(l)![0]}> orbit`, `${/^\s*/.exec(l)![0]}  atlas`] : [l]));
+    if (/^(?:crush|qwen)/.test(f)) assert.equal(mayBeAsking(drafted), false, `${f}: with a draft in it`);
+  }
+  // What Crush asks stands over the chat, its box still drawn below.
+  const crush = readFileSync(new URL('crush-words-100.txt', dir), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  assert.equal(ownBoxUp([...crush.slice(0, 6), '  ↑/↓ choose • enter confirm', ...crush.slice(6)]), false);
 });

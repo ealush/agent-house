@@ -1,0 +1,40 @@
+
+   Charm™ CRUSH ╱╱╱ ~/.../c/a/studio • 0% • c…
+
+ │ Sort the list please
+
+   The list is sorted. You could go on with:
+
+   1. Add a test for it
+   2. Write the notes
+   3. Open a pull request
+
+   ◇ orbit-1 via local in 0s • 10:00 ────────
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   > Ready...
+ :::
+ :::
+
+  ▼ NORMAL   tab focus chat • shift+tab mode …
+

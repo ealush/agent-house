@@ -333,6 +333,14 @@ export function ownBoxUp(tail: string[]): boolean {
   const lower = lines.findLastIndex((l) => RULE.test(l));
   const upper = lines.slice(0, Math.max(lower, 0)).findLastIndex((l) => RULE.test(l));
   if (upper >= 0 && /%\/\d+/.test(lines.at(-1)!)) return !picks(upper + 1, lower) && quiet(lower + 1);
+  // Crush's: "> …" over a row of colons. What it asks stands over the chat, with the box still under it.
+  const colons = lines.findLastIndex((l) => /^\s*:::(?:\s|$)/.test(l));
+  if (colons > 0 && lines.slice(0, colons).some((l) => /^\s*>\s/.test(l))) return !lines.slice(0, colons).some((l) => PICK_KEYS.test(l)) && quiet(colons + 1);
+  // Qwen's: "> …" between two rules, the lower with its mode on it.
+  const line = (l: string) => /^\s*─{8,}/.test(l);
+  const low = lines.findLastIndex(line);
+  const high = lines.slice(0, Math.max(low, 0)).findLastIndex(line);
+  if (high >= 0 && low < lines.length - 1 && /^\s*>(?:\s|$)/.test(lines[high + 1]) && !lines.slice(high + 1, low).some((l) => PICK_KEYS.test(l) || LETTERED.test(l) || /\besc\b/i.test(l))) return quiet(low + 1);
   // Its line over its status line. A picker's "›" is on a numbered row.
   const bare = lines.findLastIndex((l) => /^›\s/.test(l));
   return bare >= 0 && bare === lines.findLastIndex((l) => /^\S/.test(l)) && /^\s+\S.* · \S/.test(lines.at(-1)!) && bare < lines.length - 1 && !/^›\s*\d{1,2}[.)]\s/.test(lines[bare]) && quiet(bare + 1);
