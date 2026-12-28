@@ -8273,7 +8273,8 @@ ul.queue-items {
   inset: -6px;
 }
 
-.message-box[data-long] textarea {
+/* (Twice, as a phone has its own padding while you write, further down.) */
+.composer.message-box[data-long][data-long] textarea {
   padding-inline-end: 40px;
 }
 

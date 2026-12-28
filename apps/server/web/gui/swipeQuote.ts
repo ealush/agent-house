@@ -75,9 +75,13 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
   let text = '';
   let armed = false;
   let id = -1;
+  /** The message a finger is down on: a swipe there is its own, never the page's way back too (backSwipe.ts, which hears of the finger after this). */
+  let held: HTMLElement | null = null;
   // A code block or table under the finger with more to show on its left or right: it scrolls that way.
   let more = { left: false, right: false };
   const reset = () => {
+    held?.removeAttribute('data-own-drag');
+    held = null;
     drag = null;
     moving = null;
     mark = null;
@@ -106,6 +110,8 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
     if (!text) return reset();
     drag = new Drag(e.clientX, e.clientY, e.timeStamp);
     id = e.pointerId;
+    held = msg;
+    held.setAttribute('data-own-drag', '');
   };
 
   const move = (e: PointerEvent) => {
