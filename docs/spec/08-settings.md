@@ -84,7 +84,7 @@ variable. One is **active** (a radio in the list): it answers wherever nothing
 else is picked. Every place a subscription answers — side chat, a Review thread,
 Review's briefings, Send to — shows the one in use in the same menu and can
 switch it; a side chat or thread keeps its pick, briefings and re-checks share
-one choice (also here).
+one choice (also here), and Send to starts with what it used last (SES-18).
 
 A new one starts from a provider — Claude, OpenAI, Gemini, Muse, Groq — that fills in
 its endpoint, name and a model and links to where keys are made; **Other** takes

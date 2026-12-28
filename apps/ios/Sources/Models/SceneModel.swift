@@ -391,6 +391,8 @@ final class SceneModel {
         var cwd: String?
         var host: String?
         var prompt: String?
+        /// The session `prompt` was handed on from (Send To): its first line, by link and by name.
+        var from: SendToWords.From?
         var preset: String?
         /// Fill this chooser pane with what starts, instead of navigating.
         var intoPane: LayoutNode.Path?

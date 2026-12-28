@@ -9,7 +9,9 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fromLine } from '../web/sendTo.ts';
 import { http, signIn, until, type Ah } from './helpers.ts';
+import { transcriptFile } from './fake-agents.ts';
 import { ahAs, hostNamed, identityOf, QUICK_PING_MS, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
 
 type House = Awaited<ReturnType<typeof startHouse>>;
@@ -129,6 +131,38 @@ test('a side chat about a session there reads that machine’s repository', asyn
   } finally {
     await house.close();
     provider.close();
+  }
+});
+
+test('a session of the hub named in a message to one there: that agent is told how to read it, and can', async () => {
+  const house = await startHouse();
+  try {
+    const { hub, far, project } = house;
+    const made = await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, label: 'Plan the parser', worktree: false } });
+    assert.equal(made.status, 201, made.body);
+    const here: string = made.json().uid;
+    await until(async () => { const w = await windowOf(hub, here); return w?.harnessId && w.status !== 'busy'; }, 20_000, 'the agent up on the hub');
+    await say(hub, here, 'keep the queue');
+    await feedHas(hub, here, 'Got: keep the queue');
+    const { uid, up } = await farAgent(house);
+    // As Send to… writes it (web/sendTo.ts), and a word that only looks like a session's name.
+    const words = `${fromLine('Plan the parser', here)}\n\nSession summary:\nThe queue stays. See #not-one-of-mine.`;
+    assert.equal((await say(hub, uid, words)).status, 200);
+    const got = await until(async () => {
+      const file = transcriptFile(far, up.harnessId);
+      const said = file && readFileSync(file, 'utf8');
+      return said && said.includes(`conversation ${here}]`) && said;
+    }, 15_000, 'the hint reached the agent there');
+    assert.ok(got.includes(`[ah: #${here} is a session here. Print its conversation with: `));
+    assert.ok(!got.includes('[ah: #not-one-of-mine'), 'only sessions of the House');
+    // Every list and bubble has your words alone.
+    const { entries } = (await http(hub, 'GET', `/api/sessions/${uid}/feed`)).json();
+    assert.equal(entries.filter((e: any) => e.role === 'user').at(-1).parts[0].text, words);
+    // What the line says works on that machine.
+    const read = await ahAs(far, uid, ['conversation', here]);
+    assert.ok(read.ok && read.out.includes('keep the queue'), read.out + read.err);
+  } finally {
+    await house.close();
   }
 });
 

@@ -756,6 +756,11 @@ struct ActivityRegistration: Codable, Equatable, Sendable {
 }
 
 struct SummaryResult: Codable, Equatable, Sendable { let summary: String }
+struct SummaryUsed: Codable, Equatable, Sendable {
+    /// "No summary", among them.
+    static let none = "none"
+    let used: [String]
+}
 struct ModelsResult: Codable, Equatable, Sendable { let models: [String] }
 struct SwitchModeResult: Codable, Equatable, Sendable { let switched: Bool }
 struct RelaunchResult: Codable, Equatable, Sendable { let uid: String; let id: String }

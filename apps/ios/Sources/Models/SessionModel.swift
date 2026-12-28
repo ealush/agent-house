@@ -991,20 +991,6 @@ final class SessionModel: Identifiable {
         return (try? await FeedProjection.readLastAssistant { before, limit in try await api.feedPage(ref, before: before, limit: limit) }) ?? FeedProjection.lastAssistantText(feed.entries)
     }
 
-    /// Send to…: a subscription summary plus the latest reply, for another session.
-    func handoff(summarize: Bool, subscription: String?) async -> String? {
-        let api = api
-        let ref = ref
-        guard let read = try? await FeedProjection.readHandoff(page: { before, limit in try await api.feedPage(ref, before: before, limit: limit) }) else { return nil }
-        var summary = ""
-        if summarize && !read.transcript.isEmpty {
-            do { summary = try await api.summarize(read.transcript, subscriptionId: subscription) } catch {
-                notify("Couldn’t summarize: \(APIError.wrap(error).message)", tone: .error)
-            }
-        }
-        return FeedProjection.handoffText(summary: summary, latest: read.latest)
-    }
-
     /// Continue in…: this conversation as the first message for another agent (no model).
     func continuePrompt() async -> String? {
         guard let row else { return nil }

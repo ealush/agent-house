@@ -35,6 +35,11 @@ export function linkHints(text: string, known: (uid: string) => boolean, command
   return hints.length ? `${text}\n\n${hints.join('\n')}` : text;
 }
 
+/** The sessions `text` names that are `known`: said with a message to a joined machine, which doesn't know its hub's by itself. */
+export function sessionsNamed(text: string, known: (uid: string) => boolean): string[] {
+  return [...new Set([...text.matchAll(LINK)].map((m) => m[1] ?? m[2] ?? m[3]))].filter((uid): uid is string => !!uid && known(uid));
+}
+
 /** One of those lines, as a transcript has it back: the link, and how ah is run (`ahCommand`), nothing else. `is`: what it says of the session. */
 const hint = (is: string) => new RegExp(String.raw`^\[ah: (?:https?:\/\/\S+\/)?#?([\w-]{4,40})(?:\?\S*)? is ${is}\. Print its conversation with: (?:ah|\S*\/node \S+\/ah\.js) conversation \1\]$`);
 const HINT = hint('a session here');
