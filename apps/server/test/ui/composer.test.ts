@@ -67,6 +67,10 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
+/** The agent at rest: for a moment after its reply is in, the host still takes it to be working. Until then "Working…" is the
+ *  conversation's last line, and goes from under whoever measures it, and what's sent waits in the queue over the box. */
+const atRest = () => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.uid === uid && ['idle', 'attention'].includes(w.status) && !w.queued), 15_000, 'the agent at rest');
+
 async function open(options: BrowserContextOptions, target = uid, theme: 'light' | 'dark' = 'light', setup?: (page: import('playwright-core').Page) => Promise<void>) {
   // A preceding assertion failure must not leave an old page attached to the host.
   for (const previous of browser.contexts()) await previous.close();
@@ -738,6 +742,7 @@ test('desktop: + pressed before its menu’s code is here opens it once it is, b
 });
 
 test('desktop: chips and Enter-to-send remain, and recall returns to the unsent draft', { skip, timeout: 60_000 }, async () => {
+  await atRest();
   // Give recall a real host-side prompt, also when this test runs on its own.
   const earlier = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Earlier prompt' } });
   assert.equal(earlier.status, 200, earlier.body);
@@ -942,6 +947,7 @@ test('phone: a conversation opens on its end, and a table finding out whether it
 });
 
 test('iPhone Safari: the box rides the keyboard up and down, the header stays, and the shell takes its height after', { skip, timeout: 60_000 }, async () => {
+  await atRest();
   const { ctx, page, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'light', asIOSKeyboard);
   await page.locator('html[data-keyboard-ride-on]').waitFor({ state: 'attached', timeout: 10_000 });
   // The whole conversation drawn, its newest message and its oldest, before anything is measured.
