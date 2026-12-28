@@ -105,6 +105,8 @@ export type RawWindow = {
   wants: string;
   /** Since when its checkout is being set up, its agent not started yet (epoch seconds; 0: it isn't). */
   settingUp: number;
+  /** A setup's line ran in it, now or before: what that printed stands there (setupSaid.ts). */
+  setUp: boolean;
 };
 
 const WINDOW_FIELDS = [
@@ -142,6 +144,7 @@ const WINDOW_FIELDS = [
   '@ah-told',
   '@ah-wants',
   '@ah-setup',
+  '@ah-set-up',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -260,6 +263,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       told: f[29] ?? '',
       wants: f[30] ?? '',
       settingUp: Number(f[31]) || 0,
+      setUp: !!f[32],
     });
   }
   if (pid) {
@@ -537,6 +541,10 @@ export const STARTING = '@ah-starting';
 export const SETTING_UP = '@ah-setup';
 /** On a window from then on: a setup's line ran in it, in a shell of its own beside the window's. */
 const SET_UP = '@ah-set-up';
+/** Beside it once the setup is over: the marks of the lines it printed (setupSaid.ts). */
+const SAID = '@ah-set-up-said';
+export const keepSetupMarks = (target: string, marks: string) => setWindowOption(target, SAID, marks);
+export const setupMarksOf = async (target: string) => (await tmux('show-options', '-w', '-q', '-v', '-t', target, SAID)).trim();
 /** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
 
@@ -960,29 +968,58 @@ export async function capturePane(windowId: string, lines: number): Promise<stri
   return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-lines));
 }
 
-/** A window's screen, and how wide it is: one answer, so the two belong together. */
-export async function captureScreen(windowId: string): Promise<{ text: string; width: number }> {
-  const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width}', ';', 'capture-pane', '-p', '-J', '-t', windowId);
-  const end = out.indexOf('\n');
-  return { text: out.slice(end + 1), width: Number(out.slice(0, end)) || 0 };
+/**
+ * Where a setup's line has been typed, rows come with what stands over them as well, themselves at its end: by that ah tells which
+ * of them the setup left (setupSaid.ts). The first of the rows is whole there, however far up its line began. `headless`: that
+ * line goes up to the first row the window still has, so its beginning may be gone.
+ */
+export type Over = { text: string; headless: boolean };
+/** So many rows over them, and more where they begin within a line longer than that. */
+const OVER = 200;
+const overToo = (target: string, from: number, to: string[]) => [';', 'display-message', '-p', END, ';', 'if-shell', '-F', '-t', target, `#{${SET_UP}}`, ['capture-pane', '-p', '-J', '-t', q(target), '-S', String(-from), ...to].join(' ')];
+async function wholeFirst<T extends { text: string; over: string; history: number }>(from: number, read: (over: number) => Promise<T>): Promise<Omit<T, 'over' | 'history'> & { over: Over | null }> {
+  const rows = (text: string) => text.split('\n').length;
+  for (let n = from + OVER; ; n *= 4) {
+    const { over, history, ...got } = await read(n);
+    const whole = rows(over) > rows(got.text);
+    if (!over || whole || n >= history) return { ...got, over: over ? { text: over, headless: !whole && history > from } : null };
+  }
 }
+
+/** A window's rows, how wide it is, and what stands over them where a setup's line has been typed there: one answer, so they belong together. */
+const captureRowsOf = (windowId: string, from: number, ...to: string[]) =>
+  wholeFirst(from, async (over) => {
+    const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width} #{history_size}', ';', 'capture-pane', '-p', '-J', '-t', windowId, '-S', String(-from), ...to, ...overToo(windowId, over, to));
+    const end = out.indexOf('\n');
+    const [width, history] = out.slice(0, end).split(' ').map(Number);
+    const [text, more] = out.slice(end + 1).split(`${END}\n`);
+    if (more === undefined) throw new Error('tmux did not answer whole');
+    return { text, over: more, width: width || 0, history };
+  });
+
+/** A window's screen. `above`: with that many rows of what has scrolled off. */
+export const captureScreen = (windowId: string, above = 0) => captureRowsOf(windowId, above);
 
 async function leaveCopyMode(target: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
 }
 
 /** A window's screen and what its agent's hook last reported, as they are at one moment: tmux answers both in one go. */
-export async function captureAsking(windowId: string): Promise<Seen & { screen: string; width: number; hook: { state: string; at: number; harness: string; ask: string; wants: string; told: string } }> {
-  const format = [...REPORT.map((o) => `#{${o}}`), '#{@ah-told}', '#{pane_width}'].join(SEP) + END;
-  const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId);
-  // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
-  const [said, screen, drawn] = out.split(`${END}\n`);
-  if (drawn === undefined) throw new Error('tmux did not answer whole');
-  const report = fields(said);
-  const width = Number(report.pop()) || 0;
-  const told = report.pop() ?? '';
-  const [state, at, harness, ask, wants] = report;
-  return { screen, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, wants, told } };
+export async function captureAsking(windowId: string): Promise<Seen & { screen: string; over: Over | null; width: number; hook: { state: string; at: number; harness: string; ask: string; wants: string; told: string } }> {
+  const format = [...REPORT.map((o) => `#{${o}}`), '#{@ah-told}', '#{pane_width}', '#{history_size}'].join(SEP) + END;
+  const { text: screen, ...got } = await wholeFirst(0, async (n) => {
+    const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId, ...overToo(windowId, n, []));
+    // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
+    const [said, text, drawn, over] = out.split(`${END}\n`);
+    if (over === undefined) throw new Error('tmux did not answer whole');
+    const report = fields(said);
+    const history = Number(report.pop()) || 0;
+    const width = Number(report.pop()) || 0;
+    const told = report.pop() ?? '';
+    const [state, at, harness, ask, wants] = report;
+    return { text, over, history, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, wants, told } };
+  });
+  return { screen, ...got };
 }
 
 /** A pane's screen row by row, a line longer than the window broken where the window breaks it. */
@@ -991,11 +1028,10 @@ export async function captureRows(windowId: string): Promise<string[]> {
 }
 
 /** The last `lines` of scrollback above a pane's screen, without the screen. */
-export async function captureHistory(windowId: string, lines: number): Promise<string> {
+export async function captureHistory(windowId: string, lines: number): Promise<{ text: string; over: Over | null }> {
   // With none, tmux clamps the range to the screen's first line instead.
   const kept = Number((await tmux('display-message', '-p', '-t', windowId, '#{history_size}')).trim());
-  if (!kept) return '';
-  return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-Math.min(lines, kept)), '-E', '-1');
+  return kept ? captureRowsOf(windowId, Math.min(lines, kept), '-E', '-1') : { text: '', over: null };
 }
 
 export async function windowExists(windowId: string): Promise<{ session: string } | null> {

@@ -12,13 +12,14 @@ import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { movedOf } from './ending.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
-import { rowSetup, setupGate, type RowSetup } from './checkouts/setupModel.ts';
+import { rowSetup, setupDetail, setupGate, type RowSetup } from './checkouts/setupModel.ts';
+import { forgetSetupSaid, setupSaid, setupSaidNow, underSetup, withOver, type Left } from './setupSaid.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
@@ -820,6 +821,12 @@ export function requestRows(ask: Ask, begins: Begins | null, shown: Screen, { sc
   return { from, to };
 }
 
+/** What a short window has scrolled off its top, but for what a setup printed there. */
+const scrolledUp = async (windowId: string, setup: readonly string[]): Promise<string[]> => {
+  const { text, over } = await captureHistory(windowId, 40).catch(() => ({ text: '', over: null }));
+  return setup.length ? underSetup(withOver(screenLines(text), over), setup).lines : text.split('\n');
+};
+
 export type AskingNow = { screen: string; lines: string[]; askId: string | null; /** The same as `askId`, but for what only agy's conversation says of it: ah may have found that since. */ unnamedId: string | null; ask: Ask | null; /** What its hook reported. */ hook: Ask | null; /** The screen as drawn and the hook's report as tmux has them, and where on it the request stands. Null: none of it does. */ drawn: string[]; report: string[]; rows: Rows | null; /** The rows that say what is asked. */ words: string[] };
 
 /**
@@ -830,9 +837,10 @@ export type AskingNow = { screen: string; lines: string[]; askId: string | null;
 export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId' | 'ask'>, config: Config): Promise<AskingNow> {
   const preset = config.presets.find((p) => p.id === w.agent);
   const asked = preset?.questions === 'agy' && w.ask?.kind === 'choice' ? await agyAskingFor(config, preset.id, w.harnessId) : null;
-  const above = w.ask?.gate ? (await captureHistory(w.id, 40).catch(() => '')).split('\n') : [];
-  const { screen, width, drawn, report, hook: said } = await captureAsking(w.id);
-  const shown = screenLines(screen, Infinity, width);
+  const its = setupSaidNow(w.id);
+  const above = w.ask?.gate ? await scrolledUp(w.id, its) : [];
+  const { screen, over, width, drawn, report, hook: said } = await captureAsking(w.id);
+  const shown = underSetup(withOver(screenLines(screen, Infinity, width), over), its);
   const lines = shown.lines.slice(-TAIL);
   const begins = beginsOn(preset, shown);
   const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
@@ -1115,7 +1123,7 @@ export function shellDetail(lines: string[], atPrompt: boolean): string | null {
  * screenTail on purpose: status reads only the visible screen, so an old
  * prompt in the scrollback can never make a session look like it needs you.
  */
-const promptScroll = stillScreen((windowId) => capturePane(windowId, 200));
+const promptScroll = stillScreen((windowId) => captureScreen(windowId, 200));
 
 /**
  * A window's non-empty lines, captured again only when it printed something since. Its activity
@@ -1124,8 +1132,8 @@ const promptScroll = stillScreen((windowId) => capturePane(windowId, 200));
  * on a busy machine the answer took a second, a question drawn meanwhile was missed, and nothing
  * printed after it to have the screen read again. Nor is one kept from before its window had this `width`: its rules are read by it.
  */
-export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number }>, last = Infinity) {
-  const kept = new Map<string, { activity: number; asked: number } & Screen>();
+export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number; /** Not null once a setup's line has been typed there. */ over?: Over | null }>, last = Infinity) {
+  const kept = new Map<string, { activity: number; asked: number } & Left>();
   const read = async (windowId: string, activity: number, wide?: number): Promise<string[]> => {
     const hit = kept.get(windowId);
     if (hit?.activity === activity && (!wide || hit.width === wide) && hit.asked > activity + 1) return hit.lines.slice(-last);
@@ -1133,10 +1141,10 @@ export function stillScreen(capture: (windowId: string) => Promise<string | { te
     const said = await capture(windowId).catch(() => null);
     // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
     if (said === null) return [];
-    const { text, width } = typeof said === 'string' ? { text: said, width: 0 } : said;
+    const { text, width, over } = typeof said === 'string' ? { text: said, width: 0 } : said;
     // All of it is kept: a request may be taller than the lines that tell whether there is one.
     const screen = screenLines(text, Infinity, width);
-    kept.set(windowId, { activity, asked, ...screen });
+    kept.set(windowId, withOver({ activity, asked, ...screen }, over));
     return screen.lines.slice(-last);
   };
   return Object.assign(read, { kept });
@@ -1221,10 +1229,17 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
       const hooked = reported && !onlyEnds;
-      const tail = await screenTail(w.windowId, w.activity, w.width);
+      const drawn = await screenTail(w.windowId, w.activity, w.width);
+      // Without what a setup printed there: that's nobody's to have but who opens the window.
+      let said = await setupSaid(w);
+      // Its line went in since the windows were listed.
+      const meanwhile = (of: typeof screenTail) => !w.setUp && !!of.kept.get(w.windowId)?.over;
+      if (meanwhile(screenTail)) said = null;
+      const shown = said ? underSetup(screenTail.kept.get(w.windowId) ?? { lines: drawn, at: [], width: 0 }, said) : { lines: [], at: [], width: 0 };
+      const tail = said && !said.length ? drawn : shown.lines.slice(-TAIL);
       // A repaint without a visible change is not work: the clock advances only
       // when the text does, so an idle TUI's timer repaints go quiet on time.
-      const content = trackContent(contentClock.get(w.windowId), tail.join('\n'), w.activity, now);
+      const content = trackContent(contentClock.get(w.windowId), drawn.join('\n'), w.activity, now);
       contentClock.set(w.windowId, content);
       const quiet = outputQuiet(now, w.activity, config.idleAfter) || now - content.at >= config.idleAfter;
       let hookAsk = hooked ? parseJson<Ask>(w.hookAsk) : null;
@@ -1235,7 +1250,6 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
       // and Esc takes the footer away with the dialog.
       if (hooked && hookState === 'waiting' && questionGone(hookAsk, tail)) hookState = 'working';
-      const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
       const begins = beginsOn(config.presets.find((p) => p.id === agent), shown);
       if (hooked && w.wants) {
         let stands = hookState === 'waiting' ? null : standing({ screen: shown, agent, begins, wants: w.wants, told: toldBy(config, agent, w.told) });
@@ -1260,7 +1274,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let gate = agent ? readGate(tail, gates, [], { hooked }) : null;
       // A short window (a phone's keyboard up, the card under it) may have scrolled the
       // sign-in's link off the screen, leaving its footer: the scrollback has it.
-      if (agent && !gate && mayHaveScrolled(tail)) gate = readGate(tail, gates, (await captureHistory(w.windowId, 40).catch(() => '')).split('\n'), { hooked });
+      if (agent && !gate && mayHaveScrolled(tail)) gate = readGate(tail, gates, await scrolledUp(w.windowId, said ?? []), { hooked });
       // Before there's an agent, its checkout's setup may wait for you.
       gate ??= setupGate(registry.get(w.uid)?.meta['ah.setup'], w.settingUp);
       // Any other picker drawn at the bottom of a hookless agent's screen is a question
@@ -1385,14 +1399,23 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         limitResetsAt = notice?.resetsAt ?? null;
       }
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
-      const detail = limit && status !== 'busy' && status !== 'waiting'
+      const setup = rowSetup(rec.meta['ah.setup'], w.settingUp);
+      const atPrompt = async () => {
+        const lines = await promptScroll(w.windowId, w.activity);
+        return !said || meanwhile(promptScroll) ? [] : underSetup(promptScroll.kept.get(w.windowId) ?? { lines, at: [], width: 0 }, said).lines;
+      };
+      // One whose setup didn't go well says so until somebody has entered a command there.
+      const setupSays = w.settingUp || (w.setUp && !agent) ? setupDetail(setup) : undefined;
+      const detail = setupSays
+        ? (!w.settingUp && (prompt ? shellDetail(await atPrompt(), true) : !shellPromptCommand(w.command) && shellDetail(tail, false))) || setupSays
+        : limit && status !== 'busy' && status !== 'waiting'
         ? limit
         // What it last did isn't what it asks now: clients take this for the command to approve.
         : permission
         ? (ask && wholeOf(ask) ? `$ ${wholeOf(ask)}` : !ask?.cut && permission.command ? `$ ${permission.command}` : null)
         : hookDetail
         ? hookDetail.kind === 'command' ? `$ ${hookDetail.text}` : hookDetail.text
-        : agent ? null : shellDetail(prompt ? await promptScroll(w.windowId, w.activity) : tail, prompt);
+        : agent ? null : shellDetail(prompt ? await atPrompt() : tail, prompt);
       const launch = launchSummary(rec, preset);
       const supervision = supervisionOf(rec.meta as Record<string, unknown>);
       if (status === 'busy') {
@@ -1439,7 +1462,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         unsent: 0,
         delivering: null,
         queueHeld: null,
-        setup: rowSetup(rec.meta['ah.setup'], w.settingUp),
+        setup,
         order: typeof rec.meta['ah.order'] === 'number' ? (rec.meta['ah.order'] as number) : null,
         launch,
         launchModel: typeof rec.meta['ah.launch.model'] === 'string' ? (rec.meta['ah.launch.model'] as string) : null,
@@ -1480,6 +1503,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
   for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);
+  forgetSetupSaid((id) => liveIds.has(id));
   const visible = views.filter((v): v is WindowView => v !== null);
   for (const v of visible) {
     const terminal = raw.find((w) => w.session === TERMINAL_PREFIX + v.uid);

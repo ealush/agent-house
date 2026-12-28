@@ -8,9 +8,10 @@ import { ensureMigrated, getDb } from '../db.ts';
 import type { DomainError } from '../errors.ts';
 import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
+import { marksOf, underSetup } from '../setupSaid.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups } from './setup.ts';
-import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered } from './setupModel.ts';
+import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, setupDetail, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -392,4 +393,35 @@ test('a folder that becomes a link while its file is waited for lets nothing in 
   }, 20);
   assert.deepEqual(await copyIn(b.main, to, ['local/x.bin', '.env.local'], ['.env.local']), { copied: ['.env.local'], left: [{ path: 'local/x.bin', why: 'is behind a link' }] });
   assert.ok(!existsSync(join(to, 'local/x.bin')));
+});
+
+test('of a screen, all is left out down to where a setup ended, whatever it says, and nothing under that', () => {
+  const kept = ['installing', 'KEY=abc', 'a long line that says KEY=abc', '1. Yes', 'done'];
+  const marks = marksOf(kept);
+  /** A screen that shows the last `shows` of these lines, the first of them from its `at`th letter on. */
+  const under = (over: string[], shows: number, { at = 0, headless = false, its = marks } = {}) => {
+    const lines = over.slice(over.length - shows);
+    return underSetup({ lines: lines.map((l, i) => (i ? l : l.slice(at))), at: lines.map((_, i) => i * 2), width: 80, over: { lines: over, headless } }, its);
+  };
+  const asks = ['Overwrite? (y/n)', '1. Yes', 'done'];
+  assert.deepEqual(under([...kept, ...asks], 8), { lines: asks, at: [10, 12, 14], width: 80 }, 'the agent may say the same');
+  for (let shows = 1; shows < 8; shows++) assert.deepEqual(under([...kept, ...asks], shows).lines, asks.slice(-shows), `${shows} of them in sight`);
+  assert.deepEqual(under([...kept, ...asks], 4, { at: 2 }).lines, asks, 'under the end of its last line');
+  assert.deepEqual(under([...kept, ...asks], 3, { at: 4 }).lines, ['write? (y/n)', '1. Yes', 'done'], 'and the end of one of the agent’s');
+  assert.deepEqual(under(['says KEY=abc', ...kept.slice(3), ...asks], 5).lines, asks, 'where more of it isn’t looked at');
+  assert.deepEqual(under(['of KEY=abc', ...asks], 4, { headless: true }).lines, asks, 'a line whose beginning is gone');
+  assert.deepEqual(under(['$ make', 'earlier', ...kept, ...asks], 10).lines, asks, 'a wider window has more over it');
+  assert.deepEqual(under([...kept.slice(0, 2), 'a long line', ...kept.slice(3), ...asks], 8).lines, asks, 'one that reads otherwise since');
+  assert.deepEqual(under([...kept, 'READY', ...kept], 11).lines, ['READY', ...kept], 'the agent prints all of it again');
+  assert.deepEqual(under(kept, 5).lines, []);
+  assert.deepEqual(under(['READY', 'steady', ...asks], 5).lines, ['READY', 'steady', ...asks], 'it’s far up by now');
+  assert.deepEqual(under(kept, 5, { its: [] }).lines, kept, 'none ran there');
+  assert.deepEqual(marksOf(['a  b ']), marksOf(['a b']), 'blanks come and go where a window breaks a line');
+});
+
+test('a session whose setup didn’t go well says so in ah’s words', () => {
+  const says = (kept: object, since = 0) => setupDetail(rowSetup(kept, since));
+  assert.equal(says({ command: 'make' }, 5), 'Setting up the checkout');
+  assert.deepEqual([says({ command: 'make', exit: 2, ended: 9 }), says({ command: 'make', exit: 130, ended: 9 }), says({ command: 'make', exit: null, ended: 9 })], ['The setup of its checkout failed', 'The setup of its checkout was stopped', 'The setup of its checkout may be unfinished']);
+  assert.deepEqual([says({ command: 'make', exit: 0, ended: 9 }), says({ without: 'ask' }), setupDetail(rowSetup(undefined, 0))], [undefined, undefined, undefined]);
 });

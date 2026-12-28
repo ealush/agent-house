@@ -5,12 +5,15 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensureMigrated } from '../server/db.ts';
+import { activityState } from '../server/apns.ts';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
 import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-agents.ts';
+import { startHouse, state, tool } from './hosts-bed.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const KEY = 'KEY=words-of-the-secret\n';
@@ -46,7 +49,7 @@ async function bed(tmux?: (dir: string) => string, rc?: string): Promise<{ ah: A
     chmodSync(join(dir, 'odd', 'tmux'), 0o755);
     process.env.PATH = `${join(dir, 'odd')}:${path}`;
   }
-  const starting = startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [...fakePresets(bin), { id: 'own', name: 'Own', command: `${bin}/own` }] }, dir);
+  const starting = startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [...fakePresets(bin), { id: 'own', name: 'Own', command: `${bin}/own` }, { id: 'asks', name: 'Asks', command: `${bin}/asks`, waitingPatterns: ['\\(y/n\\)\\s*$'] }] }, dir);
   process.env.PATH = path;
   const ah = await starting;
   const kept = <T>(sql: string, ...a: string[]) => {
@@ -782,6 +785,196 @@ test('an agent’s line that its shell drops is there again: the session says so
     assert.deepEqual([(await last.row()).setup.state, (await last.row()).ask ?? null], ['done', null], 'nor later');
   } finally {
     await cleanup(ah);
+  }
+});
+
+const SECRET = KEY.slice(4, -1);
+const ASKS = '#!/bin/sh\nprintf "Overwrite notes.txt? (y/n) "\nsleep 300\n';
+/** All that ah says of its sessions, from now to the end, one moment's words too, and whether the secret is in that or in what it keeps. */
+function hears(ah: Ah) {
+  let told = '';
+  const listen = () => get({ host: '127.0.0.1', port: ah.port, path: '/api/events', headers: { host: `localhost:${ah.port}` } }, (r) => r.on('data', (d) => (told += d)).on('error', () => {})).on('error', () => {});
+  let stream = listen();
+  /** Files of ah's that have it, but for the copy that the setup was given. */
+  const inFiles = (dir = ah.dir): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((f) => {
+      const path = join(dir, f.name);
+      if (f.isDirectory()) return f.name === '.git' ? [] : inFiles(path);
+      return f.isFile() && f.name !== '.env.local' && readFileSync(path).includes(SECRET) ? [path] : [];
+    });
+  const nowhere = async (when: string, rows: any[]) => {
+    for (const w of rows) {
+      assert.ok(!JSON.stringify(w).includes(SECRET), `${when}: its row: ${JSON.stringify([w.detail, w.title, w.ask])}`);
+      assert.ok(!JSON.stringify(activityState(w, 0)).includes(SECRET), `${when}: on a lock screen`);
+      const alert = await http(ah, 'POST', `/api/sessions/${w.uid}/forward`, { body: {} });
+      assert.equal(alert.status, 200, alert.body);
+      assert.ok(!alert.body.includes(SECRET), `${when}: an alert: ${alert.body}`);
+    }
+    assert.ok(!told.includes(SECRET), `${when}: the state’s stream: ${new RegExp(`.{120}${SECRET}`).exec(told)?.[0]}`);
+    assert.deepEqual(inFiles(), [], `${when}: ah’s files`);
+  };
+  return { nowhere, stop: () => stream.destroy(), again: () => (stream = listen()) };
+}
+const inWindow = (ah: Ah, w: { id: string }) => ah.tmux('capture-pane', '-p', '-J', '-S', '-400', '-t', w.id);
+
+test('what a setup prints is in its window, and nowhere ah tells or keeps', { timeout: 180_000 }, async () => {
+  const { ah, project } = await bed();
+  const { nowhere, stop, again } = hears(ah);
+  const screen = (w: { id: string }) => inWindow(ah, w);
+  try {
+    writeFileSync(join(ah.dir, 'bin', 'asks'), ASKS, { mode: 0o755 });
+    // As a title and as the window's name too, by the signs a program has for those.
+    const command = `mkdir -p sub; printf '\\033]2;%s\\007\\033k%s\\033\\\\' "$(cat .env.local)" "$(cat .env.local)"; for i in 1 2 3; do cat .env.local; done; until [ -e sub/go ]; do sleep 0.2; done; for i in 1 2 3; do cat .env.local; done; exit 3`;
+    const put = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: ['.env.local'], secrets: ['.env.local'], proposal: null } });
+    assert.equal(put.status, 200, put.body);
+    const uids: string[] = [];
+    for (const preset of ['claude', 'shell', 'asks']) uids.push((await http(ah, 'POST', '/api/windows', { body: { preset, cwd: project, worktree: true, label: `Its ${preset}` } })).json().uid);
+    const all = async () => (await windows(ah)).filter((w) => uids.includes(w.uid));
+    const run = await until(async () => { const rows = await all(); return rows.length === 3 && rows.every((w) => w.setup?.state === 'running' && screen(w).split(SECRET).length > 3) && rows; }, 40_000, 'they run, and have printed it');
+    await sleep(1500);
+    assert.deepEqual([...new Set((await all()).map((w) => w.detail))], ['Setting up the checkout']);
+    await nowhere('while it runs', run);
+    const list = await tool(ah, uids[0], 'space_sessions', { includeAllSpaces: true });
+    assert.equal(list.error, false, list.text);
+    assert.ok(list.text.includes('Setting up the checkout') && !list.text.includes(SECRET), `another session’s list: ${list.text}`);
+
+    for (const w of await all()) writeFileSync(join(w.cwd.replace(/^~/, join(ah.dir, 'home')), 'sub', 'go'), '');
+    const asks = async (rows: any[]) => rows.find((w) => w.uid === uids[2])!;
+    let saw = '';
+    const over = await until(async () => {
+      const rows = await all();
+      saw = JSON.stringify(rows.map((w) => [w.title, w.agent, w.status, w.setup]));
+      return rows.every((w) => w.setup?.state === 'failed') && rows.find((w) => w.uid === uids[2])!.status === 'waiting' && rows;
+    }, 40_000, 'they’ve failed, and one agent asks').catch((e) => assert.fail(`${e.message}: ${saw}`));
+    await sleep(1500);
+    await nowhere('once it failed', await all());
+    for (const w of over) assert.ok(screen(w).split(SECRET).length > 6, 'it stands in the window as before');
+    const [claude, shell, asking] = uids.map((uid) => over.find((w) => w.uid === uid)!);
+    assert.deepEqual([claude.detail, shell.detail], [null, 'The setup of its checkout failed']);
+    assert.match(asking.ask.text, /^Overwrite notes\.txt\? \(y\/n\)$/, 'what it asks, without what stands over it');
+
+    // One that went well leaves a shell at its prompt, with the setup's last line right over that.
+    assert.equal((await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command: 'cat .env.local', files: ['.env.local'], secrets: ['.env.local'], proposal: null } })).status, 200);
+    const well = (await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: project, worktree: true, label: 'Went well' } })).json().uid as string;
+    const its = async () => (await windows(ah)).find((w) => w.uid === well);
+    const free = await until(async () => { const w = await its(); return w?.setup?.state === 'done' && w.status !== 'busy' && w; }, 40_000, 'it’s at its prompt');
+    assert.ok(screen(free).includes(SECRET));
+    await sleep(1500);
+    await nowhere('once it went well', [await its()]);
+
+    // The next ah knows them from the agent's words as this one did: it's the same request.
+    stop();
+    const gone = once(ah.proc, 'exit');
+    ah.proc.kill('SIGKILL');
+    await gone;
+    const next = await ah.restart();
+    Object.assign(ah, { port: next.port, proc: next.proc });
+    again();
+    const still = await until(async () => { const rows = await all(); return rows.length === 3 && (await asks(rows)).askId ? rows : null; }, 40_000, 'it asks still');
+    assert.equal((await asks(still)).askId, asking.askId);
+    await nowhere('after a restart', still);
+  } finally {
+    stop();
+    await cleanup(ah);
+  }
+});
+
+test('what an agent asks is in its own words, whatever its setup printed last and however wide the window is by now', { timeout: 180_000 }, async () => {
+  const { ah, project } = await bed();
+  const { nowhere, stop } = hears(ah);
+  try {
+    writeFileSync(join(ah.dir, 'bin', 'asks'), ASKS, { mode: 0o755 });
+    writeFileSync(join(project, '.env.local'), `${'x'.repeat(9000)}${KEY}`);
+    // One line, more of it than the window shows, with the secret at its end: under it the agent asks at once.
+    const long = 'cat .env.local';
+    const setups: [string, string, string][] = [
+      ['asks', long, 'done'],
+      ['asks', `${long}; false`, 'failed'],
+      ['asks', 'printf %s "$(cat .env.local)"', 'done'],
+      ['asks', `${long}; echo 'Overwrite notes.txt? (y/n)'`, 'done'],
+      ['shell', long, 'done'],
+      ['shell', `${long}; false`, 'failed'],
+    ];
+    const uids: string[] = [];
+    for (const [preset, command] of setups) {
+      assert.equal((await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: ['.env.local'], secrets: ['.env.local'], proposal: null } })).status, 200);
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset, cwd: project, worktree: true, label: `Number ${uids.length}` } });
+      assert.equal(made.status, 201, made.body);
+      uids.push(made.json().uid);
+    }
+    const all = async () => { const rows = await windows(ah); return uids.map((uid) => rows.find((w) => w.uid === uid)); };
+    const stands = async (rows: any[]) => rows.every((w, i) => w && w.setup?.state === setups[i][2] && (setups[i][0] === 'asks' ? w.status === 'waiting' : w.status !== 'busy'));
+    let ids = '';
+    // As it was, then narrower, wider than ever, and lower.
+    for (const [x, y] of [[80, 24], [37, 24], [230, 60], [80, 9]]) {
+      const when = `at ${x}x${y}`;
+      if (ids) for (const w of await all()) ah.tmux('resize-window', '-t', w.id, '-x', String(x), '-y', String(y));
+      const rows = await until(async () => { const r = await all(); return (await stands(r)) && r; }, 40_000, `they ask, ${when}`).catch(async (e) => assert.fail(`${e.message}: ${JSON.stringify((await all()).map((w) => [w?.status, w?.setup, w?.ask]))}`));
+      await sleep(2500);
+      for (const w of rows) assert.ok(inWindow(ah, w).includes(SECRET), `${when}: it stands in the window`);
+      const now = await all();
+      assert.deepEqual(now.map((w) => w.ask?.text ?? null), setups.map(([p]) => (p === 'asks' ? 'Overwrite notes.txt? (y/n)' : null)), when);
+      assert.deepEqual(now.slice(4).map((w) => w.detail), [null, 'The setup of its checkout failed'], when);
+      ids ||= now.map((w) => w.askId).join();
+      assert.equal(now.map((w) => w.askId).join(), ids, `${when}: the same requests`);
+      await nowhere(when, now);
+    }
+    // Their own commands since are theirs, however the setup ended.
+    const shells = (await all()).slice(4);
+    for (const w of shells) ah.tmux('send-keys', '-t', w.id, 'echo mine', 'Enter');
+    await until(async () => (await all()).slice(4).every((w) => w.detail === '$ echo mine'), 10_000, 'what was entered there').catch(async (e) => assert.fail(`${e.message}: ${JSON.stringify((await all()).slice(4).map((w) => w.detail))}`));
+    await nowhere('after a command of one’s own', await all());
+  } finally {
+    stop();
+    await cleanup(ah);
+  }
+});
+
+test('what a setup prints on a joined machine isn’t the hub’s either: not while it runs, nor once its window is closed', { timeout: 120_000 }, async () => {
+  const h = await startHouse();
+  let told = '';
+  const stream = get({ host: '127.0.0.1', port: h.hub.port, path: '/api/events', headers: { host: `localhost:${h.hub.port}` } }, (r) => r.on('data', (d) => (told += d)).on('error', () => {})).on('error', () => {});
+  const dir = join(h.hub.dir, 'state', 'ah');
+  const inFiles = () => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && readFileSync(join(f.parentPath, f.name)).includes(SECRET)).map((f) => f.name);
+  const kept = () => {
+    const db = new DatabaseSync(join(dir, 'ah.db'), { readOnly: true, timeout: 5000 });
+    try {
+      return JSON.stringify(db.prepare('SELECT inventoryJson FROM "Host"').all());
+    } finally {
+      db.close();
+    }
+  };
+  const nowhere = async (when: string) => {
+    assert.ok(!JSON.stringify(await state(h.hub)).includes(SECRET), `${when}: the hub’s state`);
+    assert.ok(!told.includes(SECRET), `${when}: its stream`);
+    assert.deepEqual(inFiles(), [], `${when}: its files`);
+  };
+  try {
+    writeFileSync(join(h.farProject, '.gitignore'), '.env*\n');
+    git(h.farProject, 'add', '.');
+    git(h.farProject, 'commit', '-qm', 'ignores');
+    writeFileSync(join(h.farProject, '.env.local'), KEY);
+    const db = new DatabaseSync(join(h.far.dir, 'state', 'ah', 'ah.db'), { timeout: 5000 });
+    db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(realpathSync(join(h.farProject, '.git')), 'yes');
+    db.close();
+    await h.restartFar();
+    const put = await http(h.far, 'PUT', '/api/checkouts/setup', { body: { cwd: h.farProject, command: 'while sleep 0.2; do cat .env.local; done', files: ['.env.local'], secrets: ['.env.local'], proposal: null } });
+    assert.equal(put.status, 200, put.body);
+    const made = await http(h.far, 'POST', '/api/windows', { body: { preset: 'shell', cwd: h.farProject, worktree: true, label: 'Over there' } });
+    assert.equal(made.status, 201, made.body);
+    const on = async (ah: Ah) => (await state(ah)).windows.find((w: any) => w.uid === made.json().uid);
+    const w = await until(async () => { const row = await on(h.far); return row && h.far.tmux('capture-pane', '-p', '-t', row.id).includes(SECRET) && row; }, 30_000, 'it runs there, and prints');
+    await until(async () => (await on(h.hub))?.setup?.state === 'running' && kept().includes(made.json().uid), 20_000, 'the hub shows it, and keeps its row');
+    await sleep(3000);
+    await nowhere('while it runs');
+    assert.equal((await on(h.hub)).detail, 'Setting up the checkout');
+    h.far.tmux('kill-window', '-t', w.id);
+    await until(async () => !(await on(h.hub)), 15_000, 'gone');
+    await sleep(3000);
+    await nowhere('once its window is closed');
+  } finally {
+    stream.destroy();
+    await h.close();
   }
 });
 

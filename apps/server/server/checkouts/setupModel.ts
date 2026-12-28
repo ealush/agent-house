@@ -117,7 +117,7 @@ const RAN = '[ ! -d "$1" ] || : >"$1/ran"';
  *
  * Then it says the line, and a shell of its own reads that as it was shown: "!" is no earlier command, a quote left open is
  * an error and doesn't wait for what's typed next, `exit` leaves only that shell. What the line exports, and a folder it
- * goes to, end with it. Another one around that writes how it ended in `ended`, also after Ctrl-C. In `cwd` it waits for
+ * goes to, end with it. Another one around that writes how it ended in `ended`, also after Ctrl-C, and ends its last line. In `cwd` it waits for
  * `next` (`agentLine`), if an `agent` is to start, and runs that: nothing more is typed. A shell ah doesn't know has `sh`
  * do all this. With a `uid`, all of it is for that session's own window alone: a person may enter the line too, and elsewhere
  * the agent would start where ah doesn't see it. Pure.
@@ -134,7 +134,7 @@ export function setupFiles(shell: string, line: string, { note, dir, root, cwd, 
       `command rm ${quoteArg(note)}`,
       `printf '%s\\n' ${quoteArg(line)}`,
       // Where that can't be written it's no word of the setup's.
-      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); { echo $? >${at}/ended; } 2>/dev/null; true )`,
+      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); { echo $? >${at}/ended; } 2>/dev/null; echo )`,
       `${cd} ${quoteArg(cwd)}`,
       ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `. ${at}/next`] : []),
     ].join(' && ') + `; ${end}\n`;
@@ -146,7 +146,7 @@ export function setupFiles(shell: string, line: string, { note, dir, root, cwd, 
       `builtin cd ${inFish(root)}`,
       `command rm ${inFish(note)}`,
       `printf '%s\\n' ${inFish(line)}`,
-      `command sh -c 'trap : INT; fish -c "$1"; { echo $? >"$2"; } 2>/dev/null; true' sh ${inFish(line)} ${at}/ended`,
+      `command sh -c 'trap : INT; fish -c "$1"; { echo $? >"$2"; } 2>/dev/null; echo' sh ${inFish(line)} ${at}/ended`,
       `builtin cd ${inFish(cwd)}`,
       ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `source ${at}/next`] : []),
     ].join(' && ') +
@@ -200,6 +200,13 @@ export function rowSetup(kept: unknown, since: number): RowSetup | null {
   if (k.without) return { ...said, state: 'without', at: null, why: k.without };
   if (!k.command) return { ...said, state: 'done', at: null };
   return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? null };
+}
+
+/** What such a session does, in ah's own words: where others say the last line on their screen, this one has what its setup printed. Undefined: that went well. Pure. */
+export function setupDetail(setup: RowSetup | null): string | undefined {
+  if (setup?.state === 'running') return 'Setting up the checkout';
+  if (setup?.state === 'failed') return `The setup of its checkout ${setup.exit === 130 ? 'was stopped' : 'failed'}`;
+  return setup?.state === 'unknown' ? 'The setup of its checkout may be unfinished' : undefined;
 }
 
 /** Its setup runs in its window: its agent isn't started, and whatever is typed there goes to the setup. */
