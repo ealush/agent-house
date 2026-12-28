@@ -66,6 +66,36 @@ final class InboxUITests: XCTestCase {
     }
     private var sessions: [XCUIElement] { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:'")).allElementsBoundByIndex }
 
+    /// Every row `rows` finds from here to the list's end, in the order they stand: the list makes only those near
+    /// the screen. `look` sees each screenful. It stays at the end.
+    private func all(_ rows: () -> [XCUIElement], look: ([XCUIElement]) -> Void = { _ in }) -> [String] {
+        var found: [String] = []
+        for _ in 0..<12 {
+            let here = rows(), names = here.map(\.identifier)
+            look(here)
+            let new = names.filter { !found.contains($0) }
+            // What's new stands under what was seen, never between.
+            XCTAssertEqual(Array(names.suffix(new.count)), new, "the rows keep their order while the list is scrolled")
+            found += new
+            guard let last = here.last, let at = names.last else { break }
+            let before = last.frame.minY, from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.4)
+            if let now = rows().first(where: { $0.identifier == at }), abs(before - now.frame.minY) < 4 { break }
+        }
+        return found
+    }
+
+    /// Up again until `element` is clear of the bar.
+    private func back(to element: XCUIElement) {
+        let bar = app.navigationBars.firstMatch, top = bar.exists ? bar.frame.maxY : 100
+        for _ in 0..<12 where !(element.exists && element.frame.minY >= top) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 260)), withVelocity: .default, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(element.exists, "back at the top")
+    }
+
     private func keep(_ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
@@ -85,21 +115,24 @@ final class InboxUITests: XCTestCase {
         unfold()
         XCTAssertEqual(team.value as? String, "Expanded")
         keep("family")
-        let workers = workers
-        XCTAssertGreaterThan(workers.count, 1)
-        XCTAssertEqual(workers.count, count, "as many as its line says")
-        XCTAssertEqual(workers.map(\.frame.minY), workers.map(\.frame.minY).sorted(), "read in the order they stand")
-        let first = workers[0].identifier
-        var last = team.frame.maxY
-        for worker in workers {
-            XCTAssertEqual(worker.frame.minY, last, accuracy: 1, "\(worker.identifier) follows on the same card")
-            XCTAssertEqual(worker.frame.height, 60, accuracy: 1, worker.identifier)
-            XCTAssertGreaterThan(words(worker).minX, words(chief).minX + 16, "\(worker.identifier) is moved in")
-            last = worker.frame.maxY
+        let first = try XCTUnwrap(workers.first)
+        XCTAssertEqual(first.frame.minY, team.frame.maxY, accuracy: 1, "the first right under its line")
+        let edge = words(chief).minX
+        let found = all({ workers }) { workers in
+            for (worker, next) in zip(workers, workers.dropFirst()) {
+                XCTAssertEqual(next.frame.minY, worker.frame.maxY, accuracy: 1, "\(next.identifier) follows on the same card")
+            }
+            for worker in workers {
+                XCTAssertEqual(worker.frame.height, 60, accuracy: 1, worker.identifier)
+                XCTAssertGreaterThan(words(worker).minX, edge + 16, "\(worker.identifier) is moved in")
+            }
         }
+        XCTAssertGreaterThan(found.count, 1)
+        XCTAssertEqual(found.count, count, "as many as its line says")
+        back(to: team)
         team.tap()
         XCTAssertEqual(team.value as? String, "Collapsed")
-        XCTAssertTrue(worker(first).waitForNonExistence(timeout: 3), "folded away")
+        XCTAssertTrue(worker(found[0]).waitForNonExistence(timeout: 3), "folded away")
     }
 
     /// What a swipe uncovers is on the card, which is 16 from the window's edges, with a gap to its edge.
@@ -149,11 +182,15 @@ final class InboxUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         keep("only-working")
         XCTAssertTrue(app.staticTexts["Working"].firstMatch.exists, "its heading")
-        XCTAssertEqual(sessions.count, count, "as many as it says")
         XCTAssertFalse(app.staticTexts["Sessions"].firstMatch.exists)
+        XCTAssertEqual(all { sessions }.count, count, "as many as it says")
+        back(to: working)
         working.tap()
         Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertEqual(sessions.map(\.identifier), before)
+        // As far as both screenfuls reach.
+        let after = sessions.map(\.identifier), both = min(before.count, after.count)
+        XCTAssertGreaterThan(both, 2)
+        XCTAssertEqual(Array(after.prefix(both)), Array(before.prefix(both)), "everything where it was")
     }
 
     /// At the largest text the rows grow with their words and stay on the screen.
