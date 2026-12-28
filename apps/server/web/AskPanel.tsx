@@ -13,7 +13,7 @@ import { keyboardFirst } from './hardwareKeyboard.ts';
 import { Icon } from './icons.tsx';
 import { tellMovedOn } from './movedOn.ts';
 import { Pressable } from './Pressable.tsx';
-import { shortcutTitle } from './shortcuts.tsx';
+import { shortcutKeys } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
 import { useStill } from './still.ts';
 import { useUnsent } from './unsent.ts';
@@ -366,11 +366,11 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
           ) : w.denies ? (
-            <DenyOnly key={w.askId ?? ask.text} w={w} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={onUseTerminal} />
+            <DenyOnly key={w.askId ?? ask.text} w={w} may={may} keyed={!guarded} onDeny={() => onAnswer(w, 'deny')} onTerminal={onUseTerminal} />
           ) : (
             onReply && (
               <div className="actions">
-                <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                <button className="btn primary" data-harmless aria-keyshortcuts={shortcutKeys('reply')} onClick={onReply}>
                   Reply
                 </button>
               </div>
@@ -406,7 +406,7 @@ function whereToApprove({ agent, ask }: Pick<Win, 'agent' | 'ask'>): { words: st
 }
 
 /** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
-export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Win; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
+export function DenyOnly({ w, may, keyed, onDeny, onTerminal }: { w: Win; may: May; /** On its session's page, which takes Deny's keys. */ keyed?: boolean; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
   const { words, button } = whereToApprove(w);
   const rests = useRests(w);
   return (
@@ -416,7 +416,7 @@ export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Win; may: May; onD
         <Pressable
           {...(rests && RESTS)}
           className="btn"
-          title={shortcutTitle('Deny', 'deny')}
+          aria-keyshortcuts={keyed ? shortcutKeys('deny') : undefined}
           onClick={() => {
             if (!may()) return;
             haptic('threshold');
@@ -448,7 +448,7 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
       <Pressable
         {...rests}
         className="btn primary"
-        title={shortcutTitle('Approve', 'approve')}
+        aria-keyshortcuts={shortcutKeys('approve')}
         onClick={() => {
           if (!may()) return;
           haptic('tap');
@@ -460,7 +460,7 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
       <Pressable
         {...rests}
         className="btn"
-        title={shortcutTitle('Deny', 'deny')}
+        aria-keyshortcuts={shortcutKeys('deny')}
         onClick={() => {
           if (!may()) return;
           haptic('threshold');

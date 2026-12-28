@@ -94,6 +94,16 @@ export function shortcutTitle(label: string, id: CommandId): string {
   return chord ? `${label} (${formatChord(chord, isMac())})` : label;
 }
 
+/**
+ * A command's keys as a screen reader is told them (`aria-keyshortcuts`), for a control that shows no tooltip: only where
+ * the command is taken. A two-key chord has no way to be said there.
+ */
+export function shortcutKeys(id: CommandId): string | undefined {
+  const c = hintChord(id, isMac(), loadOverrides());
+  if (!c || c.then) return undefined;
+  return [c.ctrl && 'Control', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Meta', c.key === ' ' ? 'Space' : c.key === '+' ? 'Plus' : c.key].filter(Boolean).join('+');
+}
+
 /** One capture-phase listener for the whole app. Mounted once, inside the signed-in shell. */
 export const Shortcuts = memo(function Shortcuts() {
   useEffect(() => {

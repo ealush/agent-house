@@ -225,7 +225,7 @@ The parts every page is made of, one component each:
   lines and a ··· for a finger. A note's title and a job's name have two lines there. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
-  pressed, until the pointer leaves it.
+  pressed, until the pointer leaves it. Approve, Deny and Reply on a request have none: it lay on the command they're about.
 - **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
   with an undo is its own.
 - **A word on the button** (web, `useBriefly.ts`): "Copied" stands in Copy's place for a second or two. Pressed
