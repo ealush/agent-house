@@ -77,7 +77,7 @@ test('desktop: Usage shows estimates as estimates, a chart with a readout and a 
     assert.match(await page.locator('.usage-tip').innerText(), /tokens · in/);
     // Each limit: how long its window is, how much is used, and a bar of it.
     const limit = page.locator('.usage-limits li').first();
-    assert.match(await limit.innerText(), /^Codex, (5 hours\n12\.5|7 days\n40)% used/);
+    assert.match(await limit.innerText(), /^Codex, (5 hours\n12|7 days\n40)% used/);
     const shared = page.locator('.usage-limits li', { hasText: 'Weekly (all models)' });
     assert.match(await shared.innerText(), /81% used[\s\S]*Near limit · Resets .* · Reported /);
     const fable = page.locator('.usage-limits li', { hasText: 'Weekly (Fable)' });
