@@ -189,6 +189,26 @@ test('a start the host never heard of is said to have failed, not to be out of r
   await h.registry.settled();
 });
 
+test('refused there as its git gave no answer, it’s asked for again under the same name: by its answer, or by its record when that was lost', async () => {
+  const h = await house();
+  const e = h.make();
+  const no = { error: 'Git didn’t answer for this folder just now.', code: 'git_unanswered' };
+  for (const [id, lost] of [['quiet-1', false], ['quiet-2', true]] as const) {
+    let asked = 0;
+    h.link.call = async (op, a) => {
+      if (op === 'receipt') return { status: 200, body: { state: 'failed', status: 503, result: no } };
+      if (++asked > 1) return { status: 201, body: { uid: a.uid, id: `@${asked}` } };
+      if (lost) throw new HostError(504, 'gone', 'host_lost');
+      return { status: 503, body: no };
+    };
+    await assert.rejects(h.start(e, id), { code: lost ? 'launch_uncertain' : 'git_unanswered' });
+    if (lost) await assert.rejects(h.start(e, id), { status: 503, code: 'git_unanswered', message: no.error }, 'what became of it, first');
+    const uid = (await h.start(e, id)).uid;
+    assert.deepEqual([(await h.start(e, id)).uid, asked, (await h.launches.get(id))!.state], [uid, 2, 'started']);
+  }
+  await h.registry.settled();
+});
+
 test('a session this ah never asked for is shown, and marked as none of its own', async () => {
   const h = await house();
   const e = h.make();

@@ -79,13 +79,16 @@ Isolation is skipped automatically when:
 git that doesn't answer (its time limit, a computer too busy to run it) is no reason to skip it: whether the
 folder is a repository, or has a commit, isn't known then. A session that would get its own checkout isn't started in
 the project's folder instead. `POST /api/windows` and `GET /api/dir` answer `503 git_unanswered`, nothing is started, and
-starting in the folder itself is the person's own word (`worktree: false`). What git refuses is an answer: no
+starting in the folder itself is the person's own word (`worktree: false`). So too where it falls silent only while the
+checkout is made: what there was of it is taken back. What git refuses is an answer: no
 repository there, one it won't touch, a computer without git.
 A start nobody watches is refused the same way and says so: `session_spawn` to the agent that called it, a job in its
-run, which is tried again as its `retries` say. Nothing was started, so another try never makes a second session.
+run, which is tried again as its `retries` say. Nothing was started, so another try never makes a second session, and one
+under the same `requestId` isn't told the old refusal: it starts it.
 A session that goes on in a checkout that's there (resumed, brought back, moved, continued in another agent) is started
 all the same; with that checkout on ah's record it keeps its ports and its place there. One whose checkout was cleaned up
-isn't started elsewhere: `503 git_unanswered`, and a recovery tries again.
+isn't started elsewhere: `503 git_unanswered`. Brought back by ah itself, it's tried that once and waits for you with the
+reason.
 
 The session starts in the folder it was asked for: one started in the project's
 `packages/app` runs in the worktree's `packages/app`, as do a fork of it and a conversation

@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { CopiesDiffer, createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, unanswered, type Worktree } from '../git.ts';
+import { CopiesDiffer, createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, silence, unanswered, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -399,7 +399,11 @@ export class CheckoutsService {
     const nowSec = this.now();
 
     if (decision.isolate) {
-      const wt = await createWorktree(absCwd, input.name, input.fromRef);
+      const wt = await createWorktree(absCwd, input.name, input.fromRef).catch((err) => {
+        // Git fell silent only now, or took longer than it may: in its own words, and as passing as before.
+        if (unanswered(err)) throw new CheckoutError(503, 'git_unanswered', `${silence(err).replace(/^g/, 'G')}. Nothing was started: try again, or start in the folder itself.`);
+        throw err;
+      });
       const checkoutId = freshId();
       const tempDir = join(this.deps.tempRoot, checkoutId);
       const wtIdentity = await repoIdentity(wt.path);
@@ -1229,6 +1233,7 @@ export class CheckoutsService {
       try {
         await recreateWorktree(row.repoRoot, row.path, row.branch, row.baseSha);
       } catch (err) {
+        if (unanswered(err)) throw new CheckoutError(503, 'git_unanswered', 'Git didn’t answer just now, so the checkout couldn’t be made again. Try again.');
         throw new CheckoutError(409, 'checkout_branch_missing', `Cannot recreate checkout: ${(err as Error).message}`);
       }
     }
