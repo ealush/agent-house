@@ -307,6 +307,25 @@ export function asksNothing(tail: string[], width: number): boolean {
   return TALK_ROW.test(lines[top - 1]!) && !lines.slice(foot + 1).some((l) => saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'));
 }
 
+/** What Claude Code draws over a draft too long for its box: "─── ↑ 2 more ───". */
+const DRAFT_ABOVE = /^[─━]{2,}\s↑ \d+ more\b/;
+/**
+ * Claude Code's box is on its screen, with a draft in it or none: between the last two rules drawn from edge to edge, as only it
+ * draws them. For a screen inputBoxUp can't tell: a status line of your own may hold a rule or numbered rows, and a long draft
+ * shows no "❯". That nothing asks is for others to say: a request can stand over the box, or under it. `screen`: whole, its
+ * empty rows too.
+ */
+export function boxDrawn(screen: string[], width: number): boolean {
+  const lines = screen.filter((l) => l.trim());
+  const rules = lines.flatMap((l, i) => (l.length === width && /^\S/.test(l) && BOX_TOP.test(l) ? [i] : []));
+  const last = rules.at(-1) ?? -1;
+  if (lines.slice(last + 1).some((l) => saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'))) return false;
+  // In a low window the draft runs past the last row, the lower rule with it.
+  if (DRAFT_ABOVE.test(lines[last] ?? '') && screen.at(-1)?.trim() && last < lines.length - 1 && lines.slice(last + 1).every((l) => /^ {2}/.test(l))) return true;
+  const top = rules.at(-2) ?? -1;
+  return top >= 0 && last > top + 1 && (/^[❯!#](?:\s|$)/.test(lines[top + 1]!) || DRAFT_ABOVE.test(lines[top]!));
+}
+
 /** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
 const ASKED_BELOW = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
 /**

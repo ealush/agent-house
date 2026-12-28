@@ -69,7 +69,7 @@ export function holdWords(reason: QueueHold): string {
     case 'agent-gone': return "Its agent isn't running in its window: resume it";
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
     case 'box': return "There's unsent text in its terminal's box: send it or clear it";
-    case 'covered': return "Something covers its terminal's box: look in its terminal";
+    case 'covered': return "Close what's open in its terminal (Esc), then it goes";
     case 'terminal': return 'Its terminal may be asking something: look there';
   }
 }
@@ -1197,7 +1197,9 @@ export class QueueManager {
     const read = () => this.rt.inputBox(w.id).catch(() => null);
     // No box may be a screen caught half drawn: read once more before it's said to be covered.
     const box = (await read()) ?? (await new Promise((r) => setTimeout(r, 300)).then(read));
-    if (box !== '') return hold(box === null ? 'covered' : 'box');
+    // Nothing over it, only not readable (a status line of one's own): it goes as the turn ends. "Close it (Esc)" would stop the turn.
+    if (box === null) return hold(this.rt.asksFirst && !(await this.rt.asksFirst(w)) ? 'working' : 'covered');
+    if (box) return hold('box');
     const waited = now() - (this.oldest(w.uid) ?? now());
     if (await this.typeFirst(w, true)) devlog.event('queue', { action: 'mid-turn', uid: w.uid, waited });
     if (w.queued) hold('working');

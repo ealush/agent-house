@@ -199,7 +199,7 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
   never when a question or screen already alerted "needs you", never for a usage limit
   (the wait counts from its reset), and behind a
-  running turn or a covered box only after six times as long.
+  running turn, or a box covered during one, only after six times as long.
 - Claude Code can report idle with no message box visible. Even Send Now leaves
   the message queued until the box returns. No message is marked unconfirmed
   just for waiting there.

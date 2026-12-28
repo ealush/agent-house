@@ -10,7 +10,7 @@ import { DEFAULT_PRESETS, loadConfig } from './config.ts';
 import { asksHowToResume, approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
 import { PART_NOTE, toldOf } from './permission.ts';
 import { guarded } from './supervision.ts';
-import { ownBoxUp } from './agentgate.ts';
+import { boxDrawn, ownBoxUp } from './agentgate.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
 
 const base: StatusInput = { now: 1000, activity: 900, seen: 900, viewers: 0, idleAfter: 4, hook: null, screenWaiting: false };
@@ -201,6 +201,32 @@ test("a request's words over the agent's own input box are no request", () => {
     for (const words of SAID[agent])
       for (const draft of ['', 'Yes, go on', 'first line\n  second line'])
         assert.equal(screenAsks(draw(['● web-pages asks for its permission:', `  ${words.trim()}`, '  It is theirs to answer.'], draft).join('\n').split('\n'), rules(agent)), false, `${agent}: ${words} / ${draft}`);
+});
+
+test("Claude Code's box is seen with a long draft in it and a status line of one's own under it, and not with a view open over it", async () => {
+  const { messageBlock } = await import('./sessions.ts');
+  const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
+  const at = (dir: string, f: string) => readFileSync(new URL(`./fixtures/${dir}/${f}`, import.meta.url), 'utf8');
+  const files = readdirSync(new URL('./fixtures/claude-box', import.meta.url));
+  assert.equal(files.length, 24);
+  for (const f of files) {
+    const block = messageBlock({ text: at('claude-box', f), width: Number(/-(\d+)x\d+\.txt$/.exec(f)![1]) }, claude);
+    if (f.startsWith('open-')) assert.ok(block, `${f}: held`);
+    else assert.equal(block, null, `${f}: goes in`);
+  }
+  // It finds no box where a request has taken its place, at any width a rule on that screen has.
+  for (const dir of ['permission', 'countdown', 'question-dialog', 'plan']) for (const f of readdirSync(new URL(`./fixtures/${dir}`, import.meta.url)).filter((f) => f.endsWith('.txt') && !/answered|prompt-/.test(f))) {
+    const lines = at(dir, f).replace(/\n$/, '').split('\n').map((l) => l.trimEnd());
+    for (const width of new Set(lines.map((l) => l.length))) assert.equal(boxDrawn(lines, width), false, `${dir}/${f} at ${width}`);
+  }
+  const rule = '─'.repeat(40);
+  const drawn = (...rows: string[]) => boxDrawn(rows, 40);
+  assert.equal(drawn('● Done.', rule, '❯ ', rule, '  1. main'), true);
+  assert.equal(drawn('● Done.', rule.slice(1), '❯ ', rule), false, 'a rule in what was said, not from edge to edge');
+  assert.equal(drawn(rule, '  Pick a color', rule, '  1. pink'), false, 'no prompt in it');
+  assert.equal(drawn(rule, '❯ ', rule, 'Showing detailed transcript'), false, 'a view that shows what looks like one');
+  assert.equal(drawn('● It says Showing detailed transcript.', rule, '❯ ', rule), true, 'words of the conversation');
+  assert.equal(drawn('─── ↑ 2 more '.padEnd(40, '─'), '  words', ''), false, 'cut off by nothing: rows are free under it');
 });
 
 test('a request is still seen: on every recorded screen that has one, under a box that stays, and after a message of yours', () => {

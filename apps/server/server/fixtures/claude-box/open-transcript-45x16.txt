@@ -1,0 +1,16 @@
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Brewed for 0s
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /resume
+  ⎿  Resume cancelled
+
+─────────────────────────────────────────────
+  Showing detailed transcript · ctrl+…verbose
+

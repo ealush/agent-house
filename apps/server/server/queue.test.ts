@@ -491,19 +491,20 @@ test("that one more Enter waits for a request drawn meanwhile, and isn't spent o
 });
 
 test('an idle Claude with no prompt keeps the queue intact, even across a restart, until its box returns', async () => {
+  const block = (text: string, preset: Parameters<typeof messageBlock>[1]) => messageBlock({ text, width: 48 }, preset);
   const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
   const rule = '─'.repeat(48);
   const prompt = [rule, '❯', rule, '  ? for shortcuts'].join('\n');
   const overlay = '● The list is sorted.\nShowing detailed transcript';
-  assert.equal(messageBlock(overlay, { feed: 'claude' }), null, 'a line reader with the same transcript format');
-  assert.equal(messageBlock('', claude), 'covered', 'a failed read');
-  assert.equal(messageBlock('> orbit\n  atlas', claude), 'list', 'no prompt behind an unfamiliar picker');
-  assert.equal(messageBlock('> orbit\n  atlas', {}), 'maybe', 'a line reader can still take Send Now');
-  assert.equal(messageBlock('  ❯ 1. Yes\n    2. No\nEnter to confirm · Esc to cancel', claude), 'list');
+  assert.equal(block(overlay, { feed: 'claude' }), null, 'a line reader with the same transcript format');
+  assert.equal(block('', claude), 'covered', 'a failed read');
+  assert.equal(block('> orbit\n  atlas', claude), 'list', 'no prompt behind an unfamiliar picker');
+  assert.equal(block('> orbit\n  atlas', {}), 'maybe', 'a line reader can still take Send Now');
+  assert.equal(block('  ❯ 1. Yes\n    2. No\nEnter to confirm · Esc to cancel', claude), 'list');
   let screen = overlay;
   let presses = 0;
   const { ready, typed, state } = watched({
-    asksFirst: async () => messageBlock(screen, claude) === 'covered' ? 'covered' : null,
+    asksFirst: async () => block(screen, claude) === 'covered' ? 'covered' : null,
     inputBox: async () => screen === overlay ? null : '',
     press: async () => !!++presses,
   });
@@ -978,7 +979,7 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 const holdClock = (t: TestContext) => t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
 
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
-async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
+async function midTurnSetup(opts: { age: number; block?: () => 'covered' | null; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
   let clears = 0;
   let presses = 0;
   const typed: string[] = [];
@@ -986,6 +987,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
   const env = { box: opts.box === undefined ? '' : opts.box, asks: false };
   const { q, win, restart } = await setup(async (_id, text) => void typed.push(text as string), {
     asks: async () => env.asks,
+    ...(opts.block ? { asksFirst: async () => opts.block!() } : {}),
     midTurn: () => opts.midTurn ?? true,
     ...(opts.holding ? { holding: opts.holding } : {}),
     maxWait: () => opts.maxWait ?? 600,
@@ -1004,6 +1006,18 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
   const busy = () => ({ ...win(), status: 'busy' });
   return { q, busy, typed, turns, env, restart, cleared: () => clears, pressed: () => presses };
 }
+
+test("mid-turn: a box ah can't read with nothing over it isn't said to be covered: the Esc that advises would stop the turn", async (t) => {
+  holdClock(t);
+  let block: 'covered' | null = null;
+  const { q, busy, typed } = await midTurnSetup({ age: 700, box: null, block: () => block });
+  const w = busy();
+  await q.deliverDue([w]);
+  assert.equal(w.queueHeld?.reason, 'working');
+  block = 'covered';
+  await q.deliverDue([w]);
+  assert.deepEqual([typed, w.queueHeld?.reason], [[], 'covered']);
+});
 
 test("left in the box by an ah that stopped before its Enter: the next one presses it, once; not over text of yours", async (t) => {
   holdClock(t);

@@ -146,6 +146,21 @@ test('Claude reports idle with its message box covered: even Send Now leaves bot
   assert.deepEqual(s.keys(), []);
 });
 
+test('two messages wait while a view covers the box, and once it is closed both go in, once and in order; a status line of numbers covers nothing', { timeout: 60_000 }, async () => {
+  const s = await open({ over: ['  Settings  Status  Config  Usage', '', '  Current session', '  ████ 12% used', '', '  Esc to close'], under: ['  1. main  2. review'] }, 'Esc to close');
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  for (const text of ['Check the usage report', 'Then the tests']) assert.equal((await send(s.uid, text)).outcome, 'queued');
+  await until(async () => (await view(s.uid))?.queueHeld?.reason === 'covered', 15_000, 'waits for the box');
+  // Several looks later still nothing typed.
+  await sleep(4000);
+  assert.deepEqual(s.keys(), []);
+  ah.tmux('send-keys', '-t', s.id, 'Escape');
+  await until(async () => (await queue(s.uid)).length === 0 && !(await view(s.uid))?.queued, 25_000, 'both are in');
+  await until(() => ah.tmux('capture-pane', '-p', '-t', s.id).includes('Got: Then the tests'), 10_000, 'answered');
+  const said = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n').filter((l) => /^❯ \S/.test(l)).slice(1);
+  assert.deepEqual(said, ['❯ Check the usage report', '❯ Then the tests']);
+});
+
 test('an answer that ends in a list asks nothing: the next message goes in, to an agent whose box ah has never seen too', { timeout: 60_000 }, async () => {
   await Promise.all(
     [['  1. orbit', '  2. atlas'], ['  [x] orbit', '  [ ] atlas']].map(async (boxless) => {

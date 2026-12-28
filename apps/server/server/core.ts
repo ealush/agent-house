@@ -2771,7 +2771,7 @@ export class Core {
   private async asksFirst(w: WindowView): Promise<ReturnType<typeof messageBlock>> {
     if (!w.agent || w.status === 'waiting') return null;
     const preset = this.preset(w.agent);
-    if (!hookOnlyEnds(w.agent)) return messageBlock(await t.capturePane(w.id, 0).catch(() => ''), preset);
+    if (!hookOnlyEnds(w.agent)) return messageBlock(await t.captureScreen(w.id).catch(() => ({ text: '', width: 0 })), preset);
     const list = await promptUp(w.id, preset, { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) });
     return list ? 'list' : (await mayAsk(w.id)) ? 'maybe' : null;
   }
