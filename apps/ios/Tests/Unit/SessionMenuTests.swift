@@ -16,7 +16,7 @@ private func busiest() throws -> (SessionModel, SceneModel) {
     let json = #"{"api":28,"hostname":"box","windows":[\#(window)],"history":[],"presets":[{"id":"claude","name":"Claude Code","command":"claude","available":true}],"features":\#(features),"executionHosts":\#(machines)}"#
     let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )

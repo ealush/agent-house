@@ -196,7 +196,7 @@ private func box(_ host: Uploaded, isShell: Bool = false) -> ComposerModel {
 @MainActor
 @Test func aHEICFromTheShareSheetGoesToAnAgentAsAJPEG() async throws {
     let photo = try heic(4032, 3024, left: [0.8, 0.1, 0.1], right: [0.1, 0.1, 0.8], held: .right)
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-IMG_0001.HEIC")
+    let file = testFolder.appendingPathComponent("\(UUID().uuidString)-IMG_0001.HEIC")
     try photo.write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     func share(into uid: String, _ url: URL) async throws -> (ShareModel.Phase, [String: Data]) {
@@ -216,7 +216,7 @@ private func box(_ host: Uploaded, isShell: Bool = false) -> ComposerModel {
     let (_, toShell) = try await share(into: "shell", file)
     #expect(toShell == ["IMG_0001.HEIC": photo])
 
-    let broken = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-broken.HEIC")
+    let broken = testFolder.appendingPathComponent("\(UUID().uuidString)-broken.HEIC")
     try photo.prefix(photo.count / 2).write(to: broken)
     defer { try? FileManager.default.removeItem(at: broken) }
     let (phase, nothing) = try await share(into: "talk", broken)

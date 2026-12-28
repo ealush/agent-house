@@ -18,7 +18,7 @@ private final class Clock: @unchecked Sendable {
 private let noon = Date(timeIntervalSince1970: 1_795_838_400) // 2026-11-22T12:00:00Z
 
 private func scratch() -> (file: URL, defaults: UserDefaults) {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ah-clientlog-\(UUID().uuidString)")
+    let dir = testFolder.appendingPathComponent("ah-clientlog-\(UUID().uuidString)")
     let suite = "ah.test.clientLog.\(UUID().uuidString)"
     return (dir.appendingPathComponent("log.jsonl"), UserDefaults(suiteName: suite)!)
 }
@@ -137,6 +137,7 @@ private struct LoggingHost: HTTPTransport {
 
     model.span = .all
     let shared = try model.file()
+    defer { try? FileManager.default.removeItem(at: shared) }
     let lines = try String(contentsOf: shared, encoding: .utf8).split(separator: "\n")
     let header = try #require(try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
     #expect(header["kind"] as? String == "bundle" && header["entries"] as? Int == lines.count - 1)

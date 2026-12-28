@@ -91,7 +91,7 @@ private struct FilesHostTransport: HTTPTransport {
 private func notesWithFiles(completes: Bool = true) throws -> (NotesModel, FilesHostState) {
     let state = FilesHostState()
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: FilesHostTransport(state: state), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = testFolder.appendingPathComponent(UUID().uuidString)
     let notes = NotesModel(repository: NoteRepository(database: try AppDatabase(directory: root)), outbox: Outbox(), saveDelay: .milliseconds(10), syncDelay: .seconds(3600))
     notes.voice = { _ in (api, { false }) }
     notes.filesHost = { _ in NotesModel.FilesHost(hostname: "box", home: "/home/me", completes: completes) }

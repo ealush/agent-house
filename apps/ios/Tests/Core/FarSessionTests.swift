@@ -175,7 +175,7 @@ private func settle(_ done: () -> Bool) async throws {
 @Test func theSamePathOnTwoMachinesIsTwoFiles() async throws {
     let house = FileHouse()
     var reach = MachineReach.here
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FarSessionTests-\(UUID().uuidString)", isDirectory: true)
+    let folder = testFolder.appendingPathComponent("FarSessionTests-\(UUID().uuidString)", isDirectory: true)
     let store = HostFileStore(api: client(house), folder: folder, reach: { reach })
     let shot = "/home/me/.cache/ah/uploads/2026-12-01T10-00-00-000Z-shot.png"
     let here = try #require(await store.local(shot))
@@ -369,7 +369,7 @@ private let drawn = "/h-mac/.cache/ah/uploads/2026-12-01T10-00-00-000Z-shot.png"
 
 @MainActor
 @Test func aNoteSentToAnotherMachineTakesItsFilesAlong() async throws {
-    let database = try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    let database = try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString))
     let notes = NotesModel(repository: NoteRepository(database: database), outbox: Outbox(), saveDelay: .milliseconds(10), syncDelay: .seconds(3600))
     let note = notes.create(title: "Spec", markdown: "See /box/.cache/ah/uploads/2026-12-01T10-00-00-000Z-shot.png", syncOrigin: nil)
     let house = FileHouse()

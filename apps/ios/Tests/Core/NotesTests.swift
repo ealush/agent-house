@@ -165,7 +165,7 @@ private struct Device {
     }
 
     static func make(host: NotesHost, supportsNotes: Bool = true) throws -> Device {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = testFolder.appendingPathComponent(UUID().uuidString)
         let database = try AppDatabase(directory: root)
         return wire(NotesModel(repository: NoteRepository(database: database), outbox: Outbox(), saveDelay: .milliseconds(10), syncDelay: .seconds(3600)), database: database, root: root, host: host, supportsNotes: supportsNotes)
     }
@@ -406,7 +406,7 @@ private func onDisk(_ device: Device, _ id: String, _ done: (Note?) -> Bool) asy
 /// Dictation hears what it's told to.
 private final class Microphone: DictationCapture {
     var heard = "add a restore test"
-    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("note-dictation-\(UUID().uuidString).m4a")
+    private let file = testFolder.appendingPathComponent("note-dictation-\(UUID().uuidString).m4a")
     init() { FileManager.default.createFile(atPath: file.path, contents: Data("aac".utf8)) }
     func start(transcribing locale: Locale?, events: @escaping @MainActor (CaptureEvent) -> Void) async throws { events(.level(0.4)) }
     func finish() async throws -> CaptureResult { CaptureResult(file: file, text: heard, lastBatch: nil) }

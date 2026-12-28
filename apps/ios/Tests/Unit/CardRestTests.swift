@@ -380,7 +380,7 @@ private struct Page: View {
         let host = NoHostAtAll(), device = DeviceDescriptor(name: "phone", client: "c")
         let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: device))
         let scene = SceneModel(sceneID: "title", app: AppModel(services: AppServices(
-            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
             vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: host, device: device, allowLoopback: true)))
         let chosen = Chosen()
         let windows = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
