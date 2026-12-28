@@ -67,6 +67,8 @@ enum AppProtocol {
         "moveWork": 1,
         // How a question ended: without it the app asks for each (`GET /api/jobs/runs/:id`).
         "askUser": 2,
+        // What Send To used last: without it each device keeps its own.
+        "summaryUsed": 1,
         // END optional
     ]
 

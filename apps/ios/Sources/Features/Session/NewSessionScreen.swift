@@ -255,6 +255,8 @@ final class NewSessionDraft {
 
     func choose(host next: String?) {
         guard next != host else { return }
+        // Handed on from a session (Send To): only its own ah knows it by its link.
+        let words = context.from.map { SendToWords.aimed(text, was: host == context.host ? $0.link : $0.name, now: next == context.host ? $0.link : $0.name) } ?? text
         host = next
         machine = nil
         machineNote = nil
@@ -263,6 +265,7 @@ final class NewSessionDraft {
         placeChosen = true
         resetTmux()
         makeBox()
+        if words != text { text = words }
         projects = []
         if !presets.contains(where: { $0.id == presetID }), let first = presets.first { choose(preset: first) }
         // Another host's Spaces: the one chosen if it has it, else its folder's.

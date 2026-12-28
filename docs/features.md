@@ -198,7 +198,8 @@ Sessions can work with each other with or without a Chief, whatever agent each o
 - **Ask you** something. The question lands in your Inbox.
 
 A message from another session carries its sender's name, so it never looks like yours. You can send one
-yourself with **Send to…** in a session's menu.
+yourself with **Send to…** in a session's menu. It starts with a link to the session it's from, which the other
+agent can read, and a summary by the model you used last (or none, if that's what you picked).
 
 See [Let agents drive agents](cli.md#let-agents-drive-agents).
 

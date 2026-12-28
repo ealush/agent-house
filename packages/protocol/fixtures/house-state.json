@@ -411,6 +411,7 @@
     "trustList": 1,
     "replyUserAt": 1,
     "live": 1,
+    "summaryUsed": 1,
     "passkeySignIns": 1,
     "moveWork": 1
   },

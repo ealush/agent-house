@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { fromLine } from '../web/sendTo.ts';
 import { startAh, cleanup, http, until, type Ah } from './helpers.ts';
 
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
@@ -61,6 +62,25 @@ test("a session reads another's conversation by its link, and a link sent to an 
       return text.includes(`conversation ${source}]`) && text;
     }, 8000, 'the hint reached the agent');
     assert.match(screen, new RegExp(`RECEIVED:\\[ah: ${link.replace(/[.?]/g, '\\$&')} is a session here\\. Print its conversation with: .*conversation ${source}\\]`));
+
+    // As Send to… begins its message: the same line for the agent, and in a new session's first message too.
+    const line = fromLine('Planning', source);
+    const fresh = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files`, label: 'New' } })).json().uid as string;
+    const words = `${line}\n\nSession summary:\nAll of it`;
+    const shown = new Set<string>();
+    for (const uid of [reader, fresh]) {
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: words } })).status, 200);
+      const got = await until(async () => {
+        for (const q of (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json()) shown.add(q.text);
+        const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+        if (w?.delivering) shown.add(w.delivering.text);
+        const text = (await http(ah, 'GET', `/api/sessions/${uid}/capture?lines=200`)).body;
+        return text.includes(`[ah: #${source} is a session here.`) && text;
+      }, 15000, 'the hint under Send to’s line');
+      assert.match(got, new RegExp(`\\[ah: #${source} is a session here\\. Print its conversation with: .*conversation ${source}\\]`));
+    }
+    // Waiting in line or on its way, it's shown as you wrote it: that line is the agent's.
+    assert.deepEqual([...shown], [words]);
   } finally {
     await cleanup(ah);
   }

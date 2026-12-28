@@ -14,7 +14,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
-import { ahCommand, linkHints } from './sessionLinks.ts';
+import { ahCommand, linkHints, sessionsNamed, withoutLinkHints } from './sessionLinks.ts';
 import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
@@ -224,7 +224,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; /** Sessions it names that this House knows (server/sessionLinks.ts). */ sessions?: string[]; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** A session went on in a new window, and its old one stays: whoever watches it there is to be led on. */
   onWindowLeft?: (windowId: string) => void;
@@ -375,6 +375,8 @@ export type SendOptions = {
   prompt?: string;
   /** Said by a program (a job, a continuation): whoever's words they are, nobody sees what it meets there. */
   unattended?: boolean;
+  /** Sessions of the House it names, by its hub's word: one that isn't here gets its line all the same (`linkHints`). */
+  sessions?: string[];
 } & ({ by: Says } | { /** From this host's hub: who said it, or null for the owner. */ said: MessageFrom | null; /** The hub says the owner asks. */ owner: boolean });
 
 /** A request to approve, not a question nor a screen in front of the agent's prompt. */
@@ -393,11 +395,11 @@ const actorOf = (o: SendOptions): string | null => {
 /** Your own words: no session's, not the host's, and not from who knows where. */
 const yours = (o: SendOptions) => saysOf(o) === 'owner' && !o.actorUid && !('said' in o && o.said);
 
-/** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
+/** A queued message as lists show it: the words of one ah wrapped, and who it's from; not the lines under a session's link, the agent's alone. */
 function shownItem(q: QueueItem): QueueItem {
   const { since: _since, past: _past, ...item } = q;
   const m = unwrapMessage(q.text);
-  return m ? { ...item, text: m.body, from: m.from } : item;
+  return { ...item, text: withoutLinkHints(m ? m.body : q.text, !m), ...(m ? { from: m.from } : {}) };
 }
 
 /** What picks a picker's option: its key, or for a cursor list the moves and Enter. */
@@ -1954,7 +1956,7 @@ export class Core {
     const from = !toAgent || !enter ? null : said !== undefined ? said : this.senderOf(from0, state, target.uid);
     if (o.remember !== false && yours(o)) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
-    if (toAgent) text = linkHints(text, (uid) => state.windows.some((x) => x.uid === uid) || !!this.registry.get(uid), this.ahCommand);
+    if (toAgent) text = linkHints(text, (uid) => state.windows.some((x) => x.uid === uid) || !!this.registry.get(uid) || !!o.sessions?.includes(uid), this.ahCommand);
     const words = text;
     if (from) text = wrapMessage(from, text, this.senderHints(from));
     const out = await this.withInput<SendResult>(target.uid, async () => {
@@ -2332,8 +2334,9 @@ export class Core {
   private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: SendOptions, actorUid: string | null, owner: boolean): Promise<SendResult> {
     const by = saysOf(o);
     const from = enter && rec.harness !== 'shell' && typeof by !== 'string' ? this.senderOf(by, await this.published(), rec.id) : null;
+    const sessions = enter && rec.harness !== 'shell' ? sessionsNamed(text, (uid) => !!this.registry.get(uid)) : [];
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), ...(o.prompt ? { prompt: o.prompt } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), ...(o.prompt ? { prompt: o.prompt } : {}), ...(sessions.length ? { sessions } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
     if (o.remember !== false && yours(o)) this.remember(text);
     return out;
   }
@@ -2427,7 +2430,8 @@ export class Core {
     const d = this.queues.delivering(w.uid);
     // Yours only: what another session sent shows as its card once it's in the conversation.
     const listed = [...this.queues.items(w.uid), ...this.queues.unsent(w.uid)].some((q) => q.id === d?.id);
-    const delivering = d && !listed && !shownItem(d).from ? { id: d.id, text: d.text.slice(0, 2000), at: d.at } : null;
+    const shown = d && !listed ? shownItem(d) : null;
+    const delivering = shown && !shown.from ? { id: shown.id, text: shown.text.slice(0, 2000), at: shown.at } : null;
     const [queued, unsent] = [this.queues.items(w.uid).length, this.queues.unsent(w.uid).length];
     if (w.queued === queued && w.unsent === unsent && w.delivering?.id === delivering?.id) return false;
     Object.assign(w, { queued, unsent, delivering });

@@ -173,6 +173,8 @@ export const FEATURES: Record<string, number> = {
   replyUserAt: 1,
   /** WebSocket /ws/live: a page's event streams (/api/events, a session's /feed/stream, and a linked machine's as `/h/<host>/…`), all over one connection (server/live.ts, frames in server/mux/frames.ts). The same streams stay at their own addresses. */
   live: 1,
+  /** GET /api/summarize/used `{ used }`: what wrote Send to…'s summaries, the last used first: ids of subscriptions a summary came from (POST /api/summarize, asked by a person), and "none" for "No summary", which PUT there `{ id: "none" }` says. Without it each device keeps its own. */
+  summaryUsed: 1,
   /** DELETE /api/auth/passkeys/:id ends every sign-in made with it (`ended`: how many); GET /api/auth/overview's sessions say which passkeys can have made each (`madeWith`), and `?unsure=1` ends those with more than one too. */
   passkeySignIns: 1,
 };
