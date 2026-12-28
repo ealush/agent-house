@@ -76,6 +76,12 @@ Isolation is skipped automatically when:
   job without one runs in place (no branch per run), or
 - the caller explicitly opted out (`worktree: false`, "Use main checkout").
 
+git that doesn't answer (its time limit, a computer too busy to run it) is no reason to skip it: whether the
+folder is a repository, or has a commit, isn't known then. A session that would get its own checkout isn't started in
+the project's folder instead. `POST /api/windows` and `GET /api/dir` answer `503 git_unanswered`, nothing is started, and
+starting in the folder itself is the person's own word (`worktree: false`). What git refuses is an answer: no
+repository there, one it won't touch, a computer without git.
+
 The session starts in the folder it was asked for: one started in the project's
 `packages/app` runs in the worktree's `packages/app`, as do a fork of it and a conversation
 continued in a new worktree. When the worktree's commit hasn't that folder (nobody
@@ -214,7 +220,8 @@ checkout; any branch with work stays.
 - **New session (web & native):** Coding agents in a Git repository default to an isolated
   checkout automatically, with an explicit toggle to use the main checkout instead. On
   `409 checkout_owned`, the client surfaces who owns the checkout and lets the user launch
-  an isolated checkout instead. Against a host without the `checkouts` feature, both keep
+  an isolated checkout instead. On `503 git_unanswered` it offers both: try again, or start in
+  the folder itself. Against a host without the `checkouts` feature, both keep
   the old opt-in switch, off by default.
 - **Checkouts & storage view (web & native):** Groups checkouts by repository,
   showing owner agent and status, branch, ahead/dirty counts, overlapping files,

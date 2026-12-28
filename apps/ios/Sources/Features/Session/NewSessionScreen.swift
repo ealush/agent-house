@@ -27,6 +27,8 @@ final class NewSessionDraft {
     var presetID = ""
     var cwd = ""
     private(set) var dirState: DirState?
+    /// The folder and the machine it wasn't started in: git didn't answer there, so it couldn't get a checkout of its own.
+    private var unansweredAt: String?
     /// The machine won't look in that folder, in its words.
     private(set) var dirRefusal: String?
     /// Where new folders go on this host.
@@ -539,6 +541,16 @@ final class NewSessionDraft {
             placement: machine.map { .init(hostId: $0) })
     }
 
+    /// Which folder it is, on which machine.
+    private var place: String { "\(host ?? "")|\(machine ?? "")|\(cwd.trimmingCharacters(in: .whitespaces))" }
+    /// It wasn't started: git didn't answer for this folder.
+    var gitUnanswered: Bool { phase == .ready && unansweredAt == place }
+    /// Your own word for it: in the project's folder, beside whoever works there.
+    func startInTheFolder(animated: Bool) async {
+        worktree = false
+        await start(animated: animated)
+    }
+
     /// The first message (or none) starts it: the choices give way, the message stays as the
     /// session's first, and the session takes over this place once the host has it.
     func start(animated: Bool) async {
@@ -552,6 +564,7 @@ final class NewSessionDraft {
         placeFiles()
         let files = attached?.attachments.isEmpty == false ? attached : nil
         error = nil
+        unansweredAt = nil
         withAnimation(animated ? .smooth(duration: 0.4) : nil) {
             phase = .starting
             box?.hold(true)
@@ -562,7 +575,11 @@ final class NewSessionDraft {
             sent = shown.isEmpty ? nil : shown
             text = ""
         }
-        let key = await scene.create(attempt.name(request(preset)), host: host, failed: { [weak self] in self?.attempt.ended($0) })
+        let key = await scene.create(attempt.name(request(preset)), host: host, failed: { [weak self] in
+            guard let self else { return }
+            attempt.ended($0)
+            if case .gitUnanswered = $0 { unansweredAt = place }
+        })
         guard let key else {
             // Not started: everything back as it was, the words in the box (its chips stayed).
             withAnimation(animated ? .smooth(duration: 0.3) : nil) {
@@ -948,6 +965,18 @@ struct NewSessionScreen: View {
             } else if draft.dirState == .new {
                 Label("Starting makes \(draft.folderName) in \((draft.cwd as NSString).deletingLastPathComponent)", systemImage: "folder.badge.plus")
                     .foregroundStyle(theme.text2)
+            }
+            if draft.gitUnanswered {
+                VStack(alignment: .leading, spacing: 0) {
+                    Label("Not started: git didn’t answer for this folder just now, so no checkout of its own could be made.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("new-session-git-unanswered")
+                    HStack(spacing: 20) {
+                        Button { send() } label: { Text("Try Again").frame(minHeight: Self.isMac ? 24 : 44) }
+                        Button { Task { await draft.startInTheFolder(animated: !reduceMotion) } } label: { Text("Start in the Folder Itself").frame(minHeight: Self.isMac ? 24 : 44) }
+                    }
+                    .font(.ah(.footnote).weight(.semibold)).tint(theme.text).buttonStyle(.borderless)
+                }
             }
         }
         .font(.ah(.callout))

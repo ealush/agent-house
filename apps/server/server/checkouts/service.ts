@@ -378,21 +378,18 @@ export class CheckoutsService {
     await leftoverSettled(absCwd);
     if (there && !existsSync(absCwd)) throw new CheckoutError(404, 'checkout_not_found', 'That checkout was only half made when ah was stopped, so it was taken back. Start from its project instead.');
     const id = await repoIdentity(absCwd);
+    const repo = { config: this.deps.config(), preset: input.preset, creatingDir: !!input.creatingDir, resumingInPlace: !!input.resumingInPlace, explicitWorktree: input.explicitWorktree };
+    // It would get a checkout of its own if this is a repository, and git doesn't say: never the project's own folder instead, unasked.
+    if (id.unread && !input.continuation && shouldAutoIsolate({ ...repo, isGitRepo: true, hasHead: true }).isolate) {
+      throw new CheckoutError(503, 'git_unanswered', 'Git didn’t answer for this folder just now, so no checkout of its own could be made. Nothing was started: try again, or start in the folder itself.');
+    }
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
       // Asked outright for a worktree of a folder that isn't a repository: refuse, as before Checkouts.
       if (input.explicitWorktree === true && !input.creatingDir && !input.continuation) await createWorktree(absCwd, input.name, input.fromRef);
       return { checkoutId: null, worktree: null, cwd: absCwd, env: {}, ports: null, setup: null, rollback: async () => {} };
     }
 
-    const decision = input.continuation ? ({ isolate: false, reason: 'resuming' } as const) : shouldAutoIsolate({
-      config: this.deps.config(),
-      preset: input.preset,
-      isGitRepo: id.isGit,
-      hasHead: id.hasHead,
-      creatingDir: !!input.creatingDir,
-      resumingInPlace: !!input.resumingInPlace,
-      explicitWorktree: input.explicitWorktree,
-    });
+    const decision = input.continuation ? ({ isolate: false, reason: 'resuming' } as const) : shouldAutoIsolate({ ...repo, isGitRepo: id.isGit, hasHead: id.hasHead });
 
     if (input.explicitWorktree === true && !decision.isolate && decision.reason === 'unborn_repo') {
       throw new CheckoutError(409, 'checkout_unborn_repo', 'Cannot create an isolated worktree until this repository has at least one commit.');

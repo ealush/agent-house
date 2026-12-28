@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { butCopied } from '../copied.ts';
-import { addWorktree, mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { addWorktree, mainRepo, toplevel, unanswered, worktreeRoot } from '../git.ts';
 import { pastHalfMade } from '../halfMade.ts';
 import { beingMade } from '../making.ts';
 import { lsof, lsofNames } from '../procs.ts';
@@ -27,6 +27,8 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
 
 export type RepoIdentity = {
   isGit: boolean;
+  /** git didn't answer: whether it's a repository, or whether that has a commit, isn't known. */
+  unread?: boolean;
   repoRoot: string | null;
   checkoutRoot: string | null;
   isWorktree: boolean;
@@ -62,16 +64,18 @@ export async function repoIdentity(dir: string): Promise<RepoIdentity> {
   let checkoutRoot: string;
   try {
     [repoRoot, checkoutRoot] = await Promise.all([mainRepo(dir), toplevel(dir)]);
-  } catch {
-    return { isGit: false, repoRoot: null, checkoutRoot: null, isWorktree: false, hasHead: false, headSha: '', branch: null, trunkBranch: 'main' };
+  } catch (err) {
+    return { isGit: false, unread: unanswered(err), repoRoot: null, checkoutRoot: null, isWorktree: false, hasHead: false, headSha: '', branch: null, trunkBranch: 'main' };
   }
+  let unread = false;
   const [headSha, branch, trunkBranch] = await Promise.all([
-    git(checkoutRoot, 'rev-parse', '--verify', '-q', 'HEAD').then((s) => s.trim()).catch(() => ''),
+    git(checkoutRoot, 'rev-parse', '--verify', '-q', 'HEAD').then((s) => s.trim()).catch((err) => ((unread = unanswered(err)), '')),
     git(checkoutRoot, 'branch', '--show-current').then((s) => s.trim() || null).catch(() => null),
     detectTrunk(repoRoot),
   ]);
   return {
     isGit: true,
+    unread,
     repoRoot: resolve(repoRoot),
     checkoutRoot: resolve(checkoutRoot),
     isWorktree: resolve(repoRoot) !== resolve(checkoutRoot),

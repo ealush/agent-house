@@ -73,9 +73,19 @@ function gitStdin(cwd: string, env: Record<string, string>, args: string[], inpu
 
 /** A git command that refused: the caller's request (a branch, a path) is what's wrong. */
 export class GitError extends DomainError {
-  constructor(message: string) {
+  constructor(message: string, cause?: unknown) {
     super(400, message);
+    if (cause !== undefined) this.cause = cause;
   }
+}
+
+/**
+ * git was asked and didn't answer: ended by its time limit, or it couldn't be run just then. Neither yes nor no, unlike what
+ * git refuses (`fatal: not a git repository`) and a computer without git.
+ */
+export function unanswered(err: unknown): boolean {
+  const e = (err instanceof GitError ? err.cause : err) as { killed?: boolean; signal?: string | null; code?: unknown } | null | undefined;
+  return !!e && (!!e.killed || !!e.signal || (typeof e.code === 'string' && e.code !== 'ENOENT' && e.code !== 'EACCES'));
 }
 
 /** The main checkout of the repo containing `dir` (resolves linked worktrees). */
@@ -83,8 +93,8 @@ export async function mainRepo(dir: string): Promise<string> {
   try {
     const common = (await repoPlace(dir, git))?.common ?? (await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim();
     return dirname(common);
-  } catch {
-    throw new GitError(`not a git repository: ${dir}`);
+  } catch (err) {
+    throw new GitError(`not a git repository: ${dir}`, err);
   }
 }
 
@@ -681,8 +691,8 @@ export type BranchList = { current: string | null; branches: BranchInfo[]; dirty
 export async function toplevel(dir: string): Promise<string> {
   try {
     return (await repoPlace(dir, git))?.top ?? (await git(dir, 'rev-parse', '--show-toplevel')).trim();
-  } catch {
-    throw new GitError('not a git repository');
+  } catch (err) {
+    throw new GitError('not a git repository', err);
   }
 }
 
