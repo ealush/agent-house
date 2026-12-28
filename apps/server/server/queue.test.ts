@@ -1502,6 +1502,12 @@ test('a message that only waits never went in; typed in, it may have, and into w
   assert.deepEqual(b.known(), [false, true, INTO]);
 });
 
+test('in a conversation its agent keeps in a store of its own, how long it was is counted in entries, as jobs read it', async () => {
+  const b = await named(async () => {}, { transcriptMark: async () => ({ adapter: 'opencode', file: '/store.db', size: 0, seq: 4, at: 5, conversation: 'c1' }) });
+  await b.q.deliverDue([b.win()]);
+  assert.deepEqual(b.q.intoOf('u1', 'run-1'), { conversation: 'c1', at: 5, size: 5 });
+});
+
 test('typing that failed before a letter of it was in: it waits as before; halfway, it may have gone in', async () => {
   for (const [typed, went] of [[false, null], [true, INTO]] as const) {
     const b = await named(async () => {

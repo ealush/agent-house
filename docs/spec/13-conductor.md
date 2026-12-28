@@ -470,7 +470,10 @@ settled with a reply (`until: finished`, default), or when observed (`until: del
 Which reply is its own is told by one thing, the place of its message in the conversation: the
 last the agent said after that message in the same turn, whenever it was written. The
 place is the line the session's queue saw the message land in, by its id; where no id is known, the
-one line with its words. Neither the time of an answer nor a session at rest says whose it is.
+one line with its words. A store that gives a place out again (Gemini's and opencode's: a message
+taken back leaves its own to the next one) must have the words there too. One that couldn't be read
+as the message was typed in isn't an empty one: only what its agent wrote since, by its own time,
+can be it. Neither the time of an answer nor a session at rest says whose it is.
 What has become of its turn is told by two things: how that turn stands in the conversation since its message, and whether
 the session's agent is still in its window. This table is the whole rule (`server/jobs/turn.ts`, a row of its test for each
 line). *At rest* is the session neither working nor waiting for you.

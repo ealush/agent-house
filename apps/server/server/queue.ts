@@ -7,7 +7,7 @@
 // on the other.
 import { BoxHeld, PromptUp } from './tmux.ts';
 import { IMAGE_PATH } from './imagePaths.ts';
-import { couldBe, linesFor, squash, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { couldBe, lengthAt, linesFor, squash, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
@@ -603,7 +603,7 @@ export class QueueManager {
   /** A message its sender named goes into the conversation there is now: that may go on in another before ah has found this one's file. Typed in again, the first time stays: it may be there still. */
   private noteInto(uid: string, { id, named }: QueueItem, mark: ConversationMark): void {
     const was = this.intoAll(uid);
-    if (named && !was.some(([i]) => i === id)) this.registry.setMeta(uid, 'ah.into', [...was, [id, mark.conversation ?? null, mark.at, mark.size] satisfies Into[number]].slice(-DELIVERED_KEEP));
+    if (named && !was.some(([i]) => i === id)) this.registry.setMeta(uid, 'ah.into', [...was, [id, mark.conversation ?? null, mark.at, lengthAt(mark)] satisfies Into[number]].slice(-DELIVERED_KEEP));
   }
 
   private intoAll(uid: string): Into {
