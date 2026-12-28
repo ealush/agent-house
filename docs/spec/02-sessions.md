@@ -190,8 +190,10 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   something, whatever the notice on its screen still says. In doubt nothing is held (CND-5).
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
   `starting`, `agent-gone`, `confirming`, `terminal`: something on its screen, no
-  request ah knows, asks you first or may; `covered`: no visible message box in Claude
-  Code, even between turns; `box`: unsent text in the box when a message is due
+  request ah knows, asks you first or may; `covered`: a view of Claude Code's own (/usage, its
+  transcript …) lies over its box, also between turns; `unread`: neither its box nor such a view is
+  known on its screen, which holds a message for a minute in all, and Send Now not at all; `box`:
+  unsent text in the box when a message is due
   mid-turn) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. A first message sent while its
   agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
@@ -200,7 +202,7 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   never when a question or screen already alerted "needs you", never for a usage limit
   (the wait counts from its reset), and behind a
   running turn, or a box covered during one, only after six times as long.
-- Claude Code can report idle with no message box visible. Even Send Now leaves
+- Claude Code can report idle with a view of its own open over its box. Even Send Now leaves
   the message queued until the box returns. No message is marked unconfirmed
   just for waiting there.
 - Never types into a list. Before anything is typed, any agent's screen is looked at, hooks

@@ -1,0 +1,16 @@
+  2. atlas
+
+  Anything else?
+
+✻ Baked for 0s
+
+❯ /resume
+  ⎿  Resume cancelled
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Background
+
+  No tasks currently running
+
+  ❯ Earlier in this session (0)
+
+  esc to close

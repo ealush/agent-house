@@ -611,7 +611,7 @@ export class Core {
       notSent: (uid) => void this.sentAt.delete(uid),
       asksFirst: async (w) => {
         const block = await this.asksFirst(w);
-        if (!block || block === 'covered') return block;
+        if (!block || block === 'covered' || block === 'unread') return block;
         // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
         return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
       },
@@ -2026,7 +2026,7 @@ export class Core {
       const ready = free && !gone && !refused && !told && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
       // Looked at before it reads as working, which would be taken back.
       const block = ready && !answering ? await this.asksFirst(w) : null;
-      if (block && block !== 'covered') held = 'picker';
+      if (block === 'list' || block === 'maybe') held = 'picker';
       if (ready && !block) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
@@ -2756,9 +2756,11 @@ export class Core {
   /** What must hold before a message is typed, looked at now: throws what's in its way. */
   private async clearWay(w: WindowView, /** You said to: also where its screen may be asking. */ anyway = false): Promise<void> {
     if (await this.exitedSince(w)) throw new t.ShellBehind();
-    const asks = await this.asksFirst(w);
+    let asks = await this.asksFirst(w);
+    // Caught half drawn, or a screen ah doesn't know, waited for by now (queue.ts UNREAD_SECONDS): that one is typed into.
+    if (asks === 'unread') asks = await sleep(300).then(() => this.asksFirst(w));
     if (asks === 'covered') throw new BoxCovered();
-    if (asks === 'list' || (asks && !anyway)) throw new t.PromptUp();
+    if (asks === 'list' || (asks === 'maybe' && !anyway)) throw new t.PromptUp();
     if (w.agent) await this.clearLeft(w);
   }
 
@@ -2766,7 +2768,7 @@ export class Core {
    * Its screen, read now, asks something its row doesn't say: a message would be typed into it, and its Enter would
    * answer it. Any agent's: Codex's hook never says that it asks (codexTurn.ts); Claude Code draws a request 6 s before
    * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
-   * no hook. `maybe`: it can't be told from its prompt. `covered`: no message box is visible.
+   * no hook. `maybe`: it can't be told from its prompt. `covered`, `unread`: no message box is seen (messageBlock).
    */
   private async asksFirst(w: WindowView): Promise<ReturnType<typeof messageBlock>> {
     if (!w.agent || w.status === 'waiting') return null;
@@ -4068,7 +4070,7 @@ export class Core {
       // Nothing to stop, and it asks something: said now, before it reads as working.
       const asks = stopping ? null : await this.asksFirst(live);
       if (asks === 'covered') throw new CoreError(409, `${BOX_COVERED}; the message stays queued`);
-      if (asks === 'list' || (asks && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still in its box from the first time: taken out only once the box is visible.
       if (again === 'queued' && live.agent) await this.emptyOf(live, next.text);
       let destination = live;

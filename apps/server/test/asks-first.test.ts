@@ -161,6 +161,25 @@ test('two messages wait while a view covers the box, and once it is closed both 
   assert.deepEqual(said, ['❯ Check the usage report', '❯ Then the tests']);
 });
 
+test("a screen ah has never seen, neither a box nor a view: the message waits a minute at the most and goes in, once; Send Now goes at once", { timeout: 150_000 }, async () => {
+  const strange = { ...UNKNOWN, boxless: ['  orbit: ready', '  »'] };
+  const [s, now] = [await open(strange, 'orbit: ready'), await open(strange, 'orbit: ready')];
+  for (const x of [s, now]) await until(async () => ['idle', 'attention'].includes((await view(x.uid))?.status), 15_000, 'idle');
+  const from = Date.now();
+  assert.equal((await send(s.uid, 'Check the usage report')).outcome, 'queued');
+  const q = await send(now.uid, 'Then the tests');
+  await until(async () => (await view(s.uid))?.queueHeld?.reason === 'unread', 15_000, 'says why it waits');
+  const sent = await http(ah, 'POST', `/api/sessions/${now.uid}/queue/${q.queueId}/send-now`);
+  assert.equal(sent.status, 200, sent.body);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', now.id).includes('Got: Then the tests'), 15_000, 'Send Now');
+  assert.deepEqual(s.keys(), []);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', s.id).includes('Got: Check the usage report'), 90_000, 'in after the minute');
+  assert.ok(Date.now() - from > 55_000, `${Date.now() - from} ms`);
+  await sleep(4000);
+  assert.equal(ah.tmux('capture-pane', '-p', '-t', s.id).split('Got: Check the usage report').length - 1, 1, 'once');
+  assert.equal((await queue(s.uid)).length, 0);
+});
+
 test('an answer that ends in a list asks nothing: the next message goes in, to an agent whose box ah has never seen too', { timeout: 60_000 }, async () => {
   await Promise.all(
     [['  1. orbit', '  2. atlas'], ['  [x] orbit', '  [ ] atlas']].map(async (boxless) => {

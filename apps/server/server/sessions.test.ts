@@ -10,7 +10,7 @@ import { DEFAULT_PRESETS, loadConfig } from './config.ts';
 import { asksHowToResume, approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
 import { PART_NOTE, toldOf } from './permission.ts';
 import { guarded } from './supervision.ts';
-import { boxDrawn, ownBoxUp } from './agentgate.ts';
+import { boxDrawn, ownBoxUp, viewOpen } from './agentgate.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
 
 const base: StatusInput = { now: 1000, activity: 900, seen: 900, viewers: 0, idleAfter: 4, hook: null, screenWaiting: false };
@@ -208,10 +208,12 @@ test("Claude Code's box is seen with a long draft in it and a status line of one
   const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
   const at = (dir: string, f: string) => readFileSync(new URL(`./fixtures/${dir}/${f}`, import.meta.url), 'utf8');
   const files = readdirSync(new URL('./fixtures/claude-box', import.meta.url));
-  assert.equal(files.length, 24);
+  assert.equal(files.length, 52);
   for (const f of files) {
     const block = messageBlock({ text: at('claude-box', f), width: Number(/-(\d+)x\d+\.txt$/.exec(f)![1]) }, claude);
-    if (f.startsWith('open-')) assert.ok(block, `${f}: held`);
+    const lines = at('claude-box', f).replace(/\n$/, '').split('\n').map((l) => l.trimEnd());
+    const width = Number(/-(\d+)x\d+\.txt$/.exec(f)![1]);
+    if (f.startsWith('open-')) assert.deepEqual([block === 'covered' || block === 'list', viewOpen(lines, width), boxDrawn(lines, width)], [true, true, false], `${f}: held, by its sign`);
     else assert.equal(block, null, `${f}: goes in`);
   }
   // It finds no box where a request has taken its place, at any width a rule on that screen has.
@@ -226,6 +228,9 @@ test("Claude Code's box is seen with a long draft in it and a status line of one
   assert.equal(drawn(rule, '  Pick a color', rule, '  1. pink'), false, 'no prompt in it');
   assert.equal(drawn(rule, '❯ ', rule, 'Showing detailed transcript'), false, 'a view that shows what looks like one');
   assert.equal(drawn('● It says Showing detailed transcript.', rule, '❯ ', rule), true, 'words of the conversation');
+  assert.equal(messageBlock({ text: '● Done.\n\n  orbit\n  » \n', width: 40 }, claude), 'unread', 'neither a box nor a view: ah says so');
+  assert.equal(messageBlock({ text: '', width: 0 }, claude), 'unread', 'a failed read');
+  assert.equal(drawn('$ pnpm test', '  12 pass', '  orbit'), false, 'a command in what was said is no box for a screen reader');
   assert.equal(drawn('─── ↑ 2 more '.padEnd(40, '─'), '  words', ''), false, 'cut off by nothing: rows are free under it');
 });
 

@@ -23,7 +23,7 @@ import { forgetSetupSaid, setupSaid, setupSaidNow, underSetup, withOver, type Le
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
-import { asksNothing, asksOverBox, boxDrawn, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -934,18 +934,19 @@ export async function requestUp(windowId: string, preset?: Pick<Preset, 'waiting
 }
 
 /**
- * What stands in the way of a message, from a single look at the pane, `width` columns wide. Claude Code can
- * report idle for minutes with its prompt covered and no picker to recognise. It needs a box on its screen
- * between turns as during one, whatever stands in or under it. Other agents can be line readers.
+ * What stands in the way of a message, from a single look at the pane, `width` columns wide. Claude Code can report idle for
+ * minutes with its box covered and no picker to recognise. `covered`: no box, and what lies there is a view of its own. `unread`:
+ * neither is known. That's no proof of either, so it only holds a message for a while (queue.ts UNREAD_SECONDS): a box drawn in a
+ * way ah has never seen would hold it for ever. Other agents can be line readers.
  */
-export function messageBlock({ text: screen, width }: { text: string; width: number }, preset: Pick<Preset, 'waitingPatterns' | 'feed' | 'midTurnInput'>): 'list' | 'maybe' | 'covered' | null {
+export function messageBlock({ text: screen, width }: { text: string; width: number }, preset: Pick<Preset, 'waitingPatterns' | 'feed' | 'midTurnInput'>): 'list' | 'maybe' | 'covered' | 'unread' | null {
   const lines = screen.replace(/\n$/, '').split('\n').map((l) => l.trimEnd());
   const tail = lines.filter((l) => l.trim()).slice(-40);
   if (takesEnter(tail, preset)) return 'list';
-  const covered = preset.feed === 'claude' && preset.midTurnInput && !ownBoxUp(lines) && !boxDrawn(lines, width);
+  const boxless = preset.feed === 'claude' && preset.midTurnInput && !ownBoxUp(lines) && !boxDrawn(lines, width);
   // Send Now can override a possible picker only where the agent can take a message.
-  if (mayBeAsking(lines)) return covered ? 'list' : 'maybe';
-  return covered ? 'covered' : null;
+  if (mayBeAsking(lines)) return boxless ? 'list' : 'maybe';
+  return !boxless ? null : viewOpen(lines, width) ? 'covered' : 'unread';
 }
 
 /** Its screen may be asking something, in a way ah doesn't know (mayBeAsking). */

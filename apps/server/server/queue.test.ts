@@ -490,6 +490,38 @@ test("that one more Enter waits for a request drawn meanwhile, and isn't spent o
   assert.equal(pressed, 1, 'once it is answered');
 });
 
+test("a screen ah can't read holds a message for a minute in all, whatever comes between; then it goes in, once, and those behind it wait no other minute", async (t) => {
+  holdClock(t);
+  let block: 'unread' | 'covered' | null = 'unread';
+  const held = async () => {
+    const typed: string[] = [];
+    const { q, win } = await setup(async (_id, text) => void typed.push(text as string), { asksFirst: async () => block });
+    /** After how many looks, one a second, it went in. */
+    const looks = async (most: number) => {
+      for (let i = 0; i < most; i++) {
+        const w = win();
+        await q.deliverDue([w]);
+        if (typed.length) return i;
+        assert.equal(w.queueHeld?.reason, block);
+        t.mock.timers.tick(1000);
+      }
+      return null;
+    };
+    return { typed, looks, next: () => q.deliverDue([win()]) };
+  };
+  const one = await held();
+  assert.equal(await one.looks(200), 60);
+  await one.next();
+  assert.deepEqual(one.typed, ['say a', 'say b']);
+  // Something opens over it, and closes: the minute is up meanwhile.
+  const two = await held();
+  assert.equal(await two.looks(40), null);
+  block = 'covered';
+  assert.equal(await two.looks(300), null, 'a view that lies open holds it as long as it does');
+  block = 'unread';
+  assert.equal(await two.looks(5), 0);
+});
+
 test('an idle Claude with no prompt keeps the queue intact, even across a restart, until its box returns', async () => {
   const block = (text: string, preset: Parameters<typeof messageBlock>[1]) => messageBlock({ text, width: 48 }, preset);
   const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
@@ -497,7 +529,7 @@ test('an idle Claude with no prompt keeps the queue intact, even across a restar
   const prompt = [rule, '❯', rule, '  ? for shortcuts'].join('\n');
   const overlay = '● The list is sorted.\nShowing detailed transcript';
   assert.equal(block(overlay, { feed: 'claude' }), null, 'a line reader with the same transcript format');
-  assert.equal(block('', claude), 'covered', 'a failed read');
+  assert.equal(block('', claude), 'unread', 'a failed read');
   assert.equal(block('> orbit\n  atlas', claude), 'list', 'no prompt behind an unfamiliar picker');
   assert.equal(block('> orbit\n  atlas', {}), 'maybe', 'a line reader can still take Send Now');
   assert.equal(block('  ❯ 1. Yes\n    2. No\nEnter to confirm · Esc to cancel', claude), 'list');
@@ -979,7 +1011,7 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 const holdClock = (t: TestContext) => t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
 
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
-async function midTurnSetup(opts: { age: number; block?: () => 'covered' | null; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
+async function midTurnSetup(opts: { age: number; block?: () => 'covered' | 'unread' | null; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
   let clears = 0;
   let presses = 0;
   const typed: string[] = [];
@@ -1009,11 +1041,14 @@ async function midTurnSetup(opts: { age: number; block?: () => 'covered' | null;
 
 test("mid-turn: a box ah can't read with nothing over it isn't said to be covered: the Esc that advises would stop the turn", async (t) => {
   holdClock(t);
-  let block: 'covered' | null = null;
+  let block: 'covered' | 'unread' | null = null;
   const { q, busy, typed } = await midTurnSetup({ age: 700, box: null, block: () => block });
   const w = busy();
   await q.deliverDue([w]);
   assert.equal(w.queueHeld?.reason, 'working');
+  block = 'unread';
+  await q.deliverDue([w]);
+  assert.equal(w.queueHeld?.reason, 'working', 'no word of a minute: it goes as the turn ends');
   block = 'covered';
   await q.deliverDue([w]);
   assert.deepEqual([typed, w.queueHeld?.reason], [[], 'covered']);

@@ -24,6 +24,7 @@ enum QueueHold {
         case "confirming": why = "Sent once the last one shows in its conversation"
         case "box": why = "Sent once the text in its terminal’s box is sent or cleared"
         case "covered": why = "Close what’s open in its terminal (Esc), then it goes"
+        case "unread": why = "ah can’t read its terminal yet: sent within a minute"
         case "terminal": why = "Its terminal may be asking something: look there"
         default: why = theirs ? "Sent when this turn ends" : "Sent one by one when this turn ends"
         }
