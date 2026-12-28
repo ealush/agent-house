@@ -162,6 +162,26 @@ test('what somebody enters there just as the shell is replaced doesn’t get in:
   }
 });
 
+test('a fresh shell that ends by itself before ah’s line takes neither the window nor what stands in it along', { timeout: 90_000 }, async () => {
+  const ah = await startBed();
+  try {
+    const ends = join(ah.dir, 'ends');
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `PS1='$ '\n[ -e ${ends} ] && rm ${ends} && exit 1\n`);
+    const s = await gone(ah);
+    const seen = bare(screen(ah, s.id));
+    writeFileSync(ends, '');
+    const r = await resume(ah, s.uid);
+    assert.deepEqual([r.status, r.json().code], [409, 'window_not_free'], r.body);
+    assert.deepEqual([option(ah, s.id, 'pane_dead'), option(ah, s.id, 'pane_input_off'), option(ah, s.id, '@ah-renewing')], ['0', '0', ''], 'a shell in it again');
+    assert.ok(bare(ah.tmux('capture-pane', '-p', '-J', '-S', '-', '-t', s.id)).includes(seen), 'what stood there can be scrolled up to');
+    const again = await resume(ah, s.uid);
+    assert.equal(again.status, 201, again.body);
+    assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('Resume in a terminal held with Ctrl+S answers, and what was typed there unseen doesn’t run', { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {

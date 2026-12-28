@@ -175,7 +175,8 @@ const words = (why: NotFree['why'], line: string) =>
  * Answers its prompt; or why not, with nothing done.
  */
 export async function freshShell(target: string, line: string, { cwd, env, options }: { cwd: string; env: Record<string, string>; options: Record<string, string> }): Promise<{ prompt: string } | NotFree> {
-  // Kept on while its shell is dead for a moment, or the window would go with it; then as it was.
+  // Kept on till ah's line is entered: its shell is dead for a moment, and the fresh one may end by itself. The window, with all
+  // that stands in it, would go with either.
   const [scrolls, stays = ''] = (await tmux('display-message', '-p', '-t', target, '#{scroll-on-clear}', ';', 'show-options', '-w', '-q', '-v', '-t', target, 'remain-on-exit')).trim().split('\n');
   for (let i = 0; i < 3; i++) {
     const at = await look(target);
@@ -191,7 +192,6 @@ export async function freshShell(target: string, line: string, { cwd, env, optio
       ...scroll('off'),
       ['run-shell', `kill -9 ${at.pid}`],
       ['respawn-pane', '-k', '-t', target, '-c', cwd, ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])],
-      set('remain-on-exit', stays),
       set(OURS),
       ...Object.entries(options).map(([k, v]) => set(k, v)),
     ];
@@ -215,7 +215,8 @@ export async function typeAlone(target: string, line: string, kept: string): Pro
     let prompt = kept;
     let [seen, since] = ['', Date.now()];
     for (const until = Date.now() + PROMPT_MS; ; await new Promise((r) => setTimeout(r, 50))) {
-      const [place, w, cx, y, command] = (await tmux('display-message', '-p', '-t', target, `${PLACE}\n#{pane_width}\n#{cursor_x}\n#{cursor_y}\n#{pane_current_command}`)).split('\n');
+      const [place, w, cx, y, command, dead] = (await tmux('display-message', '-p', '-t', target, `${PLACE}\n#{pane_width}\n#{cursor_x}\n#{cursor_y}\n#{pane_current_command}\n#{pane_dead}`)).split('\n');
+      if (dead === '1') return { why: 'unclear', text: words('unclear', line) };
       const rows = (await tmux('capture-pane', '-p', '-J', '-t', target, '-S', '-', '-E', y)).replace(/\n$/, '').split('\n');
       const row = (rows.at(-1) ?? '').trimEnd();
       const reads = PLAIN_SHELL.test(command) || (await editsLine(target)) !== false;
