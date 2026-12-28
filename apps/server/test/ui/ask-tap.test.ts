@@ -117,6 +117,8 @@ const middle = async ({ page, row }: Awaited<ReturnType<typeof asking>>, n: numb
   await yes(page).waitFor({ timeout: 20_000 });
   // From when it last moved, however late that was: a press on what has just come there isn't sent (web/still.ts).
   await stood(yes(page), 600);
+  // What it asks next after your answer rests a second (AFTER_MS, web/askGuard.ts) and takes no press till then: on a busy machine it came later than 400 ms ago.
+  await page.waitForFunction(() => !document.querySelector('[data-after]:is([inert], [data-new])'), undefined, { polling: 'raf', timeout: 5000 });
   const b = (await yes(page).boundingBox())!;
   return [b.x + b.width / 2, b.y + b.height / 2] as const;
 };

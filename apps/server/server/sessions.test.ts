@@ -803,7 +803,7 @@ test('a screen tmux did not answer for is asked for again', async () => {
 
 test("a new agent isn't up while it hasn't taken the terminal, or while the line that started it is still the last on its screen", () => {
   const launched = "codex -c 'model=\"gpt\"'";
-  // tmux says (3.6 on): not yet, whatever the screen shows; yes, once the screen has moved on.
+  // tmux says (3.7 on): not yet, whatever the screen shows; yes, once the screen has moved on.
   assert.equal(notUp(['$ ' + launched], false, launched), true);
   assert.equal(notUp(['› Ask Codex to do anything'], false, launched), true);
   assert.equal(notUp(['› Ask Codex to do anything'], true, launched), false);

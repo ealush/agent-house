@@ -94,15 +94,19 @@ async function stands(card: Locator, name: string, where: string) {
   const text = (await block.innerText()).trim();
   for (const shows of PROMPTS[name].shows) assert.match(text, shows, `${name}, ${where}`);
   assert.equal(await block.evaluate((el) => !!el.closest('details')), false, 'not folded');
-  const [b, yes] = [(await block.boundingBox())!, (await card.locator('.ask-option').first().boundingBox())!];
-  assert.ok(b.y + b.height <= yes.y, `${name}, ${where}: above the answers`);
+  await card.locator('.ask-option').first().waitFor();
+  // All of it in one look. As its terminal opens, the window gets another size: until the agent has drawn itself for that, the
+  // host can't tell that all of the request is there, says so for a moment, and the answers are drawn anew as that comes and goes.
+  const at = await card.evaluate((el) => {
+    const box = (e: Element | null) => e && (({ top, bottom, width }) => ({ top, bottom, width }))(e.getBoundingClientRect());
+    return { block: box(el.querySelector('.ask-command'))!, all: box(el.querySelector('.ask-options'))!, answers: [...el.querySelectorAll('.ask-option')].map((e) => box(e)!), rest: box(el.querySelector('.ask-raw summary')) };
+  });
+  const yes = at.answers[0];
+  assert.ok(at.block.width > 0 && at.block.bottom <= yes.top, `${name}, ${where}: above the answers`);
   // A column, never a bar across the card, and every answer as wide as it, the Yes too.
-  const wide = await card.locator('.ask-options').evaluate((el) => el.getBoundingClientRect().width);
-  const widths = await card.locator('.ask-option').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width));
-  assert.ok(wide <= 480 && widths.every((w) => Math.abs(w - wide) <= 1), `${name}, ${where}: ${wide} px of answers, each ${widths.join(', ')}`);
+  assert.ok(at.all.width > 0 && at.all.width <= 480 && at.answers.every((a) => Math.abs(a.width - at.all.width) <= 1), `${name}, ${where}: ${at.all.width} px of answers, each ${at.answers.map((a) => a.width).join(', ')}`);
   // The rest of the screen is under the answers, folded: nothing stands between them and what they approve.
-  const rest = card.locator('.ask-raw summary');
-  if (await rest.count()) assert.ok((await rest.boundingBox())!.y > yes.y, `${name}, ${where}: the terminal text is below`);
+  if (at.rest) assert.ok(at.rest.top > yes.top, `${name}, ${where}: the terminal text is below`);
   assert.doesNotMatch(await card.innerText(), /\(esc\)/i, "a key of its own window isn't a key here");
 }
 
