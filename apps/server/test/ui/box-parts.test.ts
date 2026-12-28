@@ -38,7 +38,7 @@ before(async () => {
       idleAfter: 1,
       presets: [{
         id: 'claude', name: 'Claude', command: `exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude', interruptKeys: ['Escape'],
-        models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }], modelArgs: ['--model', '{model}'],
+        models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }], modelArgs: ['--model', '{model}'], switchModel: '/model {model}',
       }],
     });
   } finally {
@@ -234,7 +234,7 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
 
   test(`${on}: what a press opens doesn't come: it says so where you opened it, and Try again brings it`, T, async () => {
     const uid = await session(`Opened ${on}`);
-    for (const [part, name, dialog] of [['AddMenu', 'Add to message', 'menu'], ['WhenMenu', /^When it goes/, 'menu'], ['pickerPages', /^Session settings/, 'dialog']] as const) {
+    for (const [part, name, dialog] of [['AddMenu', 'Add to message', 'menu'], ['WhenMenu', /^When it goes/, 'menu'], ['pickerPages', /^Session settings/, 'dialog'], ['launchChange', /^Session settings/, 'dialog']] as const) {
       if (part === 'WhenMenu') {
         await say(uid, 'SLOW 40000');
         await until(async () => (await windowOf(uid)).status === 'busy', 20_000, 'at work');
@@ -255,6 +255,37 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
       await box.locator('[role^="menuitem"], .picker button, .composer-options-head').first().waitFor();
       assert.ok(await page.evaluate((role) => !!document.activeElement?.closest(`[role="${role}"]`), dialog) || on === 'phone', `${part}: what you opened has the keys`);
       await whole(text, part);
+      await ctx.close();
+    }
+  });
+
+  test(`${on}: what a choice of model does is late: there's nothing to choose till it's here, then a choice is done on the spot, once`, T, async () => {
+    const uid = await session(`Model ${on}`);
+    for (const from of on === 'phone' ? ['the settings'] : ['the settings', 'the palette']) {
+      const { ctx, page, box, words, press, whole } = await without('launchChange', 503, options, uid, 0);
+      const posts: unknown[] = [];
+      await ctx.route(`**/api/sessions/${uid}/switch`, (route) => (posts.push(route.request().postDataJSON()), route.fulfill({ json: { outcome: 'delivered' } })));
+      let go!: () => void;
+      const here = new Promise<void>((r) => (go = r));
+      let held = 0;
+      await ctx.route('**/assets/launchChange-*.js', async (route) => (held++, await here, route.continue()));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await words.fill(TEXT);
+      const sonnet = page.getByRole(from === 'the palette' ? 'option' : 'button', { name: /Sonnet 5\.6/ });
+      const menu = page.getByRole('dialog', { name: 'Session settings' });
+      if (from === 'the palette') await page.keyboard.press('Control+Shift+P');
+      else await press(box.getByRole('button', { name: /^Session settings/ }));
+      await until(() => held > 0, 10_000, `${from}: its code asked for`);
+      await page.waitForTimeout(600);
+      assert.equal(await page.locator('.picker button, .palette-tree [role="option"]').count(), 0, `${from}: nothing to choose yet`);
+      go();
+      if (from === 'the palette') await page.getByRole('dialog').getByRole('combobox').fill('Sonnet');
+      else await press(menu.getByRole('button', { name: /^Model/ }));
+      await press(sonnet.first());
+      await until(() => posts.length > 0, 1000, `${from}: done`);
+      await page.waitForTimeout(500);
+      assert.deepEqual(posts, [{ model: 'sonnet' }], from);
+      assert.equal(await words.inputValue(), TEXT);
       await ctx.close();
     }
   });
