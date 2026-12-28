@@ -405,10 +405,20 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   in the project could read it. Under it stand the variables the project sets for it, each whole, and those agreed to before when they
   have changed; with no line there are none. The files are listed with their size; one that looks like a secret says so and is never ticked for you,
   nor one you ticked before it held one ("Looks like a secret now"), also when that shows only as Save is refused: the next Save
-  isn't a yes to it. An answer that comes after its page was closed closes nothing else,
+  isn't a yes to it. **A press is a yes only to what stood there to be read before it**: the line, the variables and what's proposed have
+  been in sight to their end (until then the button takes you there), and nothing of it was new for a second before the
+  press began. So the second of two quick presses, or Enter again and again, answers nothing that the first brought up. The same
+  goes for Start under the page as it closes, and in a session for running the line again and for putting away what it says.
+  As the words on a button change, no other answer comes to stand where it was. What was new since this page opened stands
+  beside what it had shown, also where nobody had answered that yet.
+  An answer that comes after its page was closed closes nothing else,
   and what's written while it's saved stays, to be saved too.
+- **What can't be read holds nothing up**: with no answer about the folder or its setup within five seconds New session says so,
+  with **Try again**, and asks again by itself; one that comes after all is taken. A press on Start before that waits for
+  it, starts nothing past a question nobody saw, and says so; the next one starts.
 - **In the session**: "Setting up" with its time, where its state stands; then nothing when it went well. Where its shell doesn't go on by itself the
-  session needs you, and its request says why, with the line to enter. **Setup failed** opens under the header by itself: the line of its output that says why, whole, and that something may be missing; what was put
+  session needs you, and its request says why, with the line to enter. **Setup failed** opens under the header by itself: the line of its output that says why, whole, and that something may be missing. A line
+  that looks like it holds a key isn't shown there, and that's said: it waits behind "See what it said". What was put
   away, and **Setup stopped**, **Setup may be unfinished** (`unknown`), **No setup** or what wasn't copied, is a word in the header
   that opens the same. The line that runs again stands beside its button, on one row when all of it is a press away with
   everything it printed ("See what it said"), else whole, or six rows of it that are seen to go on, and "Show all of it". The variables it runs with stand under it the same way.

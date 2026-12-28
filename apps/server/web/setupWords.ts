@@ -41,6 +41,14 @@ export function setupAsks(v: SetupView): string | null {
   return `No setup yet. An agent here starts without ${lacks.length > 1 ? `${lacks.slice(0, -1).join(', ')} or ${lacks.at(-1)}` : lacks[0]}.`;
 }
 
+/** What stands there now, beside what this page had shown before it: also where nobody had answered yet, so that the host has nothing to compare with. */
+export function sinceShown(shown: SetupView, now: SetupView): SetupView {
+  if (now.state !== 'ask' && now.state !== 'changed') return now;
+  const was = now.proposal?.id === shown.proposal?.id ? shown.was : shown.proposal;
+  const wasEnv = now.env?.id === shown.env?.id ? shown.wasEnv : shown.env && { names: shown.env.names, lines: shown.env.lines, shown: true };
+  return { ...now, was: now.was ?? was, wasEnv: now.wasEnv ?? wasEnv };
+}
+
 /** The line the page opens on: what you set, else what's proposed, else what a lockfile suggests. `from`: what suggests it. */
 export function firstLine(v: SetupView): { line: string; from: string | null } {
   if (v.state !== 'ask') return { line: v.command?.line ?? '', from: null };

@@ -2,178 +2,16 @@
 // line and page of it, and what a session says of its own, on a real host. AH_SETUP_SHOTS=<dir> saves screenshots.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
-import { ensureMigrated } from '../../server/db.ts';
-import { bedDir, fakePresets, withHost } from '../fake-agents.ts';
-import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
-import { withoutWorker } from './withoutWorker.ts';
-
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
-const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
-const SHOTS = process.env.AH_SETUP_SHOTS;
-const DESKTOP = { width: 1440, height: 900 };
-const PHONE = { width: 390, height: 844 };
-const TOKEN = `ghp_${'a1B2'.repeat(9)}`;
-/** What pnpm 12 says of a package its registry doesn't have, but for the registry's name. */
-const NOT_FOUND = `Error: ERR_PNPM_FETCH_404
-
-  × installing dependencies
-  ╰─▶ Failed to resolve dependency tree: GET https://registry.example/harbor-tariffs: Not Found - 404
-      
-      Failed to resolve harbor-tariffs@^2.1.0
-  help: harbor-tariffs is not in the npm registry, or you have no permission to fetch it.
-
-        No authorization header was set for the request.
-`;
-const WHY = 'Failed to resolve dependency tree: GET https://registry.example/harbor-tariffs: Not Found - 404';
-/** Its key is in the button's name. */
-const SAVE = /^Save/;
-
-let ah: Ah;
-let project: string;
-let browser: Browser;
-let scratch: string;
-const git = (...a: string[]) => execFileSync('git', a, { cwd: project, encoding: 'utf8' }).trim();
-const propose = (setup?: string, env?: Record<string, string>) => {
-  mkdirSync(join(project, '.ah'), { recursive: true });
-  writeFileSync(join(project, '.ah', 'workspace.json'), JSON.stringify({ setup, env }));
-};
-/** As a yes to an agent that asked would have it, which is another test's (trust-once). */
-async function trust() {
-  await ah.stop();
-  const db = new DatabaseSync(join(ah.dir, 'state', 'ah', 'ah.db'), { timeout: 5000 });
-  db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(join(project, '.git'), 'yes');
-  db.close();
-  ah = await withHost('desk', () => ah.restart());
-}
+import { http, until } from '../helpers.ts';
+import { ah, atItsChip, atRest, browser, command, DESKTOP, device, down, first, form, git, inSight, line, lineSays, newest, NOT_FOUND, openNew, PHONE, project, propose, rested, SAVE, save, sheet, shoot, SHOTS, skip, start, theme, TOKEN, trust, up, whole, WHY } from './setupHost.ts';
 
 before(async () => {
-  if (skip) return;
-  scratch = mkdtempSync(join(tmpdir(), 'ah-setup-'));
-  let dist = process.env.AH_UI_DIST;
-  if (!dist) {
-    dist = join(scratch, 'dist');
-    execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
-  }
-  const bed = bedDir();
-  // A name as projects have them, not one that always fits.
-  // Its `pnpm` stands before any other, also for a shell whose start-up files set the path anew.
-  writeFileSync(join(bed.bin, 'pnpm'), `#!/bin/sh\ncat <<'END'\n${NOT_FOUND}\nEND\nexit 1\n`);
-  chmodSync(join(bed.bin, 'pnpm'), 0o755);
-  mkdirSync(join(bed.dir, 'home'), { recursive: true });
-  writeFileSync(join(bed.dir, 'home', '.bash_profile'), `PATH='${bed.bin}':"$PATH"\nPS1='$ '\n[ -e ~/asks ] && read -p 'Update now? ' x\n`);
-  project = join(dirname(bed.project), 'harbor-billing-service');
-  renameSync(bed.project, project);
-  writeFileSync(join(project, '.gitignore'), '.env*\n*.log\nmade\n');
-  writeFileSync(join(project, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
-  git('add', '.');
-  git('commit', '-qm', 'a lockfile');
-  writeFileSync(join(project, '.env.local'), `TOKEN=${TOKEN}\n`);
-  writeFileSync(join(project, 'debug.log'), 'nothing much\n'.repeat(200));
-  const file = join(bed.dir, 'state', 'ah', 'ah.db');
-  mkdirSync(join(bed.dir, 'state', 'ah'), { recursive: true });
-  await ensureMigrated(file);
-  // For this file's own process, and so for a host it starts again too.
-  process.env.AH_DIST = dist;
-  ah = await withHost('desk', () => startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bed.bin) }, bed.dir));
-  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
-  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  if (!skip) await up();
 });
-
-after(async () => {
-  await browser?.close();
-  if (ah) await cleanup(ah);
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
-});
-
-async function device() {
-  const ctx = await browser.newContext({ viewport: DESKTOP });
-  await ctx.addInitScript((at) => {
-    localStorage.setItem('ah.lastCwd.desk', at);
-    localStorage.setItem('ah.lastPreset', 'claude');
-    localStorage.setItem('ah.view', 'gui');
-  }, project);
-  const page = await ctx.newPage();
-  page.setDefaultTimeout(10_000);
-  const answers: Record<string, any>[] = [];
-  page.on('request', (r) => {
-    if (r.method() === 'PUT' && new URL(r.url()).pathname === '/api/checkouts/setup') answers.push(r.postDataJSON());
-  });
-  return { page, answers };
-}
-const form = (page: Page) => page.locator('.new-session');
-const line = (page: Page) => form(page).locator('.ns-settings').getByRole('button', { name: /^Setup / });
-const lineSays = async (page: Page) => (await line(page).innerText()).replace(/\s+/g, ' ').trim();
-const sheet = (page: Page) => page.getByRole('dialog', { name: 'Setup', exact: true });
-const command = (page: Page) => sheet(page).getByRole('textbox', { name: 'Command' });
-/** What stands first on the page. */
-const first = async (page: Page) => (await sheet(page).locator('.setup-page > p').first().innerText()).trim();
-/** The line is there whole: none of it is under its box's edge. */
-const whole = async (page: Page) => assert.ok(await command(page).evaluate((el) => el.clientHeight >= el.scrollHeight && el.clientHeight > 20), 'the whole line shows');
-/** What went wrong and the buttons are in sight, however long the page is. */
-const inSight = async (page: Page, what: ReturnType<typeof sheet>) => {
-  const [at, box] = [(await what.boundingBox())!, (await sheet(page).boundingBox())!];
-  assert.ok(at.y >= box.y && at.y + at.height <= box.y + box.height + 0.5, `${JSON.stringify(at)} is in ${JSON.stringify(box)}`);
-  assert.ok(await what.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), 'and nothing covers it');
-};
-const save = (page: Page) => sheet(page).getByRole('button', { name: SAVE }).click();
-/** Its page opens at its chip, whatever opened it, with the command, the files and the buttons in sight as it opens. */
-async function atItsChip(page: Page) {
-  // Come to rest: it grows into its place.
-  await sheet(page).evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
-  const [chip, box] = [(await line(page).boundingBox())!, (await sheet(page).boundingBox())!];
-  assert.ok(Math.abs(box.x - chip.x) <= 1, `beside its chip: ${JSON.stringify([chip, box])}`);
-  assert.ok(box.y <= chip.y + chip.height + 10 && box.y >= 0 && box.y + box.height <= DESKTOP.height - 14, `at it, and in the window: ${JSON.stringify([chip, box])}`);
-  const body = sheet(page).locator('.setup-page');
-  assert.ok(await body.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'nothing to scroll');
-  for (const it of [command(page), sheet(page).getByRole('checkbox').last(), sheet(page).locator('.actions .primary')]) await inSight(page, it);
-  return { chip, box };
-}
-/** Once it and its buttons stand where they stay: another width draws it anew, on a busy computer some time after. */
-async function atRest(it: Locator) {
-  let [was, same] = ['', 0];
-  await until(async () => {
-    const now = await it.evaluate((el) => JSON.stringify([innerWidth, ...[el, ...el.querySelectorAll('button')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })]), undefined, { timeout: 2000 }).catch(() => '');
-    same = now && now === was ? same + 1 : 0;
-    was = now;
-    return same >= 4;
-  }, 15_000, 'it stands still');
-}
-async function openNew(page: Page) {
-  await page.goto('about:blank');
-  await page.goto(`http://localhost:${ah.port}/#new`, { waitUntil: 'domcontentloaded' });
-  await form(page).waitFor();
-  await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.new-session .send-btn')?.disabled === false);
-}
-async function start(page: Page) {
-  await form(page).getByRole('button', { name: /^Start/ }).click();
-  await page.waitForFunction(() => /^#[\w-]{6,}$/.test(location.hash) && location.hash !== '#new');
-}
-const theme = (page: Page, to: string) => page.evaluate((t) => { localStorage.setItem('ah.theme', t); window.dispatchEvent(new StorageEvent('storage', { key: 'ah.theme', newValue: t })); document.documentElement.dataset.theme = t; }, to);
-/** In both palettes, on a computer and on a phone. */
-async function shoot(page: Page, name: string, /** Opens again what a change of size closed. */ again = async () => {}) {
-  if (!SHOTS) return;
-  for (const look of ['light', 'dark']) {
-    await theme(page, look);
-    for (const [kind, viewport] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
-      await page.setViewportSize(viewport);
-      await page.waitForTimeout(700);
-      await again();
-      await page.screenshot({ path: join(SHOTS, `${name}-${kind}-${look}.png`) });
-    }
-  }
-  await theme(page, 'light');
-  await page.setViewportSize(DESKTOP);
-  await page.waitForTimeout(300);
-}
-const newest = () => git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).pop()!.slice(9);
+after(down);
 
 test('a project’s setup is asked for in New session, once it’s trusted, and answered there', { skip, timeout: 120_000 }, async () => {
   const { page, answers } = await device();
@@ -295,6 +133,7 @@ test('a proposal is shown to the letter, and one that changes is asked again', {
   await sheet(page).getByRole('button', { name: 'Use this line' }).click();
   await sheet(page).getByRole('button', { name: SAVE }).waitFor();
   // It's one line, so Enter in it saves.
+  await rested(sheet(page).locator('.actions .primary'));
   await command(page).press('Enter');
   await sheet(page).waitFor({ state: 'detached' });
   assert.equal(answers.at(-1)!.command, 'pnpm install && pnpm run everything');
@@ -412,6 +251,7 @@ test('an answer is to what you see: no secret is ticked for you, nor is a newer 
   await line(page).click();
   const before = answers.length;
   await command(page).fill('make one');
+  await rested(sheet(page).locator('.actions .primary'));
   await command(page).press('Enter');
   await command(page).press('Enter');
   await until(() => answers.length > before, 10_000, 'its answer is on its way');
@@ -427,6 +267,7 @@ test('an answer is to what you see: no secret is ticked for you, nor is a newer 
   await page.waitForTimeout(1100);
   await line(page).click();
   await command(page).fill('make three');
+  await rested(sheet(page).locator('.actions .primary'));
   hold = held();
   const upTo = answers.length;
   await command(page).press('Enter');
@@ -703,10 +544,11 @@ test('an answer that’s slow or lost, one that differs by then, and none at all
 test('New session says when it doesn’t know the setup yet, and doesn’t start past a question nobody saw', { skip, timeout: 120_000 }, async () => {
   const { page } = await device();
   propose('pnpm install && pnpm build');
-  let how: 'slow' | 'away' | 'there' = 'slow';
+  let how: 'slow' | 'away' | 'there' | 'never' | 'late' = 'slow';
   await page.route('**/api/checkouts/setup*', async (r) => {
     if (how === 'away') return r.abort();
-    if (how === 'slow') await new Promise((go) => setTimeout(go, 2500));
+    if (how === 'never') return;
+    if (how !== 'there') await new Promise((go) => setTimeout(go, how === 'late' ? 6500 : 2500));
     return r.continue();
   });
   const sessions = async () => (await http(ah, 'GET', '/api/state')).json().windows.length;
@@ -728,6 +570,24 @@ test('New session says when it doesn’t know the setup yet, and doesn’t start
   await shoot(page, '15-not-past-it', async () => {});
   await go.click();
   await until(async () => (await sessions()) === count + 1, 10_000, 'it started');
+  // The page knows it too: left before that, it says that it may have started.
+  await form(page).waitFor({ state: 'detached' });
+  // No answer at all: a press waits for one, and not for good.
+  how = 'never';
+  await openNew(page);
+  await words.fill('Count the gulls');
+  await form(page).getByRole('button', { name: /^Start/ }).click();
+  await form(page).getByRole('alert').getByText('The setup of this project couldn’t be read.').waitFor({ timeout: 8000 });
+  await form(page).getByRole('button', { name: 'Start anyway' }).waitFor();
+  assert.deepEqual([await words.inputValue(), await sessions()], ['Count the gulls', count + 1]);
+  // Nor does it need a press to be over: said by itself, and then Start is free. An answer that still comes is taken.
+  await openNew(page);
+  await form(page).getByText('The setup of this project couldn’t be read.').waitFor({ timeout: 8000 });
+  assert.equal(await form(page).getByRole('alert').count(), 0, 'nothing was pressed');
+  how = 'late';
+  await form(page).getByRole('button', { name: 'Try again' }).click();
+  await line(page).waitFor({ timeout: 9000 });
+  assert.equal(await form(page).getByText('couldn’t be read').count(), 0);
   // It can't be read: said, asked again by itself, and it's no reason not to start.
   how = 'away';
   await openNew(page);
@@ -1000,6 +860,8 @@ test('a session whose setup failed says so, what it said last, and has it run ag
     await note.getByRole('button', { name: 'Show less' }).waitFor();
     assert.deepEqual(await there(), [true, false], 'all of it');
     const last = note.getByRole('button', { name: 'Run this one' });
+    // Drawn anew for a window of another size, it rests, and what rests can't be found by a finger.
+    await rested(last);
     await last.focus();
     assert.ok(await last.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), 'its button is reached');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sideways');

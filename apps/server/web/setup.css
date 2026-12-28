@@ -243,12 +243,38 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Too low for both the page and its buttons: all of it scrolls, and the buttons are at its end. */
+@media (max-height: 500px) {
+  .setup-form {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .setup-form > .setup-page {
+    flex: none;
+    overflow: visible;
+  }
+}
 .setup-form > .actions {
   flex: none;
   flex-wrap: wrap;
   margin: 0;
   padding: 12px 16px 8px;
   border-top: 1px solid var(--line);
+}
+/* With too little room for one row, yours stands in one of its own and stays there, however short its words get, and the others keep to
+   the far side: none of them comes to stand where it was, under a finger that's still there. */
+.setup-form > .actions[data-apart] {
+  justify-content: flex-start;
+}
+.setup-form > .actions[data-apart]::before {
+  content: '';
+  order: 1;
+  flex: 1 0 100%;
+  margin-top: -8px;
+}
+.setup-form > .actions[data-apart] > .primary {
+  order: 2;
+  margin-left: auto;
 }
 /* It's read before it's agreed to: on a ground of its own, nothing of the page showing through. */
 .dialog.composer-options:has(.setup-form)[open] {

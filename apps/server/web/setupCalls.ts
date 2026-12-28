@@ -14,7 +14,7 @@ export function setupCalls({ base, machine }: Pick<HostApi, 'base' | 'machine'>)
   const session = (uid: string) => `${base}/api/sessions/${enc(uid)}/setup`;
   return {
     /** What's run and copied in a new session's checkout of the project `cwd` is in (server/checkouts/setup.ts). */
-    view: (cwd: string) => request<SetupView>('GET', `${project}?cwd=${enc(cwd)}${machine && `&host=${enc(machine)}`}`),
+    view: (cwd: string, signal?: AbortSignal) => request<SetupView>('GET', `${project}?cwd=${enc(cwd)}${machine && `&host=${enc(machine)}`}`, undefined, { signal }),
     /** Your answer. `proposal`, `env`: the ids of the ones you were shown; `at`: when the answer you were shown was given. */
     answer: (body: { cwd: string; command: string | null; files: string[]; secrets: string[]; proposal: string | null; env: string | null; at: number | null }) => request<SetupView>('PUT', `${project}${machine && `?host=${enc(machine)}`}`, body),
     /** What a session's own setup said when it failed, and what running it again would run. */

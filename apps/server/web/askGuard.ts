@@ -127,6 +127,9 @@ export function mayAnswer(shown: number, came = shown, landed = came): boolean {
 export const readable = (came: number, rest = SETTLE_MS, beside = false): boolean =>
   (by === 'pointer' && !beside) || began - came >= rest || (only !== null && !quick && began >= came && own - came >= rest);
 
+/** When the press you're making was itself made: a finger's or a mouse's as it came down, a key's own, whatever was pressed before it; never, by a key that's held. */
+export const pressAt = (): number => (by === 'pointer' ? began : repeat ? -Infinity : own);
+
 /** The key press being handled now, if one is. */
 let handling: number | null = null;
 

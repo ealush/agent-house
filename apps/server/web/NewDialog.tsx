@@ -27,8 +27,7 @@ import { fitting } from './presetFitting.ts';
 import { SetupPage } from './SetupPage.tsx';
 import { setupCalls } from './setupCalls.ts';
 import { setupAsks, setupUnread, setupValue } from './setupWords.ts';
-import { useAfter } from './sighted.tsx';
-import { AFTER_MS, mayAnswer, RESTS } from './askGuard.ts';
+import { useAfter, useStood } from './sighted.tsx';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { anchorFor } from './anchor.ts';
 import { createPortal } from 'react-dom';
@@ -262,6 +261,10 @@ export function newestProject(windows: Array<{ activity: number; projectPath?: s
 }
 
 /** A folder as typed or listed, without its trailing slashes, for comparing two of them. */
+/** What the host is asked about a folder and its setup: no answer by then is none for now, and holds nothing up. One that still comes is taken. */
+const ANSWERS_MS = 5000;
+const inTime = <T,>(answer: Promise<T>): Promise<T> => Promise.race([answer, new Promise<never>((_, late) => setTimeout(() => late(new Error('no answer')), ANSWERS_MS))]);
+
 const trimmedPath = (p: string) => p.trim().replace(/\/+$/, '');
 
 /** Whether each folder asked about here is a repository a worktree can be made of, by host, machine and path: drawn at once the next time. */
@@ -587,6 +590,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const [unsaid, setUnsaid] = useState<{ key: string; failed: boolean } | null>(null);
   const [lookTry, setLookTry] = useState(0);
   const lookAgain = () => setLookTry((n) => n + 1);
+  /** What's on its way already, for a press that waits for it too. */
+  const looking = useRef<{ key: string; answer: ReturnType<HostApi['dir']> }>(undefined);
   const [root, setRoot] = useState<string | null>(null);
   const [gitInit, setGitInit] = useState(() => localStorage.getItem('ah.newGit') !== '0');
   const [outside, setOutside] = useState(false);
@@ -649,20 +654,24 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     if (settling) return;
     let live = true;
     let t: ReturnType<typeof setTimeout>;
-    const check = () =>
-      there
-        .dir(path)
-        .then((d) => {
-          if (!live) return;
-          setOutside(false);
-          setUnsaid(null);
-          trees.set(`${where}|${path}`, !!d.git && d.hasHead !== false);
-          shares[d.isolates === false ? 'add' : 'delete'](where);
-          setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
-          setRoot(d.root);
-        })
+    const took = (d: Awaited<ReturnType<typeof there.dir>>) => {
+      if (!live) return;
+      clearTimeout(t);
+      setOutside(false);
+      setUnsaid(null);
+      trees.set(`${where}|${path}`, !!d.git && d.hasHead !== false);
+      shares[d.isolates === false ? 'add' : 'delete'](where);
+      setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
+      setRoot(d.root);
+    };
+    const check = () => {
+      const asked = there.dir(path);
+      looking.current = { key: `${where}|${path}`, answer: inTime(asked) };
+      looking.current.answer
+        .then(took)
         .catch((e) => {
           if (!live) return;
+          asked.then(took, () => {});
           setPlace(null); // an older peer can't say
           const failed = !saysSo(e);
           setUnsaid({ key: `${where}|${path}`, failed });
@@ -672,6 +681,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
           t = setTimeout(lookAgain, 5000);
           window.addEventListener('online', lookAgain);
         });
+    };
     t = setTimeout(check, place ? 150 : 0);
     return () => {
       live = false;
@@ -1047,7 +1057,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const [starting, setStarting] = useState('');
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (stopped && (!stoodThere || !mayAnswer(stoppedAt!.at))) return;
+    if (!stood.takes()) return;
     setStarting(prompt.trim());
     if (await pastSetup()) await submitWith();
   }
@@ -1137,27 +1147,38 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     setSaidSetup({ key, view });
   };
   /** Reads it, and says whether that went well: a machine that's older has none to say, which is an answer. */
-  const readSetup = (key = setupKey, of = path) =>
-    setupCalls(there).view(of).then(
-      (view) => ({ key, view, failed: false }),
-      (e) => (saysSo(e) ? { key, view: null, failed: false } : { key, view: setups.get(key) ?? null, failed: true }),
-    );
+  type Read = { key: string; view: SetupView | null; failed: boolean };
+  const readSetup = (late?: (r: Read) => void, signal?: AbortSignal): Promise<Read> => {
+    const key = setupKey;
+    const asked = setupCalls(there).view(path, signal);
+    const got = (view: SetupView) => ({ key, view, failed: false });
+    return inTime(asked).then(got, (e) => {
+      asked.then((view) => late?.(got(view)), () => {});
+      return saysSo(e) ? { key, view: null, failed: false } : { key, view: setups.get(key) ?? null, failed: true };
+    });
+  };
+  const reading = useRef<{ key: string; answer: Promise<Read> }>(undefined);
   const [setupTry, setSetupTry] = useState(0);
   useEffect(() => {
     if (!hasSetup || known === null) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const again = () => setSetupTry((n) => n + 1);
-    void readSetup().then((r) => {
+    const took = (r: Read) => {
       if (!live) return;
+      clearTimeout(timer);
       if (r.view && !r.failed) setups.set(r.key, r.view);
       setSaidSetup(r);
       // Until its host is back.
       if (r.failed) timer = setTimeout(again, 5000);
-    });
+    };
+    const over = new AbortController();
+    reading.current = { key: setupKey, answer: readSetup(took, over.signal) };
+    void reading.current.answer.then(took);
     window.addEventListener('online', again);
     return () => {
       live = false;
+      over.abort();
       clearTimeout(timer);
       window.removeEventListener('online', again);
     };
@@ -1167,36 +1188,38 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   /** The folder couldn't be looked at, so whether its project has one isn't known: only where a new session would get a checkout. */
   const folderUnread = !!unsaid?.failed && unsaid.key === setupKey && known === null && trees.get(setupKey) !== false && mayAsk;
   const setupFailed = folderUnread || (hasSetup && !!setupIs?.failed);
+  /** A start that git didn't answer for says so itself, with its own ways on: once is enough. */
+  const setupUnsaid = setupFailed && instead !== 'here';
   const setupSlow = useAfter(hasSetup && !setup && !setupIs && !folderUnread);
   /** Send was pressed before it was known what the project asks, and it does ask: said once, and the next press goes without. */
-  const [stoppedAt, setStoppedAt] = useState<{ key: string; at: number } | null>(null);
-  const stopped = stoppedAt?.key === setupKey && (setupFailed ? 'unread' : askSetup ? 'asks' : false);
-  /** What's pressed right after was pressed for what stood there before. */
-  const stoodThere = useAfter(stopped, AFTER_MS);
+  const [stoppedAt, setStoppedAt] = useState<string | null>(null);
+  const stopped = stoppedAt === setupKey && (setupFailed ? 'unread' : askSetup ? 'asks' : false);
+  /** What Send would do, and that nothing lies over it: what's pressed right after the setup's page goes was pressed in that. */
+  const stood = useStood(`${stopped} ${page === 'setup'}`, false);
   /** Pressed before that's known, it's looked at first. Answers whether to go on. */
   async function pastSetup(): Promise<boolean> {
     if (!mayAsk || setup || setupIs || stopped) return true;
     setBusy(true);
     try {
       let failed = false;
-      const d = known === null ? await there.dir(path).catch((e) => ((failed = !saysSo(e)), null)) : null;
+      const d = known === null ? await (looking.current?.key === setupKey ? looking.current.answer : inTime(there.dir(path))).catch((e) => ((failed = !saysSo(e)), null)) : null;
       if (failed && trees.get(setupKey) !== false) {
         // It was in sight already, or there's nobody to say it to.
         if (folderUnread || !stillOpen.current) return true;
         setUnsaid({ key: setupKey, failed });
-        setStoppedAt({ key: setupKey, at: performance.now() });
+        setStoppedAt(setupKey);
         return false;
       }
       if (d) setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
       // Whatever else is wrong with that folder, the start says it.
       if (d ? d.state !== 'dir' || !d.git : isRepo !== true) return true;
-      const r = await readSetup();
+      const r = await (reading.current?.key === setupKey ? reading.current.answer : readSetup());
       if (r.view && !r.failed) setups.set(r.key, r.view);
       // Closed by now, there's nobody to ask: the session says that it has none.
       if (!stillOpen.current) return true;
       setSaidSetup(r);
       if (!r.failed && !(r.view && setupAsks(r.view))) return true;
-      setStoppedAt({ key: r.key, at: performance.now() });
+      setStoppedAt(r.key);
       return false;
     } finally {
       setBusy(false);
@@ -1437,7 +1460,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
         <div className="composer-actions">
           <ComposerMic mic={mic} />
           {(
-            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={stopped ? undefined : `Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()} {...(stopped && !stoodThere && RESTS)}>
+            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={stopped ? undefined : `Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()} {...(page !== 'setup' && stood.rest)}>
               {stopped ? <span>{setupFailed ? 'Start anyway' : 'Start without setup'}</span> : <Icon name="up" size={18} />}
             </ConfirmButton>
           )}
@@ -1663,13 +1686,13 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
           </label>
         )}
         {/* The last of them: it's known a moment after the rest, and moves nothing. */}
-        {(askSetup || setupFailed) && (
+        {(askSetup || setupUnsaid) && (
           <p className="hint ns-setup-asks" role={stopped ? 'alert' : undefined}>
             {stopped && <strong>Not started yet. </strong>}
-            {setupFailed && `${setupUnread(folderUnread, !!setup)} `}
+            {setupUnsaid && `${setupUnread(folderUnread, !!setup)} `}
             {askSetup && `${askSetup} `}
-            {setupFailed && <button type="button" className="linkish" onClick={() => (folderUnread ? lookAgain() : setSetupTry((n) => n + 1))}>Try again</button>}
-            {setupFailed && askSetup && ' '}
+            {setupUnsaid && <button type="button" className="linkish" onClick={() => (folderUnread ? lookAgain() : setSetupTry((n) => n + 1))}>Try again</button>}
+            {setupUnsaid && askSetup && ' '}
             {askSetup && <button type="button" className="linkish" aria-haspopup="dialog" onClick={openPage('setup')}>{setup?.proposal || setup?.state === 'changed' ? 'Look at it' : 'Set it up'}</button>}
           </p>
         )}

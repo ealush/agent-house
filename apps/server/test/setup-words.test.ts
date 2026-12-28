@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SetupView } from '../web/api.ts';
-import { changedVariables, holds, savedMeanwhile, setupAsks, setupOpens, setupUnread, setupValue } from '../web/setupWords.ts';
+import { changedVariables, holds, savedMeanwhile, setupAsks, setupOpens, setupUnread, setupValue, sinceShown } from '../web/setupWords.ts';
 
 const line = (l: string) => ({ line: l, drawn: [{ text: l }], secret: false });
 const vars = (...lines: string[]) => ({ id: lines.join(), names: lines.map((l) => l.split('=')[0]), lines: lines.map(line) });
@@ -57,4 +57,13 @@ test('what was saved meanwhile is said by name', () => {
 test('a state this page doesn’t know shows what’s known of it', () => {
   assert.equal(setupValue(view({ state: 'later' as never, command: line('make dev') })).says, 'make dev');
   assert.equal(setupValue(view({ state: 'later' as never })).says, 'Look at it');
+});
+
+test('what a page had shown stands beside what’s new since, whether or not it was answered', () => {
+  const p = (l: string) => ({ ...line(l), id: l });
+  const shown = view({ proposal: p('make'), env: vars('A=1') });
+  const both = sinceShown(shown, view({ proposal: p('make all'), env: vars('A=2') }));
+  assert.deepEqual([both.was?.line, both.wasEnv?.lines?.map((l) => l.line)], ['make', ['A=1']]);
+  const same = sinceShown(shown, shown);
+  assert.deepEqual([same.was, same.wasEnv], [null, null]);
 });

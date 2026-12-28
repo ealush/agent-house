@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { anchorFor } from './anchor.ts';
+import { secretIn } from '../server/migrate/secretText.ts';
 import { ApiError, type HostApi, type SetupView, type Win } from './api.ts';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
@@ -9,6 +10,7 @@ import { Sheet } from './sheet.tsx';
 import { setupCalls, type SetupSaid } from './setupCalls.ts';
 import { reason, type SetupSays } from './setupSays.ts';
 import { variablesIn } from './setupWords.ts';
+import { useStood } from './sighted.tsx';
 
 /** A command that would run or did, or the variables it runs with: six rows of it. A longer one fades out where it's cut, and the rest of it is a press away. */
 function Command({ as: Tag, of, className, label, children }: { as: 'code' | 'pre'; /** What it says, to know another one by. */ of: string; className?: string; label?: string; children?: ReactNode }) {
@@ -35,7 +37,7 @@ function Command({ as: Tag, of, className, label, children }: { as: 'code' | 'pr
  * What can be done about it: the first of these in sight in any window. The others stand beside it, or where that's too low or
  * too narrow for a row of buttons, in a menu (styles.css).
  */
-function Acts({ acts }: { acts: Array<{ id: string; label: string; does: (from: HTMLElement) => void; off?: boolean; opens?: boolean }> }) {
+function Acts({ acts, rest }: { /** `answers`: it does something, and isn't pressed while it `rest`s. */ acts: Array<{ id: string; label: string; does: (from: HTMLElement) => void; off?: boolean; opens?: boolean; answers?: boolean }>; rest?: ReturnType<typeof useStood>['rest'] }) {
   const more = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [main, ...others] = acts;
@@ -43,7 +45,7 @@ function Acts({ acts }: { acts: Array<{ id: string; label: string; does: (from: 
   const items: MenuAction[] = others.map((a) => ({ id: a.id, label: a.label, disabled: a.off, onAction: () => a.does(more.current!) }));
   return (
     <div className="setup-note-do">
-      {acts.map((a) => <button key={a.id} type="button" className={`btn small ${a === main ? '' : 'ghost setup-note-other'}`} disabled={a.off} aria-haspopup={a.opens ? 'dialog' : undefined} onClick={(e) => a.does(e.currentTarget)}>{a.label}</button>)}
+      {acts.map((a) => <button key={a.id} type="button" className={`btn small ${a === main ? '' : 'ghost setup-note-other'}`} disabled={a.off} {...(a.answers && rest)} aria-haspopup={a.opens ? 'dialog' : undefined} onClick={(e) => a.does(e.currentTarget)}>{a.label}</button>)}
       {others.length > 0 && (
         <>
           <button ref={more} type="button" className="icon-btn small setup-note-more" aria-label="More about this setup" title="More about this setup" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
@@ -98,10 +100,13 @@ export function SetupNote({ at, client, w, says, onTerminal, onClose, refresh }:
       window.removeEventListener('online', anew);
     };
   }, [client, w.uid, w.setup?.at, again, here, asks]);
-  const why = !again && says.bad && said?.said ? reason(said.said) : '';
+  const reasoned = !again && says.bad && said?.said ? reason(said.said) : '';
+  // This opens by itself, for whoever sees the screen: a line that looks as if it holds a key waits for a press.
+  const kept = secretIn(reasoned);
+  const why = kept ? '' : reasoned;
   const code = says.failed && !why && (said !== undefined || lost || !ran) ? ` with exit code ${w.setup?.exit}` : '';
 
-  const rest = `${says.note}${ran && says.bad && w.setup?.state !== 'without' && said && !said.said ? ' What it said isn’t kept any more.' : ''}${there ? ` It ran on ${there}: what it said is there.` : ''}${said && !said.command && said.now.command ? ' That’s answered by now: new sessions get it.' : ''}`;
+  const rest = `${says.note}${ran && says.bad && w.setup?.state !== 'without' && said && !said.said ? ' What it said isn’t kept any more.' : ''}${kept ? ' Its last words look like they hold a key, so they aren’t shown here.' : ''}${there ? ` It ran on ${there}: what it said is there.` : ''}${said && !said.command && said.now.command ? ' That’s answered by now: new sessions get it.' : ''}`;
 
   const look = () => setupCalls(client).said(w.uid).then((s) => (setSaid(s), setLost(false)), () => setLost(true));
   /** `still`: its button stays one, so that the keyboard finds it again. */
@@ -119,8 +124,10 @@ export function SetupNote({ at, client, w, says, onTerminal, onClose, refresh }:
   }
   const line = said?.now.command ?? null;
   const env = said?.now.env;
+  // What stands here to be pressed, and where: the note itself or what it opens, whatever went or came in it.
+  const stood = useStood(JSON.stringify([w.uid, w.setup?.at, again, line, env?.id, said?.now.why, error, why, lost, reading, !!changing]));
   const run = () =>
-    doing(async () => {
+    stood.takes() && void doing(async () => {
       await setupCalls(client).again(w.uid, line!, env?.id ?? null);
       setError('');
       setReading(false);
@@ -146,7 +153,7 @@ export function SetupNote({ at, client, w, says, onTerminal, onClose, refresh }:
     </div>
   );
   const acts = !here || again || !said ? [] : [
-    ...(runnable ? [{ id: 'run', label: line === said.command ? 'Run again' : 'Run this one', does: () => void run(), off: busy }] : []),
+    ...(runnable ? [{ id: 'run', label: line === said.command ? 'Run again' : 'Run this one', does: run, off: busy, answers: true }] : []),
     ...(project ? [{ id: 'change', label: runnable ? 'Change it' : 'Look at its setup', does: change, off: busy, opens: true }] : []),
     ...(said.said && !reading ? [{ id: 'said', label: 'See what it said', does: () => setReading(true), opens: true }] : []),
   ];
@@ -160,8 +167,8 @@ export function SetupNote({ at, client, w, says, onTerminal, onClose, refresh }:
         {lost && here && !again && <p className="setup-note-rest" role="status">{said ? 'Its machine can’t be reached just now: this is what it said last.' : 'What it said couldn’t be read.'} <button type="button" className="linkish" onClick={() => setAsks((n) => n + 1)}>Try again</button></p>}
         {!reading && runs}
       </div>
-      {again && here ? <Acts acts={[{ id: 'watch', label: 'Watch it', does: onTerminal }]} /> : !reading && <Acts acts={acts} />}
-      <button type="button" className="icon-btn small setup-note-close" aria-label="Hide this" title="Hide this" onClick={onClose}><Icon name="close" size={14} /></button>
+      {again && here ? <Acts acts={[{ id: 'watch', label: 'Watch it', does: onTerminal }]} /> : !reading && <Acts acts={acts} rest={stood.rest} />}
+      <button type="button" className="icon-btn small setup-note-close" aria-label="Hide this" title="Hide this" {...stood.rest} onClick={() => stood.takes() && onClose()}><Icon name="close" size={14} /></button>
       {reading && said?.command && said.said && (
         <Sheet label="What the setup said" className="setup-said" onClose={() => setReading(false)}>
           <div className="setup-said-body">
@@ -173,7 +180,7 @@ export function SetupNote({ at, client, w, says, onTerminal, onClose, refresh }:
             {error && <p className="form-error" role="alert">{error}</p>}
             {runs}
             <div className="setup-said-do">
-              <Acts acts={acts} />
+              <Acts acts={acts} rest={stood.rest} />
               <button type="button" className="btn small ghost setup-said-close" onClick={() => setReading(false)}>Close</button>
             </div>
           </div>

@@ -5,8 +5,8 @@ import { ConfirmButton } from './ConfirmButton.tsx';
 import { errorText } from './errors.ts';
 import { ANOTHER_COPY } from './GateView.tsx';
 import { setupCalls } from './setupCalls.ts';
-import { firstLine, holds, onlyVariables, savedMeanwhile, seen, setupOpens, ticksOf, variablesIn } from './setupWords.ts';
-import { lookAt, useAfter, useSighted, type Sighted } from './sighted.tsx';
+import { firstLine, holds, onlyVariables, savedMeanwhile, seen, setupOpens, sinceShown, ticksOf, variablesIn } from './setupWords.ts';
+import { lookAt, useAfter, useSighted, useStood, type Sighted } from './sighted.tsx';
 import './setup.css';
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
@@ -114,6 +114,13 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
   }, [line]);
   // Its sheet is as tall as this is, and placed by that (styles.css): said again whenever it changes.
   const form = useRef<HTMLFormElement>(null);
+  /** The buttons need two rows, for good: as the words on one of them change, no other comes to stand where it was. */
+  const [apart, setApart] = useState(false);
+  useLayoutEffect(() => {
+    if (apart || !form.current) return;
+    const all = form.current.querySelectorAll<HTMLElement>('.actions > .btn');
+    if (all.length > 1 && all[0].offsetTop < all[all.length - 1].offsetTop) setApart(true);
+  });
   useLayoutEffect(() => {
     const [el, sheet] = [form.current, form.current?.closest<HTMLElement>('dialog')];
     if (!el || !sheet) return;
@@ -123,6 +130,16 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
     for (const c of [...el.children, ...(el.firstElementChild?.children ?? [])]) watch.observe(c);
     return () => watch.disconnect();
   });
+  const none = !line.trim();
+  const vars = none ? null : ofVars(v);
+  // What's proposed, unless it has been taken as it is: then it's the command.
+  const proposed = (v.state === 'set' || onlyVariables(v)) && v.command?.line === v.proposal?.line ? null : v.proposal;
+  const hidden = proposed && !seen(proposed);
+  // Your yes is to all of it, and yours instead of what's proposed answers that too: what hasn't been in sight to its end yet, first.
+  const unseen = (l: string | undefined) => l !== undefined && sight.has(ofLine(l)) === false;
+  const first = none ? null : unseen(line) ? 'line' : proposed && !hidden && unseen(proposed.line) ? 'proposed' : vars && sight.has(vars) === false ? 'vars' : null;
+  // What an answer here is to, but for the line in the box: that one changes by your own hand alone.
+  const yes = useStood(JSON.stringify([v, newer, error, first]));
   if (!v.project) return null;
   const name = v.project.name;
   if (!v.trusted) return <p className="hint setup-page">{`${v.another ? `${ANOTHER_COPY} ` : ''}You haven’t trusted ${name} yet, so nothing of it is run or copied. Its first agent asks you; after that you can set it up here.`}</p>;
@@ -130,13 +147,16 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
   // What's offered, and what you ticked before that isn't at the top any more: that can be unticked.
   const files = [...v.offered, ...v.files.filter((f) => !v.offered.some((o) => o.path === f.path)).map((f) => ({ ...f, bytes: null, large: false }))];
   const secret = files.filter((f) => f.secret).map((f) => f.path);
-  const tick = (path: string, on: boolean) =>
+  const tick = (path: string, on: boolean) => {
+    // Come up while this stood open, a row may be where another was.
+    if (v !== view && !yes.takes()) return;
     setTicked((now) => {
       const next = new Set(now);
       if (on) next.add(path);
       else next.delete(path);
       return next;
     });
+  };
 
   async function answer(command: string | null, paths: string[]) {
     if (saving.current) return;
@@ -167,7 +187,7 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
         if (says) setNewer({ line: now.command, says });
         const since = now.offered.filter((f) => f.secret && !secret.includes(f.path)).map((f) => f.path);
         setTicked((t) => (since.some((p) => t.has(p)) ? new Set([...t].filter((p) => !since.includes(p))) : t));
-        setV(now);
+        setV(sinceShown(v, now));
         onAnswered(now);
       }
     } finally {
@@ -176,28 +196,23 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
     }
   }
   const paths = files.map((f) => f.path).filter((p) => ticked.has(p));
-  const none = !line.trim();
-  // Your yes is to all of it: what hasn't been in sight to its end yet, first.
-  const vars = none ? null : ofVars(v);
-  const first = none ? null : sight.has(ofLine(line)) === false ? 'line' : vars && sight.has(vars) === false ? 'vars' : null;
   latest.current = save;
   /** `of`: the line it was pressed on. Written on since, that press saves nothing: half a line is no answer. */
   function save(of = line) {
     if (of !== line) return;
     const page = form.current!.querySelector<HTMLElement>('.setup-page')!;
-    const all = [...page.querySelectorAll<HTMLElement>('code[data-line]')];
+    // With little room all of it scrolls, the buttons too (setup.css).
+    const scroller = getComputedStyle(page).overflowY === 'auto' ? page : form.current!;
+    const at = (l: string) => [...page.querySelectorAll<HTMLElement>('code[data-line]')].find((el) => el.dataset.line === l);
     // Nobody could tell yet, for a frame after it's drawn or written on: asked again once somebody can.
     if (!none && [ofLine(line), vars].some((key) => key && sight.has(key) === undefined)) return void requestAnimationFrame(() => requestAnimationFrame(() => form.current && latest.current(of)));
-    if (first === 'line') return lookAt(all.find((el) => el.dataset.line === line) ?? area.current!, page);
-    if (first === 'vars') return lookAt(page.querySelector<HTMLElement>('.setup-vars')!, page);
+    if (first) return lookAt((first === 'vars' ? page.querySelector<HTMLElement>('.setup-vars') : at(first === 'line' ? line : proposed!.line)) ?? area.current!, scroller, first === 'vars' ? vars! : first === 'line' ? line : proposed!.line);
+    if (!yes.takes()) return;
     if (!none || paths.length) return void answer(none ? null : line, paths);
     setError(v.state === 'none' ? 'Write a command, or tick a file to copy. There’s no setup now.' : `Write a command, or tick a file to copy. For neither, choose “${without}”.`);
     area.current?.focus();
   }
 
-  // Not once you've taken it as it is: then it's the command.
-  const proposed = (v.state === 'set' || onlyVariables(v)) && v.command?.line === v.proposal?.line ? null : v.proposal;
-  const hidden = proposed && !seen(proposed);
   // While what's proposed is another line than yours, the button says which one it leaves here: yours, until you take that one or write another.
   const mine = proposed !== null && line === stood && line !== proposed.line;
   // What stands here runs already. Until then it's the first thing to know that nothing does.
@@ -295,14 +310,14 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
         </fieldset>
       )}
       </div>
-      <div className="actions">
+      <div className="actions" data-apart={apart ? '' : undefined}>
         {error && <p className="form-error" role="alert">{error}</p>}
         {slow ? <p className="hint setup-foot" role="status">It may still be saved if you close this.</p> : asked && <p className="hint setup-foot">Until you answer, new sessions start without a setup, and you’re asked again.</p>}
         {asked && <button type="button" className="btn ghost" onClick={onClose}>{slow ? 'Close' : 'Not now'}</button>}
         {/* An answer too, kept as one, and what's written above goes. */}
-        {v.state !== 'none' && <button type="button" className="btn" disabled={busy} onClick={() => void answer(null, [])}>{without}</button>}
-        <ConfirmButton type="submit" className="btn primary" disabled={busy}>
-          {slow ? 'Saving…' : first === 'line' ? 'Look at the whole command first' : first === 'vars' ? `Look at the variable${v.env?.names.length === 1 ? '' : 's'} first` : none && paths.length ? 'Save the files only' : mine && !none ? 'Keep mine' : 'Save'}
+        {v.state !== 'none' && <button type="button" className="btn" disabled={busy} {...yes.rest} onClick={() => yes.takes() && void answer(null, [])}>{without}</button>}
+        <ConfirmButton type="submit" className="btn primary" disabled={busy} {...(!first && yes.rest)}>
+          {slow ? 'Saving…' : first === 'line' || first === 'proposed' ? 'Look at the whole command first' : first === 'vars' ? `Look at the variable${v.env?.names.length === 1 ? '' : 's'} first` : none && paths.length ? 'Save the files only' : mine && !none ? 'Keep mine' : 'Save'}
         </ConfirmButton>
       </div>
     </form>
