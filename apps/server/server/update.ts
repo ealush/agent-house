@@ -30,6 +30,7 @@ import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { pastHalfMade } from './halfMade.ts';
 import { DomainError } from './errors.ts';
 import { alive, ended, markRecord, readRecord, writeRecord, type UpdatePhase, type UpdatePlan } from './updateWatchdog.ts';
 
@@ -86,7 +87,7 @@ const APP_TAGS = 'ios/v*';
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
 
 async function git(repo: string, args: string[], timeout = 15_000): Promise<string> {
-  const { stdout } = await exec('git', ['-C', repo, ...args], { timeout, maxBuffer: 4 * 1024 * 1024, env: GIT_ENV });
+  const { stdout } = await pastHalfMade(repo, args, () => exec('git', ['-C', repo, ...args], { timeout, maxBuffer: 4 * 1024 * 1024, env: GIT_ENV }));
   return stdout.trim();
 }
 
