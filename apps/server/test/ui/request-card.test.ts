@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
-import { contrast } from '../../web/statusColors.ts';
+import { contrast, mix } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
@@ -59,6 +59,8 @@ const ASKS = {
   claudeAll: { ask: { kind: 'tool', text: 'Bash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: false, options: YES }, detail: null },
   codexPart: { agent: 'codex', launch: 'codex', ask: { kind: 'tool', text: '(Part of this may be missing: read it in the terminal before you answer.)\nWould you like to run the following command?\n\n  $ ./keys/rotate.sh', cut: true, unseen: true, options: YES }, detail: null, answerable: false },
   codexAll: { agent: 'codex', launch: 'codex', ask: { kind: 'tool', text: 'Would you like to run the following command?\n\n  $ ./keys/rotate.sh', cut: false, options: YES }, detail: null },
+  // Its answers say more, the filled one too.
+  described: { ask: { ...run('./keys/rotate.sh', 'Rotate the API signing keys'), options: [{ key: '1', label: 'Yes', description: 'The old pair works for a day' }, { key: '2', label: 'No', description: 'Nothing is made' }] }, detail: '$ ./keys/rotate.sh' },
   question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
 } as const;
 type Kind = keyof typeof ASKS;
@@ -123,7 +125,13 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
 /** In the Inbox, where a decision stands open as well. */
 const REQUEST = '.card-needs:not(.card-decision)';
 const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
-const inkOf = (at: Locator) => at.evaluate((el) => getComputedStyle(el).color.match(/\d+/g)!.slice(0, 3).map(Number)).then(hex);
+/** The color its words have, as the screen shows it: a mix is said as `color(srgb …)`, so it's painted to be read. */
+const inkOf = (at: Locator) => at.evaluate((el) => {
+  const paint = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!;
+  paint.fillStyle = getComputedStyle(el).color;
+  paint.fillRect(0, 0, 1, 1);
+  return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3);
+}).then(hex);
 /** The tone a card has where it stands, however the build wrote it (#fff): the theme's own `--ask` in the Inbox, and on a session's page
  *  that of the room its project's color makes there (web/rooms.ts), once that's in. */
 async function cardTone(page: Page, where: 'inbox' | 'gui' | 'terminal') {
@@ -136,7 +144,7 @@ const size = async (at: Locator) => (await at.boundingBox())!;
 
 const themes = process.env.AH_THEMES ? process.env.AH_THEMES.split(',') : ['dark', 'light', 'catppuccin-latte', 'solarized-light', 'everforest'];
 for (const theme of themes) {
-  test(`${theme}: the card is neutral, its command a band across it, its words read and Deny has an edge and a fill`, { skip, timeout: 60_000 }, async () => {
+  test(`${theme}: the card is neutral, its command a band across it, its words read, Deny has an edge and a fill, and Approve’s own color an edge as clear`, { skip, timeout: 60_000 }, async () => {
     for (const desktop of [false, true]) for (const where of ['inbox', 'gui', 'terminal'] as const) {
       const at = `${theme}, ${desktop ? 'desktop' : 'phone'}, ${where}`;
       const { ctx, page, card } = await open(theme, desktop, where, 'approve');
@@ -146,22 +154,24 @@ for (const theme of themes) {
       const approve = await size(yes);
       // In the Inbox the line is round its group, which has 6 px over its first row.
       const around = where === 'inbox' ? await size(page.locator('.mission-inbox .requests')) : box;
-      const [ground, code, edge, fill, under, line] = (await readPixels(page, [
+      const [ground, code, edge, fill, under, line, leadEdge, lead] = (await readPixels(page, [
         { x: box.x + box.width / 2, y: box.y + 5 }, { x: band.x + band.width - 5, y: band.y + 5 }, { x: deny.x + deny.width / 2, y: deny.y + 0.25 },
         { x: deny.x + 8, y: deny.y + deny.height / 2 },
         { x: box.x - 4, y: box.y + box.height / 2 }, { x: box.x + box.width / 2, y: around.y + (where === 'inbox' ? -0.5 : 0.25) },
+        { x: approve.x + approve.width / 2, y: approve.y + 0.25 }, { x: approve.x + 8, y: approve.y + approve.height / 2 },
       ])).map(hex);
       assert.equal(ground, tone, `${at}: the card's own ground`);
       assert.ok(contrast(code, ground) >= 1.14, `${at}: the band is ${contrast(code, ground).toFixed(2)}:1`);
-      assert.ok(contrast(edge, ground) >= 2.95, `${at}: Deny's edge is ${contrast(edge, ground).toFixed(2)}:1`);
+      assert.ok(contrast(edge, ground) >= 3, `${at}: Deny's edge is ${contrast(edge, ground).toFixed(2)}:1`);
       assert.ok(contrast(fill, ground) >= 1.15, `${at}: Deny's fill is ${contrast(fill, ground).toFixed(2)}:1`);
+      assert.ok(contrast(leadEdge, ground) >= 3, `${at}: Approve's edge is ${contrast(leadEdge, ground).toFixed(2)}:1`);
       // Off the page by its tone, or by a line where a conversation or a wide page is as light as it is.
       if (where === 'inbox' && !desktop) assert.ok(contrast(ground, under) >= 1.07, `${at}: the card is ${contrast(ground, under).toFixed(2)}:1`);
       else assert.ok(contrast(line, ground) >= 1.2 || contrast(line, under) >= 1.2, `${at}: its line is ${line} between ${under} and ${ground}`);
       // In the Inbox it's a block of its own: on the title's edge, and on a phone as wide as the answers.
       const [from, to] = [where !== 'inbox' ? box.x : (await size(desktop ? card.locator('.card-title') : yes)).x, box.x + box.width - (where !== 'inbox' ? 0 : desktop ? 16 : 12)];
       assert.ok(Math.abs(band.x - from) <= 1 && Math.abs(band.x + band.width - to) <= 1, `${at}: the band goes from edge to edge (${band.x}+${band.width} in ${box.x}+${box.width})`);
-      for (const [what, words, on] of [['heading', '.card-kind', ground], ['description', '.ask-desc', ground], ['command', '.ask-command', code], ['its $', '.ask-command .prompt', code], ['Deny', '.btn:not(.primary)', fill], ...(where === 'gui' ? [['More ways', '.ask-way-out', ground]] : []), ...(where === 'inbox' ? [['its place', '.card-from', ground], ['its time', '.card-age', ground]] : [])]) {
+      for (const [what, words, on] of [['heading', '.card-kind', ground], ['description', '.ask-desc', ground], ['command', '.ask-command', code], ['its $', '.ask-command .prompt', code], ['Deny', '.btn:not(.primary)', fill], ['Approve', '.btn.primary', lead], ...(where === 'gui' ? [['More ways', '.ask-way-out', ground]] : []), ...(where === 'inbox' ? [['its place', '.card-from', ground], ['its time', '.card-age', ground]] : [])]) {
         const reads = contrast(await inkOf(card.locator(words).first()), on);
         assert.ok(reads >= 4.5, `${at}: ${what} is ${reads.toFixed(2)}:1`);
       }
@@ -208,6 +218,76 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
 }
 
 // The owner's pick for this card: equal buttons. Measured where a pane is wide and where it's narrow.
+for (const theme of [...themes, 'solarized-dark', 'one-dark', 'gruvbox-light']) {
+  test(`${theme}: an answer's words, and what says more under them, read at rest, with the mouse over it and pressed`, { skip, timeout: 60_000 }, async () => {
+    for (const where of ['inbox', 'gui', 'terminal'] as const) for (const kind of ['question', 'described'] as const) {
+      // Over a terminal a mouse answers a question in the terminal itself.
+      if (where === 'terminal' && kind === 'question') continue;
+      const { ctx, page, card } = await open(theme, true, where, kind);
+      const answers = card.locator('.ask-option, .ask-row:not(.ask-other)');
+      assert.equal(await answers.count(), 2);
+      for (const i of [0, 1]) {
+        const answer = answers.nth(i), box = await size(answer);
+        for (const state of ['at rest', 'pointed at', 'pressed'] as const) {
+          if (state === 'at rest') await page.mouse.move(2, 2);
+          else await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          if (state === 'pressed') await page.mouse.down();
+          await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity));
+          const [fill] = (await readPixels(page, [{ x: box.x + 5, y: box.y + box.height / 2 }])).map(hex);
+          for (const words of ['.ask-label', '.ask-desc']) {
+            const reads = contrast(await inkOf(answer.locator(words)), fill);
+            assert.ok(reads >= (state === 'pressed' ? 4 : 4.5), `${theme}, ${where}, ${kind}, answer ${i + 1} ${state}: ${words} is ${reads.toFixed(2)}:1 on ${fill}`);
+          }
+        }
+        // Let go beside it: nothing is answered.
+        await page.mouse.move(2, 2);
+        await page.mouse.up();
+      }
+      await ctx.close();
+    }
+  });
+}
+
+for (const theme of ['light', 'dark', 'nord']) {
+  test(`${theme}: Approve and Deny reached by keyboard, then Approve pressed: the ring stands off the button's own edge`, { skip, timeout: 60_000 }, async () => {
+    for (const where of ['inbox', 'gui', 'terminal'] as const) {
+      const { ctx, page, card } = await open(theme, true, where, 'approve');
+      const button = (name: string) => card.getByRole('button', { name, exact: true });
+      let rest = '';
+      // Tab from the answer before it or, where it's the first, back from the one after.
+      await button('Deny').focus();
+      for (const [name, key] of [['Approve', 'Shift+Tab'], ['Deny', 'Tab'], ['Approve', 'Shift+Tab'], ['Approve', 'Space']] as const) {
+        const at = `${theme}, ${where}, ${name}, ${key}`, pressed = key === 'Space', it = button(name);
+        if (pressed) await page.keyboard.down(key);
+        else await page.keyboard.press(key);
+        assert.deepEqual(await it.evaluate((el) => [el === document.activeElement, el.matches(':active')]), [true, pressed], `${at}: [the keyboard is on it, held down], on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 90))}`);
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity));
+        const box = await size(it), y = box.y + box.height / 2;
+        const [ring, between, ...edge] = (await readPixels(page, [-3, -1.25, 0, 0.5, 1, 1.5].map((dx) => ({ x: box.x + dx, y })))).map(hex);
+        // Pressed it's a little smaller, its edge between two pixels: the clearer one.
+        const line = pressed ? edge.reduce((a, b) => (contrast(b, between) > contrast(a, between) ? b : a)) : edge[0]!;
+        const seen = JSON.stringify({ ring, between, line });
+        assert.ok(contrast(ring, between) >= (pressed ? 3 : 4.5), `${at}: the ring reads on the card, ${seen}`);
+        if (!pressed) {
+          rest = line;
+          // (Never the one against the other: they don't touch, and a light accent's edge may be nearly as light as the ring.)
+          assert.ok(contrast(line, between) >= 3, `${at}: the card is between the ring and the edge, ${seen}`);
+        } else {
+          // In a conversation the whole button dims for that moment (.ah-press), its ring and its edge alike, and the card stays between them.
+          const dimmed = mix(between, rest, await it.evaluate((el) => Number(getComputedStyle(el).opacity)));
+          assert.ok(contrast(line, between) >= contrast(dimmed, between) - 0.1, `${at}: the edge it had (${dimmed} as dim as that), ${seen}`);
+        }
+        if (SHOTS) {
+          const b = await size(card), as = `ring-${where}-${name}-${key}-${theme}`;
+          await page.screenshot({ path: join(SHOTS, `${as}.png`), clip: { x: b.x - 8, y: b.y - 8, width: Math.min(b.width, 640) + 16, height: b.height + 16 } });
+          await page.screenshot({ path: join(SHOTS, `${as}-near.png`), clip: { x: box.x - 8, y: box.y - 8, width: 60, height: 40 } });
+        }
+      }
+      await ctx.close();
+    }
+  });
+}
+
 for (const theme of ['light', 'dark']) {
   test(`${theme}: every answer is as wide as the others, its words and its key on the same lines; only the fill says which is first`, { skip, timeout: 60_000 }, async () => {
     for (const [width, desktop] of [[1200, true], [340, true], [390, false]] as const) for (const where of ['inbox', 'gui', 'terminal'] as const) for (const kind of ['picker', 'question', 'approve'] as const) {

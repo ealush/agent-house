@@ -9,8 +9,19 @@ const DESKTOP = { code: PLAIN, hint: (vars: Record<string, string>) => vars['--f
 /** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge off what the answer stands on. */
 const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
-/** How much of the text's color fills an answer, at rest and with the mouse over it, and is in what says more under one (styles.css, `--answer-*`). */
-const ANSWER = { fills: [0.1, 0.15], more: 0.3 };
+/** How much of the text's color fills an answer, and is in what says more under one: at rest, and with the mouse over it (styles.css, `--answer-*`). */
+const ANSWER = [[0.1, 0.3], [0.14, 0.5]] as const;
+
+/**
+ * The filled answer and every other filled button, as in the app (AnswerTones.swift): the accent, away from its ink as far as its words need to
+ * read, and a step further under the pointer, and pressed.
+ */
+function filled(vars: Record<string, string>): Record<string, string> {
+  const { '--accent-strong': own, '--accent-ink': ink } = vars;
+  const away = contrast(ink, '#000000') > contrast(own, '#000000') ? '#000000' : '#ffffff';
+  const fill = reach(own, ink, away, LINK, own);
+  return { '--accent-strong': fill, '--accent-hover': mix(fill, away, 0.1), '--accent-press': mix(fill, away, 0.16) };
+}
 
 /** What waits, on the box you type in: so much of the text's colour over it, as in styles.css (`.queue-fold`, `.queue-row`), pointed at too. */
 const QUEUE = [0.08, 0.13];
@@ -191,7 +202,7 @@ function request(vars: Record<string, string>, dark: boolean, plain?: Record<str
   const under = contrast(bg, '#000000') > contrast(surface, '#000000') ? bg : surface;
   const bandOn = (card: string) => reach(sunken, card, ink, ASK.band);
   // Its answers are filled with some of the text's color: their words, and what says more under them, read with the mouse over them too.
-  const answers = (card: string) => ANSWER.fills.flatMap((part) => [ink, mix(greyTone(vars, '--text-2', [card, bandOn(card)]), ink, ANSWER.more)].map((words) => contrast(words, mix(card, ink, part))));
+  const answers = (card: string) => ANSWER.flatMap(([part, more]) => [ink, mix(greyTone(vars, '--text-2', [card, bandOn(card)]), ink, more)].map((words) => contrast(words, mix(card, ink, part))));
   const card = legible(reach(under, under, dark ? ink : '#ffffff', ASK[dark ? 'dark' : 'light']), under, plain?.['--ask'], answers);
   const band = bandOn(card);
   return {
@@ -199,6 +210,8 @@ function request(vars: Record<string, string>, dark: boolean, plain?: Record<str
     '--ask-raised': reach(raised, card, ink, PLAIN),
     '--ask-sunken': band,
     '--ask-edge': reach(card, card, ink, ASK.edge),
+    // Round the filled one: its own color, or a step further off the card where that stands too near.
+    '--ask-lead-edge': reach(filled(vars)['--accent-strong']!, card, dark ? '#ffffff' : '#000000', ASK.edge, filled(vars)['--accent-strong']!),
     '--ask-text-2': greyTone(vars, '--text-2', [card, band]),
     '--ask-muted': greyTone(vars, '--muted', [card, band]),
     '--ask-faint': greyTone(vars, '--faint', [card, band]),
@@ -257,6 +270,7 @@ export function readingTones(vars: Record<string, string>, mine?: Over, plain?: 
     ...named('bg', chip(vars, bg)),
     ...named('read', desk),
     ...named('phone', phone),
+    ...filled(vars),
     ...asks,
     ...queue(vars, [desk, phone].flatMap((t) => [t.box, t['box-focus']]), dark),
     ...signTones(vars, '--done', asks['--ask'], dark),

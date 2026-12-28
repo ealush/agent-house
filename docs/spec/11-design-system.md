@@ -426,9 +426,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
 - **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
-  every palette), 15 under the pointer, 20 pressed, and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  every palette), 14 under the pointer, 18 pressed, its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
   that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
-  The pink one, and the one that's in the box, have an edge of their own color. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
+  The filled one has an edge of its own color, a step further off the card where the fill alone stands nearer than 3:1 (`--ask-lead-edge`: ah's own dark), and
+  the one that's in the box its own. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
   It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny, and a job's Go Ahead and Stop Here, are equally wide on every device. A question's options are
@@ -499,7 +500,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card's text edge. Every other answer has its fill and an edge of 3:1 (4.5 with Increase
   Contrast). A request's answers are equally wide, the filled one too. Approve and Deny, or Go ahead and Stop here, share a
   phone's width evenly; on a wide screen they're the two halves of the 480 px column a picker's answers are. Words on the card and the band read at 4.5:1, the greys too.
-- **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme.
+- **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme, which goes away from the ink as far as that takes.
   One that can't be pressed now is neutral, and its words can still be read (3:1). Every filled button in a
   page is this one (`ahFilled`; a static check holds it), and the other answers beside it are `ahQuiet`: the
   same height and corners. A toolbar's is the system's glass, which picks its own ink.

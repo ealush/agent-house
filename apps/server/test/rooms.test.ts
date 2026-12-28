@@ -48,7 +48,7 @@ test('a room fades no words on what lies in it: code, a code block and a request
   assert.equal(every.length, 41);
   const css = read('../web/styles.css');
   const percent = (name: string) => Number(new RegExp(`${name}: color-mix\\(in srgb, var\\(--text\\) (\\d+)%`).exec(css)![1]) / 100;
-  const [rest, over, more] = ['--answer-ground', '--answer-hover', '--answer-quiet'].map(percent) as [number, number, number];
+  const [rest, over, more, moreOver] = ['--answer-ground', '--answer-hover', '--answer-quiet', '--answer-quiet-over'].map(percent) as [number, number, number, number];
   const faint = new Set<string>();
   for (const { id, vars } of every) {
     const text = vars['--text']!;
@@ -58,7 +58,7 @@ test('a room fades no words on what lies in it: code, a code block and a request
         [`code${box}, ${on}`, text, tones[`--${on}${box}-raised`]!],
         [`a code block${box}, ${on}`, text, tones[`--${on}${box}-sunken`]!],
       ] as Array<[string, string, string]>)),
-      ...([['an answer', rest], ['an answer, the mouse over it', over]] as const).flatMap(([what, part]) => {
+      ...([['an answer', rest, more], ['an answer, the mouse over it', over, moreOver]] as const).flatMap(([what, part, more]) => {
         const ground = mix(tones['--ask']!, text, part);
         return [[what, text, ground], [`${what}, what says more under it`, mix(tones['--ask-text-2']!, text, more), ground]] as Array<[string, string, string]>;
       }),
@@ -92,6 +92,8 @@ test('an answer has an edge of 3:1 in a room too, on a request’s card and in a
         const [line, fill] = [contrast(room[edge]!, room[on]!), contrast(mix(room[on]!, vars['--text']!, part), room[on]!)];
         assert.ok(line >= 3 && fill >= least, `${id}, color ${hue}: on ${on} its edge is ${line.toFixed(2)}, its fill ${fill.toFixed(3)}`);
       }
+      const lead = contrast(room['--ask-lead-edge']!, room['--ask']!);
+      assert.ok(lead >= 3, `${id}, color ${hue}: the filled one's edge is ${lead.toFixed(2)}`);
     }
 });
 
