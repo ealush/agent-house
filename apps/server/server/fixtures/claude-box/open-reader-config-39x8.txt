@@ -1,0 +1,8 @@
+39. Use custom API key:
+0123456789abcdef0123, on
+40. Project instructions ·
+cc-plugin-agents-md,
+claude-md-or-agents-md, opens
+Select with numbers [1-40]. Then Enter
+to submit:
+esc to save and close

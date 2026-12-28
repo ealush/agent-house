@@ -1,0 +1,16 @@
+
+  Anything else?
+
+✻ Sautéed for 0s
+
+❯ /rename Fix the invoice page and what it
+says at the end
+  ⎿  Session renamed to: Fix the invoice page
+     and what it says at the end
+
+─── ↑ 13 more  Fix the invoice page and wh… ─
+  word75 word76 word77 word78 word79
+  word80 word81 word82 word83 word84 word85
+  word86 word87 word88 word89 word90
+─────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

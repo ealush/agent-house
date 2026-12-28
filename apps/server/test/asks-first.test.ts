@@ -132,6 +132,54 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
   );
 });
 
+test('Claude reports idle with its message box covered: even Send Now leaves both messages queued without typing', { timeout: 60_000 }, async () => {
+  const s = await open({ ...UNKNOWN, boxless: ['Showing detailed transcript'] }, 'Showing detailed transcript');
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  const first = await send(s.uid, 'Check the usage report');
+  const second = await send(s.uid, 'Then the tests');
+  assert.deepEqual([first.outcome, second.outcome], ['queued', 'queued']);
+  await until(async () => (await view(s.uid))?.queueHeld?.reason === 'covered', 15_000, 'waits for the box');
+  const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${second.queueId}/send-now`);
+  assert.equal(now.status, 409, now.body);
+  assert.match(now.json().error, /message stays queued/);
+  assert.deepEqual((await queue(s.uid)).map((q: any) => [q.id, !!q.unsent]), [[first.queueId, false], [second.queueId, false]]);
+  assert.deepEqual(s.keys(), []);
+});
+
+test('two messages wait while a view covers the box, and once it is closed both go in, once and in order; a status line of numbers covers nothing', { timeout: 60_000 }, async () => {
+  const s = await open({ over: ['  Settings  Status  Config  Usage', '', '  Current session', '  ████ 12% used', '', '  Esc to close'], under: ['  1. main  2. review'] }, 'Esc to close');
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  for (const text of ['Check the usage report', 'Then the tests']) assert.equal((await send(s.uid, text)).outcome, 'queued');
+  await until(async () => (await view(s.uid))?.queueHeld?.reason === 'covered', 15_000, 'waits for the box');
+  // Several looks later still nothing typed.
+  await sleep(4000);
+  assert.deepEqual(s.keys(), []);
+  ah.tmux('send-keys', '-t', s.id, 'Escape');
+  await until(async () => (await queue(s.uid)).length === 0 && !(await view(s.uid))?.queued, 25_000, 'both are in');
+  await until(() => ah.tmux('capture-pane', '-p', '-t', s.id).includes('Got: Then the tests'), 10_000, 'answered');
+  const said = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n').filter((l) => /^❯ \S/.test(l)).slice(1);
+  assert.deepEqual(said, ['❯ Check the usage report', '❯ Then the tests']);
+});
+
+test("a screen ah has never seen, neither a box nor a view: the message waits a minute at the most and goes in, once; Send Now goes at once", { timeout: 150_000 }, async () => {
+  const strange = { ...UNKNOWN, boxless: ['  orbit: ready', '  »'] };
+  const [s, now] = [await open(strange, 'orbit: ready'), await open(strange, 'orbit: ready')];
+  for (const x of [s, now]) await until(async () => ['idle', 'attention'].includes((await view(x.uid))?.status), 15_000, 'idle');
+  const from = Date.now();
+  assert.equal((await send(s.uid, 'Check the usage report')).outcome, 'queued');
+  const q = await send(now.uid, 'Then the tests');
+  await until(async () => (await view(s.uid))?.queueHeld?.reason === 'unread', 15_000, 'says why it waits');
+  const sent = await http(ah, 'POST', `/api/sessions/${now.uid}/queue/${q.queueId}/send-now`);
+  assert.equal(sent.status, 200, sent.body);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', now.id).includes('Got: Then the tests'), 15_000, 'Send Now');
+  assert.deepEqual(s.keys(), []);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', s.id).includes('Got: Check the usage report'), 90_000, 'in after the minute');
+  assert.ok(Date.now() - from > 55_000, `${Date.now() - from} ms`);
+  await sleep(4000);
+  assert.equal(ah.tmux('capture-pane', '-p', '-t', s.id).split('Got: Check the usage report').length - 1, 1, 'once');
+  assert.equal((await queue(s.uid)).length, 0);
+});
+
 test('an answer that ends in a list asks nothing: the next message goes in, to an agent whose box ah has never seen too', { timeout: 60_000 }, async () => {
   await Promise.all(
     [['  1. orbit', '  2. atlas'], ['  [x] orbit', '  [ ] atlas']].map(async (boxless) => {

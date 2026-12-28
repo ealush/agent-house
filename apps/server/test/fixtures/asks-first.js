@@ -6,6 +6,8 @@
 //   "plain": true     rows without numbers, picked with the arrows
 //   "marks": "◉○"     what stands before the picked row and before the others ("❯ " as Claude Code's)
 //   "boxless": […]    it has no box: these lines, then what's typed
+//   "over": […]       these lines instead of its screen, until Escape
+//   "under": […]      these lines under its box, a status line of one's own
 //   "late": <file>    at its prompt until that file is there; the list comes then
 //
 // Every key is a line of keys.log (KEY:<json>), what was picked too (PICKED:<label>). Past the list it's at its prompt:
@@ -15,7 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
+const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, over, under = [], tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
 const log = (line) => appendFileSync('keys.log', `${line}\n`);
 // Who it is to ah, for a test that has it speak as itself.
 writeFileSync('session.json', JSON.stringify({ 'x-ah-session': process.env.AH_SESSION_UID, 'x-ah-session-token': process.env.AH_SESSION_TOKEN }));
@@ -33,7 +35,8 @@ const report = (state) => {
 
 said('user', 'Sort the list in orbit.');
 said('assistant', [{ type: 'text', text: 'The list is sorted.' }]);
-let asking = !late && !boxless;
+let asking = !late && !boxless && !over;
+let covered = !!over;
 let cursor = 0;
 let input = '';
 let pasting = false;
@@ -42,7 +45,7 @@ const draw = () => {
   const rule = '─'.repeat(process.stdout.columns);
   const row = (l, i) => `  ${[...marks][i === cursor ? 0 : 1]} ${plain ? '' : `${i + 1}. `}${l}`;
   const box = input.split('\n').map((l, i) => (i ? `  ${l}` : `❯ ${l}`));
-  const lines = asking ? [...words, rule, ...asks.map((l) => l && `  ${l}`), ...rows.map(row), ...(foot ? ['', `  ${foot}`] : [])] : boxless ? [...words, ...boxless, input] : [...words, rule, ...box, rule, '  ? for shortcuts'];
+  const lines = covered ? over : asking ? [...words, rule, ...asks.map((l) => l && `  ${l}`), ...rows.map(row), ...(foot ? ['', `  ${foot}`] : [])] : boxless ? [...words, ...boxless, input] : [...words, rule, ...box, rule, ...under, '  ? for shortcuts'];
   process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}`);
 };
 const pick = (i) => {
@@ -69,6 +72,11 @@ process.stdin.on('data', (chunk) => {
   while (s) {
     if (s.startsWith('\x1b[200~')) { pasting = true; s = s.slice(6); continue; }
     if (s.startsWith('\x1b[201~')) { pasting = false; s = s.slice(6); continue; }
+    if (covered) {
+      if (s[0] === '\x1b') covered = false;
+      s = s.slice(1);
+      continue;
+    }
     if (asking) {
       const arrow = /^\x1b\[([AB])/.exec(s);
       if (arrow) cursor = Math.min(rows.length - 1, Math.max(0, cursor + (arrow[1] === 'A' ? -1 : 1)));

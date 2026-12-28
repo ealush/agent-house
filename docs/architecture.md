@@ -103,6 +103,14 @@ The operations that span more than one effect, in the order they take them, and 
 | Dispatch review findings (`ReviewService.dispatch`) | dispatch row → send named `rd-<id>` → queue id | A failed send removes the row; a sent one is never unrecorded. |
 | Registry writes (`Registry.flush`) | changed rows + deletions, one write at a time | A failed write is pending again (rows and deletions): the next flush retries. |
 
+For a message to Claude Code, idle status alone is insufficient. Under the input lock,
+`Core.asksFirst` looks at the screen before starting a delivery and again before typing.
+While a view lies open over the input box the message stays queued (`queueHeld.reason` is
+`covered`); a screen that shows neither the box nor such a view holds it for a minute in all
+(`unread`), so that none ah doesn't know can hold it for ever. If the box disappears after
+a paste, confirmation still checks the
+conversation and leaves any uncertain delivery for the user to resolve.
+
 Locks (all in-process, per session): the **input lock** (`Core.withInput`) serializes
 everything typed into a session; snapshots have their own (`TurnSnapshots.exclusive`).
 Nothing holding the input lock may wait on a pass (`tick()`): a pass delivers queued

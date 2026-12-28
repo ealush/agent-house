@@ -538,6 +538,12 @@ test('a queue held past its wait is told once each time it sticks; never for a q
   push.observe([held('c', 'working', 1300 - 3000, 'busy')], undefined, 600);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /^waiting:c:queue:3 messages have waited 1 h for Tc:p · Its turn is still going$/);
+  // A screen left open over the box: between turns only you can close it, in a turn it's mostly a request.
+  sent.length = 0;
+  push.observe([held('f', 'covered', 2000 - 590), held('g', 'covered', 2000 - 3000, 'busy')], undefined, 600);
+  assert.deepEqual(sent, []);
+  push.observe([held('f', 'covered', 2000 - 610), held('g', 'covered', 2000 - 3000, 'busy')], undefined, 600);
+  assert.deepEqual(sent, ["waiting:f:queue:3 messages have waited 10 min for Tf:p · Close what's open in its terminal (Esc), then it goes"]);
   // Before its agent, its checkout's setup.
   sent.length = 0;
   push.observe([{ ...held('e', 'starting', 1300), setup: { state: 'running', why: null } }], undefined, 600);
