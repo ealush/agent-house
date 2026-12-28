@@ -24,6 +24,7 @@ const SCREENS: Array<['desktop' | 'phone', BrowserContextOptions]> = [
 ];
 const T = { skip, timeout: 90_000 };
 const ASKS = 'Should I merge #109 now?';
+const FIRST = 'Which one first: the guide with its pictures, the old pages and links, the list of all words or the page made for print?';
 const PLAYS = {
   'What is still open?': [
     ['run', 'gh pr list --state open', 700, '109 110 111'],
@@ -32,6 +33,10 @@ const PLAYS = {
   'What is ready to print?': [
     ['say', `Two parts of it.\n\n- The guide, as [its page](https://example.com/guide) has it.\n- The pictures, in both colors.\n\n${ASKS}`],
     ['wait', 1500],
+  ],
+  // Four that stand one under the other on a phone.
+  'What comes first?': [
+    ['say', `The guide is done, and four things can follow it.\n\nNothing waits for another.\n\n${FIRST}`],
   ],
   'Run the tests': [
     ['say', 'I start with the whole list.'],
@@ -96,6 +101,21 @@ async function open(options: BrowserContextOptions, uid: string, theme: 'light' 
   await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
   const box = page.getByRole('form', { name: 'Message composer' });
   return { ctx, page, errors, box, words: box.getByRole('textbox', { name: 'Message', exact: true }) };
+}
+/** Every press the page hears of: what it was on, and when by the page's clock. `after(n)`: the one after the first `n`, as soon as it's there (a finger's comes a moment after it). */
+async function presses(page: Page) {
+  await page.evaluate(() => {
+    const got: Array<[string, number]> = ((window as any).got = []);
+    addEventListener('click', (e) => got.push([(e.target as Element).closest('button')?.textContent?.trim() ?? 'no button', e.timeStamp]), true);
+  });
+  return {
+    count: () => page.evaluate(() => ((window as any).got as unknown[]).length),
+    after: (n: number) => page.evaluate(async (n) => {
+      const got = (window as any).got as Array<[string, number]>, until = performance.now() + 1000;
+      while (got.length <= n && performance.now() < until) await new Promise(requestAnimationFrame);
+      return got[n] ?? (['nothing', 0] as [string, number]);
+    }, n),
+  };
 }
 /** A picture for the pull request, with no real time in it. */
 async function shot(page: Page, name: string) {
@@ -232,24 +252,134 @@ for (const [name, options] of SCREENS) {
     assert.equal(await yes.getAttribute('aria-pressed'), 'true');
     // Another answer is no second press of this one: a change of mind counts at once.
     const no = last.getByRole('button', { name: 'No', exact: true });
-    const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
-    const [onYes, onNo] = [await middle(yes), await middle(no)];
-    const presses: Record<string, (l: Locator, at: readonly [number, number]) => Promise<unknown>> = {
-      ...(name === 'phone' ? { finger: (_, at) => page.touchscreen.tap(...at) } : { mouse: (_, at) => page.mouse.click(...at) }),
+    const heard = await presses(page);
+    // The answers move as the box grows and shrinks: where this one is now, and that it's what is there.
+    const point = async (l: Locator, says: string) => {
+      const [x, y, there] = await l.evaluate((el) => {
+        const r = el.getBoundingClientRect(), [x, y] = [r.x + r.width / 2, r.y + r.height / 2] as const, at = document.elementFromPoint(x, y);
+        return [x, y, el.contains(at) ? '' : (at?.outerHTML.slice(0, 120) ?? 'nothing')] as const;
+      });
+      assert.equal(there, '', `${says}: what is under the middle of it`);
+      return [x, y] as const;
+    };
+    const ways: Record<string, (l: Locator, says: string) => Promise<unknown>> = {
+      ...(name === 'phone' ? { finger: async (l, says) => page.touchscreen.tap(...await point(l, says)) } : { mouse: async (l, says) => page.mouse.click(...await point(l, says)) }),
       Enter: async (l) => (await l.focus(), await page.keyboard.press('Enter')),
       Space: async (l) => (await l.focus(), await page.keyboard.press('Space')),
     };
-    for (const [by, press] of Object.entries(presses)) for (const ms of [50, 150, 300]) {
-      await press(no, onNo);
-      await page.waitForTimeout(700);
-      if (await no.getAttribute('aria-pressed') !== 'true') await press(no, onNo), await page.waitForTimeout(700);
-      await press(yes, onYes);
-      await page.waitForTimeout(ms);
-      await press(no, onNo);
-      await page.waitForTimeout(500);
-      assert.deepEqual([/No$/.test(await words.inputValue()), await yes.getAttribute('aria-pressed'), await no.getAttribute('aria-pressed')], [true, 'false', 'true'], `${by}: Yes, and No ${ms} ms after it`);
+    /** One press, and it was that answer's; when, by the page's clock. One that found it gone from under it is no press of it, and is made again where it is now. */
+    const press = async (by: string, l: Locator, says: string): Promise<number> => {
+      for (let i = 0; i < 5; i++) {
+        const before = await heard.count();
+        await ways[by]!(l, says);
+        const [on, at] = await heard.after(before);
+        if (on === says) return at;
+        assert.ok(!['Yes', 'No'].includes(on), `${by}: meant for ${says}, it pressed ${on}`);
+      }
+      return assert.fail(`${by}: ${says} was never under it`);
+    };
+    for (const by of Object.keys(ways)) for (const ms of [50, 150, 300]) {
+      // As quick as it says, or it proves nothing: slower than a second press of the same answer still counts as one (0.4 s), and it's done again.
+      let apart = Infinity;
+      for (let i = 0; i < 5 && apart >= 400; i++) {
+        if (await no.getAttribute('aria-pressed') !== 'true') await press(by, no, 'No'), await page.waitForTimeout(700);
+        assert.equal(await no.getAttribute('aria-pressed'), 'true');
+        const first = await press(by, yes, 'Yes');
+        await page.waitForTimeout(ms);
+        apart = (await press(by, no, 'No')) - first;
+        await page.waitForTimeout(500);
+        assert.deepEqual([/No$/.test(await words.inputValue()), await yes.getAttribute('aria-pressed'), await no.getAttribute('aria-pressed')], [true, 'false', 'true'], `${by}: Yes, and No ${Math.round(apart)} ms after it`);
+      }
+      assert.ok(apart < 400, `${by}: never as quick as ${ms} ms, ${Math.round(apart)} at best`);
     }
     assert.deepEqual([sent, errors], [[], []]);
+    await ctx.close();
+  });
+
+  test(`${name}: the second press of two on an answer does nothing, whatever came under it as the answers moved; the next press counts as ever`, T, async () => {
+    const uid = await session('Plan the guide', `orbit-plan-${name}`);
+    for (const ask of ['What is still open?', 'What is still open?', 'What comes first?']) await say(uid, ask), await rests(uid);
+    const { ctx, page, errors, words } = await open(options, uid);
+    const heard = await presses(page);
+    const press = (at: readonly [number, number]) => (name === 'phone' ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+    const opened = page.locator('dialog[open], [role=dialog], [role=menu], .gui-sel-pills');
+    const last = page.locator('.gui .msg.agent').last();
+    const answers = ['The guide with its pictures', 'The old pages and links', 'The list of all words', 'The page made for print'];
+    await last.getByRole('button', { name: answers[0]!, exact: true }).waitFor({ timeout: 20_000 });
+    const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    // What one press writes, the question over the answer.
+    await press(await middle(last.getByRole('button', { name: answers[0]!, exact: true })));
+    await until(async () => (await words.inputValue()).endsWith(answers[0]!), 5000, 'the answer in the box');
+    const once = await words.inputValue();
+    /** What came under the finger, for the log: the row proves nothing where that's never anything. */
+    const under = new Set<string>();
+    for (const pick of answers) for (const ms of [120, 250]) {
+      const one = last.getByRole('button', { name: pick, exact: true });
+      let apart = Infinity;
+      // Slower than 0.4 s it's two presses, and the second takes the answer out again: then it's done again.
+      for (let i = 0; i < 5 && apart >= 400; i++) {
+        await words.fill('');
+        await until(async () => (await last.locator('.closing-answer[aria-pressed=true]').count()) === 0, 5000, 'none chosen');
+        await page.waitForTimeout(700);
+        const [at, n] = [await middle(one), await heard.count()];
+        await press(at);
+        const [on, first] = await heard.after(n);
+        assert.equal(on, pick);
+        await page.waitForTimeout(ms);
+        under.add(await page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y)!; return `${el.closest('.closing-answer') ? 'an answer' : el.closest('.composer') ? 'the box' : el.closest('.msg') ? 'a message' : 'the page'}`; }, at));
+        await press(at);
+        apart = (await heard.after(n + 1))[1] - first;
+      }
+      assert.ok(apart < 400, `never as quick as ${ms} ms, ${Math.round(apart)} at best`);
+      await page.waitForTimeout(500);
+      const says = `${pick}, pressed again ${Math.round(apart)} ms after`;
+      assert.deepEqual(await last.locator('.closing-answer[aria-pressed=true]').allTextContents(), [pick], says);
+      assert.equal(await words.inputValue(), once.replace(answers[0]!, pick), says);
+      assert.deepEqual([await opened.count(), await page.evaluate(() => getSelection()!.toString())], [0, ''], `${says}: nothing opened, nothing selected`);
+    }
+    console.log(`PROBE ${name}: under the second press: ${[...under].join(', ')}`);
+    assert.ok(name === 'desktop' || [...under].some((what) => what !== 'the page'), `something came under the finger: ${[...under].join(', ')}`);
+    // Half a second after a press, one in that very place is a new one: on the answer that's there now, or on the same.
+    const first = last.getByRole('button', { name: answers[0]!, exact: true });
+    const fresh = async () => {
+      await words.fill('');
+      await until(async () => (await last.locator('.closing-answer[aria-pressed=true]').count()) === 0, 5000, 'none chosen');
+      await page.waitForTimeout(700);
+      const at = await middle(first);
+      await press(at);
+      return at;
+    };
+    const at = await fresh();
+    await page.waitForTimeout(500);
+    const there = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.closing-answer')?.textContent ?? null, at);
+    await press(at);
+    await page.waitForTimeout(300);
+    if (there) assert.deepEqual(await last.locator('.closing-answer[aria-pressed=true]').allTextContents(), there === answers[0] ? [] : [there], 'a new press counts');
+    await page.keyboard.press('Escape');
+    if (name === 'phone') {
+      // A finger that goes on to scroll scrolls, from that very place and right after it. (Only Chromium can be told of such a finger.)
+      if (browser.browserType().name() === 'chromium') {
+        const cdp = await ctx.newCDPSession(page);
+        const top = () => page.locator('.gui-scroll').evaluate((e) => e.scrollTop);
+        const [x, y0] = await fresh();
+        const finger = (type: string, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y0 + y }] } as never);
+        await page.waitForTimeout(100);
+        const was = await top();
+        await finger('touchStart');
+        for (let y = 10; y <= 200; y += 10) await finger('touchMove', y);
+        await finger('touchEnd');
+        await page.waitForTimeout(500);
+        assert.ok(was - (await top()) > 60, `it scrolled: ${was} to ${await top()}`);
+        assert.equal(await opened.count(), 0);
+      }
+      // And a tap on a message opens its menu, half a second after.
+      await fresh();
+      await page.waitForTimeout(500);
+      await press(await middle(last.locator('p', { hasText: 'Nothing waits for another.' })));
+      await opened.first().waitFor({ timeout: 3000 });
+      assert.match(await opened.first().innerText(), /Quote/);
+    }
+    assert.deepEqual(errors, []);
     await ctx.close();
   });
 

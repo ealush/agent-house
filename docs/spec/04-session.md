@@ -220,7 +220,7 @@ older pages on demand). Same live session; switching views restarts nothing.
 - **A question a reply ends in has its answers under it** (web, `closingAsk.ts`), once the turn is over and until you've
   said something: "Should I merge it now?" has Yes and No, "Postgres or Redis?" those two, four at most. A press writes the
   question into the message box as a quote with the answer under it; another takes its place, what you wrote
-  after it stays, and pressed again it goes with its question (a double press is one press). Nothing is sent without Send: the key
+  after it stays, and pressed again it goes with its question (a double press is one press: within 0.4 s and a finger's width of the first, the second does nothing, whatever came there as the box grew). Nothing is sent without Send: the key
   that pressed it, still held or pressed again before a pause, isn't Send's in the box it comes to, nor is it after a
   quote taken from a menu. On a phone the keyboard stays away. The one in the box is the other way round, with a check. Where the answers aren't plain
   ("What should the limit be?", two questions in one paragraph) it stays words: a wrong button is worse than none.
