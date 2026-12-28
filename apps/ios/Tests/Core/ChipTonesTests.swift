@@ -70,10 +70,10 @@ private func far(_ words: String, _ palette: ThemePalette) -> Int {
     }
     for ground in LinkTones.Ground.allCases { for table in [false, true] { print("chips, \(ground)\(table ? ", in a table" : ""): \(palettes.map { "\($0.id) \(tones($0.id, ground, table: table))" }.joined(separator: ", "))") } }
     let places: [LinkTones.Ground] = [.reading, .surface, .bubble, .wideBubble, .field, .glass]
-    #expect(places.map { tones("ah-dark", $0) } == ["12", "12", "2 w1", "6", "6", "2 w11"])
-    #expect(places.map { tones("ah-light", $0) } == ["12", "12", "7", "11", "12", "8"])
+    #expect(places.map { tones("ah-dark", $0) } == ["12", "12", "2 w1", "2 w1", "6", "2 w11"])
+    #expect(places.map { tones("ah-light", $0) } == ["12", "12", "7", "7", "12", "8"])
     #expect(places.map { tones("catppuccin-latte", $0) } == ["4", "2 w10", "2 w20", "2 w60", "2 w10", "2 w11"])
-    #expect(places.map { tones("gruvbox-light", $0) } == ["2 w24", "2 w31", "2 w32", "2 w37", "2 w31", "2 w32"])
+    #expect(places.map { tones("gruvbox-light", $0) } == ["2 w24", "2 w31", "2 w32", "2 w39", "2 w31", "2 w32"])
     #expect(places.map { tones("dracula", $0) } == ["12", "12", "2 w23", "2 w23", "2 w23", "3"])
     #expect(places.map { tones("monokai", $0) } == ["12", "12", "12", "12", "12", "12"])
 }

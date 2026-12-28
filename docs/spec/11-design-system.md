@@ -648,8 +648,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   message at least 1.22:1 off that ground in dark and 1.13 in light, where the lists' ground is the
   natural bubble; code and chips 1.10, on a message or a card with a ground of its own too; another session's card 1.06 and its dashed line; a request's
   card 1.22 in dark, and in light a line round it (DS-11). The palette's own tone where it's far enough, a step further
-  where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
-  raised and sunken tones.
+  where it isn't. What you wrote is in the theme's own ink (5:1 or more on your message), its quieter words (a quote's)
+  are at 7:1 or more, its greys at 4.5, in a table and a block of code there too. An iPad and a Mac take the palette's own
+  raised and sunken tones, but for your message: there it's the phone's, words and all. In the three light themes whose
+  surface is darker than their background (Catppuccin Latte, Gruvbox Light, Solarized Light) it's measured on that surface
+  instead: the raised tone, or a step further. Tables and blocks of code in it keep the sunken tone where that's 1.10 off it;
+  `code` among its words is 1.10 off it, no more.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
   message, another session's, a request's card, a list, a box or a card on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
   doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a

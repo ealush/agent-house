@@ -27,6 +27,12 @@ private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .d
     }
 }
 
+/// The least contrast of greys in your message: on it, in a table there (half a set-in tone deeper), and in a block of code.
+private func greys(_ greys: [String], on bubble: String, code: String) -> Double {
+    let grounds = [bubble, ThemePalette.mix(bubble, code, 0.5), code]
+    return greys.flatMap { grey in grounds.map { ThemePalette.contrast(grey, $0) } }.min() ?? 0
+}
+
 @Test func yourMessagesWordsReadOnItInEveryPalette() {
     for (name, palette) in palettes {
         let tones = ReadingTones(palette)
@@ -34,9 +40,26 @@ private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .d
         #expect(words >= 7, "\(name): its words \(words)")
         #expect(code >= 4.5, "\(name): code in it \(code)")
         #expect(ThemePalette.contrast(palette.text, tones.otherCode) >= 4.5, "\(name): code in another session's")
-        for (grey, ground) in [(tones.bubbleMuted, tones.bubble), (tones.bubbleFaint, tones.bubble), (tones.wideBubbleMuted, palette.raised), (tones.wideBubbleFaint, palette.raised)] {
-            #expect(ThemePalette.contrast(grey, ground) >= 4.5, "\(name): greys in it, a table's headings")
-        }
+        #expect(greys([tones.bubbleMuted, tones.bubbleFaint], on: tones.bubble, code: tones.bubbleCode) >= 4.5, "\(name): greys in it, a table's headings")
+    }
+}
+
+/// On an iPad and a Mac your message is the phone's wherever they're read on the same page. In three light themes theirs
+/// is the darker surface, and there it's measured on that: the phone's was 1.00 to 1.06 off it.
+@Test func yourMessageStandsOffAWideScreensPageInEveryPalette() {
+    for (name, palette) in palettes {
+        let tones = ReadingTones(palette), wide = tones.wide, dark = palette.isDark
+        let off = ThemePalette.contrast(wide.bubble, palette.surface)
+        #expect(off >= (dark ? 1.22 : 1.13) && off >= ThemePalette.contrast(palette.raised, palette.surface), "\(name): your message \(off)")
+        #expect((wide.bubble == tones.bubble && wide.words == tones.words) == (palette.surface == palette.reading), "\(name): the phone's own")
+        #expect(ThemePalette.contrast(wide.words, wide.bubble) >= 7 && ThemePalette.contrast(palette.text, wide.code) >= 4.5 && ThemePalette.contrast(palette.text, wide.sunken) >= 4.5, "\(name): its words, and code in it")
+        #expect(greys([wide.muted, wide.faint], on: wide.bubble, code: wide.sunken) >= 4.5, "\(name): greys in it, a table's headings")
+        #expect(ThemePalette.contrast(wide.words, ThemePalette.mix(wide.bubble, wide.sunken, 0.5)) >= 7, "\(name): words in a table in it")
+        // Code, and a table's ground half as far, stand off it as they do on a phone at least.
+        #expect(ThemePalette.contrast(wide.code, wide.bubble) >= 1.1 && ThemePalette.contrast(wide.sunken, wide.bubble) >= 1.1, "\(name): code in your message, and a block of it")
+        #expect([wide.code, wide.sunken].allSatisfy { (ThemePalette.luminance($0) < ThemePalette.luminance(wide.bubble)) == dark }, "\(name): both are set in, away from the words")
+        // Among words it's quiet: a block's tone there would be a dark box round each name.
+        #expect(ThemePalette.contrast(wide.code, wide.bubble) <= 1.12, "\(name): code among words")
     }
 }
 

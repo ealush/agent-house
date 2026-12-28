@@ -9,11 +9,11 @@ struct ReadingTones: Hashable, Sendable {
     let words: String
     /// `code` in your message.
     let bubbleCode: String
-    /// Its greys, a table's headings among them; and on an iPad and a Mac, where your message is `raised`.
+    /// Its greys, a table's headings among them.
     let bubbleMuted: String
     let bubbleFaint: String
-    let wideBubbleMuted: String
-    let wideBubbleFaint: String
+    /// Your message on an iPad and a Mac, whose page is the surface in every theme.
+    let wide: Wide
     /// A quote's card in the box you write in: a step off the box, lighter in dark; its words and its ✕.
     let quote: String
     let quoteWords: String
@@ -33,6 +33,18 @@ struct ReadingTones: Hashable, Sendable {
     let other: String
     /// `code` in it.
     let otherCode: String
+
+    struct Wide: Hashable, Sendable {
+        /// Where that page is the phone's too, the phone's very message; else the theme's raised tone, or a step further.
+        let bubble: String
+        let words: String
+        /// `code` among its words.
+        let code: String
+        /// Tables and blocks of code in it: the theme's own set-in tone where that stands off the message by itself.
+        let sunken: String
+        let muted: String
+        let faint: String
+    }
 
     /// As far as a list's card from its page.
     static let bubbles = CardTones.rise
@@ -70,15 +82,23 @@ struct ReadingTones: Hashable, Sendable {
         otherCode = Self.step(off(raised) >= off(card) ? raised : card, toward: far) { ThemePalette.contrast($0, card) >= Self.small }
         // Set in: deeper than the page, or lifted where that's as deep as it goes.
         sunken = off(palette.sunken) >= Self.small ? palette.sunken : dark ? raised : lifted(palette.sunken, Self.small)
+        let back = dark ? "#000000" : "#ffffff"
+        let said = { (lies: String) -> String in
+            let strong = Self.step(palette.text2, toward: palette.text) { ThemePalette.contrast($0, lies) >= Self.read }
+            return ThemePalette.contrast(strong, lies) >= Self.read ? strong : Self.step(palette.text, toward: far) { ThemePalette.contrast($0, lies) >= Self.read }
+        }
+        let coded = { (lies: String) in Self.step(lies, toward: back) { ThemePalette.contrast($0, lies) >= Self.small } }
         let lies = bubble
-        let strong = Self.step(palette.text2, toward: palette.text) { ThemePalette.contrast($0, lies) >= Self.read }
-        words = ThemePalette.contrast(strong, lies) >= Self.read ? strong : Self.step(palette.text, toward: far) { ThemePalette.contrast($0, lies) >= Self.read }
-        bubbleCode = Self.step(lies, toward: dark ? "#000000" : "#ffffff") { ThemePalette.contrast($0, lies) >= Self.small }
+        words = said(lies)
+        bubbleCode = coded(lies)
         let grey = { (own: String, ground: String) in GreyTones.grey(own, on: [ground], text: palette.text) }
         bubbleMuted = grey(palette.muted, lies)
         bubbleFaint = grey(palette.faint, lies)
-        wideBubbleMuted = grey(palette.muted, palette.raised)
-        wideBubbleFaint = grey(palette.faint, palette.raised)
+        let beside = palette.surface, least = dark ? Self.bubbles.dark : Self.bubbles.light
+        let wideLies = beside == page ? lies : Self.step(ThemePalette.luminance(palette.raised) < ThemePalette.luminance(beside) ? palette.raised : beside, toward: far) { ThemePalette.contrast($0, beside) >= least }
+        // Set in is away from the words: darker in dark, lighter in light.
+        let deep = (ThemePalette.luminance(palette.sunken) < ThemePalette.luminance(wideLies)) == dark && ThemePalette.contrast(palette.sunken, wideLies) >= Self.small
+        wide = Wide(bubble: wideLies, words: said(wideLies), code: coded(wideLies), sunken: deep ? palette.sunken : coded(wideLies), muted: grey(palette.muted, wideLies), faint: grey(palette.faint, wideLies))
         let box = palette.platter
         let quoted = Self.step(box, toward: palette.text) { ThemePalette.contrast($0, box) >= RequestTones.boxes.least }
         quote = quoted

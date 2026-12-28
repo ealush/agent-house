@@ -278,19 +278,20 @@ struct Theme: Hashable, Sendable {
     var background: Color { pair(\.background) }
     var surface: Color { pair(\.surface) }
     var raised: Color { asks ? request(\.box) : carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.raised) : reading(\.raised)) }
-    var sunken: Color { asks ? request(\.box) : carded ? cards(\.code) : inside.map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
+    var sunken: Color { asks ? request(\.box) : carded ? cards(\.code) : (stands == .anywhere && lies == .bubble ? \.wide.sunken : inside).map(reading) ?? (stands == .anywhere ? pair(\.sunken) : reading(\.sunken)) }
     /// `code` on what has a ground of its own.
     private var inside: KeyPath<ReadingTones, String>? {
         switch stands {
         case .bubble: \.bubbleCode
         case .other: \.otherCode
+        case .anywhere where lies == .bubble: \.wide.code
         case .anywhere, .reading, .request: nil
         }
     }
     /// A control in a row of them, over what's read.
     var chip: Color { stands == .anywhere ? raised : reading(\.chip) }
     /// Your message, and another session's.
-    var bubble: Color { stands == .anywhere ? raised : reading(\.bubble) }
+    var bubble: Color { reading(stands == .anywhere ? \.wide.bubble : \.bubble) }
     var other: Color { stands == .anywhere ? raised.opacity(0.45) : reading(\.other) }
     /// Whether this is for what's inside a request's card, in a conversation or in a list.
     private var asks: Bool { stands == .request || stands == .anywhere && lies == .request }
@@ -374,16 +375,16 @@ struct Theme: Hashable, Sendable {
     @MainActor var readingPage: Color { UIDevice.current.userInterfaceIdiom == .phone ? pair(\.reading) : surface }
     var text: Color { pair(\.text) }
     private var onACard: Bool { carded || rowed }
-    var text2: Color { asks ? request(\.text2) : stands == .bubble ? reading(\.words) : onACard ? cards(\.text2) : pair(\.text2) }
-    /// The greys in your own message, on the ground it has here.
+    var text2: Color { asks ? request(\.text2) : yours(\.words, wide: \.wide.words) ?? (onACard ? cards(\.text2) : pair(\.text2)) }
+    /// The words and greys in your own message, on the ground it has here.
     private func yours(_ own: KeyPath<ReadingTones, String>, wide: KeyPath<ReadingTones, String>) -> Color? {
         guard !carded else { return nil }
         if stands == .bubble { return reading(own) }
         guard stands == .anywhere, lies == .bubble else { return nil }
         return reading(wide)
     }
-    var muted: Color { yours(\.bubbleMuted, wide: \.wideBubbleMuted) ?? plainMuted }
-    var faint: Color { yours(\.bubbleFaint, wide: \.wideBubbleFaint) ?? plainFaint }
+    var muted: Color { yours(\.bubbleMuted, wide: \.wide.muted) ?? plainMuted }
+    var faint: Color { yours(\.bubbleFaint, wide: \.wide.faint) ?? plainFaint }
     private var plainMuted: Color { asks ? request(\.muted) : carded && tagged ? cards(\.tagMuted) : onACard ? cards(\.muted) : pair(\.muted) }
     private var plainFaint: Color { asks ? request(\.faint) : carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
     var brand: Color { pair(\.brand) }

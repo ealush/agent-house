@@ -140,9 +140,11 @@ func whatStandsInAConversationTakesItsMeasuredTones(_ palette: ThemePalette) {
     let theme = Theme(palette: palette, followsSystem: false), reading = theme.forReading
     #expect(UIColor(theme.page) == UIColor(phone ? theme.background : theme.surface))
     #expect(UIColor(theme.raised) == .cached(hex: palette.raised) && UIColor(theme.sunken) == .cached(hex: palette.sunken))
-    #expect(UIColor(reading.bubble) == .cached(hex: phone ? tones.bubble : palette.raised))
+    #expect(UIColor(reading.bubble) == .cached(hex: phone ? tones.bubble : tones.wide.bubble))
     #expect(UIColor(reading.raised) == .cached(hex: phone ? tones.raised : palette.raised))
-    #expect(UIColor(reading.inBubble.text2) == .cached(hex: phone ? tones.words : palette.text2))
+    #expect(UIColor(reading.inBubble.text2) == .cached(hex: phone ? tones.words : tones.wide.words))
+    #expect(UIColor(reading.inBubble.sunken) == .cached(hex: phone ? tones.bubbleCode : tones.wide.sunken))
+    #expect(UIColor(reading.inBubble.raised) == .cached(hex: phone ? tones.bubbleCode : tones.wide.code))
     // A request's card is a list's own; in a phone's conversation, that conversation's.
     for (theme, tones) in [(theme, RequestTones(palette, reading: false)), (reading, RequestTones(palette, reading: phone))] {
         #expect(UIColor(theme.request(\.card)) == .cached(hex: tones.card))
