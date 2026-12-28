@@ -30,3 +30,12 @@ test('no rule has a transform beside a scale, translate or rotate: the build kee
   }
   assert.deepEqual(bad, [], 'Write them as two rules, with different selectors');
 });
+
+test("a name of the sheets' own that isn't handed down, and has no value, is read with one in its place", () => {
+  const all = SHEETS.map((f) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+  const names = [...all.matchAll(/@property (--[\w-]+) \{([^}]*)\}/g)].filter(([, , is]) => /inherits: false/.test(is) && !/initial-value/.test(is)).map(([, name]) => name);
+  // @property holds for the whole page: another use of the same name loses what its parent says, and its rule with it.
+  const bad = names.flatMap((name) => [...all.matchAll(new RegExp(`[^;{}]*var\\(${name}\\)[^;}]*`, 'g'))].map(([line]) => line.trim()));
+  assert.ok(names.length, 'there is one');
+  assert.deepEqual(bad, [], 'Give the new one a name nothing else has');
+});

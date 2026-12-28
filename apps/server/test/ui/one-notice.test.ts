@@ -230,6 +230,19 @@ test('the mouse on it fans them out: the front one stays, the others stand free 
     assert.deepEqual(await names(page), ['atlas'], 'the one that needs you stays');
   }));
 
+for (const [name, options] of [['phone', PHONE], ['desktop', WIDE]] as const)
+  test(`${name}: the one behind stands past the front one, by an edge you can see and tap`, { skip, timeout: 60_000 }, () =>
+    at(options, async (page) => {
+      await finish(page, ['orbit', 'studio']);
+      await until(async () => (await cards(page).count()) === 2, 5000, 'two');
+      await still(page);
+      const past = await cards(page).evaluateAll((all) => {
+        const [front, behind] = all.map((c) => c.getBoundingClientRect());
+        return Math.max(front!.top - behind!.top, behind!.bottom - front!.bottom);
+      });
+      assert.ok(Math.abs(past - 9) < 1, `${past} px past it`);
+    }));
+
 test('Escape while they’re fanned out folds them and goes no further: the agent behind goes on; the next one stops it', { skip, timeout: 60_000 }, () =>
   at(WIDE, async (page) => {
     const orbit = await uidOf('orbit');

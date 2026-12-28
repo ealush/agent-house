@@ -205,6 +205,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
       await shot(page, `${name.replace(/\W+/g, '-')}-${whole ? 'whole' : 'small'}-${what.replace(/\W+/g, '-')}`);
       const { rows, out } = await outOfReach(lid);
       assert.deepEqual(out, [], `${what}: out of reach`);
+      assert.notEqual(await lid.evaluate((el) => getComputedStyle(el).boxShadow), 'none', `${what}: it stands off what's under it`);
       assert.ok(rows >= atLeast, `${what}: ${rows} rows`);
       // (On its side, with a line for what waits too, three lines of your words come first.)
       const least = options === sideways ? 110 : 132;
