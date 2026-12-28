@@ -309,6 +309,15 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   too, is thrown away right before the agent starts: it's neither words for the agent nor an answer to what that asks first.
   Ctrl-C as well: the one that stopped the setup is seldom the last, and the next would meet the agent's start. So that waits
   until nothing has been pressed for half a second, and some seconds at most where a key is held down.
+- **What a setup prints stands in its window, and nowhere ah tells or keeps**: it may be a key. While it runs, the session's
+  `detail` is ah's own words, and after one that failed, was stopped or was cut off they stay until that window has an agent or
+  somebody has entered a command there. Of every screen ah reads by itself it leaves out all that stands over the place where the
+  setup ended, whatever it says, with the whole of a line that began over it: so that's in no state, alert, list for another
+  session, or file. It finds the place again, in a window of any size, by the last lines there were as the setup ended: a hash of
+  each, in their order, kept with the window alone (`server/setupSaid.ts`). Whoever
+  opens the terminal has them, and so has a session that reads that terminal on purpose. What a program that the setup left
+  running prints later isn't told apart from what else is printed there. A joined machine on an older ah still sends the last
+  line its setup printed: a hub can't tell which line that is.
 - **That line works in the session's own terminal alone, and once.** In any other it runs nothing and says where it
   belongs: the agent would start where ah doesn't see it. Entered again it finds its note gone, or the agent's line.
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.

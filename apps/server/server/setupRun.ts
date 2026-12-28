@@ -11,6 +11,7 @@ import { basename, join } from 'node:path';
 import { agentLine, nextByHand, setupFiles, type Held } from './checkouts/setupModel.ts';
 import { setupBack, setupBegan, setupGiven, setupLine, setupLineNote } from './copied.ts';
 import { DomainError } from './errors.ts';
+import { keepSetupSaid } from './setupSaid.ts';
 import { procTree } from './procs.ts';
 import { atShellPrompt, shellPromptCommand } from './sessions.ts';
 import { takesCommand } from './terminalCommands.ts';
@@ -173,6 +174,7 @@ export class SetupRuns {
           }
           // A shell can be long in starting it, by a function of its own say: it comes after ah has said it didn't, and that's no longer so.
           const late = !took && handed > 0 && Date.now() - handed > STARTS_MS;
+          if (over && !then.line) await keepSetupSaid(w.id);
           if ((over && !then.line) || ((took || late) && (await this.started(w, then, busy, late ? null : Date.now() - took)))) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
           // Its shell read that line and dropped it, or nobody can say what it does: it's there again, for a person to enter.
           if (took && Date.now() - took > (calm >= 2 ? DROPPED_MS : STARTS_MS)) {
@@ -182,6 +184,8 @@ export class SetupRuns {
           // Back at its prompt it waits for nothing, but a person can still have it read this.
           if ((exit !== null || calm >= 2) && !(await isThere(next)) && !took) {
             await this.rt.starting(w, then);
+            // Before anything of the agent's stands there.
+            await keepSetupSaid(w.id);
             // One that took ah's own folder away too.
             await mkdir(then.dir, { recursive: true, mode: 0o700 });
             await writeFile(`${next}.new`, agentLine(then.dir, then.line, w.uid), { mode: 0o600 });
