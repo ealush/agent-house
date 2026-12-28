@@ -646,24 +646,32 @@ test('a setup that fails or is stopped: the agent starts, and is told with its f
   }
 });
 
-test('an agent whose shell is long in starting it: the session says so, no longer once it’s there, and has one', { timeout: 120_000 }, async () => {
+test('an agent whose shell asks something first and is answered late: the session says so, no longer once it’s there, and has one', { timeout: 120_000 }, async () => {
   const { ah, project } = await bed();
   const screen = (id: string) => ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', id);
+  const agents = (id: string) => screen(id).split('READY claude').length - 1;
   try {
     await set(ah, project, 'true');
-    // By a function of its own, as nvm has some: nothing but the shell is in front for longer than ah waits.
+    // Its word is a function of the shell's own, as nvm has some: longer than ah waits, nothing but the shell is in front.
     const claude = join(ah.dir, 'bin', 'claude');
-    execFileSync('mkfifo', [join(ah.dir, 'home', 'never')]);
-    startsWith(ah.dir, `PS1='$ '\nfunction ${claude} { exec 9<>"$HOME/never"; read -t 22 -u 9 x; command ${claude} "$@"; }\n`);
-    const one = await open(ah, project, 'Slowly');
+    startsWith(ah.dir, `PS1='$ '\nfunction ${claude} { ${asksIn('Update? ')}; command ${claude} "$@"; }\n`);
+    const one = await open(ah, project, 'Asks first');
     const w = await until(async () => { const w = await one.row(); return w?.ask?.gate ? w : null; }, 30_000, 'it says so');
-    assert.equal(w.agent, null);
+    assert.deepEqual([w.agent, w.setup.state], [null, 'running']);
+    const line = w.ask.gate.code;
+    assert.equal((await http(ah, 'POST', `/api/sessions/${one.uid}/send`, { body: { text: 'Count the boats' } })).json().outcome, 'queued');
+    await sleep(Math.max(0, w.createdAt * 1000 + 20_000 - Date.now()));
+    ah.tmux('send-keys', '-t', w.id, 'n', 'Enter');
     const now = await up(one.row);
     assert.deepEqual([now.setup.state, now.agent, now.ask ?? null], ['done', 'claude', null]);
-    // The line it named does nothing any more: no second agent, whoever enters it later.
-    assert.ok(!existsSync(w.ask.gate.code.split(' ')[1]));
+    await until(async () => (await transcriptOf(ah, one.uid))?.includes('Got: Count the boats'), 20_000, 'what waited went in');
+    await until(() => !readdirSync(join(ah.dir, 'state', 'ah', 'setups')).length, 5000, 'nothing of it is left');
+    // Entered once that agent has ended, its line starts no other.
+    execFileSync('pkill', ['-TERM', '-P', ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim()]);
+    await until(async () => !(await one.row()).agent, 10_000, 'its agent has quit');
+    ah.tmux('send-keys', '-t', w.id, line, 'Enter');
     await sleep(1500);
-    assert.equal(screen(w.id).split('READY claude').length, 2, screen(w.id));
+    assert.equal(agents(w.id), 1, screen(w.id));
   } finally {
     await cleanup(ah);
   }
