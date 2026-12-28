@@ -18,7 +18,7 @@ import Testing
 @MainActor
 @Test func withNoSessionOrNoWayToOpenFoldersThereIsNoFolder() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
@@ -32,7 +32,7 @@ import Testing
 @MainActor
 @Test func aRowsMenuOpensNoFolderForASessionNotOnThisDevice() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
@@ -64,7 +64,7 @@ import Testing
 @MainActor
 @Test func openInHasNoAppsWhereFoldersDontOpenAndRemembersTheLastChoice() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
@@ -81,12 +81,12 @@ import Testing
 @MainActor
 @Test func aDroppedFolderStartsNothingWithoutAHostOnThisDevice() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
     let scene = SceneModel(sceneID: "folders", app: AppModel(services: services))
-    let folder = FileManager.default.temporaryDirectory
+    let folder = testFolder
     #expect(scene.startingFolder(dropped: folder) == nil, "no way to open folders here")
     scene.app.openFolder = { _, _ in }
     #expect(scene.startingFolder(dropped: folder) == nil, "no host on this device")

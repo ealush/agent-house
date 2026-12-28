@@ -28,7 +28,7 @@ private func state() throws -> HubStateDTO {
 private func scene() throws -> SceneModel {
     let origin = "https://box.example.ts.net"
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: Offline(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true)
     try services.accounts.save(Account(origin: origin, hostname: "box", deviceId: "d", label: "iPad", enrolledAt: 1, lastUsedAt: 1))

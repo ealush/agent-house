@@ -158,7 +158,7 @@ private final class AgentHost: HTTPTransport, @unchecked Sendable {
 
 @MainActor
 private func handoffBed() throws -> (NotesModel, APIClient, AgentHost, Note) {
-    let database = try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    let database = try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString))
     let notes = NotesModel(repository: NoteRepository(database: database), outbox: Outbox(), saveDelay: .milliseconds(10), syncDelay: .seconds(3600))
     let host = AgentHost()
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
@@ -221,7 +221,7 @@ private let ended = NoteHandoff.Destination(key: "claude:0f0e", ref: "claude:0f0
 @MainActor
 private func scene(_ name: String) throws -> SceneModel {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )

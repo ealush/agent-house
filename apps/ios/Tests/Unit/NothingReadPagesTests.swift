@@ -26,7 +26,7 @@ private struct NoHost: HTTPTransport {
         let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: device)
         let hub = HubStore(api: api)
         let scene = SceneModel(sceneID: "unread", app: AppModel(services: AppServices(
-            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
             vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: host, device: device, allowLoopback: true)))
         scene.narrow = page != "sidebar"
         hub.start()

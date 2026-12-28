@@ -34,7 +34,7 @@ private func atWork(_ host: WorkingHost) async throws -> (SessionModel, Composer
     let session = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
     await session.queue.load()
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: host, device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )

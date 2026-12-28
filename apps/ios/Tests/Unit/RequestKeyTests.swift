@@ -56,7 +56,7 @@ private func justAsked(_ host: AskingHost, at place: Place = Place()) throws -> 
     hub.useCache(HubStore.StateCache(load: { working }, store: { _ in }))
     let session = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: host, device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )

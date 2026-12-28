@@ -44,7 +44,7 @@ private struct Shell {
 
     init() throws {
         let origin = "https://box.example.ts.net"
-        let database = try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let database = try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString))
         let vault = CredentialVault(store: MemorySecretStore())
         try AccountRepository(database: database).save(Account(origin: origin, hostname: "box", deviceId: "d", label: "phone", enrolledAt: 0, lastUsedAt: 0))
         try vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4_000_000_000_000, idleHours: 720), origin: origin)

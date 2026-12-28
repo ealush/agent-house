@@ -263,10 +263,10 @@ struct IntegrationTests {
         range.setValue("bytes=100-199", forHTTPHeaderField: "Range")
         #expect(try await api.send(range) == bytes[100..<200])
 
-        let store = HostFileStore(api: api, folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), streamsMedia: { true })
+        let store = HostFileStore(api: api, folder: testFolder.appendingPathComponent(UUID().uuidString), streamsMedia: { true })
         let copy = try #require(await store.local("~/Videos/agent house.mp4"))
         #expect(try Data(contentsOf: copy) == bytes)
-        let browsing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        let browsing = testFolder.appendingPathComponent("\(UUID().uuidString).mp4")
         await #expect(throws: APIError.self, "the file API doesn't browse the media folders") { _ = try await api.download("~/Videos/agent house.mp4", to: browsing) }
 
         // Outside the folders it serves: refused, in the host's words, for the app to show.
