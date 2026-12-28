@@ -52,6 +52,12 @@ export type Words = {
   asked?: boolean;
   /** It couldn't go, and ah put its words in the box: sent from there as they are, they're this message, not another that says the same. */
   boxed?: boolean;
+  /** A message whose words you took to change: they're in the box, and it stands nowhere else (outbox.ts, `takeWas`). */
+  taken?: boolean;
+  /** The messages these words were before you changed them: wherever the words go, they go along. */
+  was?: Words[];
+  /** The waiting message these were in front of: sent, they go back there. */
+  before?: string;
   /** What else a box keeps with its words. */
   data?: unknown;
   /** The days, by this device's clock, on which a page found it older than `KEEP_MS`. */
@@ -200,9 +206,9 @@ export function stopsIn(base: string, uid: string, conv: string) {
   if (runsIn.get(`${base} ${conv}`) === uid) runsIn.delete(`${base} ${conv}`);
 }
 
-/** Words that aren't in their box, kept beside it. The same twice is once. */
+/** Words that aren't in their box, kept beside it. The same twice is once; two messages that say the same are two. */
 export function keepOther(w: Box & Partial<Words> & { text: string }) {
-  if (!w.text.trim() || othersOf(w.kind, w.base, w.uid).some((o) => o.text === w.text)) return;
+  if (!w.text.trim() || (!w.was?.length && othersOf(w.kind, w.base, w.uid).some((o) => o.text === w.text))) return;
   write(newKey(), { id: '', at: Date.now(), by: WINDOW, ...w, other: true, page: WINDOW } as Words);
   tell();
 }

@@ -121,17 +121,18 @@ test("an answer typed in the Inbox is there again after the page is gone, and no
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const beside = (page: Page) => page.locator('.other-words bdi').allInnerTexts();
 
-test('Edit on a queued message: the words in the box go on a line over it, and Use brings them back', { skip, timeout: 90_000 }, async () => {
+test('Edit on a queued message: the words in the box go in a card over it, and Swap brings them back', { skip, timeout: 90_000 }, async () => {
   const busy = (await launch(ah, 'claude', ah.project, 'Tide table')).uid;
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { body: { text: 'SLOW 60000' } })).status, 200);
   await until(async () => (await state(ah)).windows.find((w: any) => w.uid === busy)?.status === 'busy', 15_000, 'working');
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { body: { text: 'one, queued' } })).status, 200);
   const page = await visit(await fresh(), busy);
   await box(page).fill('two, half written');
-  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  await page.locator('.queue-fold').click();
+  await page.getByRole('button', { name: 'Change: one, queued', exact: true }).click();
   await until(async () => (await box(page).inputValue()) === 'one, queued', 8000, 'the queued one in the box');
   await until(async () => (await beside(page)).join() === 'two, half written', 5000, 'and yours over it');
-  await page.locator('.other-words').getByRole('button', { name: 'Use' }).click();
+  await page.locator('.other-words').getByRole('button', { name: 'Swap' }).click();
   await until(async () => (await box(page).inputValue()) === 'two, half written' && (await beside(page)).join() === 'one, queued', 5000, 'swapped');
 });
 

@@ -1,34 +1,24 @@
 // Settings' sections and where you are among them. The Settings page itself loads lazily, so this
 // module keeps clear of it; what the palette offers of it is settingsNodes.ts.
 import { useEffect, useState } from 'react';
-import { api } from './api.ts';
-import { askConfirm, showError } from './ask.tsx';
-import type { IconName } from './icons.tsx';
-import { hasHostsPage } from './machines.ts';
 
-// In the order people come for them: what this device keeps, then what the host does for every
-// device. The desktop's list, the phone's and the palette's are all this one.
-export const SECTIONS = [
-  { id: 'appearance', group: 'This device', label: 'Appearance', icon: 'view', detail: 'Theme, pictures and the sidebar' },
-  { id: 'notifications', group: 'This device', label: 'Notifications', icon: 'bell', detail: 'Push alerts on this device' },
-  { id: 'shortcuts', group: 'This device', label: 'Shortcuts', icon: 'keyboard', detail: 'Every key, and changing one' },
-  { id: 'agents', group: 'This host', label: 'Agents', icon: 'model', detail: 'Which agents New session offers' },
-  { id: 'subscriptions', group: 'This host', label: 'Subscriptions', icon: 'chat', detail: 'Chat providers for side chats and Review' },
-  { id: 'voice', group: 'This host', label: 'Voice', icon: 'mic', detail: 'Dictation, and reading messages aloud' },
-  { id: 'environment', group: 'This host', label: 'Environment', icon: 'terminal', detail: 'Variables every session starts with' },
-  { id: 'spaces', group: 'This host', label: 'Spaces', icon: 'files', detail: 'The Spaces folder, and removed Spaces to restore' },
-  { id: 'hosts', group: 'This host', label: 'Hosts', icon: 'home', detail: 'The machines sessions run on: add, rename, pause, remove' },
-  { id: 'security', group: 'This host', label: 'Security', icon: 'shield', detail: 'Devices, passkeys and sign-in' },
-  { id: 'search', group: 'This host', label: 'Search', icon: 'search', detail: 'Content search and its index' },
-  { id: 'system', group: 'This host', label: 'System', icon: 'gear', detail: 'Updates, restart, agent hooks, logs' },
-] as const satisfies ReadonlyArray<{ id: string; group: string; label: string; icon: IconName; detail: string }>;
+/** Each section's name, all the page has of them before Settings opens; the rest is settingsSections.ts. */
+export const SECTION_NAMES = {
+  appearance: 'Appearance',
+  notifications: 'Notifications',
+  shortcuts: 'Shortcuts',
+  agents: 'Agents',
+  subscriptions: 'Subscriptions',
+  voice: 'Voice',
+  environment: 'Environment',
+  spaces: 'Spaces',
+  hosts: 'Hosts',
+  security: 'Security',
+  search: 'Search',
+  system: 'System',
+} as const;
 
-export const GROUPS = ['This device', 'This host'] as const;
-
-export type Section = (typeof SECTIONS)[number]['id'];
-
-/** The sections an ah has. */
-export const sectionsOf = (features: Record<string, number> | undefined) => SECTIONS.filter((s) => s.id !== 'hosts' || hasHostsPage(features));
+export type Section = keyof typeof SECTION_NAMES;
 
 export const sectionHash = (id: Section) => `settings/${id}`;
 
@@ -37,7 +27,7 @@ export function sectionPart(hash = typeof location === 'undefined' ? '' : locati
   const h = hash.replace(/^#/, '');
   if (h === 'security') return h;
   const part = h.startsWith('settings/') ? h.slice('settings/'.length) : '';
-  return SECTIONS.some((s) => s.id === part) ? (part as Section) : null;
+  return Object.hasOwn(SECTION_NAMES, part) ? (part as Section) : null;
 }
 
 /** The section in the hash, kept current: the phone's Settings sheet titles itself by it. */
@@ -76,24 +66,4 @@ export function backToList() {
   if (fromList) history.back();
   else location.replace('#settings');
   fromList = false;
-}
-
-/** Confirm, then bounce the daemon. True once the restart is under way. */
-export async function restartServer(): Promise<boolean> {
-  if (
-    !(await askConfirm({
-      title: 'Restart the ah server?',
-      body: 'The page disconnects for a few seconds while the server restarts. Sessions keep running.',
-      confirm: 'Restart',
-      danger: true,
-    }))
-  )
-    return false;
-  try {
-    await api.restart();
-    return true;
-  } catch (e) {
-    showError(e, "Couldn't restart the server");
-    return false;
-  }
 }

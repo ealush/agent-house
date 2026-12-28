@@ -116,7 +116,7 @@ const received = async (said: string) => {
   return ah.tmux('capture-pane', '-p', '-S', '-400', '-t', id).split(`RECEIVED:${said}`).length - 1;
 };
 const hostHas = async (said: string) => (await received(said)) + ((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>).filter((q) => q.text === said).length;
-const failed = (page: Page) => page.locator('.failed-draft:not(.other-words)');
+const failed = (page: Page) => page.locator('.msg.not-sent, .failed-draft:not(.other-words)');
 const other = (page: Page) => page.locator('.other-words');
 
 for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const) {
@@ -157,7 +157,7 @@ for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const)
     await until(async () => page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith('ah.words.'))), 5000, 'the device lets go of what the host has');
   });
 
-  test(`${name}: sent while the host is out of reach, the page gone: it stands as not sent, and Send there sends that same message once`, { skip, timeout: 90_000 }, async () => {
+  test(`${name}: sent while the host is out of reach, the page gone: it stands in the conversation as not sent, and Send again there sends that same message once`, { skip, timeout: 90_000 }, async () => {
     const ctx = await fresh(options);
     const back = await away(ctx);
     let page = await visit(ctx);
@@ -171,22 +171,19 @@ for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const)
     await back();
     page = await visit(ctx);
     await failed(page).waitFor({ timeout: 20_000 });
-    await inBox(page, said, 'its words in the box');
+    assert.equal(await box(page).inputValue(), '', 'and only there');
     assert.equal(await hostHas(said), 0, 'never sent by itself');
-    if (shots) await page.locator('form.composer').screenshot({ path: join(shots, `not-sent-${name}.png`) });
+    if (shots) await page.screenshot({ path: join(shots, `not-sent-${name}.png`) });
     await failed(page).getByText('Not sent').waitFor();
-    // Its words are in the box: the box's own Send is the one, and the line has no second.
-    assert.equal(await failed(page).getByRole('button', { name: 'Send' }).count(), 0);
+    assert.equal(await failed(page).locator('.bubble').innerText(), said);
     // The cross, and its Undo: the same message, which the page keeps through a reload as before.
     await failed(page).getByRole('button', { name: 'Delete unsent message' }).click();
     await failed(page).waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Undo' }).click();
     await failed(page).getByText('Not sent').waitFor();
-    // With other words in the box, the line sends it by itself, and leaves them there.
-    if (name === 'desktop') {
-      await box(page).fill('something else by now');
-      await failed(page).getByRole('button', { name: 'Send' }).click();
-    } else await page.locator('form.composer .send-btn').click();
+    // It's sent by itself: what's in the box stays there.
+    if (name === 'desktop') await box(page).fill('something else by now');
+    await failed(page).getByRole('button', { name: 'Send again' }).click();
     await until(async () => (await hostHas(said)) === 1, 20_000, 'sent');
     if (name === 'desktop') {
       assert.equal(await box(page).inputValue(), 'something else by now');
@@ -222,7 +219,7 @@ test('sent, and the page gone before the answer: the host has it, so it neither 
   assert.equal(await hostHas(said), 1, 'and never a second time');
 });
 
-test('words on both sides: the newer is in the box, the other one line over it, and Use swaps them', { skip, timeout: 60_000 }, async () => {
+test('words on both sides: the newer is in the box, the other over it, and Swap trades them', { skip, timeout: 60_000 }, async () => {
   const ctx = await fresh(PHONE);
   const back = await away(ctx);
   let page = await visit(ctx);
@@ -234,12 +231,12 @@ test('words on both sides: the newer is in the box, the other one line over it, 
   await inBox(page, 'written on the iPhone after that', 'the newer');
   await other(page).getByText('written here with no signal').waitFor();
   // On a phone its words are readable, and the box's corners don't cut into them.
-  assert.ok(await other(page).locator('bdi').evaluate((e) => e.scrollWidth <= e.clientWidth), 'all of them are there to read');
+  assert.ok(await other(page).locator('bdi').evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight + 1), 'all of them are there to read');
   assert.equal(await page.locator('form.composer').evaluate((e) => getComputedStyle(e).borderTopLeftRadius), '24px');
   // (A picture has no clock in it.)
   if (shots) await other(page).locator('.hint').evaluate((e) => (e.firstChild!.textContent = 'From this device, 9:41 AM'));
   if (shots) await page.locator('form.composer').screenshot({ path: join(shots, 'both-sides.png') });
-  await other(page).getByRole('button', { name: 'Use' }).click();
+  await other(page).getByRole('button', { name: 'Swap' }).click();
   await inBox(page, 'written here with no signal', 'swapped');
   await other(page).getByText('written on the iPhone after that').waitFor();
   await until(async () => (await draft()) === 'written here with no signal', 8000, 'the box is the draft');

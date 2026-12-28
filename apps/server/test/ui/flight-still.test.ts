@@ -52,7 +52,9 @@ await import(${JSON.stringify(new URL('../fixtures/picker.js', import.meta.url).
   );
   const { waitingPatterns } = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
   // Named claude: a session takes a conversation of its own agent only.
-  const asking = { id: 'claude', name: 'Asks', command: `exec ${process.execPath} ${asks} permission ${scratch}/keys.log`, match: '^node$', waitingPatterns, questions: 'claude', feed: 'claude' };
+  const asking = { id: 'claude', name: 'Asks', command: `exec ${process.execPath} ${asks} permission ${scratch}/keys.log`, match: '^node$', waitingPatterns, questions: 'claude', feed: 'claude',
+    // Its settings stand on a phone's one line too, beside your words.
+    models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }] };
   ah = await startBed({}, { AH_DIST: dist });
   askingHost = await startBed({ presets: [asking] }, { AH_DIST: dist });
   browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
@@ -203,6 +205,60 @@ for (const [where, options] of [['computer', COMPUTER], ['phone', PHONE]] as [st
     await ctx.close();
   });
 }
+
+test("phone: a request's answers stay as you come into the box and write a line; it opens at your words' second, and stays so", { skip, timeout: 60_000 }, async () => {
+  const { uid: asks } = (await http(askingHost, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${askingHost.dir}/files` } })).json();
+  await until(async () => (await windows(askingHost)).find((w) => w.uid === asks)?.status === 'waiting', 20_000, 'the request');
+  const { ctx, page } = await open(asks, PHONE, askingHost);
+  await page.locator('.approval .ask-option').last().waitFor();
+  await page.waitForTimeout(700);
+  // Where the last answer is, and how high the box, in every frame while something is done.
+  const during = async (does: () => Promise<unknown>) => {
+    await page.evaluate(() => {
+      const seen = new Set<string>();
+      const all = { seen, on: true };
+      Object.assign(window, { all });
+      const look = () => {
+        const answer = [...document.querySelectorAll('.approval .ask-option')].at(-1)!.getBoundingClientRect();
+        seen.add(`${Math.round(answer.top)} over ${Math.round(document.querySelector('form.composer')!.getBoundingClientRect().height)}`);
+        if (all.on) requestAnimationFrame(look);
+      };
+      look();
+    });
+    await does();
+    await page.waitForTimeout(700);
+    return page.evaluate(() => { const { all } = window as unknown as { all: { seen: Set<string>; on: boolean } }; all.on = false; return [...all.seen]; });
+  };
+  const words = page.locator('.composer textarea');
+  const [rest] = await during(async () => {});
+  assert.match(rest!, / over 56$/, 'one line');
+  assert.deepEqual(await during(() => words.tap()), [rest], 'come into');
+  assert.ok(await words.evaluate((el) => el === document.activeElement), 'the keyboard is in your words');
+  assert.deepEqual(await during(() => words.pressSequentially('Not that one')), [rest], 'a line written');
+  // All of it at hand on that line: +, the settings, Send.
+  for (const part of ['.composer-add', '.composer-options-btn', '.send-btn']) {
+    const at = (await page.locator(`.composer ${part}`).boundingBox())!;
+    assert.ok(at.width >= 44 && at.height >= 44, `${part}: ${at.width} by ${at.height}`);
+    assert.ok(await page.evaluate(([x, y, part]) => !!document.elementFromPoint(x as number, y as number)?.closest(part as string), [at.x + at.width / 2, at.y + at.height / 2, part]), `${part} can be pressed`);
+  }
+  if (process.env.AH_BOX_SHOTS) await page.screenshot({ path: join(process.env.AH_BOX_SHOTS, 'phone-under-a-request.png') });
+  assert.deepEqual(await during(() => page.locator('.composer textarea').blur()), [rest], 'left with a line in it');
+  await words.fill('Not that one: look at the other folder first, then say what you would change there');
+  await page.locator('.composer[data-open]').waitFor();
+  const [grown, ...more] = await during(async () => {});
+  assert.deepEqual(more, [], 'and stands still');
+  assert.ok(Number(grown!.split(' ').at(-1)) > 56, `it opens at the second line: ${rest}, then ${grown}`);
+  // The answers are free of it, however high it is.
+  const clear = () => page.evaluate(() => {
+    const top = document.querySelector('form.composer')!.getBoundingClientRect().top;
+    return [...document.querySelectorAll('.approval .ask-option')].map((el) => el.getBoundingClientRect()).every((r) => r.bottom <= top && !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.ask-option'));
+  });
+  assert.ok(await clear(), 'every answer can be pressed over it');
+  if (process.env.AH_BOX_SHOTS) await page.screenshot({ path: join(process.env.AH_BOX_SHOTS, 'phone-under-a-request-open.png') });
+  await words.fill('Not that one');
+  assert.equal(await page.locator('.composer[data-open]').count(), 1, 'open it stays, not to and fro at the line’s end');
+  await ctx.close();
+});
 
 test("phone: the box goes back to one line as a long message leaves it, and the conversation goes to its end, no further", { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open(uid, PHONE);

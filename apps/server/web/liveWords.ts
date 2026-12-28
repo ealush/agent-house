@@ -51,6 +51,11 @@ export class LiveSpan {
   /** The space put before it, when the text there didn't end in one: dictation's too. */
   private spacer = 0;
 
+  /** `text` that stands at `at` already. */
+  static standing(text: string, at: number): LiveSpan {
+    return Object.assign(new LiveSpan(), { placed: text, at });
+  }
+
   /** A heard batch in: after the ones before it, or (the first, or after an edit) at the caret. */
   place(box: Box, text: string): Box {
     const after = this.placed ? replacing(this.placed, this.at, box.text, `${this.placed} ${text}`) : null;

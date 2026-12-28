@@ -56,7 +56,7 @@ async function open(uid: string, port = ah.port): Promise<Page> {
       const box = document.querySelector('form[aria-label="Message composer"] textarea') as HTMLTextAreaElement | null;
       if (box) {
         const row = (document.querySelector('.gui .working-label') as HTMLElement | null)?.textContent ?? '';
-        const now = `${row} | ${/^Add to the queue/.test(box.placeholder) ? 'queues' : 'sends'}`;
+        const now = `${row} | ${/^Say what’s next/.test(box.placeholder) ? 'queues' : 'sends'}`;
         if (seen.at(-1) !== now) seen.push(now);
       }
       requestAnimationFrame(look);

@@ -105,7 +105,7 @@ async function codex(label: string) {
   return w.uid;
 }
 async function relaunch(page: Page, within: Page | Locator = page) {
-  await within.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await within.getByRole('button', { name: /^Session settings(:|$)/ }).click();
   await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Effort/ }).click();
   await page.getByRole('button', { name: /^High/ }).click();
   await page.getByRole('dialog').filter({ hasText: /Relaunch with .*high/i }).getByRole('button', { name: 'Relaunch' }).click();

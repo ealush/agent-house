@@ -13,7 +13,7 @@ import type { Box, LiveSpan } from './liveWords.ts';
 import type { VoiceSettings } from './voice.ts';
 import { voiceBus } from './voiceBus.ts';
 import { useUnsent } from './unsent.ts';
-import { holdAwake } from './wakeLock.ts';
+import { quietly } from './hostReach.ts';
 
 type Recognition = { start(): void; stop(): void; abort(): void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const SpeechRecognition: (new () => Recognition) | undefined = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
@@ -84,6 +84,13 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
   const recognition = useRef<Recognition | null>(null);
   const dictation = useRef<HostDictation | null>(null);
   const span = useRef<LiveSpan | null>(null);
+  /** What went in tidied, for as long as it stands as it was put, and what you said. */
+  const tidy = useRef<{ at: LiveSpan; said: string } | null>(null);
+  const [tidied, setTidied] = useState(false);
+  const keepTidy = (t: typeof tidy.current) => {
+    tidy.current = t;
+    setTidied(!!t);
+  };
   /** Pressed again (or cancelled) before the microphone was ready: done so as soon as it is. */
   const soon = useRef<'finish' | 'cancel' | null>(null);
   const levels = useMemo(() => {
@@ -111,6 +118,8 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     mine.current = null;
     dictation.current?.follow(before, box.text);
     span.current?.follow(before, box.text);
+    tidy.current?.at.follow(before, box.text);
+    if (tidy.current?.at.edited) keepTidy(null);
   }, [box.text]);
 
   const base = host?.client.base;
@@ -143,7 +152,13 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
 
   useUnsent(phase !== 'idle');
   // The screen stays on while it listens and writes: a pause to think mustn't put the phone to sleep mid-sentence.
-  useEffect(() => (phase !== 'idle' ? holdAwake() : undefined), [phase !== 'idle']);
+  useEffect(() => {
+    if (phase === 'idle') return;
+    let on = true;
+    let release = () => {};
+    quietly(() => import('./wakeLock.ts')).then((m) => on && (release = m.holdAwake()), () => {});
+    return () => ((on = false), release());
+  }, [phase !== 'idle']);
 
   function byBrowser() {
     if (!SpeechRecognition) return;
@@ -222,6 +237,7 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
               disarm();
               if (w && (w.pressed || !edited)) setSendSoon((n) => n + 1);
             },
+            tidied: (at, said) => keepTidy({ at, said }),
             level: (l) => levels.fns.forEach((fn) => fn(l)),
             notice: (text, tone, retry) => toast(retry ? { text, tone, action: { label: 'Try Again', run: retry } } : { text, tone }),
           },
@@ -255,6 +271,7 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
   function start() {
     if (phase !== 'idle') return;
     voiceBus.stopReading();
+    keepTidy(null);
     const settings = heardBy(host);
     emptyAtStart.current = latest.current.empty?.() ?? !latest.current.text.trim();
     disarm();
@@ -286,5 +303,12 @@ export function useDictation(box: MicBox, host?: VoiceHost) {
     setPhase('idle');
   }
 
-  return { available: canDictate || !!heardBy(host), listening: phase === 'listening', writing: phase === 'writing', armed, heard, levels: levels as Levels, toggle, start, finish, cancel, arm };
+  /** Your own words in place of the tidied ones. */
+  function asSaid() {
+    const back = tidy.current?.at.finish(access.get(), tidy.current.said);
+    keepTidy(null);
+    if (back) access.set(back);
+  }
+
+  return { available: canDictate || !!heardBy(host), listening: phase === 'listening', writing: phase === 'writing', armed, heard, levels: levels as Levels, toggle, start, finish, cancel, arm, tidied, asSaid };
 }

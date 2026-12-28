@@ -80,8 +80,8 @@ What you write is never lost with its page (web; the app's rules are below):
   reached, its session open or not.
 - Both sides have words: the newer is in the box, but never swapped under your hands: with the caret in
   it, what you're writing stays. A draft the host has no name for ("Sender unknown") never takes the place of yours.
-  The other is one line over the box, with where and when it was written,
-  **Use** (they swap) and a cross. Nothing is said where one only goes on
+  The other is a card in the box, over your words (in the app one line over the box): up to three lines of it, where and when
+  it was written, **Swap** (**Use** with nothing in the box) and a cross. Nothing is said where one only goes on
   from the other, in whole words.
 - Nothing put in a box goes over what's in it: **Edit** on a queued message, and a new session's first message
   that couldn't go, leave the words you had begun on that line, or stand there themselves.
@@ -102,10 +102,17 @@ What you write is never lost with its page (web; the app's rules are below):
   kept as **Not sent** while it's shown, until the host has it, you change it (then it's the draft) or you empty it.
 - A message is known by its id, never by its words and a time from two clocks: said twice, it's two messages. One
   the page never saw answered is asked after by that id (`GET /api/sessions/:uid/sent/:id`, `sendId` 2; an older
-  host's queue and conversation are searched for its words, as before). There, it's gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
-  Edit and a cross; Send keeps its id, so the host never types it twice. It never goes by itself: the agent
+  host's queue and conversation are searched for its words, as before). There, it's gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known): in a session's
+  conversation, with **Send again**, **Change it** and a cross. Send again keeps its id, so the host never types it twice. It never goes by itself: the agent
   may be asking something by now. On the page that sent it, a lost answer is asked for again under its id for
   a few seconds, unless the session asks something meanwhile.
+- Taken to change (**Change it**, **Edit**), a message is still the one it is as long as its words say the same, wherever
+  they've been since: beside the box, on the next page, on its session's ended page. Sent changed, it's a new one, and
+  the host lets go of the old one first, should it have it waiting after all; also when the new one couldn't go
+  either and is sent again later. That holds while its words are in the box. Take the last of them out, or write over all of
+  them at once, and it ends: what you write next is a new message, with its own id. One that may have arrived stands for
+  itself again: it waits, or is in the conversation, where the host has it, else it's **May have been sent**. An undo that
+  brings the words back brings this back too. One the host refused goes with its words.
 - A file still uploading can't be kept: the words come back, and it says which file to attach again. Nor can
   dictation that isn't in the box yet: what was said is gone with the page.
 - Each tab keeps its own. A closed one leaves them to the next that looks; an open one's are never taken.

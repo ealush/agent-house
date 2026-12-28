@@ -64,7 +64,6 @@ test('a title names keys only where its own page listens for them', () => {
   // Each with the place that answers.
   const heard: Record<string, string> = {
     'AskPanel.tsx': 'its form takes Ctrl or ⌘ with Return',
-    'DraftEditor.tsx': 'its field takes them',
     'Composer.tsx': 'its field takes Return',
   };
   const named = pages.filter(([, s]) => /\btitle=(\{[^\n]*|"[^"\n]*)(returnKey\(\)|↵|Ctrl\+Enter|Cmd\+Enter)/.test(s)).map(([f]) => f);

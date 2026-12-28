@@ -193,13 +193,14 @@ recording may take four minutes to arrive.
   verbatim with what came before it as context and tried twice, then joined and refined once.
   A batch the host can't hear after two tries isn't lost: a toast offers Try Again (the web
   can't hear a recording itself). Without one, the browser's own speech recognition writes it
-  down (`web/dictation.ts`), its words not yet final shown muted above the box; a browser with
+  down (`web/dictation.ts`), its words not yet final shown muted under yours; a browser with
   none (Firefox) gets the mic only through the host. Words as you speak (Settings → Voice, this
   device's, on by default) puts each batch in at the caret as it's heard and the tidied words in
   its place at the end, unless you edited it (`web/liveWords.ts`, the app's rules); off, it all
   goes in at the caret once you're done. While it listens the session box's foot is the app's
-  row: ✕ (nothing stays), the waves, ✓ with its halo (`web/voiceWaves.tsx`, canvases fed the
-  loudness directly, loaded at the first dictation). While the host writes what was said down,
+  row: ✕ (nothing stays), the waves, how long it has listened, ✓ with its halo (`web/voiceWaves.tsx`, canvases fed the
+  loudness directly, loaded at the first dictation). Where the cleanup changed what you said, the box says **Tidied up**, with
+  **Use what I said**, until you change those words or send. While the host writes what was said down,
   Send is the app's WaitingSend (faded, a ring turning round it): pressed, or Return, it goes once
   the words are in; pressed again, they stay. ✓ in a box that was empty sends what's said once it's
   written (#243). A failure, nothing heard, ✕, or an edit to the live words (unless Send was

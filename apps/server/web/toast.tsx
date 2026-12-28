@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { announce } from './announce.ts';
+import { bring, cameWith } from './askGuard.ts';
 import { keepPlaced, outward, place } from './corner.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { Icon, type IconName } from './icons.tsx';
@@ -215,7 +216,10 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
   const el = useRef<HTMLDivElement>(null);
   const undo = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (t.focusUndo) undo.current?.focus();
+    if (!t.focusUndo || !undo.current) return;
+    // The key that deleted it, held or pressed twice, doesn't put it back.
+    bring(undo.current);
+    undo.current.focus();
   }, [t.focusUndo]);
   // Time left, counted only while it isn't paused.
   const left = useRef(t.ms);
@@ -276,6 +280,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     dismissToast(t.id);
     fn();
   };
+  const undoes = run(() => t.undo?.());
   return (
     <div
       ref={el}
@@ -295,7 +300,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
         {t.detail && <span className="toast-detail">{t.detail}</span>}
       </span>
       {t.undo && (
-        <Pressable ref={undo} className="toast-act toast-undo" haptic="tap" style={{ '--ms': `${t.ms}ms`, '--play': paused ? 'paused' : 'running' } as React.CSSProperties} onClick={run(t.undo)}>
+        <Pressable ref={undo} className="toast-act toast-undo" haptic="tap" style={{ '--ms': `${t.ms}ms`, '--play': paused ? 'paused' : 'running' } as React.CSSProperties} onClick={(e) => (e.detail || !cameWith(e.currentTarget)) && undoes()}>
           Undo
         </Pressable>
       )}

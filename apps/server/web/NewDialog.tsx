@@ -27,19 +27,20 @@ import { Sheet, SheetBar } from './sheet.tsx';
 import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
-import { AttachmentTiles, attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
+import { AttachmentTiles } from './AttachmentTiles.tsx';
+import { attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutLost, type Attachment } from './attachments.tsx';
 import { addOutgoing, failSend, forBox, landed, removeOutgoing, sendAgain, updateOutgoing } from './outbox.ts';
 import { leaveDraft } from './useDraftSync.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { moveMention, removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
-import { anchorFor } from './ComposerOptions.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
-import { SuggestList, useSuggestions } from './Suggest.tsx';
+import { useSuggestions } from './Suggest.tsx';
+import { SuggestList } from './SuggestList.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { alsoUnsent } from './unsent.ts';
-import { OtherWords, withoutLost } from './OtherWords.tsx';
+import { OtherWords } from './OtherWords.tsx';
 import { useWordsVersion } from './useKeptWords.ts';
 import { dropOther, dropWords, keepOther, keepWords, onCleared, othersOf, wordsOf, type Words } from './words.ts';
 import { useStill } from './still.ts';
@@ -72,6 +73,17 @@ type Props = {
   /** Queue flash for that first message. */
   onSent?: (r: SendResult) => void;
 };
+
+/** Where a setting's menu opens (styles.css): from a button in the box, up over the box, clear of its edge, with the button's end;
+ *  from a value under the box, down. On a phone it's a sheet, and this says nothing. */
+function anchorFor(at: HTMLElement, below = false): React.CSSProperties {
+  const r = at.getBoundingClientRect();
+  const top = (at.closest('.composer') ?? at).getBoundingClientRect().top;
+  return {
+    '--anchor-left': `${Math.round(Math.max(12, Math.min(below ? r.left : r.right - 360, innerWidth - 372)))}px`,
+    ...(below ? { '--anchor-top': `${Math.round(r.bottom + 4)}px` } : { '--anchor-bottom': `${Math.round(innerHeight - top + 8)}px` }),
+  } as Record<string, string> as React.CSSProperties;
+}
 
 const NEW_SESSION = '\u0000new';
 

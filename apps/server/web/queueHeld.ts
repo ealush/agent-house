@@ -11,6 +11,9 @@ export function waited(seconds: number): string {
   return h < 48 ? `${h} h` : `${Math.floor(h / 24)} d`;
 }
 
+/** It waits for something else than the turn it's behind. */
+export const heldBy = (reason: string | undefined): boolean => !!reason && heldLine({ reason, since: Infinity }) !== heldLine(null);
+
 /**
  * The tray's line while nothing is on its way: what the queue waits for, and once its oldest
  * message has waited a minute or more, for how long. A host too old to say: the turn. Pure.

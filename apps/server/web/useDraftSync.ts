@@ -3,7 +3,7 @@ import { bring } from './askGuard.ts';
 import { ApiError, CLIENT_ID, deviceName, hostApi, type Draft, type HostApi } from './api.ts';
 import { SENDER_UNKNOWN } from './senderUnknown.ts';
 import type { DraftPart } from './snippets.ts';
-import { sentSince, takeBack } from './outbox.ts';
+import { endWas, giveWas, sentSince, takeBack, takeWas } from './outbox.ts';
 import { dropWords, goesOn, holds, keepOther, keepWords, onCleared, onClosed, stopsIn, takeOver, wordsOf, type Words } from './words.ts';
 
 /** One press sends them as yours. */
@@ -92,7 +92,7 @@ function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'ta
   const v = meet(mine, d, { known, typing: typed.has(target) && !!box?.writing() });
   const at = { kind: 'draft' as const, base: client.base, uid: target };
   if (v.other === 'host') keepOther({ ...at, text: d!.text, parts: d!.parts, at: d!.at, ...(d!.by?.kind === 'unknown' ? { unknown: true } : { from: draftLine(d!) ? d!.device : undefined }) });
-  if (v.other === 'mine') keepOther({ ...at, text: mine.text, parts: mine.parts, at: mine.at });
+  if (v.other === 'mine') keepOther({ ...at, text: mine.text, parts: mine.parts, at: mine.at, was: takeWas(client.base, target) });
   synced.set(target, d?.text ?? '');
   if (v.box !== 'mine') letGo(client.base, target, mine.text);
   if (v.box === 'host' && box) box.show(d!.text, d!.parts, draftLine(d!));
@@ -130,7 +130,7 @@ function save(next: Save) {
             if (sent) {
               // Its save arrived after all, and another device or tab sent it from there. Where that can't be told from
               // the same written twice, it's not in the box, and not gone.
-              if (sent === 'unsure') keepOther({ kind: 'draft', base: s.client.base, uid: s.target, text: now.text, parts: now.parts, at: now.at });
+              if (sent === 'unsure') keepOther({ kind: 'draft', base: s.client.base, uid: s.target, text: now.text, parts: now.parts, at: now.at, was: takeWas(s.client.base, s.target) });
               synced.set(s.target, '');
               letGo(s.client.base, s.target, now.text);
               const box = open.get(s.target);
@@ -180,14 +180,15 @@ function save(next: Save) {
  * Words for a session's box, from somewhere else (a message that couldn't go): kept here and on the host,
  * and in the box as it opens. Where you've begun others there, on a line over it. False where the box is open: it takes them itself.
  */
-export function leaveDraft(client: HostApi, target: string, text: string, parts?: DraftPart[]): boolean {
+export function leaveDraft(client: HostApi, target: string, text: string, parts?: DraftPart[], was?: Words[]): boolean {
   if (open.has(target)) return false;
   if ((wordsOf('draft', client.base, target)?.text ?? theirs.get(target)?.text ?? synced.get(target) ?? '').trim()) {
-    keepOther({ kind: 'draft', base: client.base, uid: target, text, parts });
+    keepOther({ kind: 'draft', base: client.base, uid: target, text, parts, was });
     return true;
   }
   const w = keepWords({ kind: 'draft', base: client.base, uid: target, text, parts, over: synced.get(target) ?? '' });
   left.add(w);
+  giveWas(client.base, target, was);
   save({ client, target, text, parts, at: w.at });
   return true;
 }
@@ -405,7 +406,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         // Nor do words nobody can name keep yours out of it.
         const unknown = !mine && whose.current === NAMELESS;
         if (!mine && !inBox() && (unknown || at < w.at)) {
-          if (!holds(w.text, here)) keepOther({ ...box, text: here, parts: partsRef.current, at, ...(unknown ? { unknown } : {}) });
+          if (!holds(w.text, here)) keepOther({ ...box, text: here, parts: partsRef.current, at, was: takeWas(client.base, target), ...(unknown ? { unknown } : {}) });
           return known;
         }
         dropWords('draft', client.base, target);
@@ -476,6 +477,8 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           looked.add(target);
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
           const there = !d ? '' : d.client === CLIENT_ID && earlier(target, d) ? null : d.text;
+          // And what the words in it were, with them.
+          if (there === '') endWas(client.base, target);
           // The box still has them from before, as on coming back to the session: whose they are is said all the same.
           if (there === here && d) setFrom(draftLine(d));
           if (there === null || there === here) return;
@@ -486,7 +489,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
             return;
           }
           // Written over from another device by something else altogether: yours is kept beside it.
-          if (there && typed.has(target) && !holds(there, here)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
+          if (there && typed.has(target) && !holds(there, here)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current, was: takeWas(client.base, target) });
           synced.set(target, there);
           typed.delete(target);
           writtenAt.delete(target);

@@ -141,16 +141,21 @@ test('desktop: a worker’s event queued while the Chief works keeps its place a
   });
   await page.goto(`http://localhost:${ah.port}/#${chief.uid}`, { waitUntil: 'domcontentloaded' });
   const theirs = page.locator('.queue-row.theirs');
-  await theirs.waitFor({ timeout: 20_000 });
-  await until(async () => (await page.locator('.queue-tray > li.queue-row').count()) === 3, 10_000, 'three rows');
-  const rows = await page.locator('.queue-tray > li.queue-row').evaluateAll((els) => els.map((el) => el.className.trim()));
+  // In the box, one line: what goes next is the worker's, and says so.
+  const line = page.locator('.queue-fold');
+  await line.getByText('In-session chips padding finished its turn').waitFor({ timeout: 20_000 });
+  assert.match((await line.innerText()).replace(/\s+/g, ' '), /^Next In-session chips padding finished its turn \+2/);
+  await line.click();
+  await until(async () => (await page.locator('.queue-rows > li.queue-row').count()) === 3, 10_000, 'three rows');
+  const rows = await page.locator('.queue-rows > li.queue-row').evaluateAll((els) => els.map((el) => el.className.trim().replace(/\s+/g, ' ')));
   assert.deepEqual(rows, ['queue-row theirs', 'queue-row', 'queue-row'], 'in the order they came, the worker’s drawn as its');
   // Yours move past it; it has no grip of its own.
   assert.equal(await theirs.locator('.queue-grip').count(), 0);
   assert.equal(await page.locator('.queue-grip').count(), 2);
   assert.match((await theirs.locator('.queue-from').textContent()) ?? '', /^In-session chips padding finished its turn$/);
-  assert.equal(await theirs.getByRole('button', { name: 'Edit' }).count(), 0, 'not yours to edit');
-  if (shots) await page.locator('.queue-tray').screenshot({ path: join(shots, 'desktop-queue.png') });
+  assert.equal(await theirs.getByRole('button', { name: /^Change/ }).count(), 0, 'not yours to change');
+  assert.equal(await theirs.getByRole('button', { name: 'Send this now' }).count(), 1, 'so it can be sent now from here');
+  if (shots) await page.locator('.queue-rows').screenshot({ path: join(shots, 'desktop-queue.png') });
   assert.deepEqual(errors, []);
   await ctx.close();
   await http(ah, 'POST', `/api/sessions/${chief.uid}/interrupt`).catch(() => {});

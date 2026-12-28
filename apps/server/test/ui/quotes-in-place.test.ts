@@ -279,7 +279,8 @@ test('a draft with quotes: the same after a reload, on another device, from the 
   const sent = nextSend(page);
   await page.getByRole('button', { name: /^(Send|Queue)/ }).first().click();
   assert.equal(await sent, whole);
-  await page.locator('.queue-tray').getByRole('button', { name: 'Edit' }).first().click();
+  await page.locator('.queue-fold').click();
+  await page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first().click();
   await same('from the queue');
   // Sent before, called back with the arrow.
   await field(page).focus();

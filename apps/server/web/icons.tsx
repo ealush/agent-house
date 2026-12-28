@@ -3,6 +3,8 @@ import { memo } from 'react';
 export const PATHS: Record<string, string> = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4.35-4.35',
   inbox: 'M4 13h4l1.5 3h5L16 13h4M5.5 5h13L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z',
+  // When something goes: a clock with its hands at four.
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2',
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
   sessions: 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4',
   plus: 'M12 5v14M5 12h14',
@@ -14,6 +16,8 @@ export const PATHS: Record<string, string> = {
   diff: 'M12 3v8M8 7h8M8 17h8M5 21h14',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   speaker: 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
+  // A picture: a frame, a sun, hills.
+  image: 'M4 5h16v14H4zM8.5 10.5a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6M4 16l4.5-4 3.5 3 3-2.5 5 4.5',
   attach: 'M21 11.5 12.5 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L10.2 17.7a1.7 1.7 0 0 1-2.4-2.4L15.5 7.6',
   recall: 'M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5',
   up: 'M12 19V5M5 12l7-7 7 7',
@@ -50,6 +54,8 @@ export const PATHS: Record<string, string> = {
   view: 'M4 4h16v16H4zM4 12h16M7.5 7.2l2.4 1.6-2.4 1.6M8 15.5h8',
   // Two corners out: a larger editor.
   expand: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',
+  // The same two, back in.
+  shrink: 'M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7',
   'split-right': 'M4 5h16v14H4zM12 5v14',
   'split-below': 'M4 5h16v14H4zM4 12h16',
   'split-flip': 'M4 5h16v14H4zM12 5v14M4 12h16',
