@@ -53,6 +53,8 @@ export function installPointer() {
   window.addEventListener('focusin', (e) => pressed && mark(e.target as Element), { capture: true });
   const touchDevice = navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches);
   if (!touchDevice) return;
+  // Whether it can be touched at all, which never changes: for a size. One by data-touch changes as a finger comes down, and moves what's under it.
+  root.dataset.touchable = '';
   if (typeof matchMedia === 'function' && matchMedia('(hover: none)').matches) root.dataset.touch = '';
   // pointerover comes before the hover it would cause, so the finger's tap never lights it.
   const seen = (e: PointerEvent) => {

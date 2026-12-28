@@ -2142,7 +2142,8 @@
   font: 600 var(--type-14)/calc(20rem / 14) var(--ui);
 }
 
-:root[data-touch] .gui .closing-answer {
+/* Wherever a finger may come (pointer.ts), not once it has: they'd grow under it, and it would press another. */
+:root[data-touchable] .gui .closing-answer {
   min-height: 44px;
   font-size: var(--type-15);
 }

@@ -222,7 +222,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   question into the message box as a quote with the answer under it; another takes its place, what you wrote
   after it stays, and pressed again it goes with its question (a double press is one press: within 0.4 s and a finger's width of the first, the second does nothing, whatever came there as the box grew). Nothing is sent without Send: the key
   that pressed it, still held or pressed again before a pause, isn't Send's in the box it comes to, nor is it after a
-  quote taken from a menu. On a phone the keyboard stays away. The one in the box is the other way round, with a check. Where the answers aren't plain
+  quote taken from a menu. On a phone the keyboard stays away. An answer is 44 px tall wherever a finger may come (`data-touchable`), not once it has: it would grow under it. The one in the box is the other way round, with a check. Where the answers aren't plain
   ("What should the limit be?", two questions in one paragraph) it stays words: a wrong button is worse than none.
 - **A quote goes to where it's from**: a tap (a click) on a quoted block in one
   of your messages scrolls to the paragraph, list item, code block or table it

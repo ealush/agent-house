@@ -383,6 +383,38 @@ for (const [name, options] of SCREENS) {
     await ctx.close();
   });
 
+  if (name === 'phone') test(`${name}: a finger that comes after a mouse presses the answer it came down on: none of them moves or grows under it`, T, async () => {
+    const uid = await session('Order the guide', `orbit-order-${name}`);
+    await say(uid, 'What comes first?');
+    await rests(uid);
+    const { ctx, page, errors, words } = await open(options, uid);
+    const heard = await presses(page);
+    const all = page.locator('.gui .msg.agent').last().locator('.closing-answer');
+    await all.nth(3).waitFor({ timeout: 20_000 });
+    // Where they stand, asked for and as each finger comes down.
+    await page.evaluate(() => {
+      const w = window as unknown as { boxes: () => string[]; down: string[] };
+      w.boxes = () => [...[...document.querySelectorAll('.gui .msg.agent')].at(-1)!.querySelectorAll('.closing-answer')].map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.top)}+${Math.round(r.height)}`; });
+      addEventListener('pointerdown', () => (w.down = w.boxes()), true);
+    });
+    for (let i = 0; i < 4; i++) {
+      await words.fill('');
+      // An iPad's trackpad, a mouse beside a touch screen: until the finger comes down, the page is a mouse's.
+      await page.mouse.move(6, 300 + i);
+      await page.mouse.move(8, 302 + i);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-touch'));
+      await page.waitForTimeout(700);
+      const [stood, b, n] = [await page.evaluate(() => (window as any).boxes()), (await all.nth(i).boundingBox())!, await heard.count()];
+      await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      assert.equal((await heard.after(n))[0], await all.nth(i).textContent());
+      assert.deepEqual(await page.evaluate(() => (window as any).down), stood, 'where they stood, with the finger on one');
+      await page.waitForTimeout(500);
+      assert.equal(await all.nth(i).getAttribute('aria-pressed'), 'true');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   test(`${name}: at work there is one clock, on the line that says what it does, and never two or none`, T, async () => {
     const uid = await session('Checkout redesign', `orbit-web-${name}`);
     await say(uid, 'What is still open?');
