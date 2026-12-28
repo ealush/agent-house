@@ -6,6 +6,7 @@ import { link, lstat, mkdir, open, readlink, realpath, rm, type FileHandle } fro
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { noteCopied, partName, settleCopied } from '../copied.ts';
+import { DomainError } from '../errors.ts';
 import { SECRET_READ, secretIn, secretName } from '../migrate/secrets.ts';
 import { copyable, FILE_MAX, FILES_MAX, ignoredOf, type CheckoutSetups } from './setup.ts';
 
@@ -26,6 +27,7 @@ export function keptSetUp(given: GivenSetUp): SetUp {
 }
 
 class Why extends Error {}
+const SILENT = 'wasn’t looked at: git didn’t answer';
 
 /** One that's written over in place is empty, or half there, for a moment: it's read once it has been left alone this long. An empty one longer: every such writing begins with it. */
 const STILL_MS = 50;
@@ -133,12 +135,19 @@ export async function copyIn(main: string, to: string, files: string[], secrets:
   const out: CopiedIn = { copied: [], left: [] };
   const had = await settleCopied(to);
   let room = FILES_MAX;
+  // Git gave no answer for one: it isn't waited for again with each of the others, as their agent waits too.
+  let silent = false;
   for (const path of files) {
+    if (silent) {
+      out.left.push({ path, why: SILENT });
+      continue;
+    }
     try {
       room -= await copyOne(main, to, path, secrets.includes(path), room, had);
       out.copied.push(path);
     } catch (err) {
-      out.left.push({ path, why: err instanceof Why ? err.message : `couldn’t be copied (${(err as NodeJS.ErrnoException).code ?? 'error'})` });
+      silent = err instanceof DomainError && err.code === 'git_unanswered';
+      out.left.push({ path, why: silent ? SILENT : err instanceof Why ? err.message : `couldn’t be copied (${(err as NodeJS.ErrnoException).code ?? 'error'})` });
     }
   }
   await settleCopied(to, out.left.map((l) => l.path).filter((p) => !had.includes(p) || !existsSync(join(to, p)))).catch((err) => console.error('the list of what was copied:', err));

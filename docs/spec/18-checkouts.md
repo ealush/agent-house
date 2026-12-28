@@ -288,6 +288,10 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
   A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
   session in the main checkout, or in one that has had its setup, gets nothing.
+- **Silence is no answer here either.** While git gives none, reading a project's setup or saving it is
+  `503 git_unanswered`, not "no project" and not "no files". A checkout made in that moment starts without its setup and says that
+  it couldn't be read; a file git wasn't heard about is left out, with that as the reason, and git isn't waited for again
+  with each of the others.
 - **What a session keeps of it is so.** A checkout says in its own git folder that its setup is still to come
   (`ah-setup-due`), from before anybody can be in it until the session's record is written. An ah that's stopped
   meanwhile leaves that, and the next start there goes on with the copying. A checkout made again is a new one: what its
