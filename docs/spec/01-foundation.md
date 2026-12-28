@@ -90,6 +90,11 @@ Sources, strongest first; each session records which it used (`statusSource`):
    the end of a subagent's request, and a dialog ah can't read is still one.
    One that comes while words stand in Claude's box is drawn over the box, and
    waits too: until they're sent or cleared, only its terminal answers it.
+   How to go on with a long conversation of hours ago ("Resume from summary",
+   "Resume full session as-is", "Don't ask again") Claude Code asks with no hook:
+   it's read from the screen, whatever the hook said last, and its rows are its
+   answers, "Don't ask again" the owner's alone. Send now is refused
+   (`answer_first`) while it stands: the interrupt key would answer it.
    Codex's hook (its `notify` program) runs only as a turn ends, so its `done`
    holds until the screen shows a turn or a prompt, or ah types a message in: a
    turn is its "Working (12s • esc to interrupt)" row, a prompt is read as for

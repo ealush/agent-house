@@ -51,7 +51,7 @@ const now = () => Math.floor(Date.now() / 1000);
  * an agent that takes messages during it: only text somebody left in its box (`box`) or a screen
  * over that box (`covered`) does.
  */
-export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered';
+export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered' | 'terminal';
 
 /** What a held queue waits for, in words (a stuck queue's alert). Pure. */
 export function holdWords(reason: QueueHold): string {
@@ -65,6 +65,7 @@ export function holdWords(reason: QueueHold): string {
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
     case 'box': return "There's unsent text in its terminal's box: send it or clear it";
     case 'covered': return "Something covers its terminal's box: look in its terminal";
+    case 'terminal': return 'Something in its terminal asks you first';
   }
 }
 
@@ -90,6 +91,12 @@ export type QueueRuntime = {
   justSent(uid: string): boolean;
   /** Record a delivery (starts the grace period). */
   markSent(uid: string): void;
+  /** Nothing was typed after all: it isn't working on anything. */
+  notSent?(uid: string): void;
+  /** Something on its screen, no request ah knows, would take what's typed as its answer. */
+  asksFirst?(w: WindowView): Promise<boolean>;
+  /** Makes sure a message can go in, as `paste` does right before it types: throws what's in its way. */
+  clearWay?(w: WindowView): Promise<void>;
   /** Snapshot the turn start unless one is already open (F39). */
   captureTurnStart(uid: string, text: string): Promise<unknown>;
   /** Type text into the window, submitting with Enter when asked. */
@@ -1136,10 +1143,14 @@ export class QueueManager {
         if (await this.rt.writing(w).catch(() => false)) return hold('working');
         // The one before it isn't confirmed yet: settle that first, in order.
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
+        // Not typed: it isn't at its prompt yet, a screen is in front of it, or words from before stay in its box.
+        const why = async (): Promise<QueueHold> =>
+          this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : (await this.rt.asksFirst?.(w)) ? 'terminal' : 'working';
+        // Looked at each pass, and not tried: it goes in once that's gone from the screen.
+        if (await this.rt.asksFirst?.(w)) return hold(await why());
         const typed = await this.typeFirst(w, false);
         if (typed) w.status = 'busy';
-        // Not typed: it isn't at its prompt yet, a screen is in front of it, or words from before stay in its box.
-        if (w.queued) hold(!typed && this.leftIn(w.uid).length ? 'box' : !typed && (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
+        if (w.queued) hold(typed ? 'working' : await why());
       });
     }
   }
@@ -1216,6 +1227,14 @@ export class QueueManager {
     if (first.enter && !midTurn) await this.rt.captureTurnStart(w.uid, first.text);
     // Let go of meanwhile, or left for the next ah.
     if (this.rt.stopping?.() || !this.items(w.uid).some((q) => q.id === first.id)) return false;
+    // Before it reads as working and the message leaves the queue: both would be taken back, for all to see, each try.
+    try {
+      await this.rt.clearWay?.(w);
+    } catch (err) {
+      devlog.event('queue', { action: 'in-its-way', uid: w.uid, item: first.id, window: w.id, error: (err as Error).message });
+      return false;
+    }
+    if (this.rt.stopping?.() || !this.items(w.uid).some((q) => q.id === first.id)) return false;
     this.rt.markSent(w.uid);
     // Watched from before it's typed: ah stopping halfway still owes it. Behind what else is
     // watched, in a turn that runs; one that starts a turn has nothing before it (deliverDue).
@@ -1236,6 +1255,7 @@ export class QueueManager {
       // Nothing reached the window: the follow-up is still owed, so it goes
       // back first in line. Once any text landed it stays delivered (never twice).
       if ((err as { typed?: boolean }).typed === false) {
+        this.rt.notSent?.(w.uid);
         this.requeue(w.uid, next);
         this.leave(w.uid, next);
         w.queued = rest.length + 1;

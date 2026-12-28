@@ -185,7 +185,8 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   the conversation, goes in right after it, still ahead of those that wait.) It's over as soon as the agent answers
   something, whatever the notice on its screen still says. In doubt nothing is held (CND-5).
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
-  `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
+  `starting`, `agent-gone`, `confirming`, `terminal`: something on its screen that ah
+  doesn't know for a request asks you first; past `queue.maxWait`, for an agent that
   takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
   a screen over that box) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. A first message sent while its
@@ -195,6 +196,10 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   never when a question or screen already alerted "needs you", never for a usage limit
   (the wait counts from its reset), and behind a
   running turn or a covered box only after six times as long.
+- Doesn't try while something on the session's screen would take the message as its answer:
+  the screen is looked at each pass, and the message goes in once that's gone from it. A
+  session reads as working only once nothing stands in the way of typing: a message that
+  isn't typed never makes it `busy`.
 - Past `queue.maxWait`, for an agent that takes a message into its running turn
   (preset `midTurnInput`: Claude Code, at its next tool call), the oldest goes in
   then, and the other sessions' messages behind it with it, as often as that

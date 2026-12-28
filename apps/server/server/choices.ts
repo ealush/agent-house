@@ -878,8 +878,21 @@ export function isV2QuestionDialog(lines: string[]): boolean {
       /^Type something else$/.test(ROW.exec(l)?.[4] ?? ''),
   );
   if (own) return true;
+  if (asksHowToResume(lines)) return false;
   return V2_QUESTION_KEYS.test(keys) && (above.some((l) => ROW.test(l)) || above.some((l) => V2_SCROLLED.test(l)));
 }
+
+/**
+ * Claude Code (2.1.358) asks how to go on with a long conversation of hours ago, last on its screen: "Resume from
+ * summary", "Resume full session as-is", "Don't ask again". No hook speaks of it: SessionStart said "idle" just before.
+ */
+export function asksHowToResume(lines: string[]): boolean {
+  const shown = lines.filter((l) => l.trim());
+  const picker = parsePicker(shown);
+  return !!picker && picker.cursor !== undefined && shown.length - 1 - picker.end <= 2 && waysToResume(picker.options);
+}
+/** Those are its answers. */
+export const waysToResume = (options: readonly ScreenOption[] = []) => options.some((o) => /^Resume (?:from summary|full session)\b/.test(o.label));
 
 /** The 2.1.346 review: the answers, then "❯ 1. Submit answers / 2. Cancel" over its footer. */
 export function isV2Review(lines: string[]): boolean {
