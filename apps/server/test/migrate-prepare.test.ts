@@ -544,3 +544,47 @@ test('unfinished work goes beside a folder that’s there: on its branch, or the
     f.close();
   }
 });
+
+test('a move is done once the host it went to lists it; a list that\'s held up, or fails, holds it for 10 seconds at most', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = forge();
+  try {
+    let shown: () => Promise<unknown> = async () => {};
+    let told = 0;
+    const row = (house = false) => ({ id: 'mg-00000001', role: 'incoming', state: 'committed', harness: 'claude', harnessId: 'c', destUid: 'u', manifestJson: '{}', preflightJson: '{}', progressJson: JSON.stringify({ file: '/t', house }) });
+    let at = row();
+    const s = new MigrationService({ migration: { findUnique: async () => at, update: async ({ data }: any) => (at = { ...at, ...data }) } } as any, { stateDir: join(f.dir, 'state'), findTranscript: async () => ({ file: '/t' }), record: () => ({ id: 'u' }), shown: () => (told++, shown()) } as any);
+    const turn = () => new Promise((r) => setImmediate(r));
+    /** What it says, or 'waits', once it has asked for the list (`n` times in all). */
+    const says = async (p: Promise<unknown>, n: number) => {
+      let out: unknown = 'waits';
+      void p.then((v) => (out = v));
+      for (const end = Date.now() + 2000; told < n && Date.now() < end; ) await turn();
+      for (let i = 0; i < 10; i++) await turn();
+      return out;
+    };
+    const done = { resumable: true, uid: 'u' };
+
+    let list = () => {};
+    shown = () => new Promise<void>((r) => (list = r));
+    let asked = s.verify('mg-00000001');
+    assert.equal(await says(asked, 1), 'waits', 'not listed yet');
+    list();
+    assert.deepEqual(await asked, done);
+    // Asked again, as after a restart: the same wait.
+    asked = s.verify('mg-00000001');
+    assert.equal(await says(asked, 2), 'waits');
+    t.mock.timers.tick(9999);
+    assert.equal(await says(asked, 2), 'waits');
+    t.mock.timers.tick(1);
+    assert.deepEqual(await asked, done, 'done all the same: its record is there');
+    shown = async () => { throw new Error('tmux is away'); };
+    assert.deepEqual(await s.verify('mg-00000001'), done);
+    // A session that moves within its House is listed by the House.
+    at = row(true);
+    told = 0;
+    assert.deepEqual([await s.verify('mg-00000001'), told], [done, 0]);
+  } finally {
+    f.close();
+  }
+});

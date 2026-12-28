@@ -865,6 +865,7 @@ const migrations = new MigrationService(getDb(), {
   gone: forgetTranscript,
   roots: () => [...new Set((joined ? joined.roots : [...config.projectRoots, ...config.files.roots]).map(expandHome))],
   changed: () => sessions.changed(),
+  shown: () => core.tick(),
 });
 const gate = new Gate();
 
