@@ -557,6 +557,7 @@ test('what may be a list, whatever its foot, and what is no list', () => {
   for (const at of [
     [], ['READY'], head, ['> Sort the list', '', 'Sorted.'], ['1. orbit', '2. atlas', '', '> '], ['1. orbit', '2. atlas', '$ '],
     ['1. orbit', '2. atlas', rule, '❯ ', rule, '  ? for shortcuts'], ['- orbit', '- atlas'], ['● Sorted.', '● Tested.'], ['It took 2. seconds', 'and 3. more'],
+    ['Signed in', '› Ask anything', '  ⏎ send   ⌃C quit'], ['> Write here', '  ~/code/orbit'], ['❯ Write here', '  atlas-2 · 40% left'],
     ['1. orbit', '2. atlas', ...Array.from({ length: 12 }, (_, i) => `and then line ${i}`)],
   ]) assert.equal(mayBeAsking(at), false, at.join('\n'));
 });

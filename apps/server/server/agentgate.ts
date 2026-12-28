@@ -531,6 +531,8 @@ const LETTERED = /^\s*[│┃|]?\s*(?:[❯›>▸▶►➜➤→]\s*)?(?:\d{1,2}
 const POINTED = /^(\s*[│┃|]?\s*[❯›>▸▶►➜➤→]\s+)(?=\S)/;
 /** A line to write on, with nothing on it. */
 const EMPTY_FIELD = /^\s*(?:[│┃|]\s*)?[❯›>»$%#]\s*(?:[│┃|]\s*)?$/;
+/** Under a prompt, no row to pick: its keys, its status ("model · 40 % left"), its folder. */
+const UNDER_PROMPT = /[⏎↵⌃⇧⌥⌘]|\b(?:ctrl|shift|alt|cmd)[+-]|\b(?:esc|tab|enter)\b|\? for\b| · |^\s*[~/]/i;
 /** The keys that pick a row, named under a list: "↑/↓ choose • enter confirm", "Enter to choose". */
 const PICK_KEYS = /(?:↑\s*[/·]?\s*↓|↓\s*[/·]?\s*↑)\s*(?:to\s+)?(?:navigate|select|choose|move|pick)|\b(?:enter|return|space)\]?\s*(?:to\s+)?(?:select|choose|confirm|pick|toggle)\b/i;
 const YES_NO = /[([]\s*y(?:es)?\s*\/\s*no?\b[^)\]]*[)\]]\s*[:?]?\s*$/i;
@@ -552,7 +554,7 @@ export function mayBeAsking(lines: string[]): boolean {
     const next = near[i + 1] ?? '';
     if ((MARKED.test(l) && MARKED.test(next) && (UNPICKED.test(l) || UNPICKED.test(next))) || (LETTERED.test(l) && LETTERED.test(next))) return true;
     const words = POINTED.exec(l)?.[1]!.length;
-    return words !== undefined && [next, near[i - 1] ?? ''].some((o) => o.search(/\S/) === words);
+    return words !== undefined && [next, near[i - 1] ?? ''].some((o) => o.search(/\S/) === words && !UNDER_PROMPT.test(o));
   });
 }
 
