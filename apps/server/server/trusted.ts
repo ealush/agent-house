@@ -20,6 +20,8 @@ export type TrustedView = {
   how: 'yes' | 'before';
   /** The signed-in device the yes came from, by its name then; null when it wasn't kept. */
   by: string | null;
+  /** Another project is at that path now: your yes is kept for this one, and counts for nothing until it's back. */
+  away?: true;
 };
 
 /** A yes ah gave for you, as its session keeps it (`ah.trusted`). */
@@ -51,7 +53,7 @@ export class Trusted {
   }
 
   private rows(): Array<{ view: TrustedView; key: string }> {
-    const view = (kind: TrustedKind, path: string, name: string, r: { at: number; how: string; by: string | null }): TrustedView => ({ kind, name, path, shortPath: this.d.shortPath(path), at: r.at, how: r.how === 'before' ? 'before' : 'yes', by: r.by });
+    const view = (kind: TrustedKind, path: string, name: string, r: { at: number; how: string; by: string | null; away?: true }): TrustedView => ({ kind, name, path, shortPath: this.d.shortPath(path), at: r.at, how: r.how === 'before' ? 'before' : 'yes', by: r.by, ...(r.away ? { away: true } : {}) });
     return [
       ...this.d.projects.list().map((r) => ({ key: r.project, view: view('project', projectFolder(r.project), basename(projectFolder(r.project)) || r.project, r) })),
       ...this.d.spaces.list().map((r) => ({ key: r.space, view: view('space', r.folder, this.d.spaceName(r.space) ?? basename(r.folder), { ...r, how: 'yes' }) })),

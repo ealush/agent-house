@@ -6,6 +6,7 @@
 // per session. Off with `sourceControl: false` in the config.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { butCopied } from './copied.ts';
 import { rollup, yours } from './review/gh.ts';
 import { githubLimit, refusedForLimit } from './githubLimit.ts';
 
@@ -57,7 +58,7 @@ export function checksWord(c: { pass: number; fail: number; pending: number }): 
 async function gitDirty(root: string): Promise<number | null> {
   try {
     // No optional locks: a status here never takes the index lock an agent's own git needs.
-    const { stdout } = await exec('git', ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal'], { cwd: root, maxBuffer: 16 * 1024 * 1024, timeout: 10_000 });
+    const { stdout } = await exec('git', ['--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', ...(await butCopied(root, true))], { cwd: root, maxBuffer: 16 * 1024 * 1024, timeout: 10_000 });
     return stdout.split('\n').filter(Boolean).length;
   } catch {
     return null;

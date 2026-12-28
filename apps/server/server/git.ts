@@ -3,10 +3,13 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
+import { butCopied, copiedChanged, copiedHere, copiedStaged, noteSetupDue } from './copied.ts';
+import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
+import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
 import { DomainError } from './errors.ts';
 import { githubLimit, refusedForLimit } from './githubLimit.ts';
@@ -28,6 +31,9 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() });
   return stdout;
 }
+
+/** `git status` or `git diff` of a whole checkout, but for the files ah copied into it (copied.ts). */
+const gitBut = async (root: string, ...args: string[]): Promise<string> => git(root, ...args, ...(await butCopied(root, !args.includes('--untracked-files=all'))));
 
 /** git with extra environment (temp index, snapshot identity), and a minute to answer. */
 export async function gitEnv(cwd: string, env: Record<string, string>, args: string[]): Promise<string> {
@@ -113,17 +119,224 @@ async function freeName(main: string, name: string): Promise<{ path: string; bra
   }
 }
 
-export async function createWorktree(dir: string, name: string, fromRef?: string): Promise<Worktree> {
+/** How long a worktree may take to make: with it runs the project's own `post-checkout` hook, and one that installs takes minutes. */
+const MAKING_MS = 10 * 60_000;
+
+/**
+ * git, for as long as `limitMs`, with nothing to read. It has a process group of its own, so that what a
+ * hook started ends with it; what a hook leaves running on purpose isn't waited for. `end`: how it ended,
+ * and the last it said.
+ */
+function gitFor(cwd: string, limitMs: number, args: string[], began: (pid: number) => void): Promise<{ code: number | null; late: boolean; said: string }> {
+  return new Promise((done, reject) => {
+    const p = spawn('git', ['-C', cwd, ...args], { env: gitEnvironment(), detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    if (p.pid) began(p.pid);
+    let said = '';
+    let late = false;
+    const kill = (signal: NodeJS.Signals) => {
+      try {
+        process.kill(-p.pid!, signal);
+      } catch {
+        // All of it has ended.
+      }
+    };
+    // Asked first: git takes back what it had made so far.
+    let limit = setTimeout(() => {
+      late = true;
+      kill('SIGTERM');
+      limit = setTimeout(() => kill('SIGKILL'), 2000);
+    }, limitMs);
+    p.stderr.setEncoding('utf8').on('data', (d: string) => (said = (said + d).slice(-4000)));
+    p.on('error', (err) => (clearTimeout(limit), reject(err)));
+    p.on('exit', (code) => {
+      clearTimeout(limit);
+      const end = () => (p.stderr.destroy(), code === 0 ? undefined : kill('SIGKILL'), done({ code, late, said: said.trim() }));
+      const drained = setTimeout(end, 200);
+      p.on('close', () => (clearTimeout(drained), end()));
+    });
+  });
+}
+
+/** The git folder of the worktree that's being made, wherever it is; null when git hadn't begun it, or has taken it back. */
+async function ownTree(m: Making): Promise<string | null> {
+  const trees = join((await git(m.main, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim(), 'worktrees');
+  for (const name of await readdir(trees).catch(() => [] as string[])) if ((await readFile(join(trees, name, 'locked'), 'utf8').catch(() => '')).trim() === reasonOf(m)) return join(trees, name);
+  return null;
+}
+/** Git writes a worktree's index once all its files are there: only the project's hook runs after that. */
+const whole = (own: string) => existsSync(join(own, 'index'));
+
+/** Whether the folder at `path` is the worktree whose git folder is `own`. */
+async function leadsTo(path: string, own: string): Promise<boolean> {
+  const leads = (await readFile(join(path, '.git'), 'utf8').catch(() => '')).match(/^gitdir: (.+)$/m)?.[1];
+  const real = (p: string) => realpath(p).catch(() => p);
+  return !!leads && (await real(resolve(path, leads))) === (await real(own));
+}
+
+/** What was begun of it goes, and nothing else: no folder that was there before, nor another's worktree at the same path. */
+async function takeBack(m: Making): Promise<void> {
+  const own = await ownTree(m);
+  if (own) {
+    if (await leadsTo(m.path, own)) await rm(m.path, { recursive: true, force: true });
+    // The empty one git begins with.
+    else await rmdir(m.path).catch(() => {});
+    await rm(own, { recursive: true, force: true });
+  }
+  // Its branch, when nothing was added to it.
+  if (m.branch && m.start && (await tipOf(m.main, m.branch)) === m.start) await git(m.main, 'branch', '-D', m.branch).catch(() => {});
+  // The folders all of a project's go in: neither goes with anything in it.
+  if (m.first) await rmdir(dirname(m.path)).then(() => rmdir(dirname(dirname(m.path)))).catch(() => {});
+}
+const tipOf = (main: string, branch: string) => git(main, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`).then((x) => x.trim(), () => null);
+
+/** The project's hook that git runs once a worktree is made, named from the project's folder. Null without one. */
+async function checkoutHook(main: string): Promise<string | null> {
+  const path = resolve(main, (await git(main, 'rev-parse', '--git-path', 'hooks/post-checkout').catch(() => '')).trim() || '.');
+  if (path === resolve(main) || !(await access(path, constants.X_OK).then(() => true, () => false))) return null;
+  const named = relative(main, path);
+  return named.startsWith('..') || isAbsolute(named) ? path : named;
+}
+
+/**
+ * Makes a worktree at `path`, where nothing is: on `newBranch`, begun at `at`; or on the branch or commit
+ * `at` itself. One that can't be made leaves no folder and no branch, and says why. `keepWhole`: when all
+ * that went wrong is the project's hook, git had made it, and it's kept. Its project's setup is still to come,
+ * which is noted in it before anybody can be there (copied.ts).
+ */
+export async function addWorktree(main: string, path: string, o: { newBranch?: string; at?: string; detach?: boolean; keepWhole?: boolean }, limitMs = MAKING_MS): Promise<void> {
+  const start = (await git(main, 'rev-parse', '--verify', '--quiet', `${o.at ?? 'HEAD'}^{commit}`).catch(() => '')).trim();
+  const m: Making = { mark: newMark(), main, path, start, first: !existsSync(dirname(path)) };
+  await writeMaking(m);
+  try {
+    // By itself, and refused when there's one of that name: so it's known to be this one's to take back.
+    if (o.newBranch) {
+      await git(main, 'branch', o.newBranch, ...(o.at ? [o.at] : [])).catch((err) => {
+        throw new GitError(String((err as { stderr?: string }).stderr || (err as Error).message).trim());
+      });
+      m.branch = o.newBranch;
+      await writeMaking(m);
+    }
+    await mkdir(dirname(path), { recursive: true });
+    let noted = Promise.resolve();
+    const { code, late, said } = await gitFor(main, limitMs, ['worktree', 'add', '--lock', '--reason', reasonOf(m), ...(o.detach ? ['--detach'] : []), path, ...(o.newBranch ? [o.newBranch] : o.at ? [o.at] : [])], (pid) => {
+      noted = processStarted(pid).then((started) => writeMaking(Object.assign(m, { pid, started }))).catch((err) => console.error('git: the checkout being made:', err));
+    });
+    await noted;
+    const unlock = async () => {
+      await setupToCome(path);
+      await git(main, 'worktree', 'unlock', path);
+    };
+    if (code === 0) return void (await unlock());
+    const own = await ownTree(m);
+    const hook = own && whole(own) ? ((await checkoutHook(main)) ?? 'post-checkout') : null;
+    const minutes = limitMs >= 60_000 ? `${Math.round(limitMs / 60_000)} minutes` : `${Math.round(limitMs / 1000)} seconds`;
+    const what = late ? `hadn’t finished after ${minutes} and was stopped` : `failed (exit ${code ?? 'by a signal'})`;
+    if (hook && o.keepWhole) {
+      await unlock();
+      return console.warn(`git: the project’s hook ${hook} ${what}; the worktree is there`);
+    }
+    const words = said.replace(/^Preparing worktree.*\n?/m, '').split('\n').slice(-6).join('\n').trim();
+    throw new GitError(hook ? `the project’s hook ${hook} ${what}, so the new checkout was taken back${words ? `: ${words}` : ''}` : late ? `git ${what} while it made the checkout` : words || `git worktree add ${what}`);
+  } catch (err) {
+    await takeBack(m).catch((e) => console.error(`git: what was begun at ${path}:`, e));
+    throw err;
+  } finally {
+    await forgetMaking(m).catch((err) => console.error('git: the checkout that was being made:', err));
+  }
+}
+
+/** Notes it, and goes on where that can't be written: a checkout without its files is still one. */
+const setupToCome = (path: string) => noteSetupDue(path).catch((err) => console.error(`git: that the setup of ${path} is still to come:`, err));
+
+/** What the last ah left half made, until it has gone or stays. */
+const unsettled = new Map<Making, Promise<void>>();
+
+/**
+ * Once what the last ah left half made around `path` has gone, or stays. Whoever starts something in a checkout, or
+ * makes one again, waits for this first: what's cleared is nobody's, and nobody takes it up meanwhile.
+ */
+export async function leftoverSettled(path: string): Promise<void> {
+  for (const [m, done] of unsettled) if ((await placeIn(m.path, path)) !== null) await done;
+}
+
+/**
+ * What an ah that was stopped was still making (`left`), once, before this one makes any: git and the project's hook
+ * end, and what they made goes, as its start was never answered. Not where somebody has taken it up since, with work
+ * in it or a session (`sessionIn`): that one is made whole and stays, an ordinary worktree.
+ */
+export async function endUnfinished(left: Making[], sessionIn: (path: string) => Promise<boolean>): Promise<void> {
+  let before = Promise.resolve();
+  for (const m of left) {
+    before = before
+      .then(() => settleOne(m, sessionIn))
+      .catch((err) => console.error(`git: what was left half made at ${m.path}:`, err))
+      .finally(() => unsettled.delete(m));
+    unsettled.set(m, before);
+  }
+  await before;
+}
+
+async function settleOne(m: Making, sessionIn: (path: string) => Promise<boolean>): Promise<void> {
+  // On a disk that isn't there: at a later start.
+  if (!existsSync(m.main)) return;
+  const cut = await endGroup(m);
+  const own = await ownTree(m);
+  // Who's in it is asked last, right before it goes.
+  if (own && (await leadsTo(m.path, own)) && ((await workedIn(m, own, cut)) || (await sessionIn(m.path)))) {
+    if (!whole(own)) {
+      await git(m.path, 'read-tree', 'HEAD');
+      // Only the files that aren't there: one that is, is left as it is, and git says so by failing.
+      await gitEnv(m.path, {}, ['checkout-index', '--all', '--quiet']).catch(() => {});
+    }
+    await setupToCome(m.path);
+    await git(m.main, 'worktree', 'unlock', m.path);
+    console.warn(`git: ${m.path} was being made as ah stopped, and is in use since: it stays`);
+  } else {
+    await takeBack(m);
+    console.warn(`git: ah was stopped while it made ${m.path}: taken back`);
+  }
+  await forgetMaking(m);
+}
+
+/** Whether anything is in it but what git put there, and what git ignores. `cut`: the hook ran until now, so files it was still writing are no work. */
+async function workedIn(m: Making, own: string, cut: boolean): Promise<boolean> {
+  const look = join(own, 'ah-look');
+  try {
+    if ((await git(m.path, 'rev-parse', 'HEAD')).trim() !== m.start) return true;
+    if (cut) return false;
+    const status = ['status', '--porcelain', '--untracked-files=normal'];
+    if (whole(own)) return !!(await git(m.path, ...status)).trim();
+    // Git itself was cut off: what it hadn't written yet isn't anybody's deletion.
+    await git(m.path, 'read-tree', `--index-output=${look}`, 'HEAD');
+    return (await gitEnv(m.path, { GIT_INDEX_FILE: look }, status)).split('\n').some((l) => l && !l.startsWith(' D'));
+  } catch {
+    // One that can't be asked may have work in it.
+    return (await readdir(m.path).catch(() => [] as string[])).some((name) => name !== '.git');
+  } finally {
+    await rm(look, { force: true });
+  }
+}
+/** Ends git and the hook it waits for, if they still run. Only that very process: its number may be another's by now. */
+async function endGroup(m: Making): Promise<boolean> {
+  const runs = async () => !!m.pid && !!m.started && (await processStarted(m.pid)) === m.started;
+  if (!(await runs())) return false;
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    try {
+      process.kill(-m.pid!, signal);
+    } catch {
+      return true;
+    }
+    for (let i = 0; i < 20 && (await runs()); i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  return true;
+}
+
+export async function createWorktree(dir: string, name: string, fromRef?: string, limitMs?: number): Promise<Worktree> {
   const main = await mainRepo(dir);
   const { path, branch } = await freeName(main, slugify(name));
-  await mkdir(dirname(path), { recursive: true });
-  try {
-    // `fromRef` pins the base (a fork starts from its parent's branch HEAD, which
-    // may differ from the main checkout's HEAD when the parent is itself a worktree).
-    await git(main, 'worktree', 'add', '-b', branch, path, ...(fromRef ? [fromRef] : []));
-  } catch (err) {
-    throw new GitError(String((err as { stderr?: string }).stderr ?? err).trim());
-  }
+  // `fromRef` pins the base (a fork starts from its parent's branch HEAD, which
+  // may differ from the main checkout's HEAD when the parent is itself a worktree).
+  await addWorktree(main, path, { newBranch: branch, at: fromRef }, limitMs);
   return { path, branch, repo: main };
 }
 
@@ -243,7 +456,7 @@ export async function headInfo(dir: string): Promise<HeadInfo> {
   const [branch, head, status] = await Promise.all([
     git(root, 'branch', '--show-current').then((s) => s.trim() || null).catch(() => null),
     git(root, 'rev-parse', 'HEAD').then((s) => s.trim()).catch(() => ''),
-    git(root, 'status', '--porcelain').catch(() => ''),
+    gitBut(root, 'status', '--porcelain').catch(() => ''),
   ]);
   return { branch, head, dirty: status.split('\n').filter(Boolean).length, changes: status };
 }
@@ -282,11 +495,11 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
     const base = (await git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => 'HEAD')).trim();
     for (const block of porcelain.split('\n\n')) {
       const path = block.match(/^worktree (.+)$/m)?.[1];
-      if (!path || !path.startsWith(root)) continue;
+      if (!path || !path.startsWith(root) || beingMade(block)) continue;
       const branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? '(detached)';
       const head = block.match(/^HEAD (\w+)$/m)?.[1]?.slice(0, 7) ?? '';
       const [status, ahead] = await Promise.all([
-        git(path, 'status', '--porcelain').catch(() => ''),
+        gitBut(path, 'status', '--porcelain').catch(() => ''),
         git(repo, 'rev-list', '--count', `${base}..${branch}`).catch(() => '0'),
       ]);
       // Sizes come from the background cache (server/size.ts): this listing
@@ -315,17 +528,41 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
   return out;
 }
 
+const KEPT_FOR = /modified or untracked|is dirty/;
+const saidBy = (err: unknown) => String((err as { stderr?: string }).stderr ?? err).trim();
+
+/** Whether nothing keeps a worktree but files ah copied into it: new to git once its branch stopped ignoring them, or staged. */
+async function onlyCopied(root: string): Promise<boolean> {
+  return !!(await copiedHere(root)).length && !(await gitBut(root, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')).trim();
+}
+
+/** Nothing keeps it but copies that aren't as the project has them, which no list of changes shows: so they're named. */
+export class CopiesDiffer extends GitError {
+  constructor(names: string[]) {
+    const [first, ...more] = names;
+    super(`worktree has uncommitted changes: ${first}${more.length ? ` and ${more.length} more, copied from the project’s main checkout, aren’t` : ', copied from the project’s main checkout, isn’t'} the same there now`);
+  }
+}
+
 export async function removeWorktree(path: string, force: boolean): Promise<void> {
   const abs = resolve(path);
   // Only ever remove worktrees under a managed .worktrees directory.
   if (!abs.includes(`${sep}.worktrees${sep}`)) throw new GitError('not an ah-managed worktree');
   const main = await mainRepo(abs);
   if (!abs.startsWith(worktreeRoot(main) + sep) || abs !== await toplevel(abs)) throw new GitError('not an ah-managed worktree');
+  const remove = (forced: boolean) => git(main, 'worktree', 'remove', ...(forced ? ['--force'] : []), abs);
   try {
-    await git(main, 'worktree', 'remove', ...(force ? ['--force'] : []), abs);
+    await remove(force).catch(async (err) => {
+      // Git's own look at it, but for the copies, and then git's own removal: they go with the checkout or not at all.
+      if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs))) throw err;
+      const changed = await copiedChanged(abs, main);
+      if (changed.length) throw new CopiesDiffer(changed);
+      await remove(true);
+    });
   } catch (err) {
-    const msg = String((err as { stderr?: string }).stderr ?? err).trim();
-    throw new GitError(/modified or untracked|is dirty/.test(msg) ? 'worktree has uncommitted changes' : msg);
+    if (err instanceof CopiesDiffer) throw err;
+    const msg = saidBy(err);
+    throw new GitError(KEPT_FOR.test(msg) ? 'worktree has uncommitted changes' : msg);
   }
 }
 
@@ -424,7 +661,7 @@ export async function listBranches(dir: string): Promise<BranchList> {
     git(root, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads/').catch(() => ''),
     git(root, 'for-each-ref', '--sort=refname', '--format=%(refname:short)', 'refs/remotes/').catch(() => ''),
     otherWorktreesByBranch(root),
-    git(root, 'status', '--porcelain').catch(() => ''),
+    gitBut(root, 'status', '--porcelain').catch(() => ''),
   ]);
   const localNames = locals.split('\n').map((s) => s.trim()).filter(Boolean);
   const localSet = new Set(localNames);
@@ -580,7 +817,8 @@ async function lookupPr(root: string, current: string): Promise<PullRequest> {
 export type Changes = {
   root: string;
   branch: string;
-  files: Array<{ code: string; path: string }>;
+  /** `copied`: ah copied it in from the project's main checkout, and it's staged, so about to be committed. Never what's in it. */
+  files: Array<{ code: string; path: string; copied?: true }>;
   stat: string;
   patch: string;
   truncated: boolean;
@@ -597,10 +835,12 @@ export async function changes(dir: string): Promise<Changes> {
   }
   // Canonical prefixes: the caller's diff.mnemonicprefix (c/ w/) would
   // otherwise leak into the Diff view and every patch parser downstream.
-  const [status, stat, patch] = await Promise.all([
-    git(root, 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all'),
-    git(root, 'diff', 'HEAD', '--stat=120').catch(() => ''),
-    git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => ''),
+  const but = await butCopied(root);
+  const [staged, status, stat, patch] = await Promise.all([
+    copiedStaged(root),
+    git(root, 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all', ...but),
+    git(root, 'diff', 'HEAD', '--stat=120', ...but).catch(() => ''),
+    git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff', ...but).catch(() => ''),
   ]);
   const [head = '', ...entries] = status.split('\0').filter(Boolean);
   const branch = head.replace(/^## /, '').split('...')[0];
@@ -611,6 +851,7 @@ export async function changes(dir: string): Promise<Changes> {
     // A renamed or copied file is followed by the name it had.
     files.push({ code: code.trim() || '?', path: /[RC]/.test(code) ? `${entries[++i]} -> ${path}` : path });
   }
+  for (const path of staged) files.push({ code: 'A', path, copied: true });
   return {
     root,
     branch,
@@ -722,7 +963,7 @@ export async function prMeta(root: string, pr: number): Promise<PrMeta | null> {
 
 /** Full uncommitted patch (`git diff HEAD`), capped, canonical prefixes. */
 export async function workingPatch(root: string): Promise<string> {
-  const patch = await git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => '');
+  const patch = await gitBut(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => '');
   return patch.length > TOOL_FETCH_LIMIT ? patch.slice(0, TOOL_FETCH_LIMIT) : patch;
 }
 
@@ -733,7 +974,7 @@ function validRef(s: string): boolean {
 
 /** Shortstat of the working tree, one line. */
 export async function workingStat(root: string): Promise<string> {
-  return (await git(root, 'diff', 'HEAD', '--shortstat').catch(() => '')).trim();
+  return (await gitBut(root, 'diff', 'HEAD', '--shortstat').catch(() => '')).trim();
 }
 
 /** merge-base of HEAD with a branch name; null when the base isn't local. */
@@ -802,7 +1043,8 @@ const SNAPSHOT_IDENTITY = {
 /**
  * Captures the worktree's current state as a snapshot commit. Ignored files
  * are excluded by git's own rules; untracked files over `maxFileBytes` are
- * excluded by pathspec and reported in `skipped`. `parent` is the previous
+ * excluded by pathspec and reported in `skipped`; what ah copied in (copied.ts)
+ * is excluded too, and isn't. `parent` is the previous
  * snapshot commit when there is one, else the worktree HEAD (or no parent
  * for a repo with no commits yet).
  */
@@ -828,7 +1070,10 @@ export async function createSnapshot(
   const env = { GIT_INDEX_FILE: o.indexFile };
   try {
     if (head) await gitEnv(root, env, ['read-tree', head]);
-    await gitEnv(root, env, ['add', '-A', '--', '.', ...skipped.map((p) => `:(exclude,literal)${p}`)]);
+    // What ah copied in is no work of the session's. Only those git would take: it won't have an ignored file named.
+    const copied = await copiedHere(root);
+    const taken = copied.length ? (await gitEnv(root, env, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...copied.map((p) => `:(top,literal)${p}`)])).split('\0').filter((p) => copied.includes(p)) : [];
+    await gitEnv(root, env, ['add', '-A', '--', '.', ...[...new Set([...skipped, ...taken])].map((p) => `:(exclude,literal)${p}`)]);
     const tree = (await gitEnv(root, env, ['write-tree'])).trim();
     const parent = o.parent ?? head;
     const commit = (

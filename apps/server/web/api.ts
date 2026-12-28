@@ -309,6 +309,8 @@ export type Gate = {
   callback?: string;
   /** Esc goes back a step (or cancels), as the screen says. */
   back?: boolean;
+  /** `trust`: you've trusted a project at this path before, and this is another one. */
+  another?: true;
 };
 
 export type HistoryItem = {
@@ -585,7 +587,8 @@ export type OmarchyTheme = { name: string; mode: 'dark' | 'light'; colors: Recor
 export type Changes = {
   root: string;
   branch: string;
-  files: Array<{ code: string; path: string }>;
+  /** `copied`: a file ah copied in from the project's main checkout, staged by the agent: named, its contents never here. */
+  files: Array<{ code: string; path: string; copied?: true }>;
   stat: string;
   patch: string;
   truncated: boolean;

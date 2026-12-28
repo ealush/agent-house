@@ -2354,7 +2354,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const { host, trusted } = await call('GET', '/api/trust');
       if (json) return console.log(JSON.stringify(trusted, null, 2));
       if (!trusted.length) return console.log(`nothing is trusted on ${host} yet: say yes when an agent asks, and it's listed here`);
-      for (const t of trusted) console.log(`${t.kind.padEnd(8)} ${t.shortPath}  ${t.how === 'before' ? 'agents had worked there, known since' : 'since'} ${new Date(t.at * 1000).toLocaleString()}${t.by ? ` on ${t.by}` : ''}`);
+      for (const t of trusted) console.log(`${t.kind.padEnd(8)} ${t.shortPath}${t.away ? ' (not at this path now)' : ''}  ${t.how === 'before' ? 'agents had worked there, known since' : 'since'} ${new Date(t.at * 1000).toLocaleString()}${t.by ? ` on ${t.by}` : ''}`);
       return;
     }
     case 'doctor': {

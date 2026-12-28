@@ -360,3 +360,53 @@ test("what a Chief approved stands in its worker's conversation; the security lo
   assert.ok(log.length >= 2);
   assert.doesNotMatch(JSON.stringify(log), /README|git push/);
 });
+
+test('what a new checkout of a project runs and copies is a person’s to say, in a project they’ve trusted; the log keeps none of its words', async () => {
+  const project = join(ah.dir, 'files', 'setup');
+  mkdirSync(join(project, '.ah'), { recursive: true });
+  const git = (...args: string[]) => assert.equal(spawnSync('git', ['-C', project, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]).status, 0, args.join(' '));
+  git('init', '-q', '-b', 'main');
+  writeFileSync(join(project, '.gitignore'), '.env*\n');
+  writeFileSync(join(project, '.ah', 'workspace.json'), JSON.stringify({ setup: 'make words-of-the-line' }));
+  git('add', '.');
+  git('commit', '-qm', 'one');
+  writeFileSync(join(project, '.env.local'), 'KEY=words-in-the-file\n');
+  const at = `/api/checkouts/setup?cwd=${encodeURIComponent(project)}`;
+  const see = async () => (await http(ah, 'GET', at, { cookie })).json();
+  const { proposal } = await see();
+  const body = { cwd: project, command: proposal.line, files: ['.env.local'], secrets: ['.env.local'], proposal: proposal.id };
+
+  const [chief, worker] = [await launch('claude'), await launch('claude')];
+  assert.equal((await http(ah, 'PUT', `/api/sessions/${chief.uid}/supervision`, { cookie, body: { role: 'chief' } })).status, 200);
+  const sessions = await Promise.all([chief, worker].map(async (s, i): Promise<[string, Call]> => [['a Chief', 'a session'][i], { token: ah.localToken(), headers: await identityOf(ah, s.uid, cookie) }]));
+  const nobody = async (when: string) => {
+    for (const [who, call] of [...others(), ...sessions]) refused(await http(ah, 'PUT', '/api/checkouts/setup', { ...call, body }), 'person_only', `${who}, ${when}`);
+    assert.equal((await see()).state, 'ask', when);
+  };
+  await nobody('before it’s trusted');
+  const early = await http(ah, 'PUT', '/api/checkouts/setup', { cookie, body });
+  assert.deepEqual([early.status, early.json().code, (await see()).offered], [409, 'project_not_trusted', []], early.body);
+
+  const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'trusts-claude', cwd: project, worktree: false } });
+  assert.equal(made.status, 201, made.body);
+  const asks = await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === made.json().uid && w.ask?.trust), 15_000, 'its trust question');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${asks.uid}/choose`, { cookie, body: { key: asks.ask.trust.accept, prompt: asks.askId } })).status, 200);
+  await until(async () => (await see()).trusted, 5000, 'trusted');
+  await nobody('trusted');
+
+  const yes = await http(ah, 'PUT', '/api/checkouts/setup', { cookie, body });
+  assert.equal(yes.status, 200, yes.body);
+  assert.deepEqual([yes.json().state, yes.json().command.line, yes.json().by], ['set', 'make words-of-the-line', 'test device']);
+  const kept = await audited('checkout.setup');
+  assert.deepEqual([kept.project, kept.command, kept.files, kept.secrets, kept.asker], [project, true, 1, 1, { kind: 'person', device: 'test device' }]);
+  const log = JSON.stringify((await http(ah, 'GET', '/api/auth/overview', { cookie })).json().audit);
+  for (const word of ['words-of-the-line', 'words-in-the-file', '.env.local']) assert.ok(!log.includes(word), word);
+  assert.ok(!(await http(ah, 'GET', at, { cookie })).body.includes('words-in-the-file'), 'nor is what’s in the file ever said');
+
+  const { trusted } = (await http(ah, 'GET', '/api/trust', { cookie })).json();
+  const mine = trusted.find((t: any) => JSON.stringify(t).includes('setup'));
+  const taken = { path: mine.path };
+  const back = await http(ah, 'DELETE', '/api/trust', { cookie, body: taken, headers: { 'content-length': String(Buffer.byteLength(JSON.stringify(taken))) } });
+  assert.equal(back.status, 200, back.body);
+  assert.deepEqual([(await see()).state, (await see()).trusted, (await see()).command], ['ask', false, null], 'the trust taken back, the setup is forgotten');
+});

@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { createWorktree, folderIn, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
+import { CopiesDiffer, createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -50,7 +50,10 @@ import {
   repoRootOf,
   worktreesOnDisk,
   type Refs,
+  type RepoIdentity,
 } from './git.ts';
+import type { SetUp } from './copyIn.ts';
+import { noteSetupDue, setupDue, setupHad } from '../copied.ts';
 import { titleAsSender } from '../names.ts';
 
 /** Whether `path` is `top` or in it. */
@@ -87,6 +90,10 @@ export type CheckoutsDeps = {
   records: () => SessionRecordFact[];
   changed: () => void;
   now?: () => number;
+  /** Copies into the new checkout at `to` what its project's setup says (checkouts/setup.ts). It never throws. */
+  setUp?: (main: string, to: string) => Promise<SetUp | null>;
+  /** Writes in the records of these sessions what the setup of their checkout came to, or that there was none: resolves once it's kept. */
+  told?: (setups: Map<string, SetUp | null>) => Promise<void>;
   /** Resolves once no request is waiting for its answer, or it has waited long enough: work nobody asked for goes after. */
   quiet?: () => Promise<void>;
 };
@@ -116,6 +123,8 @@ export type AcquiredCheckout = {
   cwd: string;
   env: Record<string, string>;
   ports: { start: number; end: number } | null;
+  /** What its setup came to; null when there's none, or no new checkout. */
+  setup: SetUp | null;
   rollback: () => Promise<void>;
 };
 
@@ -130,6 +139,8 @@ export type AcquiredResume = {
   checkoutId: string | null;
   cwd: string;
   recreated: boolean;
+  /** As for a launch, when its checkout was made again. */
+  setup: SetUp | null;
   env: Record<string, string>;
   rollback: () => Promise<void>;
 };
@@ -261,6 +272,37 @@ export class CheckoutsService {
     return base;
   }
 
+  private settingUp = new Map<string, Promise<unknown>>();
+  /**
+   * The setup of a checkout that's still to have it (copied.ts), for the session that starts there: `made` just now, or
+   * earlier, by hand or by an ah that was stopped. One at a time: who starts there meanwhile waits until the files are in
+   * place. It has been had once the sessions' records say what it came to, those of the checkout that was at this place
+   * before too: what they said was of that one. `back`: the session didn't start, so the next one has it.
+   */
+  private setUpIfDue({ isWorktree, repoRoot, checkoutRoot }: Pick<RepoIdentity, 'isWorktree' | 'repoRoot' | 'checkoutRoot'>, uid: string, made = false): Promise<{ setup: SetUp | null; back: () => Promise<void> }> {
+    const none = { setup: null, back: async () => {} };
+    if (!this.deps.setUp || !isWorktree || !repoRoot || !checkoutRoot) return Promise.resolve(none);
+    const [main, root] = [resolve(repoRoot), resolve(checkoutRoot)];
+    const task = (this.settingUp.get(root) ?? Promise.resolve()).then(async () => {
+      if (!made && !(await setupDue(root))) return none;
+      const setup = await this.deps.setUp!(main, root);
+      try {
+        const tops = [root, resolve(await this.knownAs(root))];
+        const others = this.deps.records().filter((r) => tops.some((top) => isIn(top, resolve(r.cwd)) || (r.worktree && resolve(r.worktree.path) === top)));
+        await this.deps.told?.(new Map([...others.map((r) => [r.id, null] as const), [uid, setup]]));
+        await setupHad(root);
+      } catch (err) {
+        console.error(`checkouts: what the setup of ${root} came to:`, err);
+      }
+      return { setup, back: () => noteSetupDue(root).catch(() => {}) };
+    });
+    const done = task.catch(() => {}).then(() => {
+      if (this.settingUp.get(root) === done) this.settingUp.delete(root);
+    });
+    this.settingUp.set(root, done);
+    return task;
+  }
+
   /** Active session uids (live coding-agent windows plus `starting` registry records). */
   private async activeWriterUids(): Promise<{ activeUids: Set<string>; titles: Map<string, string> }> {
     const [live, records] = await Promise.all([this.deps.liveWindows(), Promise.resolve(this.deps.records())]);
@@ -300,11 +342,14 @@ export class CheckoutsService {
    */
   async acquireForLaunch(input: AcquireLaunchInput): Promise<AcquiredCheckout> {
     const absCwd = resolve(input.cwd);
+    const there = existsSync(absCwd);
+    await leftoverSettled(absCwd);
+    if (there && !existsSync(absCwd)) throw new CheckoutError(404, 'checkout_not_found', 'That checkout was only half made when ah was stopped, so it was taken back. Start from its project instead.');
     const id = await repoIdentity(absCwd);
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
       // Asked outright for a worktree of a folder that isn't a repository: refuse, as before Checkouts.
       if (input.explicitWorktree === true && !input.creatingDir && !input.continuation) await createWorktree(absCwd, input.name, input.fromRef);
-      return { checkoutId: null, worktree: null, cwd: absCwd, env: {}, ports: null, rollback: async () => {} };
+      return { checkoutId: null, worktree: null, cwd: absCwd, env: {}, ports: null, setup: null, rollback: async () => {} };
     }
 
     const decision = input.continuation ? ({ isolate: false, reason: 'resuming' } as const) : shouldAutoIsolate({
@@ -381,6 +426,7 @@ export class CheckoutsService {
       }
 
       const env = await this.buildEnv(row);
+      const { setup } = await this.setUpIfDue({ isWorktree: true, repoRoot: wt.repo, checkoutRoot: wt.path }, input.uid, true);
       this.bump();
       const rollback = async () => {
         await removeWorktree(wt.path, true).catch(() => {});
@@ -396,6 +442,7 @@ export class CheckoutsService {
         cwd: await sameFolderIn(wt.path, absCwd),
         env,
         ports: row.portStart !== null && row.portEnd !== null ? { start: row.portStart, end: row.portEnd } : null,
+        setup,
         rollback,
       };
     }
@@ -408,16 +455,18 @@ export class CheckoutsService {
     if (!isWriter) {
       const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       if (!existing) {
-        return { checkoutId: null, worktree: null, cwd: absCwd, env: { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot }, ports: null, rollback: async () => {} };
+        return { checkoutId: null, worktree: null, cwd: absCwd, env: { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot }, ports: null, setup: null, rollback: async () => {} };
       }
       const env = await this.buildEnv(existing);
+      const { setup, back } = await this.setUpIfDue(id, input.uid);
       return {
         checkoutId: existing.id,
         worktree: kind === 'worktree' && existing.branch ? { path: existing.path, branch: existing.branch, repo: existing.repoRoot } : null,
         cwd: absCwd,
         env,
         ports: existing.portStart !== null && existing.portEnd !== null ? { start: existing.portStart, end: existing.portEnd } : null,
-        rollback: async () => {},
+        setup,
+        rollback: back,
       };
     }
 
@@ -444,13 +493,15 @@ export class CheckoutsService {
         .catch(() => {});
       this.bump();
     };
+    const { setup, back } = await this.setUpIfDue(id, input.uid);
     return {
       checkoutId: claimed.id,
       worktree: kind === 'worktree' && claimed.branch ? { path: claimed.path, branch: claimed.branch, repo: claimed.repoRoot } : null,
       cwd: absCwd,
       env,
       ports: claimed.portStart !== null && claimed.portEnd !== null ? { start: claimed.portStart, end: claimed.portEnd } : null,
-      rollback,
+      setup,
+      rollback: async () => (await back(), rollback()),
     };
   }
 
@@ -561,6 +612,7 @@ export class CheckoutsService {
     let absCwd = resolve(input.cwd);
     let recreated = false;
 
+    await leftoverSettled(absCwd);
     if (!existsSync(absCwd)) {
       const row = await this.rowAround(absCwd);
       const kept = input.worktreeMeta && (await placeIn(input.worktreeMeta.path, absCwd)) !== null ? input.worktreeMeta : undefined;
@@ -592,18 +644,19 @@ export class CheckoutsService {
     if (own && named && existsSync(absCwd) && (await placeIn(own, absCwd)) === null) absCwd = await folderIn(own, relative(named, absCwd));
 
     if (!existsSync(absCwd)) {
-      return { checkoutId: null, cwd: absCwd, recreated: false, env: {}, rollback: async () => {} };
+      return { checkoutId: null, cwd: absCwd, recreated: false, setup: null, env: {}, rollback: async () => {} };
     }
 
     const id = await repoIdentity(absCwd);
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
-      return { checkoutId: null, cwd: absCwd, recreated, env: {}, rollback: async () => {} };
+      return { checkoutId: null, cwd: absCwd, recreated, setup: null, env: {}, rollback: async () => {} };
     }
 
     if (!isCodingAgentPreset(input.preset)) {
       const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       const env = existing ? await this.buildEnv(existing) : { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot };
-      return { checkoutId: existing?.id ?? null, cwd: absCwd, recreated, env, rollback: async () => {} };
+      const { setup, back } = await this.setUpIfDue(id, input.uid, recreated);
+      return { checkoutId: existing?.id ?? null, cwd: absCwd, recreated, setup, env, rollback: back };
     }
 
     const claimed = await this.claimExistingCheckout({
@@ -628,7 +681,8 @@ export class CheckoutsService {
         .catch(() => {});
       this.bump();
     };
-    return { checkoutId: claimed.id, cwd: absCwd, recreated, env, rollback };
+    const { setup, back } = await this.setUpIfDue(id, input.uid, recreated);
+    return { checkoutId: claimed.id, cwd: absCwd, recreated, setup, env, rollback: async () => (await back(), rollback()) };
   }
 
   /** Looks up the checkout record for `cwd` (or a worktree enclosing `cwd`), including reclaimed ones. */
@@ -1131,6 +1185,7 @@ export class CheckoutsService {
     const row = await this.db.checkout.findUnique({ where: { id } });
     if (!row) throw new CheckoutError(404, 'checkout_not_found', 'No checkout with that id.');
     if (row.kind === 'main') return this.get(id);
+    await leftoverSettled(row.path);
     if (!existsSync(row.path)) {
       try {
         await recreateWorktree(row.repoRoot, row.path, row.branch, row.baseSha);
@@ -1161,6 +1216,7 @@ export class CheckoutsService {
     if (row.kind === 'main') {
       throw new CheckoutError(409, 'checkout_main_protected', 'The canonical repository checkout cannot be removed.');
     }
+    await leftoverSettled(row.path);
     const [live, records] = await Promise.all([this.deps.liveWindows(), Promise.resolve(this.deps.records())]);
     const inUse =
       live.some((w) => w.uid === row.ownerUid || w.cwd === row.path || w.cwd.startsWith(row.path + '/')) ||
@@ -1179,6 +1235,7 @@ export class CheckoutsService {
         await removeWorktree(row.path, force);
       } catch (err) {
         const msg = (err as Error).message;
+        if (err instanceof CopiesDiffer) throw new CheckoutError(409, 'checkout_dirty', `${msg.replace('worktree', 'Checkout')}. Keep what you need of it, or remove with force.`);
         if (/uncommitted changes/i.test(msg)) {
           throw new CheckoutError(409, 'checkout_dirty', 'Checkout has uncommitted changes. Commit, archive, or remove with force.');
         }

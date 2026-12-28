@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, http, sleep, until } from './helpers.ts';
-import { startBed, windows } from './fake-agents.ts';
+import { launch, say, startBed, windows } from './fake-agents.ts';
 
 /** A host whose tmux is held at `moment`: right after a window is opened, or before its agent's line is typed. It never goes on, or does after two seconds. */
 async function bed(moment: 'opened' | 'line', goesOn = false) {
@@ -106,6 +106,72 @@ function onItsWay(ah: { port: number }, path: string, body: object) {
   req.write(text.slice(0, 1));
   return () => (req.end(text.slice(1)), answer);
 }
+
+test('ah killed while a project’s hook runs for a new checkout: the next one ends the hook, and nothing of it is left', { timeout: 90_000 }, async () => {
+  const ah = await startBed();
+  const git = (...a: string[]) => execFileSync('git', ['-C', ah.project, ...a], { encoding: 'utf8' }).trim();
+  try {
+    const [pids, slow] = [join(ah.dir, 'pids'), join(ah.dir, 'slow')];
+    mkdirSync(join(ah.project, '.git', 'hooks'), { recursive: true });
+    writeFileSync(join(ah.project, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n[ -e '${slow}' ] || exit 0\necho half >half\nsleep 300 &\necho $$ $! >'${pids}'\nwait\n`, { mode: 0o755 });
+    writeFileSync(slow, '');
+    const [branches, trees] = [git('branch'), git('worktree', 'list')];
+    const asked = { preset: 'claude', cwd: ah.project, worktree: true, label: 'Count the boats', requestId: randomUUID() };
+    const answer = http(ah, 'POST', '/api/windows', { body: asked }).then((r) => r.status, () => 'none');
+    await until(() => existsSync(pids) && readFileSync(pids, 'utf8').trim(), 15_000, 'its hook runs');
+    ah.proc.kill('SIGKILL');
+    assert.equal(await answer, 'none');
+    const runs = () => readFileSync(pids, 'utf8').trim().split(' ').filter((pid) => { try { process.kill(Number(pid), 0); return true; } catch { return false; } });
+    assert.equal(runs().length, 2, 'it runs on');
+    rmSync(slow);
+    const next = await ah.restart();
+    Object.assign(ah, { port: next.port, proc: next.proc });
+    await until(() => !runs().length, 10_000, 'the hook ended');
+    await until(() => git('worktree', 'list') === trees && git('branch') === branches, 10_000, 'nothing of it left');
+    assert.deepEqual((await http(ah, 'GET', '/api/checkouts')).json().checkouts.filter((c: any) => c.kind === 'worktree'), []);
+    assert.equal((await http(ah, 'POST', '/api/windows', { body: asked })).json().code, 'never_started');
+    const made = await http(ah, 'POST', '/api/windows', { body: { ...asked, requestId: randomUUID() } });
+    assert.equal(made.status, 201, made.body);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a cleaned-up session resumed as soon as ah is back, which was stopped as it made its checkout again: it has it, whole', { timeout: 120_000 }, async () => {
+  const ah = await startBed();
+  const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+  try {
+    const [began, slow, hook] = [join(ah.dir, 'began'), join(ah.dir, 'slow'), join(ah.project, '.git', 'hooks', 'post-checkout')];
+    const one = await launch(ah, 'claude', ah.project, 'One');
+    await say(ah, one.uid, 'hello');
+    await http(ah, 'POST', `/api/sessions/${one.uid}/terminate`);
+    await until(async () => !(await windows(ah)).some((w) => w.uid === one.uid), 10_000, 'ended');
+    const { checkouts } = (await http(ah, 'GET', '/api/checkouts')).json();
+    const gone = await http(ah, 'DELETE', `/api/checkouts/${checkouts.find((c: any) => c.path === one.cwd).id}`);
+    assert.deepEqual([gone.status, existsSync(one.cwd)], [200, false], gone.body);
+    // One that takes its time to end: what it left is cleared well after ah listens.
+    mkdirSync(join(hook, '..'), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\n[ -e '${slow}' ] || exit 0\ntrap '' TERM\necho x >>'${began}'\nfor i in $(seq 40); do sleep 1; done\n`, { mode: 0o755 });
+    writeFileSync(slow, '');
+    const answer = http(ah, 'POST', `/api/sessions/${one.uid}/resume`).then((r) => r.status, () => 'none');
+    await until(() => existsSync(began), 15_000, 'its hook runs');
+    ah.proc.kill('SIGKILL');
+    assert.equal(await answer, 'none');
+    rmSync(slow);
+    const next = await ah.restart();
+    Object.assign(ah, { port: next.port, proc: next.proc });
+    const back = await http(ah, 'POST', `/api/sessions/${one.uid}/resume`);
+    assert.equal(back.status, 201, back.body);
+    // Past the time its clearing takes.
+    await new Promise((r) => setTimeout(r, 5000));
+    const w = (await windows(ah)).find((x) => x.uid === one.uid);
+    assert.deepEqual([w?.cwd, existsSync(join(one.cwd, '.git'))], [one.cwd, true]);
+    assert.equal(git('-C', one.cwd, 'status', '--porcelain'), '');
+    assert.doesNotMatch(git('-C', ah.project, 'worktree', 'list', '--porcelain'), /^locked/m);
+  } finally {
+    await cleanup(ah);
+  }
+});
 
 test('while ah stops, nothing new is started, and the one under way is still the one asked again', { timeout: 90_000 }, async () => {
   const { ah, panes, body, on, there } = await bed('line', true);

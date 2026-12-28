@@ -44,6 +44,8 @@ export type Gate = {
   callback?: string;
   /** The screen says Esc goes back (or cancels), so Back is safe to offer. */
   back?: boolean;
+  /** `trust`: you've trusted a project at this path before, and this is another one. */
+  another?: true;
 };
 
 export type GateRead = { gate: Gate; text: string; options?: ScreenOption[]; accept?: string };

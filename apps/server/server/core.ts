@@ -190,7 +190,7 @@ export type CoreConnections = {
   launchEnv: () => Promise<Record<string, string>>;
   views: CoreViews;
   /** The projects you've trusted on this machine (server/knownProjects.ts). */
-  projects: Pick<KnownProjects, 'has' | 'add'>;
+  projects: Pick<KnownProjects, 'has' | 'another' | 'add'>;
   /** The Spaces whose own folder you've trusted on this machine (server/knownSpaces.ts). */
   trustedSpaces: Pick<KnownSpaces, 'has' | 'add'>;
   checkouts?: CoreCheckoutPort;
@@ -451,7 +451,7 @@ export class Core {
   private launchEnv: () => Promise<Record<string, string>> = async () => ({});
   private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null, limitedUntil: () => null };
   private checkoutPort: CoreCheckoutPort | null = null;
-  private projects: CoreConnections['projects'] = { has: () => false, add: () => {} };
+  private projects: CoreConnections['projects'] = { has: () => false, another: () => false, add: () => {} };
   private trustedSpaces: CoreConnections['trustedSpaces'] = { has: () => false, add: () => {} };
   /** A transcript ah just made as a copy (a fork): usage counts only what's written to it from now. */
   private copied: (file: string) => void = () => {};
@@ -1419,6 +1419,7 @@ export class Core {
           ...trustAgain(rec?.meta),
           ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
           ...(acquired?.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
+          ...(acquired?.setup ? { 'ah.setup': acquired.setup } : {}),
         },
       });
       if (resumeSup?.role === 'chief') {
@@ -1475,6 +1476,18 @@ export class Core {
     };
   }
 
+  /** Waits out a working session's turn, two minutes at most: a fork starts from what was said between turns. */
+  private async betweenTurns(uid: string): Promise<void> {
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+      const live = (await this.current()).windows.find((w) => w.uid === uid);
+      if (!live || live.status !== 'busy') return;
+      if (Date.now() > deadline) throw new CoreError(409, 'the session is still working; a fork starts when its current turn ends, so try again shortly', 'busy');
+      await sleep(500);
+      await this.tick().catch(() => {});
+    }
+  }
+
   /**
    * Forks a session into a fresh worktree. The parent is never touched. An agent that
    * forks its own conversations (`Preset.fork`: Codex) is started on the parent's there
@@ -1494,17 +1507,7 @@ export class Core {
     if (reason) throw new CoreError(422, reason);
 
     // Wait for the live turn to end: the transcript is only consistent between turns.
-    if (parent.rec) {
-      const deadline = Date.now() + 120_000;
-      for (;;) {
-        const state = await this.current();
-        const live = state.windows.find((w) => w.uid === parent.rec!.id);
-        if (!live || live.status !== 'busy') break;
-        if (Date.now() > deadline) throw new CoreError(409, 'the session is still working; a fork starts when its current turn ends, so try again shortly', 'busy');
-        await sleep(500);
-        await this.tick().catch(() => {});
-      }
-    }
+    if (parent.rec) await this.betweenTurns(parent.rec.id);
 
     const preset = await withCatalog(this.preset(parent.harness));
     try {
@@ -1514,64 +1517,72 @@ export class Core {
     }
     await this.tick();
     const forkUid = o.uid ?? this.registry.freshId();
-    const { copied, wt, at, head, name, checkoutId, checkoutEnv, rollbackCheckout } = await this.withInput(parent.uid, async () => {
+    // What it's forked from, at one moment between two turns: the commit, and how long the conversation was then.
+    // Only that is asked in the parent's turn to be typed into. The checkout takes as long as the project's own hook
+    // does, and the parent, and the pass over every session, which waits for that turn, go on meanwhile.
+    const { head, name, source } = await this.withInput(parent.uid, async () => {
       const live = (await this.current()).windows.find((w) => w.uid === parent.uid);
       const found = (await discover()).find((x) => x.harness === parent.harness && x.harnessId === parent.harnessId);
       if (!found) throw new CoreError(422, 'no transcript found for this conversation; it may have been cleared or rotated');
-
-      const cwd = expandHome(parent.cwd);
-      const head = await headInfo(cwd).catch(() => null);
+      const head = await headInfo(expandHome(parent.cwd)).catch(() => null);
       if (!head?.head) throw new CoreError(422, 'forking needs a git repository with at least one commit: two sessions in one checkout would overwrite each other');
       if (live && (live.status === 'busy' || this.justSent(parent.uid))) throw new CoreError(409, 'the parent started another turn; try forking when it finishes');
-
       const name = (o.name?.trim() || `${live?.title || parent.title} (fork)`).slice(0, 80);
-      let wt: Worktree;
-      /** Where in it the fork works: its parent's folder. */
-      let at: string;
-      let checkoutId: string | null = null;
-      let checkoutEnv: Record<string, string> = {};
-      let rollbackCheckout: () => Promise<void> = async () => {};
-      try {
-        if (this.checkoutPort) {
-          const acq = await this.checkoutPort.acquireForLaunch({
-            uid: forkUid,
-            preset,
-            cwd,
-            name,
-            explicitWorktree: true,
-            fromRef: head.head,
-          });
-          wt = acq.worktree!;
-          at = acq.cwd;
-          checkoutId = acq.checkoutId;
-          checkoutEnv = acq.env;
-          rollbackCheckout = acq.rollback;
-        } else {
-          wt = await createWorktree(cwd, name, head.head);
-          at = await sameFolderIn(wt.path, cwd);
-          rollbackCheckout = async () => {
-            await removeWorktree(wt.path, true).catch(() => {});
-          };
-        }
-      } catch (err) {
-        if (err instanceof GitError) throw new CoreError(400, err.message);
-        throw err;
-      }
-
-      // The agent forks its own (Codex): nothing to copy, the parent's conversation is what it's given.
-      let copied: { harnessId: string; file: string } | null = null;
-      if (!native) {
-        try {
-          copied = await copyTranscript(parent.harness, found.file, at);
-          this.copied(copied.file);
-        } catch (err) {
-          await rollbackCheckout();
-          if (err instanceof ForkError) throw new CoreError(err.status, err.message);
-          throw new CoreError(500, `fork failed while copying the conversation: ${(err as Error).message}`);
-        }
-      }
-      return { copied, wt, at, head, name, checkoutId, checkoutEnv, rollbackCheckout };
+      return { head, name, source: { file: found.file, bytes: native ? 0 : (await stat(found.file)).size } };
     });
+
+    const cwd = expandHome(parent.cwd);
+    let wt: Worktree;
+    /** Where in it the fork works: its parent's folder. */
+    let at: string;
+    let checkoutId: string | null = null;
+    let checkoutEnv: Record<string, string> = {};
+    let checkoutSetup: AcquiredCheckout['setup'] = null;
+    let rollbackCheckout: () => Promise<void> = async () => {};
+    try {
+      if (this.checkoutPort) {
+        const acq = await this.checkoutPort.acquireForLaunch({
+          uid: forkUid,
+          preset,
+          cwd,
+          name,
+          explicitWorktree: true,
+          fromRef: head.head,
+        });
+        wt = acq.worktree!;
+        at = acq.cwd;
+        checkoutId = acq.checkoutId;
+        checkoutEnv = acq.env;
+        checkoutSetup = acq.setup;
+        rollbackCheckout = acq.rollback;
+      } else {
+        wt = await createWorktree(cwd, name, head.head);
+        at = await sameFolderIn(wt.path, cwd);
+        rollbackCheckout = async () => {
+          await removeWorktree(wt.path, true).catch(() => {});
+        };
+      }
+    } catch (err) {
+      if (err instanceof GitError) throw new CoreError(400, err.message);
+      throw err;
+    }
+
+    let copied: { harnessId: string; file: string } | null = null;
+    try {
+      // The agent forks its own (Codex): nothing to copy, the parent's conversation is what it's given. As it is
+      // by then: a turn begun meanwhile is waited out too.
+      if (native) {
+        if (parent.rec) await this.betweenTurns(parent.rec.id);
+      } else {
+        copied = await copyTranscript(parent.harness, source.file, at, source.bytes);
+        this.copied(copied.file);
+      }
+    } catch (err) {
+      await rollbackCheckout();
+      if (err instanceof ForkError) throw new CoreError(err.status, err.message);
+      if (err instanceof CoreError) throw err;
+      throw new CoreError(500, `fork failed while copying the conversation: ${(err as Error).message}`);
+    }
 
     const parentChosen = parent.rec ? chosenSpace(parent.rec.meta) : undefined;
     const forkSpaceLookup = parentChosen === undefined ? this.spaceOfDir(at) : parentChosen;
@@ -1635,6 +1646,7 @@ export class Core {
           ...launchMeta,
           'ah.worktree': wt,
           ...(checkoutId ? { 'ah.checkoutId': checkoutId } : {}),
+          ...(checkoutSetup ? { 'ah.setup': checkoutSetup } : {}),
           ...forked,
           ...(o.house ? { 'ah.house': o.house } : {}),
           ...(anew ? { 'ah.knownTranscripts': [given] } : {}),
@@ -2673,7 +2685,10 @@ export class Core {
   /** The windows as they are now, each request with its id: what it asks, and how many this session had answered before it (answers.ts). */
   private async windowsNow(): Promise<WindowView[]> {
     const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
-    for (const w of windows) w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
+    for (const w of windows) {
+      w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
+      if (w.ask?.gate?.kind === 'trust' && this.projects.another(this.registry.get(w.uid)?.cwd ?? expandHome(w.cwd))) w.ask = { ...w.ask, gate: { ...w.ask.gate, another: true } };
+    }
     return windows;
   }
 
