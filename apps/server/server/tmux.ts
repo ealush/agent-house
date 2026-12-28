@@ -680,14 +680,28 @@ export async function sendStartLine(target: string, text: string): Promise<void>
 
 /** Types a line at a shell's prompt to the byte, over what stands there, and Enter. tmux takes a last ";" for its own. */
 export async function sendShellLine(target: string, text: string, ...then: string[]): Promise<void> {
-  await sendKeys(target, 'C-u');
-  await sendKeys(target, '-l', '--', text.replace(/;$/, '\\;'));
+  await typeShellLine(target, text);
   await sendKeys(target, 'Enter', ...then);
 }
+async function typeShellLine(target: string, text: string): Promise<void> {
+  await sendKeys(target, 'C-u');
+  await sendKeys(target, '-l', '--', text.replace(/;$/, '\\;'));
+}
 
-/** The setup's line of a window's new checkout: from its Enter on the start isn't one cut short, but one being set up. */
-export const sendSetupLine = (target: string, text: string): Promise<void> =>
-  sendShellLine(target, text, ';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', target, SET_UP, '1', ...unset(target, STARTING));
+/**
+ * The setup's line of a window's new checkout: from its Enter on the start isn't one cut short, but one being set up.
+ * `before`: done with the line standing there, its Enter not pressed. A tmux that answers too late may have taken that
+ * all the same: the window says so, as it's marked in the same step. Throws when that isn't known either.
+ */
+export async function sendSetupLine(target: string, text: string, before: () => Promise<void>): Promise<void> {
+  await typeShellLine(target, text);
+  await before();
+  const running = [';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', target, SET_UP, '1'];
+  await sendKeys(target, 'Enter', ...running, ...unset(target, STARTING)).catch(async (err) => {
+    const since = await tmux('display-message', '-p', '-t', target, `#{${SETTING_UP}}`).catch(() => '');
+    if (!since.trim()) throw err;
+  });
+}
 
 /** The agent's line once its checkout is set up ('': a shell's session has none): it counts from here, as one that had no setup to wait for does. */
 export async function sendLineAfterSetup(target: string, text: string): Promise<void> {

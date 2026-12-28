@@ -53,7 +53,7 @@ import {
   type RepoIdentity,
 } from './git.ts';
 import type { SetUp } from './copyIn.ts';
-import { noteSetupDue, setupDue, setupGiven, setupHad } from '../copied.ts';
+import { noteSetupDue, setupBack, setupDue, setupGiven, setupHad } from '../copied.ts';
 import { titleAsSender } from '../names.ts';
 
 /** Whether `path` is `top` or in it. */
@@ -286,16 +286,18 @@ export class CheckoutsService {
     const task = (this.settingUp.get(root) ?? Promise.resolve()).then(async () => {
       if (!made && !(await setupDue(root))) return none;
       const setup = await this.deps.setUp!(main, root);
+      // One with a command has been had just before its Enter (setupRun.ts), and is nobody's from there on.
+      const runs = !!setup && 'command' in setup;
       try {
+        if (runs) await setupGiven(root);
         const tops = [root, resolve(await this.knownAs(root))];
         const others = this.deps.records().filter((r) => tops.some((top) => isIn(top, resolve(r.cwd)) || (r.worktree && resolve(r.worktree.path) === top)));
         await this.deps.told?.(new Map([...others.map((r) => [r.id, null] as const), [uid, setup]]));
-        // One with a command has been had once that's typed (setupRun.ts).
-        await (setup && 'command' in setup ? setupGiven(root) : setupHad(root));
+        if (!runs) await setupHad(root);
       } catch (err) {
         console.error(`checkouts: what the setup of ${root} came to:`, err);
       }
-      return { setup, back: () => noteSetupDue(root).catch(() => {}) };
+      return { setup, back: () => (runs ? setupBack(root) : noteSetupDue(root)).catch(() => {}) };
     });
     const done = task.catch(() => {}).then(() => {
       if (this.settingUp.get(root) === done) this.settingUp.delete(root);
@@ -427,9 +429,10 @@ export class CheckoutsService {
       }
 
       const env = await this.buildEnv(row);
-      const { setup } = await this.setUpIfDue({ isWorktree: true, repoRoot: wt.repo, checkoutRoot: wt.path }, input.uid, true);
+      const { setup, back } = await this.setUpIfDue({ isWorktree: true, repoRoot: wt.repo, checkoutRoot: wt.path }, input.uid, true);
       this.bump();
       const rollback = async () => {
+        await back();
         await removeWorktree(wt.path, true).catch(() => {});
         await pruneWorktrees(wt.repo).catch(() => {});
         await rm(tempDir, { recursive: true, force: true }).catch(() => {});

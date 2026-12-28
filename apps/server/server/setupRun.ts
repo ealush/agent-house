@@ -87,9 +87,12 @@ export class SetupRuns {
     }
     if (at) this.from.set(w.id, at.at);
     const shell = at?.shell ?? '';
+    const then = await t.afterSetupOf(w.id);
+    if (!then) throw new Error('the window of this setup is gone');
     // How it ended is noted on the same line, so nothing else that's run there is taken for it. Stopped with Ctrl-C
-    // a shell leaves the rest of its line: then it's asked.
-    await t.sendSetupLine(w.id, `${typedLine(shell, line) ?? (await fromFile(line, file))};${endedLine(shell, file, cwd).line}`);
+    // a shell leaves the rest of its line: then it's asked. This checkout has had its setup from just before the Enter:
+    // cut off in between, it never ran and says so (`unknown`). The other way round it could run twice.
+    await t.sendSetupLine(w.id, `${typedLine(shell, line) ?? (await fromFile(line, file))};${endedLine(shell, file, cwd).line}`, () => setupHad(then.root));
     this.watch(w);
   }
 
@@ -110,8 +113,6 @@ export class SetupRuns {
   private async toItsEnd(w: Window, from?: string): Promise<void> {
     const then = await t.afterSetupOf(w.id);
     if (!then) return;
-    // It's typed, by this ah or the one before: from now on this checkout has had it.
-    await setupHad(then.root).catch((err) => console.error(`the setup of ${then.root}:`, err));
     const begun = Date.now();
     let [calm, asks, asked] = [0, 0, 0];
     while (!this.stopped) {

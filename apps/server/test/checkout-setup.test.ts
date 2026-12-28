@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensureMigrated } from '../server/db.ts';
@@ -16,8 +16,8 @@ import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const KEY = 'KEY=words-of-the-secret\n';
 
-/** A host whose owner trusts `project`, which ignores its `.env.local`. */
-async function bed(): Promise<{ ah: Ah; project: string; kept: <T>(sql: string, ...a: string[]) => T[] }> {
+/** A host whose owner trusts `project`, which ignores its `.env.local`. `tmux`: a script its ah has for tmux. */
+async function bed(tmux?: (dir: string) => string): Promise<{ ah: Ah; project: string; kept: <T>(sql: string, ...a: string[]) => T[] }> {
   const { dir, bin, project } = bedDir();
   writeFileSync(join(project, '.gitignore'), '.env*\n');
   git(project, 'add', '.');
@@ -29,7 +29,16 @@ async function bed(): Promise<{ ah: Ah; project: string; kept: <T>(sql: string, 
   const db = new DatabaseSync(file);
   db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(join(project, '.git'), 'yes');
   db.close();
-  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bin) }, dir);
+  const path = process.env.PATH;
+  if (tmux) {
+    mkdirSync(join(dir, 'odd'));
+    writeFileSync(join(dir, 'odd', 'tmux'), tmux(dir));
+    chmodSync(join(dir, 'odd', 'tmux'), 0o755);
+    process.env.PATH = `${join(dir, 'odd')}:${path}`;
+  }
+  const starting = startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bin) }, dir);
+  process.env.PATH = path;
+  const ah = await starting;
   const kept = <T>(sql: string, ...a: string[]) => {
     const d = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
     try {
@@ -261,6 +270,15 @@ for (const goesOn of [true, false])
     }
   });
 
+/** The session has ended and its checkout is gone: its next start makes that again, and its setup is still to come. */
+async function itsCheckoutGone(ah: Ah, kept: Awaited<ReturnType<typeof bed>>['kept'], uid: string, row: Row, root: string): Promise<void> {
+  await say(ah, uid, 'hello');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+  await until(async () => !(await row()), 10_000, 'ended');
+  const [{ id }] = kept<{ id: string }>('SELECT id FROM "Checkout" WHERE path = ?', root);
+  assert.equal((await http(ah, 'DELETE', `/api/checkouts/${id}`)).status, 200);
+}
+
 test('ah killed before it typed a setup’s line: the session’s next start runs it, once', { timeout: 120_000 }, async () => {
   const { ah, project, kept } = await bed();
   try {
@@ -269,11 +287,7 @@ test('ah killed before it typed a setup’s line: the session’s next start run
     const ran = () => readFileSync(out, 'utf8').trim().split('\n');
     const { uid, row, root } = await open(ah, project, 'Cut short');
     await up(row);
-    await say(ah, uid, 'hello');
-    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
-    await until(async () => !(await row()), 10_000, 'ended');
-    const [{ id }] = kept<{ id: string }>('SELECT id FROM "Checkout" WHERE path = ?', root);
-    assert.equal((await http(ah, 'DELETE', `/api/checkouts/${id}`)).status, 200);
+    await itsCheckoutGone(ah, kept, uid, row, root);
 
     // Its window is there, and its shell isn't ready for the line yet.
     for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "until [ -e ~/go ]; do :; done\nPS1='$ '\n");
@@ -299,6 +313,75 @@ test('ah killed before it typed a setup’s line: the session’s next start run
   } finally {
     await cleanup(ah);
   }
+});
+
+/** The real tmux, but for one time: what the file `odd-now` says happens as a setup's line is typed, or its Enter pressed. */
+const oddTmux = (dir: string): string => {
+  const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  return `#!/bin/bash
+cd '${dir}' || exit
+how=$(cat odd-now 2>/dev/null)
+did() { mv odd-now odd-done; }
+taken() { # the Enter, and the line has run
+  did; n=$(wc -l <ran); '${real}' "$@" || exit
+  for i in $(seq 200); do [ $(wc -l <ran) -gt $n ] && return; sleep 0.05; done
+}
+close() { '${real}' kill-window -t "$(echo "$*" | grep -o '@[0-9][0-9]*' | head -1)"; }
+case "$how $*" in
+  'line refused '*' -l -- '*'(eval '*) did; exit 1;;
+  'Enter refused '*' Enter ; set-option -w -t '*' @ah-setup '*) did; exit 1;;
+  'late '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; exit 1;;
+  'mute '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; touch muted; exit 1;;
+  'closed '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; close "$@"; exit 0;;
+  'killed '*' Enter ; set-option -w -t '*' @ah-setup '*) ah=$PPID; taken "$@"; kill -9 $ah; close "$@"; exit 0;;
+  *' display-message -p -t '*' #{@ah-setup}') [ -e muted ] && rm muted && exit 1;;
+esac
+exec '${real}' "$@"
+`;
+};
+
+test('a setup’s line is typed once, whatever tmux makes of it', { timeout: 240_000, concurrency: 3 }, async (t) => {
+  type Case = { how: string; what: string; starts: boolean; restart?: NodeJS.Signals; ran: number; state: string };
+  const cases: Case[] = [
+    { how: 'line refused', what: 'tmux refuses the line: nothing was run, and the next start does', starts: false, ran: 2, state: 'done' },
+    { how: 'late', what: 'tmux takes its Enter and says it failed: the start goes on', starts: true, ran: 2, state: 'done' },
+    { how: 'mute', what: 'and nothing says whether it took it', starts: false, ran: 2, state: 'unknown' },
+    { how: 'Enter refused', what: 'its Enter isn’t taken, which nobody can tell', starts: false, ran: 1, state: 'unknown' },
+    { how: 'closed', what: 'its window is closed just then, and ah restarted later', starts: true, restart: 'SIGTERM', ran: 2, state: 'unknown' },
+    { how: 'killed', what: 'ah is killed just then, and its window closed', starts: false, restart: 'SIGKILL', ran: 2, state: 'unknown' },
+  ];
+  await Promise.all(cases.map((c) => t.test(c.what, { timeout: 200_000 }, async () => {
+    const { ah, project, kept } = await bed(oddTmux);
+    try {
+      const out = join(ah.dir, 'ran');
+      await set(ah, project, `echo "$PWD" >>'${out}'`);
+      const { uid, row, root } = await open(ah, project, 'Once');
+      await up(row);
+      await itsCheckoutGone(ah, kept, uid, row, root);
+
+      writeFileSync(join(ah.dir, 'odd-now'), c.how);
+      const gone = once(ah.proc, 'exit');
+      const first = await http(ah, 'POST', `/api/sessions/${uid}/resume`).catch(() => null);
+      assert.ok(existsSync(join(ah.dir, 'odd-done')), 'tmux was odd');
+      assert.equal(first?.status === 201, c.starts, first?.body);
+      if (c.restart) {
+        if (c.restart === 'SIGTERM') ah.proc.kill(c.restart);
+        await gone;
+        const next = await ah.restart();
+        Object.assign(ah, { port: next.port, proc: next.proc });
+      } else if (c.starts) {
+        assert.equal((await up(row)).setup.state, c.state);
+        assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+        await until(async () => !(await row()), 10_000, 'ended');
+      }
+      const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
+      assert.equal(again.status, 201, again.body);
+      const { state } = (await up(row)).setup;
+      assert.deepEqual([readFileSync(out, 'utf8').trim().split('\n'), state], [Array(c.ran).fill(root), c.state]);
+    } finally {
+      await cleanup(ah);
+    }
+  })));
 });
 
 test('a session in a folder of its project: the setup runs at the top of the checkout, and its agent starts in that folder', { timeout: 60_000 }, async () => {

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { changedFilesSinceBase } from './checkouts/git.ts';
-import { butCopied, copiedHere, copiedInto, noteCopied, partName } from './copied.ts';
+import { butCopied, copiedHere, copiedInto, noteCopied, noteSetupDue, partName, setupBack, setupDue, setupGiven, setupHad } from './copied.ts';
 import { changes, createSnapshot, headInfo, listBranches, listWorktrees, removeWorktree, restoreSnapshot, workingPatch, workingStat, worktreeRoot } from './git.ts';
 import { packWork, sayWork } from './migrate/pack.ts';
 import { survey } from './migrate/stays.ts';
@@ -229,6 +229,25 @@ test('one its branch has committed is the project’s: its changes show like any
   assert.deepEqual([await copiedInto(root), await copiedHere(root)], [[...NAMES].sort(), NAMES.slice(1).sort()]);
   put(root, '.env.local', 'KEY=other\n');
   assert.deepEqual((await changes(root)).files.map((f) => f.path), ['.env.local']);
+});
+
+test('a setup that’s still to come is one start’s at a time, and nobody’s once its line may have been typed', async () => {
+  const { root } = await bed(true);
+  const is = async (due: boolean, what: string) => assert.equal(await setupDue(root), due, what);
+  await is(false, 'a checkout that was never to have one');
+  await noteSetupDue(root);
+  await is(true, 'just made');
+  await setupGiven(root);
+  await is(false, 'a start has it');
+  assert.ok(existsSync(join(git(root, 'rev-parse', '--absolute-git-dir'), 'ah-setup-due')), 'and the next ah finds it, should this one be stopped');
+  await setupBack(root);
+  await is(true, 'that start came to nothing');
+  await setupGiven(root);
+  await setupHad(root);
+  await setupBack(root);
+  await is(false, 'it came to nothing after its Enter');
+  await noteSetupDue(root);
+  await is(true, 'the checkout is made again');
 });
 
 test('nothing is copied into a main checkout, and one with nothing copied asks git nothing more', async () => {

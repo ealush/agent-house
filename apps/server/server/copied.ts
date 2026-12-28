@@ -6,15 +6,15 @@
 // The names are kept in the worktree's own git folder, which git removes with it.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const LIST = 'ah-copied';
 const DUE = 'ah-setup-due';
-/** In that note, once a start of this very ah has the setup's command to run: any other ah finds it still to come. */
-const MINE = randomBytes(8).toString('hex');
+/** The checkouts, by their own git folders, whose setup's command a start of this very ah has: any other ah finds it still to come. */
+const given = new Set<string>();
 /** What a copy is called, beside its own name, until all of it is there. One that's cut off stays under it, on the list like any. */
 const PART = /(?:^|\/)\.ah-copying-[0-9a-f]{12}$/;
 export const partName = () => `.ah-copying-${randomBytes(6).toString('hex')}`;
@@ -68,21 +68,34 @@ export async function settleCopied(root: string, not: string[] = []): Promise<st
  */
 export async function noteSetupDue(root: string): Promise<void> {
   const dir = await ownGitDir(root);
-  if (dir) await writeFile(join(dir, DUE), '', { mode: 0o600 });
+  if (!dir) return;
+  given.delete(dir);
+  await writeFile(join(dir, DUE), '', { mode: 0o600 });
 }
 export async function setupDue(root: string): Promise<boolean> {
   const dir = await ownGitDir(root).catch(() => null);
-  const said = dir && (await readFile(join(dir, DUE), 'utf8').catch(() => null));
-  return typeof said === 'string' && said !== MINE;
+  return !!dir && !given.has(dir) && (await stat(join(dir, DUE)).then(() => true, () => false));
 }
 /** A start has its command, and hasn't typed it yet: nobody else here gets it, and an ah that's stopped before leaves it to the next one. */
 export async function setupGiven(root: string): Promise<void> {
   const dir = await ownGitDir(root);
-  if (dir) await writeFile(join(dir, DUE), MINE, { mode: 0o600 });
+  if (dir) given.add(dir);
 }
+/** That start came to nothing: the next one has it, unless the note is gone by then, and with it any start that may type it. */
+export async function setupBack(root: string): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (dir) given.delete(dir);
+}
+/** Throws when the note can't be taken away: a command isn't typed then. */
 export async function setupHad(root: string): Promise<void> {
   const dir = await ownGitDir(root);
-  if (dir) await rm(join(dir, DUE), { force: true });
+  if (!dir) return;
+  await rm(join(dir, DUE), { force: true });
+  // Nor is it there again after a power cut, where the disk can promise that.
+  const folder = await open(dir).catch(() => null);
+  await folder?.sync().catch(() => {});
+  await folder?.close();
+  given.delete(dir);
 }
 
 /** Those still ah's copies: one its branch has committed is the project's own by now, and its changes show. */

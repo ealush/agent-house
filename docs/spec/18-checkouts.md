@@ -292,7 +292,9 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
 - It runs once for each checkout, with the first session that starts in it, and only that start carries it: resumed or
   restarted there, with another model or none, nothing is run again, whatever is agreed to by then. An ah that's stopped
-  before the command is typed leaves it to the next start; once it's typed, nobody types it again.
+  before the command is typed leaves it to the next start. Once its Enter may have been taken, ah never types it again by
+  itself: the note that it's still to come goes just before that Enter. A start cut off right there, or one tmux gives no
+  answer to, leaves a setup that says it isn't known how it ended (`unknown`), also when it never ran.
 - A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
   `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
