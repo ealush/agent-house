@@ -69,6 +69,17 @@ private final class HexColors: @unchecked Sendable {
         return tones
     }
 
+    private var floats: [ThemePalette: FloatTones] = [:]
+
+    func float(of palette: ThemePalette) -> FloatTones {
+        lock.lock()
+        defer { lock.unlock() }
+        if let tones = floats[palette] { return tones }
+        let tones = FloatTones(palette)
+        floats[palette] = tones
+        return tones
+    }
+
     private var requests: [ThemePalette: [Bool: RequestTones]] = [:]
 
     func request(of palette: ThemePalette, reading: Bool) -> RequestTones {
@@ -519,6 +530,17 @@ struct Theme: Hashable, Sendable {
         let next = followsSystem || HexColors.shared.cards(of: palette).text2IsStronger ? text2 : text
         let ink = UIColor(contrast == .increased ? next : muted)
         return Color(uiColor: ink.resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)))
+    }
+    /// A tone of a small card that floats and points at something (`FloatTones`).
+    func float(_ key: KeyPath<FloatTones, String>) -> UIColor {
+        let tones = HexColors.shared.float(of:)
+        if followsSystem { return .dynamic(dark: tones(.dark)[keyPath: key], light: tones(.light)[keyPath: key]) }
+        return .cached(hex: tones(palette)[keyPath: key])
+    }
+    /// The line round it, stronger with Increase Contrast.
+    var floatLine: UIColor {
+        let usual = float(\.line), strong = float(\.strongLine)
+        return UIColor { @Sendable traits in (traits.accessibilityContrast == .high ? strong : usual).resolvedColor(with: traits) }
     }
     /// ah's elevation shadow: deep on the dark ground, soft and blue-grey on the light one.
     var shadow: Color {

@@ -321,12 +321,12 @@ struct PullCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title ?? pull.label)
                     .font(.ah(.subheadline).weight(.semibold))
-                    .foregroundStyle(theme.text)
+                    .foregroundStyle(Color(uiColor: theme.float(\.text)))
                     .lineLimit(under ? nil : 3)
                     .multilineTextAlignment(.leading)
                 Text(title == nil ? words : "\(pull.label) · \(words)")
                     .font(.ah(.footnote))
-                    .foregroundStyle(theme.muted)
+                    .foregroundStyle(Color(uiColor: theme.float(\.muted)))
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
@@ -336,11 +336,11 @@ struct PullCard: View {
             } label: {
                 Text(stands[pull] == .missing ? "Open on GitHub" : "Review")
                     .font(.ah(.subheadline).weight(.medium))
-                    .foregroundStyle(theme.text)
+                    .foregroundStyle(Color(uiColor: theme.float(\.text)))
                     .padding(.horizontal, 14)
                     .padding(.vertical, under ? 8 : 0)
                     .frame(maxWidth: under ? .infinity : nil, minHeight: 44)
-                    .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(theme.lineStrong) }
+                    .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Color(uiColor: theme.float(\.edge))) }
                     .contentShape(RoundedRectangle(cornerRadius: 22))
             }
             .buttonStyle(.plain)
@@ -368,13 +368,23 @@ struct PullCard: View {
         }, changed: { [weak card] in card?.fit() })
         card.widest = min(360, (view.window?.bounds.width ?? 360) - 32)
         card.fit()
-        card.view.backgroundColor = UIColor(theme.raised)
         card.overrideUserInterfaceStyle = theme.interfaceStyle
         card.modalPresentationStyle = .popover
         card.popoverPresentationController?.sourceView = view
         card.popoverPresentationController?.sourceRect = rect
         card.popoverPresentationController?.permittedArrowDirections = [.up, .down]
-        card.popoverPresentationController?.backgroundColor = UIColor(theme.raised)
+        #if targetEnvironment(macCatalyst)
+        // A Mac draws a popover itself, its rim, its arrow and its shadow, and takes no ground of ours: only the tone in it.
+        card.view.backgroundColor = theme.float(\.ground)
+        card.popoverPresentationController?.backgroundColor = theme.float(\.ground)
+        #else
+        // Its ground is the popover's, one shape with the arrow: what scrolls in it stays inside the corners.
+        card.view.backgroundColor = .clear
+        card.view.layer.cornerRadius = Corner.card
+        card.view.clipsToBounds = true
+        FloatBackground.theme = theme
+        card.popoverPresentationController?.popoverBackgroundViewClass = FloatBackground.self
+        #endif
         card.popoverPresentationController?.delegate = card
         Haptics.tap()
         top.present(card, animated: true)
@@ -384,6 +394,12 @@ struct PullCard: View {
 /// A popover on a phone too, never a sheet.
 private final class PullCardController: UIHostingController<PullCard>, UIPopoverPresentationControllerDelegate {
     var widest: CGFloat = 360
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // Text made larger or smaller while it's open: as tall as its words again.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (card: PullCardController, _) in card.fit() }
+    }
 
     /// As wide as its words, up to `widest`.
     func fit() { preferredContentSize = sizeThatFits(in: CGSize(width: widest, height: .greatestFiniteMagnitude)) }
