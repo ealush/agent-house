@@ -185,3 +185,43 @@ private func slowQueue() async -> (SlowHost, QueueModel) {
     #expect(queue.items.map(\.id) == ["a", "b", "c"])
     #expect(queue.error == "Couldn’t reorder the queue: that message is no longer queued")
 }
+
+/// A drag in the queue's panel, open while the queue changes under it: its places are those of the list as it was drawn.
+@MainActor
+@Test func aRowLetGoOfInThePanelGoesByWhatItIsNotByItsPlace() async throws {
+    let (host, queue) = await slowQueue()
+    var drawn = queue.items
+    // "c" before "b", and "a" went in meanwhile: there's no third place any more.
+    await host.remove("a")
+    await queue.load()
+    await queue.drop(2, before: 1, of: drawn)
+    #expect(await host.queued == ["c", "b"])
+    #expect(queue.items.map(\.id) == ["c", "b"])
+
+    // "d" before "b", and another device put it in another order: "b" is second now, where "c" was.
+    await host.add("d")
+    await queue.load()
+    drawn = queue.items
+    #expect(drawn.map(\.id) == ["c", "b", "d"])
+    _ = await host.move("b", to: 0)
+    await queue.load()
+    await queue.drop(2, before: 1, of: drawn)
+    #expect(await host.queued == ["d", "b", "c"])
+
+    // The one in hand has gone, or it's let go of where it was: nothing moves.
+    drawn = queue.items
+    await host.remove("b")
+    await queue.load()
+    await queue.drop(1, before: 0, of: drawn)
+    await queue.drop(2, before: 3, of: drawn)
+    #expect(await host.queued == ["d", "c"])
+    #expect(queue.error == nil)
+}
+
+@MainActor
+@Test(arguments: [(0, 3, "bca"), (2, 0, "cab"), (0, 2, "bac"), (1, 1, "abc"), (1, 2, "abc")])
+func aRowLetGoOfWithNothingChangedGoesWhereItWasDropped(from: Int, to: Int, order: String) async throws {
+    let (host, queue) = await slowQueue()
+    await queue.drop(from, before: to, of: queue.items)
+    #expect(await host.queued.joined() == order)
+}

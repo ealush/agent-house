@@ -729,6 +729,17 @@ final class QueueModel {
         }
     }
 
+    /// A row let go of in the panel: the one at `from` in `rows`, the list as it was drawn there, before the one at
+    /// `to`. By their ids: the queue may have changed under the drag, where a place is another message's, or nobody's.
+    func drop(_ from: Int, before to: Int, of rows: [QueueItem]) async {
+        guard rows.indices.contains(from), to != from, to != from + 1 else { return }
+        let id = rows[from].id, shown = items
+        guard let at = shown.firstIndex(where: { $0.id == id }) else { return }
+        // Before the next one there that still waits; with none, at the end.
+        let next = rows.dropFirst(to).lazy.compactMap { row in row.id == id ? nil : shown.firstIndex { $0.id == row.id } }.first ?? shown.count
+        await move(id, to: next > at ? next - 1 : next)
+    }
+
     /// How long between looks for a message in its conversation, where it takes a moment to be written.
     @ObservationIgnored var lookAgainAfter: Duration = .seconds(2)
 
