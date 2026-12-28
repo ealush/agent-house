@@ -1,6 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { change } from '../web/boxEdit.ts';
 import { answered, answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, justAnswered, landing, left, listen, mayAnswer, nameOf, nextAfterYours, notAnswered, PAUSE_MS, pointed, pressed, readable, refused, REST_MS, restsUntil, sawAll, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
@@ -404,4 +405,28 @@ test('a key is held for as long as its request rests, and the same key pressed o
   assert.deepEqual([readable(20_000_100), readable(20_000_100, 1000)], [true, false]);
   pressed('1', 20_000_100 + 1050);
   assert.equal(readable(20_000_100, 1000), true);
+});
+
+test("what the page writes into the box for a press isn't yours: the key that asked for it still sends nothing, held or pressed again", () => {
+  const { key, edit } = pageAt();
+  // After every other time in here.
+  const at = 90_000_000;
+  const box = { value: '', focus: () => bring(box as never, at + 5), setSelectionRange() {} };
+  const { document } = globalThis;
+  // As the browser does it: the edit is told of while it's made.
+  Object.assign(globalThis, { document: { get activeElement() { return box; }, execCommand: (_: string, __: boolean, words: string) => ((box.value = words), edit(at + 6, 'insertText'), true) } });
+  try {
+    key('Enter', at);
+    change(box as never, 'Yes', 3, () => {});
+  } finally {
+    Object.assign(globalThis, { document });
+  }
+  assert.equal(box.value, 'Yes');
+  key('Enter', at + 400, { repeat: true });
+  assert.equal(cameWith(box as never), true, 'held');
+  key('Enter', at + 600);
+  assert.equal(cameWith(box as never), true, 'pressed again');
+  edit(at + 700, 'insertText');
+  key('Enter', at + 800);
+  assert.equal(cameWith(box as never), false, 'you wrote on: yours to send');
 });

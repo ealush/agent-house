@@ -42,6 +42,8 @@ const blockquote: Components['blockquote'] = ({ node: _, ...quote }) => <QuoteBl
 /** An item of a list of points has its mark; any other is as written. */
 const li: Components['li'] = ({ node: _, ...item }) => (item.className === 'point' ? <Point {...item} /> : <li {...item} />);
 
+const closingAsk = ({ uid, question, answers }: { uid: string; question: string; answers: string }) => <ClosingAsk uid={uid} question={question} answers={JSON.parse(answers)} />;
+
 export const Markdown = memo(function Markdown({ text, points, asks, mine, uploads, pictures, onPicture }: { text: string; /** An agent's answer: its lists of points are drawn as such. */ points?: boolean; /** The session a question it ends in is answered to: its answers stand under it. */ asks?: string; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
   const gui = useGui();
   const m = gui.mentions;
@@ -68,7 +70,7 @@ export const Markdown = memo(function Markdown({ text, points, asks, mine, uploa
     if (home && (knownKey === null || knownKey !== '')) out.push(remarkBarePulls(home, knownKey === null ? null : new Set(knownKey.split(',').map(Number))));
     // Last: a point is about the pull request its opening names, once that's a link.
     if (points) out.push(remarkPoints);
-    if (asks) out.push(remarkClosingAsk);
+    if (asks) out.push(remarkClosingAsk(asks));
     return out;
   }, [key, sessionKey, home, knownKey, points, asks]);
   // Made once per message: a renderer made in render is a new element type each time, and React remounts
@@ -107,7 +109,8 @@ export const Markdown = memo(function Markdown({ text, points, asks, mine, uploa
       pre,
       ...(mine ? { blockquote } : {}),
       li,
-      ...(asks && { 'closing-ask': ({ question, answers }: { question: string; answers: string }) => <ClosingAsk uid={asks} question={question} answers={JSON.parse(answers)} /> }),
+      // Always here: added as the turn ends, it would make every link above it anew.
+      ...{ 'closing-ask': closingAsk },
       a: function Link({ href = '', children }) {
         const gui = useGui();
         const m = gui.mentions;
@@ -231,7 +234,7 @@ export const Markdown = memo(function Markdown({ text, points, asks, mine, uploa
         );
       },
     }),
-    [onPicture, mine, asks],
+    [onPicture, mine],
   );
   return <SharedMarkdown text={text} plugins={plugins} components={components} />;
 });

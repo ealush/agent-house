@@ -382,7 +382,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useEffect(() => {
     const onAnswer = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string } & Answer>).detail;
-      if (d.uid === target) void loadQuotes().then(() => latest.current.target === d.uid && latest.current.answer(d));
+      // Late, on a slow line, it comes without the keyboard: what you press by then is for where you are.
+      const late = performance.now() + 300;
+      if (d.uid === target) void loadQuotes().then(() => latest.current.target === d.uid && latest.current.answer(d, performance.now() > late));
     };
     window.addEventListener('ah:answer', onAnswer);
     return () => window.removeEventListener('ah:answer', onAnswer);
@@ -633,9 +635,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     }
     syncCaret();
   }
-  function answer(a: Answer) {
+  function answer(a: Answer, late: boolean) {
     takePlace();
-    if (area.current) quotesHere()!.answer(area.current, a, touchOnly, setText);
+    if (area.current) quotesHere()!.answer(area.current, a, touchOnly || late, setText);
   }
   useEffect(() => {
     sayBox(target, hasQuotes ? text : '');

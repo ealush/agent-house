@@ -29,6 +29,10 @@ const PLAYS = {
     ['run', 'gh pr list --state open', 700, '109 110 111'],
     ['say', `## Three pull requests, none waits for another.\n\n- **The guide itself.** Four people read it, nothing is open.\n- **Pictures.** For the first two steps, in light and dark.\n- **Old pages.** Each one leads to its new place.\n\n${ASKS}`],
   ],
+  'What is ready to print?': [
+    ['say', `Two parts of it.\n\n- The guide, as [its page](https://example.com/guide) has it.\n- The pictures, in both colors.\n\n${ASKS}`],
+    ['wait', 1500],
+  ],
   'Run the tests': [
     ['say', 'I start with the whole list.'],
     ['wait', 900],
@@ -178,7 +182,8 @@ for (const [name, options] of SCREENS) {
     assert.deepEqual([await answer('Yes').getAttribute('aria-pressed'), await answer('No').getAttribute('aria-pressed')], ['false', 'true']);
     // Neither moved nor grew, pressed or picked.
     assert.deepEqual((await boxes()).map((b) => [b.x, b.width, b.height]), were.map((b) => [b.x, b.width, b.height]));
-    // Again, and it's gone with its question.
+    // Again, a moment later, and it's gone with its question.
+    await page.waitForTimeout(450);
     await press(answer('No'));
     await inBox('');
     assert.equal(await box.locator('.snippet.quote').count(), 0);
@@ -193,6 +198,39 @@ for (const [name, options] of SCREENS) {
     assert.deepEqual(sent, [`> ${ASKS}\n\nYes, and tell me when it is in`]);
     await page.locator('.gui .msg.user:not(.pending)', { hasText: 'tell me when it is in' }).waitFor({ timeout: 15_000 });
     assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  test(`${name}: a double press on an answer is one press, and words selected in the reply stay so as its turn ends`, T, async () => {
+    const uid = await session('Print the guide', `orbit-print-${name}`);
+    for (let i = 0; i < 2; i++) await say(uid, 'What is still open?'), await rests(uid);
+    const { ctx, page, errors, words } = await open(options, uid);
+    const sent: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sent.push(r.postDataJSON().text); });
+    await say(uid, 'What is ready to print?');
+    // Its words are there and its turn goes on for a moment.
+    const last = page.locator('.gui .msg.agent').last();
+    await page.waitForFunction(() => document.querySelectorAll('.gui .msg.agent').length === 3 && [...document.querySelectorAll('.gui .msg.agent')].at(-1)!.textContent!.includes('in both colors') && !!document.querySelector('.gui .working-time'), undefined, { timeout: 20_000, polling: 'raf' });
+    await last.locator('li', { hasText: 'in both colors' }).evaluate((li) => getSelection()!.selectAllChildren(li));
+    const selected = await page.evaluate(() => getSelection()!.toString());
+    const parts = await last.evaluateHandle((el) => [...el.querySelectorAll('.md *')]);
+    const links = await parts.evaluate((all) => all.filter((x) => x.matches('a')).length);
+    const yes = last.getByRole('button', { name: 'Yes', exact: true });
+    await yes.waitFor({ timeout: 20_000 });
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), selected, 'the words selected');
+    assert.ok(links > 0, 'it has a link');
+    assert.deepEqual(await parts.evaluate((all) => all.filter((x) => !x.isConnected).map((x) => x.outerHTML.slice(0, 80))), [], 'made anew as the turn ended');
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await page.waitForTimeout(500);
+    const was = (await yes.boundingBox())!;
+    const at = [was.x + was.width / 2, was.y + was.height / 2] as const;
+    if (name === 'phone') await page.touchscreen.tap(...at), await page.waitForTimeout(120), await page.touchscreen.tap(...at);
+    else await page.mouse.dblclick(...at, { delay: 40 });
+    await page.waitForTimeout(700);
+    console.log(`PROBE ${name}: the answers move ${Math.round((await yes.boundingBox())!.y - was.y)} px as the box takes one`);
+    assert.match(await words.inputValue(), /Yes$/, 'in the box, not out of it again');
+    assert.equal(await yes.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual([sent, errors], [[], []]);
     await ctx.close();
   });
 
@@ -305,6 +343,84 @@ for (const [name, options] of SCREENS) {
     await ctx.close();
   });
 }
+
+for (const from of ['its menu', 'the button beside its words', 'the button under words selected']) {
+  test(`desktop: a reply quoted by Enter from ${from}, the key held or pressed again, is in the box and sends nothing`, T, async () => {
+    const uid = await session('Quote the notes', `orbit-quote-${from.split(' ').at(-1)}`);
+    await say(uid, 'What is still open?');
+    const { ctx, page, errors, box, words } = await open(SCREENS[0]![1], uid);
+    const sent: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sent.push(r.postDataJSON().text); });
+    const reply = page.locator('.gui .msg.agent').last();
+    await reply.getByText(ASKS).waitFor({ timeout: 20_000 });
+    await rests(uid);
+    for (const ms of [60, 250, 0]) {
+      await words.fill('');
+      let quote = page.getByRole('menuitem', { name: 'Quote in Reply' });
+      if (from === 'its menu') await reply.focus(), await page.keyboard.press('m');
+      else if (from === 'the button beside its words') await page.mouse.move(5, 5), await reply.getByText(ASKS).hover(), (quote = page.getByRole('button', { name: 'Quote in Reply' }));
+      else await reply.getByText(ASKS).evaluate((p) => getSelection()!.selectAllChildren(p)), (quote = page.getByRole('button', { name: 'Quote', exact: true }));
+      await quote.focus();
+      await page.waitForTimeout(700);
+      if (ms) await page.keyboard.press('Enter'), await page.waitForTimeout(ms), await page.keyboard.press('Enter');
+      else {
+        await page.keyboard.down('Enter');
+        await page.waitForTimeout(330);
+        for (let i = 0; i < 20; i++) await page.keyboard.down('Enter'), await page.waitForTimeout(33);
+        await page.keyboard.up('Enter');
+      }
+      await page.waitForTimeout(500);
+      assert.deepEqual(sent, [], ms ? `again after ${ms} ms` : 'held');
+      assert.equal(await box.locator('.snippet.quote').count(), 1, ms ? `quoted, again after ${ms} ms` : 'quoted, held');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test('desktop: an answer pressed by a key is in the box, and that key sends nothing: held, or pressed again', { skip, timeout: 150_000 }, async () => {
+  const uid = await session('Ship the notes', 'orbit-notes-keys');
+  await say(uid, 'What is still open?');
+  const { ctx, page, errors, box, words } = await open(SCREENS[0]![1], uid);
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sent.push(r.postDataJSON().text); });
+  const yes = page.locator('.gui .msg.agent').last().getByRole('button', { name: 'Yes', exact: true });
+  /** As a keyboard does it: down, and after a third of a second down again some thirty times a second. */
+  const held = async (key: string) => {
+    await page.keyboard.down(key);
+    await page.waitForTimeout(330);
+    for (const until = Date.now() + 700; Date.now() < until; await page.waitForTimeout(33)) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  };
+  const again = (ms: number) => async (key: string) => (await page.keyboard.press(key), await page.waitForTimeout(ms), await page.keyboard.press(key));
+  const answered = async () => (await words.inputValue()).replace(/\u2063*>.*\n>\n?/g, '').trim();
+  for (const key of ['Enter', 'Space']) for (const [how, act] of [['held a second', held], ...[50, 120, 200, 500].map((ms) => [`again after ${ms} ms`, again(ms)] as const)] as const) {
+    await words.fill('');
+    await yes.focus();
+    await page.waitForTimeout(700);
+    await act(key);
+    await page.waitForTimeout(500);
+    assert.deepEqual([sent, await answered(), await box.locator('.snippet.quote').count()], [[], 'Yes', 1], `${key} ${how}: what was sent, what is in the box, its question`);
+  }
+  // With more contrast asked for, an answer has an edge, as in a request's card.
+  const edge = () => yes.evaluate((el) => getComputedStyle(el).boxShadow);
+  assert.equal(await edge(), 'none');
+  await page.emulateMedia({ contrast: 'more' });
+  assert.match(await edge(), /inset/);
+  await page.emulateMedia({ contrast: null });
+  // After words of your own Enter sends at once: no pause is asked for.
+  await words.fill('');
+  await yes.focus();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  await until(async () => (await answered()) === 'Yes', 5000, 'in the box');
+  await page.keyboard.type(', today');
+  await page.keyboard.press('Enter');
+  await until(async () => sent.length > 0, 5000, 'sent at once');
+  assert.deepEqual(sent.map((t) => t.replace(/\s+/g, ' ').trim()), ['> Should I merge #109 now? Yes, today']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
 
 test('desktop: beside each other, each session has its own project’s color, and keeps it as you go from one to the other', T, async () => {
   const [ours, theirs] = apart('orbit-api-panes', 'lantern-panes');
