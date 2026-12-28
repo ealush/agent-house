@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { paintBar } from './theme.ts';
+import { paintBarSoon } from './theme.ts';
 
 let screens = 0;
 
@@ -20,5 +20,5 @@ export function useReading(on: boolean): void {
 function said(by: 1 | -1) {
   screens += by;
   document.documentElement.toggleAttribute('data-reading', screens > 0);
-  paintBar();
+  paintBarSoon();
 }

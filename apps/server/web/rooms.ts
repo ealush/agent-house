@@ -2,7 +2,7 @@ import { projectHue } from './projectColor.ts';
 import { inHue, projectTones } from './projectTones.ts';
 import { bubbles, groupTones, readingTones } from './readingTones.ts';
 import { contrast, mix } from './statusColors.ts';
-import { paintBar, subscribeTheme } from './theme.ts';
+import { paintBarSoon, subscribeTheme } from './theme.ts';
 
 /** With it, what's worked out from a palette alone (theme.ts), the Inbox's rows and the projects' names among it: one part, so neither can be here without the other. */
 export const fittedTones = (vars: Record<string, string>): Record<string, string> => ({ ...readingTones(vars), ...groupTones(vars), ...projectTones(vars) });
@@ -42,52 +42,70 @@ export function roomTones(vars: Record<string, string>, hue: number): Record<str
 /** A color as the build may have shortened it (#fff), whole. */
 export const whole = (color: string) => color.trim().toLowerCase().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
 
-let of = '';
-const known = new Map<number, Record<string, string>>();
-/** The same for the page's theme as it is now; null when it isn't in whole colors (a palette still on its way). */
+/** The theme that's on, and the rooms in it. Reading it has the whole page's styles worked out first, so it's read once, not as each session comes. */
+let on = { as: '', vars: {} as Record<string, string>, rooms: new Map<number, Record<string, string>>() };
+/** A room in the theme that's on; null while that isn't in whole colors (a palette still on its way). */
 function here(hue: number): Record<string, string> | null {
-  const now = getComputedStyle(document.documentElement);
-  const vars = Object.fromEntries(FROM.map((name) => [name, whole(now.getPropertyValue(name))]));
-  if (Object.values(vars).some((v) => !/^#[0-9a-f]{6}$/.test(v))) return null;
-  const key = JSON.stringify(vars);
-  if (key !== of) known.clear();
-  of = key;
-  if (!known.has(hue)) known.set(hue, roomTones(vars, hue));
-  return known.get(hue)!;
+  const root = document.documentElement;
+  // What the page itself was told, which is there to read: ah's own two are its styles' (tokens.css), a palette's colors are put on it, and some a moment later (theme.ts).
+  const as = [root.dataset.theme, ...FROM.map((name) => root.style.getPropertyValue(name))].join();
+  if (on.as !== as) {
+    const now = getComputedStyle(root);
+    const vars = Object.fromEntries(FROM.map((name) => [name, whole(now.getPropertyValue(name))]));
+    if (Object.values(vars).some((v) => !/^#[0-9a-f]{6}$/.test(v))) return null;
+    on = { as, vars, rooms: new Map() };
+  }
+  if (!on.rooms.has(hue)) on.rooms.set(hue, roomTones(on.vars, hue));
+  return on.rooms.get(hue)!;
 }
 
-/** Puts a session's frame into its project's room, whatever theme is put on meanwhile; what it returns takes it out again. */
-export function enter(frame: HTMLElement, project: string, phone: boolean): () => void {
-  const root = document.documentElement;
+/** What each frame has on, and whose it is. */
+const worn = new WeakMap<HTMLElement, { by: object; tones: Record<string, string> }>();
+/** `tones` on `frame`: only what isn't the same there already, as each value that changes has all that stands in it styled anew. */
+function put(frame: HTMLElement, by: object, tones: Record<string, string>): void {
+  const had = worn.get(frame)?.tones ?? {};
+  for (const name of Object.keys(had)) if (!(name in tones)) frame.style.removeProperty(name);
+  for (const [name, tone] of Object.entries(tones)) if (had[name] !== tone) frame.style.setProperty(name, tone);
+  // No class: a pane's are written anew as the focus moves.
+  frame.toggleAttribute('data-colored', !!tones['--room']);
+  worn.set(frame, { by, tones });
+}
+/** Each session on a phone's screen says its color ('' for none) while it's there. Goes one as another comes, or two at once (a split that turns narrow), the last to come is what's seen. */
+const says = new Map<object, string>();
+let edged = '';
+/** What shows behind a phone's status bar and home indicator is the document (styles.css): its color, and the browser's own bar. */
+function edge(): void {
+  const color = [...says.values()].at(-1) ?? '';
+  if (color === edged) return;
+  edged = color;
+  for (const el of [document.documentElement, document.body, document.getElementById('root')]) el?.style.setProperty('--room-edge', color);
+  paintBarSoon();
+}
+
+/**
+ * Puts a session's frame into its project's room, whatever theme is put on meanwhile; what it returns takes it out again.
+ * Goes one session as another comes, the frame changes once and only in what differs. Goes the last, it's taken off when that page
+ * is gone: with a long conversation still in it, all of that would be styled once more for nothing.
+ */
+export function enter(frame: HTMLElement, project: string | null, phone: boolean): () => void {
+  const me = {};
   const hue = projectHue(project);
-  if (hue === null) return () => {};
-  let put: string[] = [];
-  const leave = () => {
-    frame.removeAttribute('data-colored');
-    for (const name of put) frame.style.removeProperty(name);
-    put = [];
-    if (phone) root.style.removeProperty('--room');
-  };
   const paint = () => {
-    leave();
-    const tones = here(hue);
-    if (!tones) return;
-    // A phone's own (`--phone-*`) stand in for the others there (styles.css).
-    put = Object.keys(tones).filter((name) => !name.startsWith(phone ? '--read-' : '--phone-'));
-    for (const name of put) frame.style.setProperty(name, tones[name]);
-    // A phone reads on the background where a palette's surface is darker (`--reading`).
-    if (phone) frame.style.setProperty('--room', tones['--reading']);
-    // No class: a pane's are written anew as the focus moves.
-    frame.setAttribute('data-colored', '');
-    // Behind its status bar and home indicator is the document.
-    if (phone) root.style.setProperty('--room', tones['--reading']);
-    paintBar();
+    const tones = hue === null ? null : here(hue);
+    // A phone's own (`--phone-*`) stand in for the others there (styles.css), and it reads on the background where a palette's surface is darker (`--reading`).
+    const own = Object.fromEntries(Object.entries(tones ?? {}).filter(([name]) => !name.startsWith(phone ? '--read-' : '--phone-')));
+    put(frame, me, tones && phone ? { ...own, '--room': tones['--reading']! } : own);
+    if (phone) says.set(me, tones?.['--reading'] ?? '');
+    edge();
   };
   paint();
   const off = subscribeTheme(paint);
   return () => {
     off();
-    leave();
-    paintBar();
+    says.delete(me);
+    queueMicrotask(() => {
+      if (worn.get(frame)?.by === me) put(frame, me, {});
+      edge();
+    });
   };
 }

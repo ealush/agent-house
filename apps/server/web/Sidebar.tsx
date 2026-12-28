@@ -591,7 +591,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
         {spaceName && <span className="side-space" dir="auto">{spaceName}</span>}
         {w.supervision?.role === 'chief' && (
           <span className="count chief-tag" title={w.supervision.space ? `Chief of Staff · ${w.supervision.space}` : 'Chief of Staff'}>
-            CoS
+            Chief
           </span>
         )}
         {/* The model is in the title's tooltip and the session's header: the row keeps its room for the title. */}

@@ -1283,9 +1283,19 @@ a.card-title::after {
   color: var(--text-2);
   border-color: var(--line-2);
 }
+/* What it's doing now, a step darker than what one last said: that it works is its ring. */
 .mission-inbox .sub .doing,
 .mission-inbox .sub .doing .mono {
-  color: var(--run);
+  color: var(--text-2);
+}
+/* Under Finished the heading says so of its rows, a bold name that you haven't seen it. A screen reader has the word all the same.
+   Not of one that has begun something else and keeps its place while you choose from the lists: at work its mark has no title (states.tsx). */
+.mission-inbox .rows.finished > .session-entry > :not(.team-rows) .status-mark[title] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .app .mission-inbox .session-entry-link .when {
   flex-direction: row;

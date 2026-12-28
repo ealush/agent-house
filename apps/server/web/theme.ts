@@ -107,6 +107,8 @@ export function omarchyVars(p: OmarchyPalette): Record<string, string> {
     '--accent': c.accent,
     '--accent-strong': c.accent,
     '--accent-hover': c.accent,
+    '--accent-press': c.accent,
+    '--ask-lead-edge': c.accent,
     '--accent-ink': c.background,
     '--accent-bg': alpha(c.accent, 0.12),
     '--accent-line': alpha(c.accent, 0.4),
@@ -232,8 +234,19 @@ export function paintBar(): void {
   if (!doc || !meta) return;
   const root = doc.documentElement;
   const now = getComputedStyle(root);
-  const color = (root.dataset.reading === undefined ? '' : now.getPropertyValue('--room').trim() || now.getPropertyValue('--reading').trim()) || now.getPropertyValue('--bg').trim();
+  const color = (root.dataset.reading === undefined ? '' : now.getPropertyValue('--room-edge').trim() || now.getPropertyValue('--reading').trim()) || now.getPropertyValue('--bg').trim();
   meta.setAttribute('content', color || (root.dataset.theme === 'light' ? '#eef0f4' : '#191a25'));
+}
+
+let soon = false;
+/** The same once what's being done is done: to know the color, the page's styles are worked out first. */
+export function paintBarSoon(): void {
+  if (soon) return;
+  soon = true;
+  queueMicrotask(() => {
+    soon = false;
+    paintBar();
+  });
 }
 
 /** Persist a mode at once and apply it: now, or through `paint` (Appearance's cross-fade). */

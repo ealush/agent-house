@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
-import { contrast, mix } from '../../web/statusColors.ts';
+import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
@@ -65,8 +65,9 @@ const ASKS = {
 } as const;
 type Kind = keyof typeof ASKS;
 
-/** The page with one session that waits with `kind`, in its Inbox, its conversation or its terminal. */
-async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0, talk: 'long' | 'short' | 'none' = slow ? 'long' : 'short') {
+/** The page with one session that waits with `kind`, in its Inbox, its conversation or its terminal. `both`: a computer with a mouse whose screen takes a finger too.
+ *  `tones`: the part that works a palette's own tones out comes once that's settled, or fails to where it's false. */
+async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0, talk: 'long' | 'short' | 'none' = slow ? 'long' : 'short', both = false, tones?: Promise<boolean>) {
   const state = fixture('state');
   const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'waiting', answerable: true, askId: 'q1', ...ASKS[kind], uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'keys', title: 'Rotate API keys', cwd: '/home/me/code/orbit-infra', project: 'orbit-infra', projectPath: '/home/me/code/orbit-infra', branch: 'main', worktree: false, activity: now - 660, createdAt: now - 4000, contentAt: now - 660 };
   Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
@@ -74,7 +75,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   const long = talk === 'long' ? Array.from({ length: 24 }, (_, i) => said(i - 30, i % 2 ? 'assistant' : 'user', 'Enough words here to take a line or two, on a phone at least. '.repeat(3))) : [];
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [...long, said(1, 'user', 'The signing keys are a year old. Please rotate them.'), said(2, 'assistant', 'The script makes a new pair and keeps the old one for a day, so nothing signed today breaks.')] };
   const palette = palettes.find((p) => p.id === theme);
-  const ctx = await browser.newContext({ viewport: desktop ? { width: 1200, height: 760 } : { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: palette?.mode ?? (theme as 'light' | 'dark') });
+  const ctx = await browser.newContext({ viewport: desktop ? { width: 1200, height: 760 } : { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop || both, colorScheme: palette?.mode ?? (theme as 'light' | 'dark') });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const first = talk === 'none' ? { type: 'unavailable', reason: 'no-transcript' } : feed;
@@ -103,6 +104,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
     const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (tones && /\/rooms-[^/]*\.js$/.test(path) && !(await tones)) return route.abort();
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
     const json = /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) || api === '/api/prompts' ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
@@ -141,6 +143,14 @@ async function cardTone(page: Page, where: 'inbox' | 'gui' | 'terminal') {
   return tone.length === 4 ? tone.replace(/[^#]/g, '$&$&') : tone;
 }
 const size = async (at: Locator) => (await at.boundingBox())!;
+/** A request that just came takes no press for a moment (askGuard.ts): once this one does. */
+const takesPress = async (at: Locator) => {
+  await at.scrollIntoViewIfNeeded();
+  await at.page().waitForFunction((el) => {
+    const { x, y, width, height } = el!.getBoundingClientRect();
+    return el!.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }, await at.elementHandle());
+};
 
 const themes = process.env.AH_THEMES ? process.env.AH_THEMES.split(',') : ['dark', 'light', 'catppuccin-latte', 'solarized-light', 'everforest'];
 for (const theme of themes) {
@@ -217,6 +227,32 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
   });
 }
 
+test('a computer whose screen takes a finger too: as one comes down, no answer moves, nor does a line of the conversation break elsewhere', { skip, timeout: 60_000 }, async () => {
+  for (const where of ['inbox', 'gui', 'terminal'] as const) for (const kind of ['long', 'part', 'question'] as const) {
+    if (where === 'terminal' && kind === 'question') continue;
+    const at = `${kind}, ${where}`;
+    const { ctx, page, card } = await open('dark', true, where, kind, 0, 'short', true);
+    const touched = (is: boolean) => page.waitForFunction((is) => document.documentElement.hasAttribute('data-touch') === is, is);
+    const places = () => page.evaluate(() => [...document.querySelectorAll('.gui .gui-feed, .gui .msg.agent p, :is(.card-needs, .approval, .ask-banner) :is(.btn:not(.ghost), .ask-option, .ask-row)')].map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return `${el.className || el.tagName} ${[x, y, width, height].map(Math.round).join(' ')}`;
+    }));
+    await page.mouse.move(600, 20);
+    await page.mouse.move(610, 24);
+    await touched(false);
+    const mouse = await places();
+    assert.ok(mouse.length > (where === 'gui' ? 3 : 1), `${at}: ${mouse.join(', ')}`);
+    const { x, y } = await size(card);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 3, y: y + 3 }] });
+    await touched(true);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.deepEqual(await places(), mouse, at);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await ctx.close();
+  }
+});
+
 // The owner's pick for this card: equal buttons. Measured where a pane is wide and where it's narrow.
 for (const theme of [...themes, 'solarized-dark', 'one-dark', 'gruvbox-light']) {
   test(`${theme}: an answer's words, and what says more under them, read at rest, with the mouse over it and pressed`, { skip, timeout: 60_000 }, async () => {
@@ -248,12 +284,104 @@ for (const theme of [...themes, 'solarized-dark', 'one-dark', 'gruvbox-light']) 
   });
 }
 
+for (const theme of [...themes, 'solarized-dark', 'one-dark', 'gruvbox-light']) {
+  test(`${theme}: Approve and Deny read with the mouse over them and held down, by a mouse, a key or a finger, and stay as large as they are`, { skip, timeout: 60_000 }, async () => {
+    for (const where of ['inbox', 'gui', 'terminal'] as const) for (const by of ['mouse', 'Space', 'finger'] as const) {
+      const { ctx, page, card } = await open(theme, by !== 'finger', where, 'approve');
+      for (const name of ['Approve', 'Deny']) {
+        const at = `${theme}, ${where}, ${name}, ${by}`, it = card.getByRole('button', { name, exact: true });
+        await takesPress(it);
+        const box = await size(it), middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const seen = async () => {
+          await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity));
+          const fill = hex((await readPixels(page, [{ x: box.x + 8, y: middle.y }]))[0]!);
+          return { fill, reads: contrast(await inkOf(it), fill), dim: await it.evaluate((el) => getComputedStyle(el).opacity), box: await size(it) };
+        };
+        const picture = async (state: string) => {
+          if (SHOTS) await page.screenshot({ path: join(SHOTS, `held-${where}-${name}-${by}-${state}-${theme}.png`), clip: await size(card) });
+        };
+        const rest = await seen(), cdp = await ctx.newCDPSession(page);
+        await picture('rest');
+        assert.ok(rest.reads >= 4.5, `${at}: ${rest.reads.toFixed(2)}:1 at rest`);
+        if (by === 'mouse') {
+          await page.mouse.move(middle.x, middle.y);
+          const over = await seen();
+          assert.ok(over.reads >= 4.5, `${at}: ${over.reads.toFixed(2)}:1 with it over it, on ${over.fill}`);
+          assert.notEqual(over.fill, rest.fill, at);
+          await page.mouse.down();
+        } else if (by === 'Space') {
+          await it.focus();
+          await page.keyboard.down('Space');
+        } else {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle] });
+          // On a screen it's :active too. A finger sent this way makes nothing so, not on an empty page either: it's told.
+          await it.evaluate((el) => el.setAttribute('data-here', ''));
+          for (const on of ['DOM.enable', 'CSS.enable'] as const) await cdp.send(on);
+          const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: (await cdp.send('DOM.getDocument')).root.nodeId, selector: '[data-here]' });
+          await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] });
+        }
+        const held = await seen();
+        await picture('held');
+        assert.notEqual(held.fill, rest.fill, `${at}: held down, it's seen`);
+        assert.ok(held.reads >= 4, `${at}: ${held.reads.toFixed(2)}:1 held down, on ${held.fill}`);
+        assert.deepEqual([held.box, held.dim], [rest.box, '1'], `${at}: neither smaller nor fainter`);
+        // Let go of without pressing: nothing is answered.
+        if (by === 'mouse') {
+          await page.mouse.move(2, 2);
+          await page.mouse.up();
+        } else if (by === 'Space') {
+          await it.evaluate((el) => (el as HTMLElement).blur());
+          await page.keyboard.up('Space');
+        } else {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+          await it.evaluate((el) => el.removeAttribute('data-here'));
+        }
+        await cdp.detach();
+      }
+      await ctx.close();
+    }
+  });
+}
+
+for (const theme of ['nord', 'solarized-light']) for (const come of [true, false]) {
+  test(`${theme}, worn for the first time: ${come ? 'until its own tones are there' : 'its own tones never come'}, Approve has its accent all over, and none of ah's pink`, { skip, timeout: 60_000 }, async () => {
+    const accent = palettes.find((p) => p.id === theme)!.colors.accent!.toLowerCase();
+    for (const where of ['inbox', 'gui'] as const) {
+      let settle!: (come: boolean) => void;
+      const tones = new Promise<boolean>((done) => (settle = done));
+      if (!come) settle(false);
+      const asked = { times: 0 };
+      const { ctx, page, card } = await open(theme, true, where, 'approve', 0, 'short', false, { then: (...a: Parameters<typeof tones.then>) => (asked.times++, tones.then(...a)) } as Promise<boolean>);
+      const it = card.getByRole('button', { name: 'Approve', exact: true });
+      await takesPress(it);
+      const box = await size(it), y = box.y + box.height / 2;
+      const colors = async () => {
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity));
+        return (await readPixels(page, [{ x: box.x, y }, { x: box.x + 8, y }])).map(hex);
+      };
+      assert.ok(asked.times > 0, 'the part with its tones was asked for');
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, `first-${where}-${come ? 'late' : 'never'}-${theme}.png`), clip: await size(card) });
+      assert.deepEqual(await colors(), [accent, accent], `${where}: its edge and its fill`);
+      await page.mouse.move(box.x + box.width / 2, y);
+      await page.mouse.down();
+      assert.deepEqual(await colors(), [accent, accent], `${where}: held down`);
+      if (come) {
+        settle(true);
+        await page.waitForFunction((accent) => !['', accent].includes(getComputedStyle(document.documentElement).getPropertyValue('--accent-press').trim().toLowerCase()), accent);
+        assert.notEqual((await colors())[1], accent, `${where}: with its tones, held down is seen`);
+      }
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      await ctx.close();
+    }
+  });
+}
+
 for (const theme of ['light', 'dark', 'nord']) {
   test(`${theme}: Approve and Deny reached by keyboard, then Approve pressed: the ring stands off the button's own edge`, { skip, timeout: 60_000 }, async () => {
     for (const where of ['inbox', 'gui', 'terminal'] as const) {
       const { ctx, page, card } = await open(theme, true, where, 'approve');
       const button = (name: string) => card.getByRole('button', { name, exact: true });
-      let rest = '';
       // Tab from the answer before it or, where it's the first, back from the one after.
       await button('Deny').focus();
       for (const [name, key] of [['Approve', 'Shift+Tab'], ['Deny', 'Tab'], ['Approve', 'Shift+Tab'], ['Approve', 'Space']] as const) {
@@ -263,20 +391,11 @@ for (const theme of ['light', 'dark', 'nord']) {
         assert.deepEqual(await it.evaluate((el) => [el === document.activeElement, el.matches(':active')]), [true, pressed], `${at}: [the keyboard is on it, held down], on ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 90))}`);
         await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity));
         const box = await size(it), y = box.y + box.height / 2;
-        const [ring, between, ...edge] = (await readPixels(page, [-3, -1.25, 0, 0.5, 1, 1.5].map((dx) => ({ x: box.x + dx, y })))).map(hex);
-        // Pressed it's a little smaller, its edge between two pixels: the clearer one.
-        const line = pressed ? edge.reduce((a, b) => (contrast(b, between) > contrast(a, between) ? b : a)) : edge[0]!;
+        const [ring, between, line] = (await readPixels(page, [-3, -1.25, 0].map((dx) => ({ x: box.x + dx, y })))).map(hex);
         const seen = JSON.stringify({ ring, between, line });
-        assert.ok(contrast(ring, between) >= (pressed ? 3 : 4.5), `${at}: the ring reads on the card, ${seen}`);
-        if (!pressed) {
-          rest = line;
-          // (Never the one against the other: they don't touch, and a light accent's edge may be nearly as light as the ring.)
-          assert.ok(contrast(line, between) >= 3, `${at}: the card is between the ring and the edge, ${seen}`);
-        } else {
-          // In a conversation the whole button dims for that moment (.ah-press), its ring and its edge alike, and the card stays between them.
-          const dimmed = mix(between, rest, await it.evaluate((el) => Number(getComputedStyle(el).opacity)));
-          assert.ok(contrast(line, between) >= contrast(dimmed, between) - 0.1, `${at}: the edge it had (${dimmed} as dim as that), ${seen}`);
-        }
+        assert.ok(contrast(ring, between) >= 4.5, `${at}: the ring reads on the card, ${seen}`);
+        // (Never the one against the other: they don't touch, and a light accent's edge may be nearly as light as the ring.)
+        assert.ok(contrast(line, between) >= 3, `${at}: the card is between the ring and the edge, ${seen}`);
         if (SHOTS) {
           const b = await size(card), as = `ring-${where}-${name}-${key}-${theme}`;
           await page.screenshot({ path: join(SHOTS, `${as}.png`), clip: { x: b.x - 8, y: b.y - 8, width: Math.min(b.width, 640) + 16, height: b.height + 16 } });

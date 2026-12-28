@@ -375,7 +375,13 @@ html {
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--room, var(--reading)) !important;
+  background: var(--room-edge, var(--reading)) !important;
+}
+
+/* A session's room there (rooms.ts), on each of the three: what's inherited would have the whole page styled anew. */
+@property --room-edge {
+  syntax: '*';
+  inherits: false;
 }
 
 /* A session's page has a little of its project's color: rooms.ts puts the ground and what lies on it here. */
@@ -2604,8 +2610,22 @@ a.side-session {
   background: var(--answer-hover);
 }
 
-:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [data-missed]):active {
+/* Held down, by a finger, a mouse or a key, an answer's fill gets stronger. It never shrinks or fades with it.
+   (Two rules: the build drops a scale that stands beside a transform.) */
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, :disabled):active {
+  transform: none;
+}
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, :disabled)[data-pressed] {
+  scale: none;
+  opacity: 1;
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [aria-disabled='true'], [data-missed]):is(:active, [data-pressed]) {
   background: var(--answer-press);
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn.primary:not(:disabled, [aria-disabled='true'], [data-missed]):is(:active, [data-pressed]) {
+  background: var(--accent-press);
 }
 
 /* What an agent set in `backticks` in what it asks. */
@@ -3033,10 +3053,6 @@ a.side-session {
 
 :where(:root:not([data-touch])) .btn:hover {
   border-color: var(--faint);
-}
-
-:where(:root:not([data-touch])) .btn.primary:where(:not(:disabled)):hover {
-  filter: brightness(1.06);
 }
 
 .btn.light {
@@ -6389,9 +6405,10 @@ label:has(> input[type='checkbox'][switch]) small {
   display: inline-flex;
 }
 
-/* Tab brought the keyboard here (pointer.ts), or a finger tapped it. Focus a click left in the row isn't somebody at it. */
+/* Tab brought the keyboard here (pointer.ts). Focus a click or a tap left in the row isn't somebody at it; a ··· that
+   came with a tap's focus stood under the finger as it lifted, and the row didn't open. */
 :where(:root[data-tabbed]:not([data-touch])) .side-row:focus-within .row-kill,
-:where(:root:is([data-tabbed], [data-touch])) .side-row:focus-within .row-more {
+:where(:root[data-tabbed]) .side-row:focus-within .row-more {
   display: inline-flex;
 }
 
@@ -6406,23 +6423,23 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 /* Under a finger ··· stands in the row, and takes the room of these. Under a pointer: site-theme.css. */
-:where(:root[data-touch]) .side-row:is(:focus-within, :has(> .row-more[aria-expanded='true'])) :is(.side-model, .side-machine, .from-device) {
+:where(:root[data-touch]) .side-row:is(:root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
 /* Touch: a long press already drags a row (iPadOS), so grips would only be
    noise. ··· shows on the row you're on; any other row's actions are a tap
-   on it, then ···. Terminate is only in that menu: a held or tapped row
-   takes focus, and a one-tap trash beside it is too easy to hit. */
+   on it, then ···. Terminate is only in that menu: a one-tap trash beside a
+   tapped row is too easy to hit. */
+:where(:root[data-touch]) .side-row:has(> .side-session.on) .row-more {
+  display: inline-flex;
+}
+
+:where(:root[data-touch]) .side-row:has(> .side-session.on) .side-model {
+  display: none;
+}
+
 @media (pointer: coarse) {
-  :where(:root[data-touch]) .side-row:is(:focus-within, :has(> .side-session.on)) .row-more {
-    display: inline-flex;
-  }
-
-  :where(:root[data-touch]) .side-row:has(> .side-session.on) .side-model {
-    display: none;
-  }
-
   .label-add,
   .side-fold {
     opacity: 1;
@@ -8273,7 +8290,8 @@ ul.queue-items {
   inset: -6px;
 }
 
-.message-box[data-long] textarea {
+/* (Twice, as a phone has its own padding while you write, further down.) */
+.composer.message-box[data-long][data-long] textarea {
   padding-inline-end: 40px;
 }
 
@@ -10142,7 +10160,7 @@ ul.queue-items {
 }
 
 :where(:root:not([data-touch])) .btn.danger-solid:hover {
-  filter: brightness(1.06);
+  background: color-mix(in srgb, var(--text) 10%, var(--danger));
 }
 
 .narrow .launch-row {
@@ -10517,7 +10535,8 @@ ul.queue-items {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-:root[data-touch] :is(.ask-all, .to-terminal) {
+/* Over the answers: as tall wherever a finger may come, so none of them moves as one comes down. */
+:root[data-touchable] :is(.ask-all, .to-terminal) {
   min-height: 44px;
 }
 .ask-review {
@@ -10563,7 +10582,7 @@ button.ask-cut u {
   text-underline-offset: 3px;
   white-space: nowrap;
 }
-:root[data-touch] button.ask-cut {
+:root[data-touchable] button.ask-cut {
   min-height: 44px;
 }
 .ask-command .prompt {

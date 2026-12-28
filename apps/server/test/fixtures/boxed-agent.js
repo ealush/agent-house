@@ -5,9 +5,10 @@
 // works until it's stopped, and Esc puts its prompt back in the box, as Claude Code
 // stopped before its first word does; with --late=<ms>, only that long after its window reads as
 // done (a loaded machine draws it late), and with --keeps not at all: its transcript says it was
-// interrupted, as Claude Code's does then. Both speak as Claude Code's hooks, and the turn after
-// ends by itself. --transcript: each prompt it takes is written to
-// a Claude Code-shaped transcript, so ah can watch for it. --turn=<ms>: how long a turn
+// interrupted, as Claude Code's does then, and the turn after ends by itself. --transcript: each
+// prompt it takes is written to a Claude Code-shaped transcript, so ah can watch for it. With any
+// of these three it speaks as Claude Code's hooks: ah goes by what it says of its state, and not
+// by how long its screen has been still. --turn=<ms>: how long a turn
 // works. --deaf=<n>: its n-th paste won't submit, however often Enter is pressed (a busy
 // TUI), until the box is emptied with Ctrl+U. --images: a paste of image paths alone turns
 // into "[Image #N]"s a moment later, as Claude Code's does; one with words among its paths
@@ -20,15 +21,17 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 function state(value) {
-  execFileSync('tmux', ['set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-harness', flag('late') !== undefined || keeps ? 'claude' : 'test-agent',
+  execFileSync('tmux', ['set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-harness', asClaude ? 'claude' : 'test-agent',
     ';', 'set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-state', value,
     ';', 'set-option', '-w', '-t', process.env.TMUX_PANE, '@ah-state-at', String(Math.floor(Date.now() / 1000))]);
 }
 const restore = process.argv.includes('--restore');
 const keeps = process.argv.includes('--keeps');
+const transcribes = process.argv.includes('--transcript');
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const turnMs = Number(flag('turn') ?? 300);
 const late = flag('late');
+const asClaude = transcribes || keeps || late !== undefined;
 const deafOn = Number(flag('deaf') ?? 0);
 const images = process.argv.includes('--images');
 const prompt = flag('prompt') ?? '❯';
@@ -38,7 +41,7 @@ let pasteFrom = 0;
 let pastes = 0;
 let deaf = false;
 let transcript = null;
-if (process.argv.includes('--transcript')) {
+if (transcribes) {
   const id = randomUUID();
   const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });

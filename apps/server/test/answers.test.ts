@@ -93,6 +93,21 @@ test('the filled answer has an edge of 3:1 on its card in every palette, its own
   assert.deepEqual(other, ['dark, on a card']);
 });
 
+test("a red button's words read on it in every palette, better with the mouse over it", () => {
+  assert.match(styles, /\.btn\.danger-solid:hover \{\s*background: color-mix\(in srgb, var\(--text\) 10%, var\(--danger\)\);/);
+  for (const { id, vars } of stand) {
+    const [red, ink] = ['--danger', '--danger-ink'].map((n) => colour(n, vars)) as [string, string], over = mix(colour('--text', vars), 10, red);
+    assert.ok(contrast(ink, red) >= 4.5 && contrast(ink, over) > contrast(ink, red), `${id}: ${contrast(ink, red).toFixed(2)}:1, pointed at ${contrast(ink, over).toFixed(2)}`);
+  }
+});
+
+test("until a palette's own tones are worked out, its filled answer has its accent all over: none of ah's pink, at its edge or pressed", () => {
+  for (const p of palettes) {
+    const vars = omarchyVars(p);
+    for (const name of ['--accent-strong', '--accent-hover', '--accent-press', '--ask-lead-edge']) assert.equal(vars[name], p.colors.accent, `${p.id}: ${name}`);
+  }
+});
+
 test('what an agent sets in backticks is code without its ticks, in a line or as a block', () => {
   const code = (c: string, block = false) => ({ code: c, block });
   assert.deepEqual(codeSpans('Drop `node:sqlite` for `a`?'), ['Drop ', code('node:sqlite'), ' for ', code('a'), '?']);

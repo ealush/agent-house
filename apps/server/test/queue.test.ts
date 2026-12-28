@@ -434,6 +434,8 @@ test('send-now sends a handed-back prompt with pictures again as it was sent', {
     const received = () => ah.tmux('capture-pane', '-pJ', '-t', id).match(/RECEIVED:.*/g)?.map((l) => l.trimEnd()) ?? [];
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: '/up/a.png /up/b.png\nmost recent message did not appear' } })).json().outcome, 'delivered');
     await until(() => received().length === 1, 10000, 'the agent took the first message');
+    // Its turn runs on without a word, past what counts as just sent: that it works is only what the agent says.
+    await sleep(5500);
     const queued = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'urgent' } })).json();
     assert.equal(queued.outcome, 'queued');
     const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued.queueId}/send-now`, {});
