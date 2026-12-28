@@ -619,6 +619,10 @@ final class QueueModel {
     }
 
     private var loadRevision = 0
+    /// Moves the host hasn't answered. Until it has, the order shown is yours: a read that set out
+    /// before the last of them, or an earlier one's answer, has the order from before it, and rows
+    /// that jumped back put another message under a finger on its way to Remove.
+    private var moving = 0
 
     var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty }
     /// Nothing waits, only what wasn't seen to arrive: the queue's line speaks of that, and its rows needn't.
@@ -630,7 +634,7 @@ final class QueueModel {
         let started = Date().timeIntervalSince1970
         do {
             let list = hostShowsUnsent() ? try await api.queueAndUnsent(uid) : try await api.queue(uid)
-            guard revision == loadRevision, !isDragging else { return }
+            guard revision == loadRevision, moving == 0, !isDragging else { return }
             unsent = list.filter { $0.unsent == true }
             listed = list.filter { $0.unsent != true }
             outbox.retireQueued(key: key, fetchStarted: started)
@@ -716,7 +720,12 @@ final class QueueModel {
               let from = listed.firstIndex(where: { $0.id == id }), let onto = listed.firstIndex(where: { $0.id == shown[to].id }) else { return }
         let item = listed.remove(at: from)
         listed.insert(item, at: onto)
-        await act("reorder the queue") { listed = try await api.moveQueued(uid, item: id, to: to) }
+        moving += 1
+        await act("reorder the queue") {
+            defer { moving -= 1 }
+            let order = try await api.moveQueued(uid, item: id, to: to)
+            if moving == 1 { listed = order }
+        }
     }
 
     /// How long between looks for a message in its conversation, where it takes a moment to be written.

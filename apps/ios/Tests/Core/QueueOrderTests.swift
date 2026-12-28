@@ -1,0 +1,130 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+/// A host that answers as things are when it's asked, and whose answers can be held on their way back.
+private actor SlowHost {
+    enum Kind { case read, move }
+    private var queued = ["a", "b", "c"]
+    private(set) var removed: [String] = []
+    private var holding: Set<Kind> = []
+    private var held: [(kind: Kind, go: CheckedContinuation<Void, Never>)] = []
+
+    func hold(_ kinds: Set<Kind>) { holding = kinds }
+    func waiting(_ kind: Kind) -> Int { held.count { $0.kind == kind } }
+    /// The oldest one held goes on its way.
+    func letGo(_ kind: Kind) {
+        guard let at = held.firstIndex(where: { $0.kind == kind }) else { return }
+        held.remove(at: at).go.resume()
+    }
+
+    private var list: Data {
+        Data("[\(queued.map { #"{"id":"\#($0)","text":"say \#($0)","enter":true,"at":2}"# }.joined(separator: ","))]".utf8)
+    }
+    private func answer(_ kind: Kind) async -> Data {
+        let now = list
+        if holding.contains(kind) { await withCheckedContinuation { held.append((kind, $0)) } }
+        return now
+    }
+
+    func read() async -> Data { await answer(.read) }
+    func move(_ id: String, to: Int) async -> Data {
+        if let from = queued.firstIndex(of: id) { queued.insert(queued.remove(at: from), at: min(to, queued.count)) }
+        return await answer(.move)
+    }
+    func remove(_ id: String) {
+        queued.removeAll { $0 == id }
+        removed.append(id)
+    }
+}
+
+private struct SlowTransport: HTTPTransport {
+    let host: SlowHost
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = request.url!
+        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        if url.path.hasSuffix("/move") {
+            let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
+            return (await host.move(url.deletingLastPathComponent().lastPathComponent, to: body?["to"] as? Int ?? 0), ok)
+        }
+        if request.httpMethod == "DELETE" {
+            await host.remove(url.lastPathComponent)
+            return (Data(#"{"ok":true,"removed":1}"#.utf8), ok)
+        }
+        return (await host.read(), ok)
+    }
+
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { fatalError("not used") }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+}
+
+@MainActor
+private func slowQueue() async -> (SlowHost, QueueModel) {
+    let host = SlowHost()
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: SlowTransport(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let queue = QueueModel(api: api, outbox: Outbox(), uid: "u1", key: "u1")
+    await queue.load()
+    return (host, queue)
+}
+
+/// The tray reads its queue every three seconds: a read that set out before your move has the old
+/// order, and put it back under your finger until the move was answered. Remove then took another message.
+@MainActor
+@Test func aReadFromBeforeYourMoveDoesntPutTheOldOrderBack() async throws {
+    let (host, queue) = await slowQueue()
+    await host.hold([.read, .move])
+    let poll = Task { await queue.load() }
+    await eventually("the read is on its way") { await host.waiting(.read) == 1 }
+    let move = Task { await queue.move("c", to: 0) }
+    await eventually("so is the move") { await host.waiting(.move) == 1 }
+    #expect(queue.items.map(\.id) == ["c", "a", "b"], "shown at once")
+
+    await host.letGo(.read)
+    await poll.value
+    #expect(queue.items.map(\.id) == ["c", "a", "b"], "and it stays")
+
+    await host.hold([])
+    await host.letGo(.move)
+    await move.value
+    #expect(queue.items.map(\.id) == ["c", "a", "b"])
+    await queue.cancel(queue.items[0])
+    #expect(await host.removed == ["c"])
+    #expect(queue.items.map(\.id) == ["a", "b"])
+}
+
+/// Two moves, one right after the other: neither the first one's answer nor the read after it knows the second.
+@MainActor
+@Test func theAnswerToYourFirstMoveDoesntUndoYourSecond() async throws {
+    let (host, queue) = await slowQueue()
+    await host.hold([.read, .move])
+    let first = Task { await queue.move("c", to: 0) }
+    await eventually("the first is on its way") { await host.waiting(.move) == 1 }
+    await host.letGo(.move)
+    await eventually("answered, it reads the queue") { await host.waiting(.read) == 1 }
+    let second = Task { await queue.move("b", to: 0) }
+    await eventually("the second is on its way") { await host.waiting(.move) == 1 }
+    await host.letGo(.read)
+    await first.value
+    #expect(queue.items.map(\.id) == ["b", "c", "a"], "a read from before the second")
+
+    let third = Task { await queue.move("a", to: 0) }
+    await eventually("the third too") { await host.waiting(.move) == 2 }
+    await host.letGo(.move)
+    await eventually("the second is answered") { await host.waiting(.read) == 1 }
+    #expect(queue.items.map(\.id) == ["a", "b", "c"], "the second's answer")
+
+    await host.hold([])
+    await host.letGo(.move)
+    await host.letGo(.read)
+    await second.value
+    await third.value
+    #expect(queue.items.map(\.id) == ["a", "b", "c"])
+}
