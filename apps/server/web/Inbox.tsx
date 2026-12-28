@@ -16,7 +16,7 @@ import { useStay, yourDoing } from './stay.ts';
 import { answeredHere, answerGiven } from './answersHere.ts';
 import { useStill } from './still.ts';
 import { AskPanel, AskSummary, DenyOnly, TerminalText } from './AskPanel.tsx';
-import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
+import { ShortcutHint } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark, shownPull } from './scm.tsx';
 import { FromDevice, HandoffContext } from './Handoff.tsx';
@@ -982,15 +982,15 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
         <div className="card-foot">
           {w.answerable ? (
             <>
-              <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
+              <button className="btn primary" {...(rests && RESTS)} onClick={() => may() && onAnswer(w, 'approve')}>
                 Approve
               </button>
-              <button className="btn" {...(rests && RESTS)} title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
+              <button className="btn" {...(rests && RESTS)} onClick={() => may() && onAnswer(w, 'deny')}>
                 Deny
               </button>
             </>
           ) : (
-            <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={() => onOpen(w, true)}>
+            <button className="btn primary" data-harmless onClick={() => onOpen(w, true)}>
               Reply
             </button>
           )}
