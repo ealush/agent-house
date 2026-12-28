@@ -2,6 +2,20 @@ import { isMissingChunk } from './errors.ts';
 import { hostUp, reloadComing } from './hostReach.ts';
 import { RELOADED, reloadWhenKept } from './reloadWhenKept.ts';
 
+/** This page's build (vite.config.ts names it in index.html); null in dev, where Vite serves what's on disk. */
+const BUILD = typeof document === 'undefined' ? null : (document.querySelector<HTMLMetaElement>('meta[name="ah-build"]')?.content ?? null);
+
+/** Whether the host serves another build now; no while that can't be read (offline, mid-deploy, dev). */
+export async function otherBuild(): Promise<boolean> {
+  try {
+    const res = await fetch('/', { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
+    const served = res.ok && /<meta name="ah-build" content="([^"]+)"/.exec(await res.text())?.[1];
+    return !!BUILD && !!served && served !== BUILD;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A deploy replaced the build this tab loaded, and a chunk it asked for is gone: loads the new
  * build, once. False when it's another failure, or a chunk still missing right after such a
