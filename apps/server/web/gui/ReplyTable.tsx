@@ -39,6 +39,8 @@ export const ReplyTable: Components['table'] = ({ node, dir, children }) => {
     if (long && !folded && stood.current) seen.add(begins);
   });
   const onLaid = (box: HTMLElement) => {
+    // A finger going sideways is the row's (swipeQuote.ts), but where the table itself has more to show that way.
+    box.classList.toggle('scrolls', box.scrollWidth > box.clientWidth + 1);
     const stacked = box.classList.contains('stacked');
     if (folded && !stacked) return open(box);
     // Its page out of sight, it has no width yet.

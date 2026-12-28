@@ -1484,6 +1484,11 @@
   --faint: var(--read-card-faint);
 }
 
+/* As its message has it (.msg): a box that could scroll would take a sideways finger for that, with nothing to scroll. */
+.gui .picks:not(.scrolls) {
+  touch-action: pan-y pinch-zoom;
+}
+
 .gui .picks table {
   font-size: var(--type-14);
   line-height: calc(20 / 14);
