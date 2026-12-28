@@ -43,6 +43,8 @@ async function read(client: HostApi, target: string): Promise<{ d: Draft | null;
   const d = await client.draft(target);
   return { d, saw: () => void (seenAt.set(target, Math.max(d?.at ?? 0, asked)), had.set(target, d?.at ?? null)) };
 }
+/** What this page last saved there: the words, and how many of their box's parts went with them. */
+const wrote = new Map<string, { text: string; parts: number }>();
 /** By session: the windows whose drafts are earlier copies of the words this page has there: itself, once it saved some, or the closed one they came from. */
 const ours = new Map<string, Set<string>>();
 const earlier = (target: string, d: Draft) => !!ours.get(target)?.has(d.client);
@@ -145,6 +147,7 @@ function save(next: Save) {
           ours.set(s.target, (ours.get(s.target) ?? new Set()).add(CLIENT_ID));
           const kept = (await s.client.saveDraft(s.target, s.text, s.parts, had.get(s.target))).draft;
           had.set(s.target, kept?.at ?? null);
+          wrote.set(s.target, { text: s.text, parts: s.parts?.length ?? 0 });
           if (kept) {
             seenAt.set(s.target, kept.at);
             // Never in its box yet, and let go of here in a moment: in it when it opens. Newer ones that came meanwhile go in themselves.
@@ -220,6 +223,7 @@ onCleared(() => {
   seenAt.clear();
   stateAt.clear();
   had.clear();
+  wrote.clear();
   left.clear();
   typed.clear();
   theirs.clear();
@@ -540,6 +544,22 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     const t = setTimeout(flush, SAVE_AFTER_MS);
     return () => clearTimeout(t);
   }, [client, target, text]);
+
+  // What reads a box's quotes loads after the first screen (quotesLater.ts): the words may have gone without their
+  // parts by then, and don't change as those come. So they go again, with them, as old as they were.
+  const count = parts?.length ?? 0;
+  useEffect(() => {
+    if (!count) return;
+    const again = (was?: Save) => save({ client, target, text, parts: partsRef.current, at: was?.at ?? writtenAt.get(target) ?? Date.now(), again: was?.again });
+    const [p, s, w] = [pending.current, unsaved.get(target), wrote.get(target)];
+    if (p) return void (p.text === text && (p.parts = partsRef.current));
+    if (s) return void (s.text === text && (s.parts?.length ?? 0) < count && again(s));
+    if (w?.text !== text || w.parts >= count) return;
+    // Only over the same words, still there: sent or cleared elsewhere meanwhile, they don't come back.
+    let live = true;
+    read(client, target).then(({ d }) => live && !pending.current && !unsaved.has(target) && d?.client === CLIENT_ID && d.text === text && again(), () => {});
+    return () => void (live = false);
+  }, [client, target, text, count]);
 
   /** On this device, until the host has it. Nothing in the box over nothing on the host is nothing to keep. */
   function keep(text: string, at: number, over: string) {
