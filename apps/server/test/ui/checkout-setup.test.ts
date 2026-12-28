@@ -791,6 +791,13 @@ test('a setup that its shell didn’t get to asks for you, with the line to ente
 
 test('a session whose setup failed says so, what it said last, and has it run again', { skip, timeout: 180_000 }, async () => {
   const { page } = await device();
+  // Its host's answer, held back where a row says so. There from the start: on a busy computer a request goes past what's only switched on as the key goes down.
+  let kept: Promise<void> | null = null;
+  let held = 0;
+  await page.route('**/api/sessions/*/setup', async (r) => {
+    if (kept) held++, await kept;
+    await r.continue();
+  });
   const now = (await http(ah, 'GET', `/api/checkouts/setup?cwd=${encodeURIComponent(project)}`)).json();
   const line = 'pnpm install';
   const put = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command: line, files: [], secrets: [], proposal: now.proposal?.id ?? null } });
@@ -839,8 +846,7 @@ test('a session whose setup failed says so, what it said last, and has it run ag
   // By key it goes and comes, and the keyboard goes with it.
   assert.equal(await says.evaluate((el) => el === document.activeElement), true, 'at what brings it back');
   let answer = () => {};
-  const answered = new Promise<void>((r) => (answer = r));
-  await page.route('**/api/sessions/*/setup', async (r) => (await answered, r.continue()));
+  kept = new Promise<void>((r) => (answer = r));
   await page.keyboard.press('Enter');
   await note.waitFor();
   assert.equal(await note.evaluate((el) => el === document.activeElement), true, 'and in it once it’s back');
@@ -848,13 +854,13 @@ test('a session whose setup failed says so, what it said last, and has it run ag
   const hide = note.getByRole('button', { name: 'Hide this' });
   const place = () => hide.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y]; });
   await atRest(note);
-  assert.equal(await note.getByText(WHY).count(), 0, 'not answered yet');
+  assert.deepEqual([held, await note.getByText(WHY).count()], [1, 0], 'asked, and not answered yet');
   const before = await place();
+  kept = null;
   answer();
   await note.getByText(WHY).waitFor();
   await atRest(note);
   assert.deepEqual(await place(), before, 'still under your finger');
-  await page.unroute('**/api/sessions/*/setup');
   await hide.click();
   await note.waitFor({ state: 'detached' });
   await page.reload();
