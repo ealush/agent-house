@@ -202,8 +202,24 @@ async function checkoutHook(main: string): Promise<string | null> {
  * `at` itself. One that can't be made leaves no folder and no branch, and says why. `keepWhole`: when all
  * that went wrong is the project's hook, git had made it, and it's kept. Its project's setup is still to come,
  * which is noted in it before anybody can be there (copied.ts).
+ *
+ * One at a time at a path. Git looks whether it's free, and writes there only later: two at once both go on, into the same
+ * folder, and each takes the other's away as it fails. The second is refused, as when it had come later. At another path nobody waits.
  */
-export async function addWorktree(main: string, path: string, o: { newBranch?: string; at?: string; detach?: boolean; keepWhole?: boolean }, limitMs = MAKING_MS): Promise<void> {
+export async function addWorktree(main: string, path: string, o: NewTree, limitMs = MAKING_MS): Promise<void> {
+  const at = resolve(path);
+  const task = (makingAt.get(at) ?? Promise.resolve()).catch(() => {}).then(() => makeWorktree(main, path, o, limitMs));
+  makingAt.set(at, task);
+  try {
+    await task;
+  } finally {
+    if (makingAt.get(at) === task) makingAt.delete(at);
+  }
+}
+type NewTree = { newBranch?: string; at?: string; detach?: boolean; keepWhole?: boolean };
+const makingAt = new Map<string, Promise<void>>();
+
+async function makeWorktree(main: string, path: string, o: NewTree, limitMs: number): Promise<void> {
   const start = (await git(main, 'rev-parse', '--verify', '--quiet', `${o.at ?? 'HEAD'}^{commit}`).catch(() => '')).trim();
   const m: Making = { mark: newMark(), main, path, start, first: !existsSync(dirname(path)) };
   await writeMaking(m);

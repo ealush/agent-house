@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, writeFile, readFile, rm, utimes } from 'node:fs/promises';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupDue } from './copied.ts';
@@ -276,6 +276,25 @@ test('one that can’t make a worktree takes away only what it made, though anot
   const named = await Promise.allSettled(['a', 'b'].map((n) => addWorktree(dir, join(path, '..', n), { newBranch: 'new' })));
   assert.deepEqual(named.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
   assert.ok(left(dir).branches.includes('new'));
+});
+
+test('two made at one path at once: the first is whole, the second is refused, and at another path nobody waits', async () => {
+  const dir = await bigRepo();
+  const at = (name: string) => join(dir, '..', '.worktrees', 'proj', name);
+  execFileSync('git', ['-C', dir, 'branch', 'same']);
+  // Git tries these names for its own folder after it has looked whether the path is free, and before it writes there: long enough for two to meet.
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 4000; i++) mkdirSync(join(dir, '.git', 'worktrees', `same${i || ''}`), { recursive: true });
+    const both = await Promise.allSettled([0, 1].map(() => addWorktree(dir, at('same'), { at: 'same' })));
+    assert.deepEqual([...both.map((r) => r.status), clean(at('same'))], ['fulfilled', 'rejected', true], JSON.stringify(both.map((r) => r.status === 'rejected' && r.reason.message)));
+    await removeWorktree(at('same'), true);
+  }
+  await hook(dir, 'case "$PWD" in */slow) sleep 3;; esac');
+  let slow = true;
+  const first = addWorktree(dir, at('slow'), { newBranch: 'slow' }).then(() => (slow = false));
+  await addWorktree(dir, at('quick'), { newBranch: 'quick' });
+  assert.ok(slow, 'the other one is still being made');
+  await first;
 });
 
 test('a worktree an ah that’s gone had made and nobody answered for goes at the next start, unless it was worked in since', async () => {
