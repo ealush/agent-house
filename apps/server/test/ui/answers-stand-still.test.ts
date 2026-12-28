@@ -658,7 +658,8 @@ for (const phone of [true, false]) for (const names of ['ABC', 'ABCDE']) for (co
   await page.waitForFunction(() => ![...document.querySelectorAll('.need-open .card-title')].some((e) => (e as HTMLElement).innerText === 'A'));
   await page.waitForTimeout(at);
   await press(yes);
-  await page.waitForTimeout(700);
+  // On a phone one that opens by itself takes no finger for its first 0.75 s.
+  await page.waitForTimeout(phone ? 1000 : 700);
   assert.deepEqual(sent, [], 'the other one is answered');
   const now = await need(page, 'C');
   assert.equal(now.open, true, 'opened by itself');
@@ -2239,7 +2240,8 @@ for (const phone of [true, false]) for (const [what, from, to, line, want] of [
   go(to);
   await change(page, to);
   const yes = page.locator(`[data-need*="${want.split(' ')[0]}"] .ask-option`).first();
-  await stood(yes, 450);
+  // On a phone one that comes in by itself takes no finger for its first 0.75 s.
+  await stood(yes, phone && !line ? 800 : 450);
   const at = (await yes.boundingBox())!;
   // At its place, not on the element: the browser's helper would wait or try again by itself.
   if (phone) await page.touchscreen.tap(at.x + 60, at.y + at.height / 2);

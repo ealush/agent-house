@@ -10,7 +10,7 @@ import { Notices } from './Notices.tsx';
 import { partOf } from './part.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { nothingOpen, openNext, type Open, type Place } from './openNeeds.ts';
-import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
+import { COMES_MS, landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useMayAnswer, useRests, useSettling, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
 import { useStay, yourDoing } from './stay.ts';
 import { answeredHere, answerGiven } from './answersHere.ts';
@@ -568,7 +568,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
                 {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
-                <NeedsList items={steady} open={openAsks} onSettled={follow} />
+                <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
               </>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
@@ -805,7 +805,7 @@ function useGoneOver(items: Need[], shown: string[], place: Place | null) {
   return gone;
 }
 
-function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; onSettled: () => void }) {
+function NeedsList({ items, open, narrow, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; narrow: boolean; onSettled: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const gone = useGoneOver(items, open.shown, open.place);
@@ -818,7 +818,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling.includes(n.key)} after={open.after(n.key)} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling.includes(n.key)} narrow={narrow} after={open.after(n.key)} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
             {!!gone.get(n.key)?.length && (
               <div className="need-gone">
                 {gone.get(n.key)!.map((g) => (
@@ -860,10 +860,16 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
 
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** When it came up into the place of one you've just answered. */ after: number; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, narrow, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; narrow: boolean; /** When it came up into the place of one you've just answered. */ after: number; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
-  const { asked, held, long, used } = useSettling(asks, settle, before, after);
+  const { asked, held, long, part, used } = useSettling(asks, settle, before, after);
   const came = useAskCame(asks);
+  // Opened by itself over a phone's rows: no finger or click for a while yet, but for the next part
+  // of what you were answering. Keys go by `held`.
+  const [comes, setComes] = useState(settle && narrow && !part);
+  useEffect(() => {
+    if (comes) setTimeout(setComes, COMES_MS, false);
+  }, [comes]);
   const box = useRef<HTMLDivElement>(null);
   useStill(box, asks);
   // Its title keeps the lines it has as it opens: one that gets longer moves nothing under it.
@@ -892,6 +898,7 @@ function OpenNeed({ id, asks, settle, after, place, before, onSettled, children 
       data-in-place={place ? `${place.n} ${place.line ? 'line' : 'under'} ${place.under ?? place.key}` : undefined}
       data-after={after || long || undefined}
       inert={held || undefined}
+      style={comes ? { pointerEvents: 'none' } : undefined}
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}
       onClickCapture={(e) => {

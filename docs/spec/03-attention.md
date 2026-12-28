@@ -143,7 +143,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   the line right under it opens by itself, and only that one: over an open card it would push that down. It waits until no hand
   is near: nothing pressed, scrolled or moved for a second, no mouse over the groups it would move (its own column, where they
   stand side by side), its line not over the top of the screen; and until a second after an answer of yours, 5 s after a card
-  that went by itself. No open card moves as it opens, and it lets presses pass for its first 400 ms. You open as many as you like. A card's title, question
+  that went by itself. No open card moves as it opens, and it lets presses pass for its first 400 ms. On a phone one that opens by itself lets a finger or a click pass for 750 ms: it comes where the rows were, and its Yes under a finger that was going for one. Not the next part of the questions you're answering. You open as many as you like. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
   one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).

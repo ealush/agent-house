@@ -351,6 +351,71 @@ for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['We
     } finally { await mine.close(); }
   });
 }
+// The card itself comes to stand where the rows were: its Yes was given to a command nobody had read.
+for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath]] as const) {
+  test(`${name}: on a phone a card that opens by itself takes no finger for 0.75 s, a key as ever; on a computer 0.4 s`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 180_000 }, async () => {
+    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+    const asks = stateOf(ASKS);
+    asks.windows.find((w: { title: string }) => w.title === 'Who may sign').ask = { kind: 'permission', text: 'Clear the build folder?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
+    const ask = (page: Page) => page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), asks);
+    /** A page with nothing asked; under Reduce Motion, so the card stands in its place at once. */
+    const quiet = async (options: typeof PHONE | typeof DESK) => {
+      const it = await open(mine, dist, options, QUIET);
+      await it.page.emulateMedia({ reducedMotion: 'reduce' });
+      return { ...it, yes: it.page.locator('.need-open button', { hasText: 'Yes' }).first() };
+    };
+    /** Where its Yes comes to stand. */
+    const where = async (options: typeof PHONE | typeof DESK) => {
+      const { ctx, page, yes } = await quiet(options);
+      await ask(page);
+      await page.waitForTimeout(500);
+      const { x, y, width, height } = (await yes.boundingBox())!;
+      await ctx.close();
+      return [x + width / 2, y + height / 2] as const;
+    };
+    /** A press there so long after the card came: when it came down, and whether the Yes was given. */
+    const once = async (options: typeof PHONE | typeof DESK, [x, y]: readonly [number, number], wait: number, how: 'finger' | 'mouse' | 'key') => {
+      const { ctx, page, yes } = await quiet(options);
+      try {
+        let given = 0;
+        page.on('request', (r) => void (r.url().endsWith('/choose') && given++));
+        await soon(page);
+        await page.evaluate(() => addEventListener('keydown', (e) => ((window as unknown as { tapped: Tapped }).tapped.down = e.timeStamp), true));
+        await ask(page);
+        await page.waitForFunction((wait) => { const { came } = (window as unknown as { tapped: Tapped }).tapped; return came && performance.now() - came >= wait; }, wait, { polling: 'raf' });
+        if (how === 'finger') await page.touchscreen.tap(x, y);
+        else if (how === 'mouse') await page.mouse.click(x, y);
+        else {
+          await yes.focus();
+          await page.keyboard.press('Enter');
+        }
+        await page.waitForTimeout(150);
+        const { came, down } = await page.evaluate(() => (window as unknown as { tapped: Tapped }).tapped);
+        return { after: Math.round(down - came), given };
+      } finally { await ctx.close(); }
+    };
+    try {
+      // (Within 30 ms of the end nobody can say which it was.)
+      for (const [options, how, least, most, first, takes] of [
+        [PHONE, 'finger', 200, 395, 280, 0], [PHONE, 'finger', 430, 560, 450, 0], [PHONE, 'finger', 580, 720, 600, 0], [PHONE, 'finger', 800, 1200, 900, 1],
+        [PHONE, 'key', 460, 700, 480, 1], [DESK, 'mouse', 460, 700, 480, 1],
+      ] as const) {
+        const seen: number[] = [], place = await where(options);
+        // How late a press comes is the machine's: as often as it takes for one in that time.
+        for (let wait: number = first; ; ) {
+          assert.ok(seen.length < 14, `${how}: none between ${least} and ${most} ms: ${seen}`);
+          const { after, given } = await once(options, place, wait, how);
+          seen.push(after);
+          if (after >= least && after <= most) {
+            assert.equal(given, takes, `${how}, ${options === PHONE ? 'phone' : 'computer'}: ${after} ms after it came`);
+            break;
+          }
+          wait = Math.max(0, wait + (after > most ? most - after - 20 : least - after + 20));
+        }
+      }
+    } finally { await mine.close(); }
+  });
+}
 test('a row opens at once where no card moved it: after a count you pressed, beside the cards on a computer, and by a key', T, async () => {
   const phone = await open(browser, dist, PHONE, QUIET);
   const desk = await open(browser, dist, DESK, QUIET);
