@@ -1,13 +1,14 @@
 // The update's watchdog against a stand-in ah: a small server the restart and start commands
 // launch from a disposable checkout, which answers /api/hello unless that checkout's commit
 // is "broken". The watchdog runs as the server runs it: a copy of its text, in its own process.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { readRecord, writeRecord, type UpdatePlan, type UpdateRecord } from './updateWatchdog.ts';
 
 function git(dir: string, ...args: string[]): string {
@@ -170,4 +171,89 @@ test('a rollback that can’t finish says which step failed, and still starts ah
   } finally {
     t.stop();
   }
+});
+
+// While its database is marked as half changed, no older ah is started, and it's tried for as long as it takes.
+describe('a half-changed database that can’t be put back yet', { concurrency: true }, () => {
+  /** An update that doesn't come up, its database marked; `writer`: in the middle of a write in it, so the file may not be read here: closing it would end SQLite's lock. */
+  async function half() {
+    const t = await setup({ broken: true, migrates: true });
+    rmSync(t.db);
+    const writer = new DatabaseSync(t.db);
+    writer.exec('CREATE TABLE Half (id INTEGER); BEGIN IMMEDIATE');
+    writeFileSync(`${t.db}.migrating`, 'copy.db');
+    writeFileSync(join(t.base, 'ah.log'), 'ah: before\n');
+    return { ...t, writer, log: () => readFileSync(join(t.base, 'ah.log'), 'utf8'), rec: () => readRecord(t.record) as UpdateRecord };
+  }
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  async function waits(t: Awaited<ReturnType<typeof half>>, why: RegExp) {
+    for (const until = Date.now() + 40_000; !why.test(t.rec().waiting?.why ?? ''); await pause(200)) assert.ok(Date.now() < until, `${JSON.stringify(t.rec())}`);
+    return t.rec().waiting!;
+  }
+
+  test('a writer that lets go after 45 s: the older ah is up on the whole database by itself, and meanwhile it’s said what it waits for', async () => {
+    const t = await half();
+    try {
+      const from = Date.now();
+      const ran = runWatchdog(t.base, t.record);
+      const { fix } = await waits(t, process.platform === 'linux' ? new RegExp(`\\(process ${process.pid}\\) is writing in it`) : /has it open|have it open|is writing in it/);
+      if (process.platform === 'linux') assert.equal(fix, `kill ${process.pid}`);
+      assert.match(t.log(), /^ah: before\nupdate: ah is stopped: .* To end the wait: /);
+      await pause(45_000 - (Date.now() - from));
+      assert.deepEqual([lines(t.starts), existsSync(`${t.db}.migrating`), t.log().split('\n').length], [['next'], true, 3], 'no older ah yet, and it’s said once');
+      t.writer.close();
+      assert.equal(await ran, 0);
+      assert.deepEqual([t.rec().phase, t.rec().waiting, lines(t.starts)], ['rolled_back', undefined, ['next', 'good']]);
+      assert.equal(readFileSync(t.db, 'utf8'), 'as it was');
+    } finally {
+      t.stop();
+    }
+  });
+
+  test('its copy is gone: no older ah runs on it until there is one', async () => {
+    const t = await half();
+    try {
+      t.writer.close();
+      rmSync(t.backup!);
+      const before = readFileSync(t.db);
+      const ran = runWatchdog(t.base, t.record);
+      assert.match((await waits(t, /can't be put back yet: ENOENT/)).fix, /ah then puts back the copy it took itself/);
+      await pause(5000);
+      assert.deepEqual([readFileSync(t.db), lines(t.starts)], [before, ['next']]);
+      writeFileSync(t.backup!, 'as it was');
+      assert.equal(await ran, 0);
+      assert.deepEqual([t.rec().phase, lines(t.starts), readFileSync(t.db, 'utf8')], ['rolled_back', ['next', 'good'], 'as it was']);
+    } finally {
+      t.stop();
+    }
+  });
+
+  test('an ah started by hand meanwhile: its database is never put back under it', async () => {
+    const t = await half();
+    const ah = new DatabaseSync(join(t.base, 'server.lock'));
+    try {
+      const ran = runWatchdog(t.base, t.record);
+      await waits(t, /writing in it|it open/);
+      for (const until = Date.now() + 10_000; ; await pause(50)) {
+        try {
+          ah.exec('BEGIN EXCLUSIVE');
+          break;
+        } catch (err) {
+          if (Date.now() > until) throw err;
+        }
+      }
+      // It put the copy back itself, and is at work on it: the mark goes a moment later.
+      t.writer.exec('ROLLBACK; CREATE TABLE Newer (id INTEGER)');
+      const newer = readFileSync(t.db);
+      await pause(6000);
+      assert.deepEqual([readFileSync(t.db), lines(t.starts)], [newer, ['next']]);
+      rmSync(`${t.db}.migrating`);
+      assert.equal(await ran, 0);
+      assert.deepEqual([readFileSync(t.db), t.rec().phase], [newer, 'rolled_back']);
+    } finally {
+      ah.close();
+      t.writer.close();
+      t.stop();
+    }
+  });
 });

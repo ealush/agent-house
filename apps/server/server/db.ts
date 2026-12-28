@@ -8,6 +8,8 @@ import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '../generated/prisma/client.ts';
+import { endMigrator, migrator, NotBegun } from './migrator.ts';
+import { withoutWriters } from './updateWatchdog.ts';
 import { sqliteAdapter } from './sqliteAdapter.ts';
 
 const require = createRequire(import.meta.url);
@@ -265,7 +267,9 @@ async function undoCutOff(path: string) {
   if (copy === null || (copy === '' && (await hasRows(path))) || (copy !== '' && readdirSync(dir).filter((f) => f.endsWith('.db')).sort().at(-1) !== copy)) {
     throw new Error(`A migration of ${path} was cut off, and ah can't tell which copy was taken before it, so nothing was changed. With ah stopped, put a copy from ${dir} in its place (and delete its -wal, -shm and -journal files).`);
   }
-  putBack(path, copy);
+  await withoutWriters(path, BUSY_MS, () => putBack(path, copy)).catch((err: Error) => {
+    throw new Error(`A migration of ${path} was cut off, and the copy taken before it couldn't be put back: ${err.message}. ah didn't start. The copy is ${copy ? join(dir, copy) : 'empty: there was nothing in it before'}.`);
+  });
   console.error(`ah: a migration was cut off; the database is back as it was before${copy ? ` (${join(dir, copy)})` : ''}.`);
 }
 
@@ -278,20 +282,27 @@ async function undoCutOff(path: string) {
  * the newest two kept), and put back when deploy fails; a new one is emptied again. New is one
  * with nothing in it, and no other: one that can't be read or copied stops the start untouched. The
  * error still stops the server: the code wants a schema it can't have. When ah itself is
- * killed during a migration, the next start puts the copy back first.
+ * killed during a migration, what it had begun ends with it, and the next start puts the copy back first (migrator.ts).
  */
-export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): Promise<void> {
+export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA, limitMs = 120_000): Promise<void> {
   prepareFile(path);
-  if (await upToDate(path, join(dirname(schema), 'migrations'))) {
-    rmSync(migratingNote(path), { force: true });
-    return;
-  }
-  if (holds(path)) {
+  await endMigrator(path).catch((err: Error) => {
+    throw new Error(`ah didn't start, and changed nothing: an ah before it was changing the database at ${path}, and ${err.message}. ${copiesOf(path)}`);
+  });
+  const undoHalf = async () => {
+    if (!holds(path)) return;
     const half = await cutOff(path).catch((err: Error) => {
       throw new Error(`ah can't read its database at ${path} (${err.message}), so it didn't start, and changed nothing. ${copiesOf(path)}`);
     });
     if (half) await undoCutOff(path);
+  };
+  // Marked, so before asking what's missing: to an older ah, started again after an update, nothing is.
+  if (existsSync(migratingNote(path))) await undoHalf();
+  if (await upToDate(path, join(dirname(schema), 'migrations'))) {
+    rmSync(migratingNote(path), { force: true });
+    return;
   }
+  await undoHalf();
   let saved: string | null = null;
   if (holds(path)) {
     const dir = migrateBackupDir(path);
@@ -307,21 +318,20 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): P
   const copy = saved ? basename(saved) : '';
   noteMigrating(path, copy);
   try {
-    await new Promise<void>((resolve, reject) => {
-      const child = execFile(
-        process.execPath,
-        [cli, 'migrate', 'deploy', '--config', CONFIG],
-        // The settings read the database and the schema (its migrations beside it) from here.
-        // CHECKPOINT_DISABLE: no update check against Prisma's servers on every boot.
-        { env: { ...process.env, DATABASE_URL: `file:${path}`, AH_PRISMA_SCHEMA: schema, CHECKPOINT_DISABLE: '1' }, timeout: 120_000 },
-        (err, stdout, stderr) => (err ? reject(new Error(`prisma migrate deploy failed: ${stderr || stdout || err.message}`)) : resolve()),
-      );
-      child.stdout?.on('data', () => {});
-      child.stderr?.on('data', () => {});
+    // The settings read the database and the schema (its migrations beside it) from here.
+    // CHECKPOINT_DISABLE: no update check against Prisma's servers on every boot.
+    const env = { ...process.env, DATABASE_URL: `file:${path}`, AH_PRISMA_SCHEMA: schema, CHECKPOINT_DISABLE: '1' };
+    await migrator(path, [cli, 'migrate', 'deploy', '--config', CONFIG], env, limitMs).catch((err: Error) => {
+      throw Object.assign(err, { message: `prisma migrate deploy failed: ${err.message}` });
     });
   } catch (err) {
+    if (err instanceof NotBegun) {
+      rmSync(migratingNote(path), { force: true });
+      throw err;
+    }
     try {
-      putBack(path, copy);
+      await endMigrator(path);
+      await withoutWriters(path, BUSY_MS, () => putBack(path, copy));
       rmSync(migratingNote(path), { force: true });
       if (saved) console.error(`ah: migrating failed; the database is back as it was before (${saved}).`);
     } catch (again) {

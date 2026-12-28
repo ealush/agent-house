@@ -40,6 +40,7 @@ function machine(platform: 'linux' | 'darwin', said: Said = {}, o: Partial<Machi
     server: async () => ({ enabled: true, enrolled: true }),
     hooks: () => ({ claude: { wired: 7, of: 7, file: '' }, codex: { wired: true, otherNotify: false, file: '' } }),
     hub: null,
+    waiting: null,
     tailscale: 'tailscale',
     projectRoots: ['~/code'],
     agents: [{ id: 'claude', name: 'Claude Code', command: 'claude' }, { id: 'codex', name: 'Codex', command: 'codex' }],
@@ -151,4 +152,16 @@ test("a Mac's Tailscale app is found when nothing is on PATH", () => {
   assert.equal(tailscaleBin('/nowhere', 'darwin', '/nowhere/Tailscale'), 'tailscale');
   assert.equal(tailscaleBin('/nowhere', 'linux', process.execPath), 'tailscale');
   assert.match(MAC_APP_CLI, /^\/Applications\/Tailscale\.app\//);
+});
+
+test('an update that keeps ah stopped until its database can be put back: why, and the one command that ends it', async () => {
+  const waiting = { why: "ah is stopped: the update changed its database by half, and sqlite3 (process 12) is writing in it.", fix: 'kill 12' };
+  const stopped = { 'systemctl --user show ah.service -p LoadState,ActiveState,UnitFileState': ok('LoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\n') };
+  const off = machine('linux', stopped, { server: async () => null, waiting });
+  assert.deepEqual(await missing(off), { service: undefined, server: 'kill 12' });
+  const said = describe(await diagnose(off));
+  assert.match(said, /sqlite3 \(process 12\) is writing in it/);
+  assert.doesNotMatch(said, /systemctl --user enable/);
+  // Once it answers, nothing of it is left.
+  assert.deepEqual(await missing(machine('linux', {}, { waiting })), {});
 });

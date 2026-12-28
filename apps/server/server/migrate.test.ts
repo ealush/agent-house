@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import childProcess, { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chmod, cp, mkdir, mkdtemp, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureMigrated, getDb, MIGRATE_BACKUPS_KEPT, migrateBackupDir, restoreDb, upToDate } from './db.ts';
@@ -12,7 +13,7 @@ import { importLegacyJson } from './migrate.ts';
 import { Registry } from './registry.ts';
 import { PromptStore } from './prompts.ts';
 import { SideChatStore } from './sidechat.ts';
-import { restoreDb as watchdogRestoreDb } from './updateWatchdog.ts';
+import { restoreDb as watchdogRestoreDb, withoutWriters } from './updateWatchdog.ts';
 
 async function freshDb() {
   const path = join(tmpdir(), `ah-migrate-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
@@ -167,11 +168,11 @@ async function killedMidMigration(path: string, schema: string, reached: string)
     assert.equal(child.exitCode, null, 'it was still migrating');
     await new Promise((done) => setTimeout(done, 20));
   }
+  const all = [child.pid!, ...under(child.pid!)];
   process.kill(-child.pid!, 'SIGKILL');
   await ended;
-  // The CLI too: until it's gone, it holds the database.
-  const left = () => { try { return process.kill(-child.pid!, 0); } catch { return false; } };
-  while (left()) await new Promise((done) => setTimeout(done, 20));
+  // What it had started ends with it, a moment later: until then, that holds the database.
+  for (const until = Date.now() + 10_000; running(all).length; await new Promise((done) => setTimeout(done, 20))) assert.ok(Date.now() < until, 'it runs on');
 }
 
 test('a migration cut off by ah being killed is undone at the next start, from the copy taken before it', async () => {
@@ -199,6 +200,265 @@ test('a migration cut off by ah being killed is undone at the next start, from t
     assert.deepEqual(read(join(migrateBackupDir(path), copy), "SELECT name FROM sqlite_master WHERE name = 'Half'"), [], 'no copy is of the half-done database');
   }
   assert.equal(existsSync(`${path}.migrating`), false);
+});
+
+/** Every process there is: its number, its parent's, and whether it still runs. */
+const processes = () => execFileSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'stat='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/)).map(([pid, ppid, stat]) => ({ pid: Number(pid), ppid: Number(ppid), runs: !stat!.startsWith('Z') }));
+function under(pid: number): number[] {
+  const all = processes();
+  // One that has just ended is listed until it's collected.
+  const of = (p: number): number[] => all.filter((x) => x.ppid === p && x.runs).flatMap((x) => [x.pid, ...of(x.pid)]);
+  return of(pid);
+}
+const running = (pids: number[]) => processes().filter((p) => p.runs && pids.includes(p.pid)).map((p) => p.pid);
+const WRITES = Array.from({ length: 40 }, (_, i) => `CREATE TABLE "Big${i}" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000) SELECT x, hex(randomblob(20)) AS y FROM c;`).join('\n');
+const COUNTS = 'CREATE TABLE "Slow" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 20000000000) SELECT count(*) AS n FROM c;';
+/** A migration that goes on for long, and one line of state it mustn't touch. `then`: with what's under ah, once it's in it. */
+async function whileItRuns(name: string, sql: string, then: (ah: ChildProcess, below: number[], path: string, fixed: string) => Promise<unknown>) {
+  const path = join(await mkdtemp(join(tmpdir(), `ah-migrate-${name}-`)), 'ah.db');
+  await ensureMigrated(path);
+  const live = new DatabaseSync(path);
+  live.prepare("INSERT INTO Setting (key, value) VALUES ('kept', 'yes')").run();
+  live.close();
+  const reached = `${path}.reached`;
+  const slow = await schemaWith({ '29990101000000_slow': `CREATE TABLE "Half" ("id" INTEGER);\nATTACH DATABASE '${reached}' AS reached;\nCREATE TABLE reached.Here ("id" INTEGER);\n${sql}` });
+  const fixed = await schemaWith({ '29990101000000_slow': 'CREATE TABLE "Half" ("id" INTEGER);' });
+  const code = `import { ensureMigrated } from ${JSON.stringify(join(import.meta.dirname, 'db.ts'))}; await ensureMigrated(${JSON.stringify(path)}, ${JSON.stringify(slow)});`;
+  const ah = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'ignore' });
+  const gone = new Promise((done) => ah.once('exit', done));
+  let below: number[] = [];
+  try {
+    while (!((await stat(reached).catch(() => null))?.size)) {
+      assert.equal(ah.exitCode, null, 'it was still migrating');
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    below = under(ah.pid!);
+    assert.ok(below.length >= 2, 'the command and its engine');
+    await then(ah, below, path, fixed);
+    await gone;
+    await ensureMigrated(path, fixed);
+    assert.deepEqual(running(below), [], 'nothing of the one before runs on beside what it started');
+    assert.deepEqual(read(path, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+    assert.deepEqual(read(path, "SELECT migration_name, finished_at IS NOT NULL AS done FROM _prisma_migrations WHERE migration_name LIKE '2999%'"), [{ migration_name: '29990101000000_slow', done: 1 }]);
+    assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Half' OR name LIKE 'Big%' OR name = 'Slow'"), [{ name: 'Half' }]);
+    assert.deepEqual((await readdir(join(path, '..'))).sort(), ['ah.db', 'ah.db.reached', 'backups']);
+  } finally {
+    for (const pid of [ah.pid!, ...below]) if (running([pid]).length) process.kill(pid, 'SIGKILL');
+  }
+}
+for (const signal of ['SIGKILL', 'SIGTERM'] as const) for (const after of [0, 3000]) {
+  test(`ah alone ended by ${signal} as it migrates, as systemd does, and started again ${after ? `${after / 1000} s later` : 'at once'}: nothing of it writes on`, { timeout: 90_000 }, () =>
+    whileItRuns('alone', WRITES, async (ah) => {
+      ah.kill(signal);
+      await new Promise((done) => setTimeout(done, after));
+    }));
+}
+test('ah and what leads its command both ended as it migrates: what can’t be told by its number and its time is waited for, never ended', { timeout: 90_000 }, () =>
+  whileItRuns('led', COUNTS, async (ah, below, path, fixed) => {
+    const { pid } = JSON.parse(readFileSync(`${path}.migrator`, 'utf8')) as { pid: number };
+    // Held first, or it would end the others as ah goes.
+    for (const [who, signal] of [[pid, 'SIGSTOP'], [ah.pid!, 'SIGKILL'], [pid, 'SIGKILL']] as const) process.kill(who, signal);
+    await new Promise((done) => setTimeout(done, 300));
+    const left = running(below);
+    assert.ok(left.length >= 1, 'something of it runs on');
+    await assert.rejects(ensureMigrated(path, fixed), (err: Error) => /changed nothing/.test(err.message) && left.every((p) => err.message.includes(String(p))) && err.message.includes(`${path}.migrator`));
+    assert.deepEqual([running(below), existsSync(`${path}.migrating`)], [left, true], 'it runs on, and its copy waits');
+    for (const p of left) process.kill(p, 'SIGKILL');
+  }));
+
+test('a migration over its time is ended with all that runs for it, and only then is the copy put back', { timeout: 60_000 }, async () => {
+  const { path } = await withState('late');
+  const slow = await schemaWith({ '29990101000000_slow': 'CREATE TABLE "Half" ("id" INTEGER);\nCREATE TABLE "Slow" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000000000) SELECT count(*) AS n FROM c;' });
+  const migrating = ensureMigrated(path, slow, 6000);
+  let below: number[] = [];
+  const look = setInterval(() => (below = [...new Set([...below, ...under(process.pid)])]), 500);
+  await assert.rejects(migrating, /prisma migrate deploy failed: it hadn't finished after 6 seconds and was stopped/).finally(() => clearInterval(look));
+  assert.deepEqual(running(below), []);
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name IN ('Half', 'Slow')"), []);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+});
+
+test('a note whose number is another process’s by now ends nothing', async () => {
+  const { path } = await withState('stranger');
+  const stranger = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+  try {
+    await writeFile(`${path}.migrator`, JSON.stringify({ pid: stranger.pid, started: 'long ago' }));
+    await ensureMigrated(path, await schemaWith(NEXT));
+    assert.deepEqual(running([stranger.pid!]), [stranger.pid]);
+    assert.equal(existsSync(`${path}.migrator`), false);
+  } finally {
+    stranger.kill();
+  }
+});
+
+test('a database a failed migration left unreadable is put back all the same', async (t) => {
+  const { path } = await withState('unreadable');
+  const real = childProcess.spawn;
+  // Its head is spoilt as the command ends, before ah looks at it.
+  t.mock.method(childProcess, 'spawn', ((...args: Parameters<typeof spawn>) => {
+    const child = real(...args);
+    child.once('exit', () => writeFileSync(path, 'no database at all', { flag: 'r+' }));
+    return child;
+  }) as typeof spawn);
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(ensureMigrated(path, await schemaWith({ '29990101000000_next': 'INSERT INTO "Nowhere" VALUES (1);' })), /prisma migrate deploy failed/);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+  await ensureMigrated(path, await schemaWith(NEXT));
+});
+
+for (const [who, back] of [['a start', 'start'], ['an update’s watchdog', 'watchdog']] as const) {
+  test(`a program that has the database open, and isn’t writing as ${who} puts the copy back, can’t begin to in the middle of it`, async (t) => {
+    const { path, dir, copies } = await withState(`open-${back}`);
+    const fill = (name: string, n: number) => `CREATE TABLE "${name}" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ${n}) SELECT x, hex(randomblob(50)) AS y FROM c;`;
+    const kept = new DatabaseSync(join(dir, copies.at(-1)!));
+    kept.exec(fill('Rows', 20_000));
+    kept.close();
+    const other = new DatabaseSync(path, { timeout: 0 });
+    other.exec(`${fill('Rows', 9000)} INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0)`);
+    await writeFile(`${path}.migrating`, copies.at(-1)!);
+    const begins = () => {
+      try {
+        other.exec('BEGIN IMMEDIATE; UPDATE Rows SET y = 1; COMMIT');
+        return 'it wrote';
+      } catch (err) {
+        if (other.isTransaction) other.exec('ROLLBACK');
+        return (err as Error).message;
+      }
+    };
+    // At every step of the swap, and after it.
+    const met: string[] = [];
+    for (const step of ['copyFileSync', 'rmSync', 'renameSync'] as const) {
+      const real = fs[step] as (...args: unknown[]) => unknown;
+      t.mock.method(fs, step, (...args: unknown[]) => {
+        const swaps = args.some((a) => String(a) === `${path}.restoring` || String(a) === `${path}-journal`);
+        if (swaps) met.push(begins());
+        const out = real(...args);
+        if (swaps && step === 'rmSync') met.push(begins());
+        return out;
+      });
+    }
+    syncBuiltinESMExports();
+    try {
+      if (back === 'start') await ensureMigrated(path, await schemaWith(NEXT));
+      else await withoutWriters(path, 1000, () => watchdogRestoreDb(join(dir, copies.at(-1)!), path));
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.ok(met.length >= 4, `${met}`);
+    assert.deepEqual([...new Set(met)], ['database is locked']);
+    assert.notEqual(begins(), 'it wrote', 'nor once it’s replaced');
+    other.close();
+    assert.deepEqual(read(path, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    assert.deepEqual(read(path, 'SELECT count(*) AS n, min(length(y)) AS y FROM Rows'), [{ n: 20_000, y: 100 }]);
+  });
+}
+
+for (const [who, back] of [['a start', 'start'], ['an update’s watchdog', 'watchdog']] as const) {
+  test(`a program that only reads doesn’t keep ${who} from putting the copy back, a killed write’s journal lying there or not`, async () => {
+    for (const journal of [false, true]) {
+      const { path, dir, copies } = await withState(`reads-${back}`);
+      const other = new DatabaseSync(path);
+      other.exec("INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0); BEGIN");
+      other.prepare('SELECT count(*) FROM Setting').get();
+      if (journal) {
+        const code = `import { DatabaseSync } from 'node:sqlite'; new DatabaseSync(${JSON.stringify(path)}).exec("BEGIN IMMEDIATE; UPDATE Setting SET value = 'half'"); process.kill(process.pid, 'SIGKILL');`;
+        await new Promise((done) => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'ignore' }).once('exit', done));
+        assert.equal(existsSync(`${path}-journal`), true);
+      }
+      await writeFile(`${path}.migrating`, copies.at(-1)!);
+      if (back === 'start') await ensureMigrated(path, await schemaWith(NEXT));
+      else await withoutWriters(path, 1000, () => watchdogRestoreDb(join(dir, copies.at(-1)!), path));
+      other.close();
+      assert.deepEqual(read(path, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+      assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+      assert.deepEqual(read(path, 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL'), []);
+    }
+  });
+}
+
+test('an older ah, to which nothing is missing, puts a half-changed database back too before it runs on it', async () => {
+  const { path, copies } = await withState('older');
+  const half = new DatabaseSync(path);
+  half.exec("CREATE TABLE Half (id INTEGER); INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_later', 0)");
+  half.close();
+  await writeFile(`${path}.migrating`, copies.at(-1)!);
+  await ensureMigrated(path);
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Half'"), []);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+  assert.equal(existsSync(`${path}.migrating`), false);
+});
+
+test('a start with nothing to migrate begins nothing and waits for nobody', async (t) => {
+  const path = await migratedDb('nothing');
+  const other = new DatabaseSync(path);
+  other.exec("BEGIN IMMEDIATE; INSERT INTO Setting (key, value) VALUES ('more', 'yes')");
+  const begun = (['spawn', 'execFile'] as const).map((name) => t.mock.method(childProcess, name));
+  syncBuiltinESMExports();
+  try {
+    const from = performance.now();
+    await ensureMigrated(path);
+    assert.ok(performance.now() - from < 1000, `${performance.now() - from} ms`);
+    assert.deepEqual(begun.map((f) => f.mock.callCount()), [0, 0]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    other.exec('ROLLBACK');
+    other.close();
+  }
+  assert.deepEqual(await readdir(join(path, '..')), ['ah.db']);
+});
+
+test('a migration that can’t be written down, or whose processes can’t be seen, isn’t begun: the database is as it was, to the byte', async () => {
+  const { path } = await withState('unwritten');
+  const next = await schemaWith(NEXT);
+  const before = bytes(path);
+  const untouched = async (why: RegExp) => {
+    await assert.rejects(ensureMigrated(path, next), why);
+    assert.deepEqual([bytes(path), existsSync(`${path}.migrating`), existsSync(`${path}.migrator`), under(process.pid).length], [before, false, false, 1], 'only the ps that looks');
+  };
+  // As a full disk does.
+  await mkdir(`${path}.migrator.new`);
+  await untouched(/EISDIR/);
+  // Elsewhere there's /proc, which can't be taken away.
+  if (process.platform === 'darwin') {
+    const { PATH } = process.env;
+    process.env.PATH = '/nowhere';
+    try {
+      await assert.rejects(ensureMigrated(path, next), /can't see this machine's processes/);
+    } finally {
+      process.env.PATH = PATH;
+    }
+    assert.equal(bytes(path), before);
+  }
+  // A note the disk has spoilt holds nobody up.
+  await writeFile(`${path}.migrator`, '');
+  await ensureMigrated(path, next);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+});
+
+test('while another program writes in a half-changed database, its copy isn’t put back, and nothing is changed', { timeout: 60_000 }, async () => {
+  const { path, copies } = await withState('written');
+  const other = new DatabaseSync(path);
+  other.exec("INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0)");
+  await writeFile(`${path}.migrating`, copies.at(-1)!);
+  other.exec("BEGIN IMMEDIATE; INSERT INTO Setting (key, value) VALUES ('more', 'yes')");
+  try {
+    await assert.rejects(ensureMigrated(path, await schemaWith(NEXT)), /another program is writing in it/);
+  } finally {
+    other.exec('COMMIT');
+    other.close();
+  }
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'more'"), [{ value: 'yes' }]);
+  // Once that's done, the next start puts it back.
+  await ensureMigrated(path, await schemaWith(NEXT));
+  assert.deepEqual(read(path, 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL'), []);
 });
 
 test('a cut-off migration with no note of its copy changes nothing, so no good copy is pushed out', async () => {
