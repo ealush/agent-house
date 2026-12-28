@@ -19,8 +19,8 @@ const pathOf = (shell: Shell) => PATHS[shell].find((p) => existsSync(p));
 const FILES = { bash: ['.bashrc', '.bash_profile'], zsh: ['.zshrc'] };
 // Where somebody keeps zsh's start files, it would read those.
 delete process.env.ZDOTDIR;
-const startBed = async (extra: Parameters<typeof startedBed>[0] = {}, shell: Shell = 'bash') => {
-  const ah = await startedBed(extra, { SHELL: pathOf(shell)! });
+const startBed = async (extra: Parameters<typeof startedBed>[0] = {}, shell: Shell = 'bash', env: Record<string, string> = {}) => {
+  const ah = await startedBed(extra, { SHELL: pathOf(shell)!, ...env });
   if (shell === 'zsh') starts(ah, "PS1='$ '\n", shell);
   // Wider than any line of ah's with its prompt, however long this folder's name is: one that ends right at the edge isn't free.
   ah.tmux('set-option', '-g', 'default-size', '300x50');
@@ -158,6 +158,28 @@ inEach('Resume at a free prompt stays in its window, in a fresh shell, though th
     await exits(ah, s);
     keys(ah, s.id, `printf '%s' "$AH_SESSION_UID $AH_PORT" > ${join(ah.dir, 'has')}`, 'Enter');
     assert.equal(await until(() => existsSync(join(ah.dir, 'has')) && readFileSync(join(ah.dir, 'has'), 'utf8'), 5000, 'its variables'), `${s.uid} ${ah.port}`);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// macOS's own bash. With no LANG it counts the bytes of ❯ as columns, and writes the end of a line longer than the window over
+// its beginning. The other rows' windows are too wide to show it.
+const old = execFileSync(pathOf('bash')!, ['-c', 'echo ${BASH_VERSINFO[0]}'], { encoding: 'utf8' }).trim() === '3';
+test('bash 3.2: a line of ah’s it shows broken isn’t entered; Resume says that it stands there, and Enter starts the agent', { timeout: 90_000, skip: !old && 'a newer bash here' }, async () => {
+  const ah = await startBed({}, 'bash', { LANG: '', LC_ALL: '', LC_CTYPE: '' });
+  try {
+    ah.tmux('set-option', '-g', 'default-size', '80x24');
+    starts(ah, "PS1='❯ '\n");
+    const s = await gone(ah);
+    const r = await resume(ah, s.uid);
+    assert.deepEqual([r.status, r.json().code], [409, 'window_not_free'], r.body);
+    assert.match(r.json().error, /stands in its terminal, but not entered/);
+    await zz(1500);
+    assert.ok((await of(ah, s.uid)).every((w) => !w.agent), 'nothing was entered');
+    assert.equal(option(ah, s.id, 'pane_input_off'), '0', 'keys get in');
+    keys(ah, s.id, 'Enter');
+    assert.equal((await back(ah, s.uid)).harnessId, s.harnessId, 'on its conversation');
   } finally {
     await cleanup(ah);
   }
