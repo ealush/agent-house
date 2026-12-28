@@ -136,6 +136,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var sessionOrder: SessionOrder = .yours
     /// The Chiefs whose workers you've opened, by their sessions' keys; closed until you do.
     var openTeams: [String] = []
+    /// The same in the sidebar, which one opened on the page beside it doesn't push about.
+    var sidebarTeams: [String] = []
     /// The Inbox's older sessions, shown under their line.
     var olderOpen = false
     var pictureLook: PictureLook = .stack
@@ -233,7 +235,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", openTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", openTeams, sidebarTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible, sessionOrder }
 
@@ -265,6 +267,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         // the order no agent's message moves. Chosen from here on, it stays.
         sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? ((try? legacy.decode(SessionOrder.self, forKey: .sessionOrder)) == .manual ? .manual : .yours)
         openTeams = (try? c.decode([String].self, forKey: .openTeams)) ?? []
+        sidebarTeams = (try? c.decode([String].self, forKey: .sidebarTeams)) ?? []
         olderOpen = (try? c.decode(Bool.self, forKey: .olderOpen)) ?? false
         queueFolded = (try? c.decode(Bool.self, forKey: .queueFolded)) ?? false
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true

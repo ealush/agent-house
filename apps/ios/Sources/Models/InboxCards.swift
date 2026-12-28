@@ -72,13 +72,14 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
 
     /// A group's sessions as rows, a Chief's workers right under it: a line that says how many, and the workers
     /// themselves once it's `opened`. Else only `open`, the session on screen, is seen of them. `apart`: a Chief
-    /// with its workers has a card of its own, and those between two such share one. `after`: how many rows of
+    /// has a card of its own, with workers or without (it would split off as its first one starts), and those
+    /// between two such share one. `after`: how many rows of
     /// another kind end the group (`after(_:of:rows:on:)`).
     static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], opened: Set<String> = [], open: String? = nil, apart: Bool = false, after: Int = 0) -> [InboxCardRow] {
         typealias Line = (row: SessionRow, part: Part, line: CardPlace.Line, joins: Bool)
         var cards: [(name: CardName, lines: [Line])] = [], part = 0
         for session in sessions {
-            let team = workers[session.key] ?? [], lead = apart && !team.isEmpty
+            let team = workers[session.key] ?? [], lead = apart && session.isChief
             if lead {
                 cards.append((CardName(group: "\(group):\(session.key)"), []))
                 part += 1
@@ -109,13 +110,18 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
         return CardPlace(last.place.index + 1 + index, of: last.place.count, on: last.place.card)
     }
 
-    /// "19 workers · 5 working · 2 finished"; opened, their rows say the rest.
-    static func team(_ workers: [SessionRow], open: Bool) -> String {
-        let how: [String] = open ? [] : [Standing.working, .finished].compactMap { standing -> String? in
+    /// "19 workers · 5 working · 2 finished · 1 held up"; while one waits for you, only that: "19 workers · 1 needs
+    /// you". Opened, their rows say it all. Whole first, then shorter by a word each, for a line with less room.
+    static func team(_ workers: [SessionRow], open: Bool) -> [String] {
+        let all = "\(workers.count) worker\(workers.count == 1 ? "" : "s")"
+        if open { return [all] }
+        let asking = workers.count { $0.word == .needsYou }
+        if asking > 0 { return ["\(all) · \(asking) need\(asking == 1 ? "s" : "") you"] }
+        let how = Standing.allCases.compactMap { standing in
             let count = workers.count { Standing($0) == standing }
             return count > 0 ? standing.said(count) : nil
         }
-        return (["\(workers.count) worker\(workers.count == 1 ? "" : "s")"] + how).joined(separator: " · ")
+        return (0...how.count).reversed().map { ([all] + how.prefix($0)).joined(separator: " · ") }
     }
 }
 

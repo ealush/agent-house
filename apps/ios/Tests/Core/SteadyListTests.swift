@@ -203,7 +203,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
         InboxCardRow.rows([lead], on: "chiefs", workers: ["chief": team], opened: opened, open: open).map(\.id)
     }
     #expect(lines() == ["chief", "team:chief"], "also while one asks: it has its card on top")
-    #expect(InboxCardRow.team(team, open: false) == "19 workers · 3 working")
+    #expect(InboxCardRow.team(team, open: false) == ["19 workers · 1 needs you"], "and in the sidebar, beside no card, that's where you go")
     #expect(lines(["chief"]) == ["chief", "team:chief"] + (10..<29).map { "w\($0)" }, "then all of them, by when they were opened")
     #expect(lines(open: "w20") == ["chief", "team:chief", "w20"], "the one on screen isn't folded away")
     // The sidebar's blocks have the same line.

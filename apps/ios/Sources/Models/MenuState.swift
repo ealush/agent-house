@@ -8,7 +8,7 @@ extension SceneModel {
     /// block's rows aren't shown, nor a Chief's closed workers, so they aren't counted).
     var numberedSessions: [SessionRow] {
         let shown = sidebarSections.filter { $0.id == SessionOrdering.recentSection || !isGroupCollapsed($0.id) }
-        let opened = Set(app.preferences.openTeams)
+        let opened = Set(app.preferences.sidebarTeams)
         return Array(shown.flatMap { section in
             let families = section.families
             return InboxCardRow.rows(families.sessions, on: section.id, workers: families.workers, opened: opened).filter(\.isSession).map(\.row)

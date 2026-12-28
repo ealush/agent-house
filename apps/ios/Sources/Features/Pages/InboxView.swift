@@ -125,7 +125,7 @@ struct InboxView: View {
 
     /// A group's sessions, on cards: a Chief with its workers has one of its own.
     @ViewBuilder private func group(_ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, heading: String? = nil, teams: Bool = true) -> some View {
-        let shown = InboxCardRow.rows(rows, on: name, workers: teams ? inbox.workers : [:], opened: Set(scene.app.preferences.openTeams), apart: scene.standsOnCards)
+        let shown = InboxCardRow.rows(rows, on: name, workers: teams ? inbox.workers : [:], opened: Set(scene.app.preferences.openTeams), apart: scene.standsOnCards && teams)
         ForEach(shown) { item in
             switch item.part {
             case .session: sessionLink(item.row, space: space, leads: item.place.joins, heading: heading).inboxRow(item.place)
@@ -1574,7 +1574,7 @@ struct SessionBlocks: View {
             let recent = section.id == SessionOrdering.recentSection
             let under = notes.inSections[section.id] ?? []
             let families = section.families
-            let lines = InboxCardRow.rows(families.sessions, on: "block:\(section.id)", workers: families.workers, opened: Set(scene.app.preferences.openTeams), open: openKey, apart: cards, after: under.count)
+            let lines = InboxCardRow.rows(families.sessions, on: "block:\(section.id)", workers: families.workers, opened: Set(sidebar ? scene.app.preferences.sidebarTeams : scene.app.preferences.openTeams), open: openKey, apart: cards, after: under.count)
             AhSection {
                 if recent || onlyOutside { InboxLead() }
                 // A folded block keeps its header alone, so the blocks below it come up.

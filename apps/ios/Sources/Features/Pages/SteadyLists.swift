@@ -88,7 +88,7 @@ struct SettlesOnOpening: ViewModifier {
     }
 }
 
-/// "19 workers · 5 working · 2 finished", under its Chief: pressed, all of them, as you leave it on this device.
+/// "19 workers · 5 working · 2 finished", or "19 workers · 1 needs you", under its Chief: pressed, all of them, as you leave it on this device.
 struct TeamLine: View {
     let scene: SceneModel
     let chief: SessionRow
@@ -109,14 +109,19 @@ struct TeamLine: View {
         Button {
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                scene.app.preferences.openTeams.removeAll { $0 == chief.key }
-                if !open { scene.app.preferences.openTeams.append(chief.key) }
+                let teams: WritableKeyPath<DevicePreferences, [String]> = sidebar ? \.sidebarTeams : \.openTeams
+                scene.app.preferences[keyPath: teams].removeAll { $0 == chief.key }
+                if !open { scene.app.preferences[keyPath: teams].append(chief.key) }
             }
         } label: {
             HStack(spacing: 6) {
                 // One line at every size but the largest: what they do changes no row's height.
-                Text(words).font(.ah(MacCheck.on ? .callout : .footnote)).foregroundStyle(sidebar ? theme.muted : theme.said)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.leading)
+                Group {
+                    if typeSize.isAccessibilitySize { Text(words[0]).multilineTextAlignment(.leading) } else {
+                        ViewThatFits(in: .horizontal) { ForEach(words, id: \.self) { Text($0).lineLimit(1) } }
+                    }
+                }
+                .font(.ah(MacCheck.on ? .callout : .footnote)).foregroundStyle(sidebar ? theme.muted : theme.said)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(sidebar ? theme.muted : theme.said)
                     .rotationEffect(.degrees(open ? 90 : 0))
@@ -129,7 +134,7 @@ struct TeamLine: View {
         .buttonStyle(.ahPress)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(words), under \(chief.title)")
+        .accessibilityLabel("\(words[0]), under \(chief.title)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityIdentifier("team:\(chief.title)")
     }

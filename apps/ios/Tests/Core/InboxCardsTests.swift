@@ -6,12 +6,11 @@ import Testing
 @testable import AgentHubNative
 #endif
 
-private func session(_ uid: String, status: String = "idle", worker: Bool = true, active: Double = 0, queued: Int = 0, pinned: Bool = false, host: String = "studio", on machine: [String: Any]? = nil) throws -> SessionRow {
+private func session(_ uid: String, status: String = "idle", worker: Bool? = true, active: Double = 0, queued: Int = 0, pinned: Bool = false, host: String = "studio", on machine: [String: Any]? = nil) throws -> SessionRow {
     let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: [
         "id": "%\(uid)", "uid": uid, "name": uid, "title": uid, "agent": "claude", "statusSource": "hook",
         "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "queued": queued, "activity": active, "pinned": pinned,
-        "supervision": worker ? ["role": "worker", "managedBy": "chief"] : ["role": "chief"],
-    ].merging(machine.map { ["host": $0] } ?? [:]) { $1 } as [String: Any]))
+    ].merging(worker.map { ["supervision": $0 ? ["role": "worker", "managedBy": "chief"] : ["role": "chief"]] } ?? [:]) { $1 }.merging(machine.map { ["host": $0] } ?? [:]) { $1 } as [String: Any]))
     return SessionRow(key: uid, host: host, isLocal: true, dto: dto)
 }
 
@@ -34,12 +33,13 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(rows[2].chief(among: rows)?.key == "chief", "and says whose it is")
 
     let team = try #require(sections.workers["chief"])
-    #expect(InboxCardRow.team(team, open: false) == "4 workers · 1 working · 1 finished", "a request or a queue isn't work")
-    #expect(InboxCardRow.team(team, open: true) == "4 workers", "their rows say the rest")
+    #expect(InboxCardRow.team(team, open: false) == ["4 workers · 1 needs you"], "instead of the counts, while one does")
+    #expect(InboxCardRow.team(team.filter { $0.key != "a-asks" }, open: false) == ["3 workers · 1 working · 1 finished · 1 held up", "3 workers · 1 working · 1 finished", "3 workers · 1 working", "3 workers"])
+    #expect(InboxCardRow.team(team, open: true) == ["4 workers"], "their rows say the rest")
 
     // One whose machine can't be reached is a worker still; whether it works, nobody knows (web/status.ts).
     let away: [String: Any] = ["id": "h-mini", "name": "mini", "online": false], back = away.merging(["online": true]) { $1 }
-    func mixed(_ machine: [String: Any]) throws -> String { InboxCardRow.team(try #require(inbox([rows[0], rows[1], session("there", status: "busy", on: machine)]).workers["chief"]), open: false) }
+    func mixed(_ machine: [String: Any]) throws -> String { InboxCardRow.team(try #require(inbox([rows[0], rows[1], session("there", status: "busy", on: machine)]).workers["chief"]), open: false)[0] }
     #expect(try mixed(away) == "2 workers · 1 working" && mixed(back) == "2 workers · 2 working")
 
     // Narrowed to a Space, a worker that went to another is its Chief's all the same.
@@ -50,7 +50,7 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
 }
 
 @Test func aChiefWithItsWorkersIsACardOfItsOwn() throws {
-    let chief = try session("chief", status: "busy", worker: false), others = try ["p", "q", "r"].map { try session($0, status: "busy", worker: false) }
+    let chief = try session("chief", status: "busy", worker: false), others = try ["p", "q", "r"].map { try session($0, status: "busy", worker: nil) }
     let team = try [session("a", status: "busy"), session("b")], own = CardName(group: "pinned:chief")
     let closed = InboxCardRow.rows([chief] + others, on: "pinned", workers: ["chief": team], apart: true)
     #expect(closed.map(\.id) == ["chief", "team:chief", "gap:chief", "p", "q", "r"], "closed until you open it")
@@ -65,9 +65,10 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(Set(open.filter { $0.part != .gap }.map(\.place.card)).count == 3)
     #expect(Set(open.map(\.id)).count == open.count)
 
-    // Two Chiefs, one under the other; without workers they share a card, as any two sessions.
-    #expect(InboxCardRow.rows([chief, others[0]], on: "chiefs", workers: ["chief": team, "p": team], apart: true).map(\.id) == ["chief", "team:chief", "gap:chief", "p", "team:p"])
-    #expect(InboxCardRow.rows([chief, others[0]], on: "chiefs", workers: [:], apart: true).map(\.place.count) == [2, 2])
+    // Two Chiefs, one under the other; without a worker a card of its own too, or it would split off as the first one starts.
+    let second = try session("second", worker: false)
+    #expect(InboxCardRow.rows([chief, second], on: "chiefs", workers: ["chief": team, "second": team], apart: true).map(\.id) == ["chief", "team:chief", "gap:chief", "second", "team:second"])
+    #expect(InboxCardRow.rows([chief, second], on: "chiefs", workers: [:], apart: true).map(\.id) == ["chief", "gap:chief", "second"])
 
     // On a page without cards nothing parts them.
     let flat = InboxCardRow.rows([chief, others[0]], on: "x", workers: ["chief": team])

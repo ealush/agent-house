@@ -542,9 +542,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **A Chief and its workers are one card, their own**: the Chief, right under it a 44 pt line ("19 workers · 5
-  working · 2 finished"), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
+  working · 2 finished"; while one of them waits for you, "19 workers · 1 needs you" alone), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
   words with a smaller mark. They're closed until you open them, and stay as you leave them on this device. Opened, the line
-  says only how many: the rows say the rest. The sessions between two such cards share one, 8 pt from each. One you pinned
+  says only how many: the rows say the rest. A Chief has its card without workers too, so none splits off as
+  its first one starts; the sessions between two such cards share one, 8 pt from each. One you pinned
   stands with the pinned ones. A worker's second line leaves out the Space and project its Chief's row says; elsewhere it says
   "Under" and its Chief's name.
 - **How many work, finished and are held up** (`StandingBar`) is one bar over the lists: three equal parts, 44 pt high (36 on
