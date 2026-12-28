@@ -5,6 +5,7 @@
 // says (`ownAfter`), which misses nothing in between.
 import { open, stat } from 'node:fs/promises';
 import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
+import { UNREAD } from '../feed/landed.ts';
 import type { Entry } from '../feed/schema.ts';
 import { storeVersion } from '../feed/storeVersion.ts';
 import { turnMark } from '../recovery/classify.ts';
@@ -83,6 +84,8 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
 /** The whole conversations last read (agy, opencode, Hermes, goose keep no line file), by where they are: read again only once one changed. */
 const stores = new Map<string, { version: string; entries: Entry[] }>();
 const STORES = 20;
+/** Those that give a place out again: a message taken back leaves it to the next one, and older ones deleted move the rest up. */
+const REUSES = new Set(['gemini', 'opencode']);
 
 /**
  * Such a conversation, in order; null when there's none to read. An entry's place in it is its `seq`, as it is for
@@ -107,6 +110,8 @@ function ownAmong(entries: Entry[], from: number, o: Sought): Own | null {
   const start = o.at ?? from;
   if (o.at !== undefined && start >= sizeOf(entries)) return { at: null, turn: 'taken' };
   let f: Following = { own: null };
+  // Its words are there, and whether they're of before or after isn't known.
+  if (from === UNREAD && o.at === undefined) return o.want && entries.some((e) => e.role === 'user' && wordsOf(e).includes(o.want!)) ? { at: null, turn: 'taken' } : null;
   // None of these agents says which of its words are its last, or that its turn is over.
   for (const e of entries) f = follow(f, e, e.seq < start ? -1 : e.seq, o);
   if (o.gone !== undefined && sizeOf(entries) >= o.gone) f = brokenOff(f);
@@ -133,9 +138,12 @@ export type Left = { file: string | null; at: number };
 /**
  * Where the message `own` stands in a session's conversation (null: it isn't in it), and what came after it. `file`: the
  * one it's in now; null: it was cleared, and has none yet. `left`: the one it was typed into, when that's another.
+ * `typedAt`: when it was typed in, where that's known.
  */
-export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place, left: Left | null = null): Promise<(AfterMark & { own: Own | null }) | null> {
-  const o = seek(own, place);
+export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place, left: Left | null = null, typedAt?: number): Promise<(AfterMark & { own: Own | null }) | null> {
+  let o = seek(own, place);
+  // It couldn't be read as the message was typed: what's new in it since, the entries' own times say.
+  if (o && !o.sure && from === UNREAD && typedAt !== undefined) [o, from] = [{ ...o, since: typedAt }, 0];
   const now = await conversationAt(file, adapter);
   if (o && !o.sure && left) {
     const said = { size: now?.size ?? 0, user: [], replies: [] };
@@ -150,8 +158,10 @@ export async function ownAfter(file: string | null, adapter: string, from: numbe
   const its = where === file ? now : await conversationAt(where, adapter);
   const size = (now ?? (file === null ? its : null))?.size;
   if (size === undefined) return null;
-  // Not a conversation with that line in it any more.
-  const found = o && (its ? await its.own(from, o) : o.at === undefined ? null : { at: null, turn: 'taken' as const });
+  // By its place alone only where that's never another's.
+  const asked = o?.sure && REUSES.has(adapter) ? { ...o, want: own.want, sure: false } : o;
+  // No conversation there: not one with that line in it any more.
+  const found = o && (its ? await its.own(from, asked!) : o.at === undefined ? null : { at: null, turn: 'taken' as const });
   return { size, user: [], replies: [], own: found && where !== file ? { ...found, moved: true } : found };
 }
 
@@ -169,6 +179,8 @@ async function slice(file: string, from: number, length: number): Promise<string
 export async function readAfter(file: string, adapter: string, from: number): Promise<AfterMark | null> {
   if (DOC_ADAPTERS[adapter]) {
     const entries = await entriesOf(file, adapter);
+    // Asked how long it is, for what comes after: not "nothing in it yet".
+    if (!entries && from === UNREAD && (await storeVersion(file, adapter))) return { size: UNREAD, user: [], replies: [] };
     return entries && { size: sizeOf(entries), ...saidIn(entries.filter((e) => e.seq >= from)) };
   }
   const parse = ADAPTERS[adapter];

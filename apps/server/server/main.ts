@@ -419,7 +419,7 @@ async function saidHere(uid: string, from: number, own?: OwnAsk) {
   const file = t?.file ?? (place && typeof place === 'object' && basename(place.file).includes(rec.harnessId) ? place.file : null);
   // Asked first: an agent that's gone by now has written all it will.
   const gone = await core.agentGoneFrom(uid);
-  const said = (await ownAfter(file, adapter, into?.size ?? from, own, place, into && into.conversation !== rec.harnessId ? into : null)) ?? unread;
+  const said = (await ownAfter(file, adapter, into?.size ?? from, own, place, into && into.conversation !== rec.harnessId ? into : null, into?.at)) ?? unread;
   return { ...said, went, ...(gone ? { gone } : {}) };
 }
 
