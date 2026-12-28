@@ -22,6 +22,8 @@ delete process.env.ZDOTDIR;
 const startBed = async (extra: Parameters<typeof startedBed>[0] = {}, shell: Shell = 'bash') => {
   const ah = await startedBed(extra, { SHELL: pathOf(shell)! });
   if (shell === 'zsh') starts(ah, "PS1='$ '\n", shell);
+  // Wider than any line of ah's with its prompt, however long this folder's name is: one that ends right at the edge isn't free.
+  ah.tmux('set-option', '-g', 'default-size', '300x50');
   return ah;
 };
 /** What the shells of its windows run as they start, from the next one on. */
@@ -68,7 +70,7 @@ for (const [what, half] of Object.entries(HALF))
       await zz(500);
       const before = screen(ah, s.id);
       // Somebody has the session's terminal open, as an app does that asks for its window again when told it's gone.
-      const page = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(s.id)}?cols=80&rows=24`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
+      const page = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(s.id)}?cols=300&rows=50`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
       const led = once(page, 'close');
       await once(page, 'message');
       const sent = await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'waited for it' } });
@@ -134,7 +136,7 @@ inEach('Resume at a free prompt stays in its window, in a fresh shell, though th
     const s = await gone(ah);
     assert.match(option(ah, s.id, '@ah-prompt'), /^\[[\d:]+\] \S+ \$$/, 'kept as it stood');
     // Somebody has it open: their page stays connected.
-    const page = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(s.id)}?cols=80&rows=24`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
+    const page = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(s.id)}?cols=300&rows=50`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
     await once(page, 'message');
     ah.tmux('set-option', '-w', '-t', s.id, 'remain-on-exit', 'failed');
     for (let i = 0; i < 2; i++) {
@@ -179,6 +181,7 @@ test('zsh: Resume at the prompt it has with no start file of one’s own stays i
 test('where ah’s line ends right at the window’s edge its prompt is kept, Resume goes on in a new window, and in a fresh shell it’s entered', { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {
+    ah.tmux('set-option', '-g', 'default-size', '80x24');
     // Filled up to the edge, however long this folder's name is.
     const filled = (line: string) => {
       const fill = 'x'.repeat(79 - ((`[00:00:00]  $ ${line}`.length + 79) % 80));
@@ -255,7 +258,8 @@ inEach('a fresh shell that ends by itself before ah’s line takes neither the w
 inEach('Resume in a terminal held with Ctrl+S answers, and what was typed there unseen doesn’t run', async (shell) => {
   const ah = await startBed({}, shell);
   try {
-    starts(ah, "PS1='$ '\nstty ixon\n", shell);
+    // Not as a Mac's terminals start, where any key ends the hold, and what's typed shows.
+    starts(ah, "PS1='$ '\nstty ixon -ixany\n", shell);
     const s = await gone(ah);
     ah.tmux('send-keys', '-t', s.id, 'C-s');
     await zz(200);
