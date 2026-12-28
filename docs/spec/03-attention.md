@@ -126,7 +126,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   finger), 8 px apart and always the same four in the same places: each has room for its word as it is when picked and for two figures, so neither a count nor a press moves
   another. What's nought has no figure, stands there faint and takes no press. The picked one is lighter, semibold and has a line of 3:1; the others have a hairline. A press on one shows only those, in the same order, each Chief's workers too;
   All shows all, and a second press on the picked one nothing new. One that was shown stays until then, whatever it does next, and one that comes to do the same joins.
-  Where they don't fit, on a narrow phone or with large text, the line runs on to the side, to the page's edge.
+  Where they don't fit, on a narrow phone or with large text, the line runs on to the side, to the page's edge; one that's cut there comes whole into sight once it's picked or a key reaches it.
 - **Every row is as high as before whatever its session does**: a line of words under its name, two in a column (below). A
   name takes a second line for its own length, never for what stands beside it.
 - **Group by** None | Host | Space: at the end of the title's menu, per device

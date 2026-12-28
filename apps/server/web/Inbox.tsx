@@ -1,7 +1,8 @@
 import { workingSince } from './activity.ts';
-import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, Suspense, type SyntheticEvent, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
+import { calm } from './motion.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
@@ -1035,10 +1036,18 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
+/** A chip cut at the line's edge comes whole into sight, with its ring, once it's picked or a key reaches it: the line scrolls, never the page. */
+const intoLine = ({ type, target, currentTarget: line }: SyntheticEvent<HTMLElement>) => {
+  const chip = (target as HTMLElement).closest('button');
+  if (!chip || (type === 'focus' && !chip.matches(':focus-visible'))) return;
+  const at = chip.getBoundingClientRect(), of = line.getBoundingClientRect();
+  line.scrollBy({ left: Math.max(at.right + 16 - of.right, 0) || Math.min(at.left - 16 - of.left, 0), behavior: type === 'focus' || calm() ? 'instant' : 'smooth' });
+};
+
 /** The chips over the lists: every session, or only those that work, finished or are held up, and how many. All four are always there, each as wide picked as not and for one as for ninety-nine, and faint at nought: nothing moves for a count or a press. */
 function Counts({ windows, only, onPick }: { windows: Win[]; only: Doing | null; onPick: (d: Doing | null) => void }) {
   return (
-    <div className="inbox-counts" role="group" aria-label="Show only">
+    <div className="inbox-counts" role="group" aria-label="Show only" onFocus={intoLine} onClick={intoLine}>
       <button type="button" aria-pressed={!only} data-room="All" onClick={() => onPick(null)}>
         All
       </button>

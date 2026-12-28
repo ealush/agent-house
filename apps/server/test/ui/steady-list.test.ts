@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, webkit, type Browser, type Page } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
@@ -273,6 +273,39 @@ for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['We
       }
       // Where they don't fit they run on to the side, to the page's edge.
       assert.deepEqual(runs, { '320 px, text at 100 %': true, '320 px, text at 200 %': true, '390 px, text at 100 %': false, '390 px, text at 150 %': true, '390 px, text at 230 %': true });
+      assert.deepEqual(errors, []);
+    } finally { await mine.close(); }
+  });
+}
+
+for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()]] as const) {
+  test(`${name}: a chip cut at the edge comes whole into sight with its ring, picked or reached by a key, and the page stays`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+    try {
+      const { page, errors } = await open(mine, dist, { viewport: { width: 390, height: 844 } }, at(TEN, 0, DOES.slice(0, 5)));
+      await page.evaluate(() => { document.documentElement.style.fontSize = `${parseFloat(getComputedStyle(document.documentElement).fontSize) * 2}px`; });
+      await page.waitForTimeout(300);
+      const look = (n: number) => page.evaluate((n) => {
+        const line = document.querySelector('.inbox-counts')!.getBoundingClientRect(), c = document.querySelectorAll('.inbox-counts > button')[n].getBoundingClientRect(), up = (e: Element | null): number => (e ? e.scrollTop + up(e.parentElement) : 0);
+        // (The ring is 3 px round it.)
+        return { left: c.left, y: c.top + c.height / 2, cut: Math.max(line.left - (c.left - 3), c.right + 3 - line.right, 0), page: up(document.querySelector('.inbox-counts')!.parentElement) };
+      }, n);
+      const rest = async (n: number) => { let was = await look(n); for (;;) { await page.waitForTimeout(150); const now = await look(n); if (now.left === was.left) return now; was = now; } };
+      const cut = await look(2);
+      assert.ok(cut.cut > 20 && cut.left < 340, `cut at first: ${JSON.stringify(cut)}`);
+      // By hand, on the part in sight. (The browser's helper would scroll to it by itself.)
+      await page.mouse.click(cut.left + 30, cut.y);
+      await page.locator('.inbox-counts > button[aria-pressed=true]', { hasText: 'Finished' }).waitFor();
+      const picked = await rest(2);
+      assert.deepEqual([picked.cut, picked.page], [0, cut.page], 'picked');
+      // By key, there and back.
+      await page.evaluate(() => { const all = document.querySelectorAll<HTMLElement>('.inbox-counts > button'); document.querySelector('.inbox-counts')!.scrollLeft = 0; all[0].focus({ preventScroll: true }); });
+      for (const [key, n] of [['Tab', 1], ['Tab', 2], ['Tab', 3], ['Shift+Tab', 2], ['Shift+Tab', 1], ['Shift+Tab', 0]] as const) {
+        await page.keyboard.press(key);
+        const now = await rest(n);
+        assert.equal(await page.evaluate((n) => document.activeElement === document.querySelectorAll('.inbox-counts > button')[n], n), true, `${key} to ${n}`);
+        assert.deepEqual([now.cut, now.page], [0, cut.page], `${key} to ${n}`);
+      }
       assert.deepEqual(errors, []);
     } finally { await mine.close(); }
   });
