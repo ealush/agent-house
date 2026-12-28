@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { agentLine, nextByHand, setupFiles, type Held } from './checkouts/setupModel.ts';
+import { agentLine, nextByHand, setupFiles, type Agreed, type Held } from './checkouts/setupModel.ts';
 import { setupBack, setupBegan, setupGiven, setupLine, setupLineNote } from './copied.ts';
 import { DomainError } from './errors.ts';
 import { keepSetupSaid } from './setupSaid.ts';
@@ -28,8 +28,8 @@ const DROPPED_MS = 10_000;
 type Window = { id: string; uid: string };
 type Runtime = {
   withInput<T>(uid: string, fn: () => Promise<T>): Promise<T>;
-  /** Whether `line` is what a person has agreed to for the checkout at `root`, right now. */
-  agreed(root: string, line: string): Promise<boolean>;
+  /** Whether that line, with those variables, is what a person has agreed to for the checkout at `root`, right now. */
+  agreed(root: string, yes: Agreed): Promise<boolean>;
   /** Its agent's line is about to be there for its shell. */
   starting(w: Window, then: t.AfterSetup): Promise<void>;
   /** Whether its agent runs there by now; null: that's an agent ah can't tell. */
@@ -98,8 +98,8 @@ export class SetupRuns {
   }
 
   /** Types its line in the window opened for it just now, and sees to the rest. The last step of a start: nothing may fail after it. */
-  async begin(w: Window, then: t.AfterSetup, line: string): Promise<void> {
-    if (!(await this.rt.agreed(then.root, line))) throw new DomainError(409, 'This project’s setup was changed as the session started. Start it again.');
+  async begin(w: Window, then: t.AfterSetup, yes: Agreed): Promise<void> {
+    if (!(await this.rt.agreed(then.root, yes))) throw new DomainError(409, 'This project’s setup was changed as the session started. Start it again.');
     if (!(await setupLine(then.root, then.note))) throw new Error('this checkout has had its setup');
     await t.sendSetupLine(w.id, then.typed);
     this.watch(w);

@@ -1,9 +1,9 @@
 // Checkouts (docs/spec/18-checkouts.md): repository-level concurrency, overlaps,
 // integration compatibility checks, pinning, recreation, and automatic reclamation.
 import { expandHome } from '../config.ts';
-import { assertOwner, HttpError, personDevice, readJson, send, str } from '../http.ts';
+import { assertOwnerKnown, HttpError, ownerKnown, personDevice, readJson, send, str } from '../http.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
-import type { CheckoutSetups } from '../checkouts/setup.ts';
+import { withoutValues, type CheckoutSetups } from '../checkouts/setup.ts';
 import { route, type Audit, type Route } from './router.ts';
 
 export type CheckoutsRouteDeps = {
@@ -27,14 +27,19 @@ const names = (v: unknown, field: string): string[] => {
 export function checkoutsRoutes({ audit, checkouts, setups }: CheckoutsRouteDeps): Route[] {
   return [
     // What's run and copied in a new session's checkout of the project `cwd` is in (checkouts/setup.ts).
-    // Anybody may see it, names and never what's in a file; what it does is a person's to say, as it runs as them.
-    route('GET', /^\/api\/checkouts\/setup$/, async ({ res, url }) => send(res, 200, await setups.view(folder(url.searchParams.get('cwd') ?? '')))),
+    // Anybody may see it, names and never what's in a file or a variable; those are a person's to see, and what it does is
+    // theirs to say, as it runs as them.
+    route('GET', /^\/api\/checkouts\/setup$/, async ({ req, res, url }) => {
+      const v = await setups.view(folder(url.searchParams.get('cwd') ?? ''));
+      return send(res, 200, ownerKnown(req) ? v : withoutValues(v));
+    }),
     route('PUT', /^\/api\/checkouts\/setup$/, async ({ req, res, caller }) => {
-      assertOwner(req, 'say how a new session’s checkout is set up');
+      assertOwnerKnown(req, 'say how a new session’s checkout is set up');
       const body = await readJson(req);
       const command = body.command === null || body.command === undefined ? null : str(body.command, 'command', 64 * 1024);
       const proposal = body.proposal === null || body.proposal === undefined ? null : str(body.proposal, 'proposal', 64);
-      const out = await setups.set(folder(body.cwd), { command, files: names(body.files, 'files'), secrets: names(body.secrets, 'secrets'), proposal, by: personDevice(req, caller) });
+      const env = body.env === null || body.env === undefined ? null : str(body.env, 'env', 64);
+      const out = await setups.set(folder(body.cwd), { command, files: names(body.files, 'files'), secrets: names(body.secrets, 'secrets'), proposal, env, by: personDevice(req, caller) });
       // Not its words: a line can hold a key.
       audit(req, 'checkout.setup', { project: out.project?.path, command: out.command !== null, files: out.files.length, secrets: out.files.filter((f) => f.secret).length });
       return send(res, 200, out);

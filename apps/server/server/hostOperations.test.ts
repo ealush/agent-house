@@ -121,6 +121,11 @@ test('what an older host lacks is known from what it announces', () => {
     const { needs } = hostRoute(m, p)!;
     assert.deepEqual([has({ multiHostExecution: 5 }, needs), has({ multiHostExecution: 6 }, needs)], [false, true], p);
   }
+  // A project's setup: before 2 it takes no word of its hub that a person asks, and doesn't say which variables run with it.
+  for (const m of ['GET', 'PUT']) {
+    const { needs } = hostRoute(m, '/api/checkouts/setup')!;
+    assert.deepEqual([has({ multiHostExecution: 9 }, needs), has({ checkoutSetup: 1 }, needs), has({ checkoutSetup: 2 }, needs)], [false, false, true], m);
+  }
   // One that announced nothing answers for itself.
   assert.deepEqual([has({}, fork), has(undefined, fork)], [true, true]);
   // This build has all it asks of others.

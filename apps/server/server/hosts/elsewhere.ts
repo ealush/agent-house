@@ -93,6 +93,9 @@ function latest(map: Map<string, string>, key: string, value: string): void {
   if (map.size > 5000) map.delete(map.keys().next().value!);
 }
 
+/** Who asks, as this ah found it, for a machine that has to take its word. Neither a person nor open: that machine doesn't know them. What `open` counts for is that machine's to say (`ownerKnown`, http.ts). */
+const whoAsks = (req: IncomingMessage, person: boolean, device: string | null) => (person ? { person: true, ...(device ? { device } : {}) } : askerOf(req).kind === 'open' ? { open: true } : {});
+
 export class Elsewhere {
   private d: ElsewhereDeps;
   /** What a host claimed of another's, said once in the log. */
@@ -677,7 +680,7 @@ export class Elsewhere {
     const actor = this.actor(req);
     const mode = op.action ? this.d.assertControl(actor, rec.id, op.action) : 'control';
     const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
-    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, ...(person ? { person: true, ...(device ? { device } : {}) } : askerOf(req).kind === 'open' ? { open: true } : {}), house: this.house(rec.id) };
+    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, ...whoAsks(req, person, device), house: this.house(rec.id) };
     this.reachable(rec);
     this.able(host, op.needs);
     if (op.stream) {
@@ -716,7 +719,7 @@ export class Elsewhere {
    * Answers a request of yours about a joined host itself (`?host=<id>`): its files, for now. False
    * when it names this machine, or none. What isn't asked of hosts is refused: never done here instead.
    */
-  async atHost(req: IncomingMessage, res: ServerResponse, url: URL, path: string, track: (conn: { close: () => void }) => () => void): Promise<boolean> {
+  async atHost(req: IncomingMessage, res: ServerResponse, url: URL, path: string, track: (conn: { close: () => void }) => () => void, person = false, device: string | null = null): Promise<boolean> {
     const id = url.searchParams.get('host');
     if (id === null) return false;
     const host = this.d.hosts.get(id);
@@ -731,7 +734,7 @@ export class Elsewhere {
     this.able(host, r.needs);
     const query = new URLSearchParams(url.searchParams);
     query.delete('host');
-    const args = { method, path, query: query.toString() };
+    const args = { method, path, query: query.toString(), ...(r.who ? whoAsks(req, person, device) : {}) };
     const note = (status: number) => r.audit && this.d.audit(req, r.audit, { host: id, status, path: (query.get('path') ?? query.get('dir') ?? query.get('name') ?? '').slice(0, 1024) });
     if (!r.stream) {
       const body = method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
