@@ -1032,9 +1032,11 @@ final class SceneModel {
     }
 
     /// The sidebar's blocks, in the order this device keeps.
-    var sidebarSections: [SessionOrdering.Section] {
+    var sidebarSections: [SessionOrdering.Section] { sidebarSections(of: hub?.rows ?? []) }
+
+    func sidebarSections(of rows: [SessionRow]) -> [SessionOrdering.Section] {
         guard let hub else { return [] }
-        return SessionOrdering.sections(hub.rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort, order: app.preferences.sessionOrder)
+        return SessionOrdering.sections(rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort, order: app.preferences.sessionOrder)
     }
 
     /// A block dragged onto another (or moved up or down a step): saved on this device.
@@ -2548,7 +2550,9 @@ final class SceneModel {
             let created = try await hub.client(host: host).create(request)
             hub.refresh(host: host)
             app.preferences.noteAgent(request.preset)
-            return host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
+            let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
+            hub.startedHere(key)
+            return key
         } catch {
             let error = APIError.wrap(error)
             failed?(error)
@@ -2608,6 +2612,7 @@ final class SceneModel {
             return nil
         }
         let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
+        hub.startedHere(key)
         hub.refresh(host: host)
         // Started either way: a prompt that didn't go says so, and the session still opens.
         // Reported as not started, the sheet stayed and a second Start made a second session.

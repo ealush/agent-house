@@ -100,6 +100,6 @@ extension SessionRow {
         dto.ask = nil
         dto.askId = nil
         dto.answerable = false
-        return SessionRow(key: key, host: host, isLocal: isLocal, dto: dto, hostPlacesSpaces: hostPlacesSpaces, hostSendsUserAt: hostSendsUserAt)
+        return SessionRow(key: key, host: host, isLocal: isLocal, dto: dto, hostPlacesSpaces: hostPlacesSpaces, hostSendsUserAt: hostSendsUserAt, yoursSeen: yoursSeen)
     }
 }

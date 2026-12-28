@@ -17,42 +17,25 @@ private func session(_ uid: String, status: String = "idle", worker: Bool = true
 
 private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true) }
 
-@Test func aChiefsWorkersStandByWhatTheyDo() throws {
-    let rows = try [
-        session("chief", status: "busy", worker: false),
-        session("rests-long", active: 100), session("done-long", status: "attention", active: 200),
-        session("works-b", status: "busy", active: 300), session("rests", active: 400),
-        session("done", status: "attention", active: 500), session("works-a", status: "busy", active: 600),
-        session("asks", status: "waiting", active: 50),
-    ]
-    let sections = inbox(rows)
-    #expect(sections.workers["chief"]?.map(\.key) == ["works-b", "works-a", "done", "done-long", "rests", "rests-long"],
-            "at work in the list's own order, then news, then at rest, the latest first")
-    #expect(sections.waiting.map(\.key) == ["asks"], "who needs you is on top of the Inbox, not under its Chief")
-    #expect(rows.last?.chief(among: rows)?.key == "chief", "and says whose it is")
-    #expect(try session("far", host: "mini").chief(among: rows) == nil, "another host's Chief isn't its own")
-    let moved = try inbox([rows[0], rows[1], session("done-long", status: "busy")])
-    #expect(sections.order != moved.order, "a worker that moves among them is a move the list animates")
-}
-
-@Test func aChiefsWorkersAreCountedOneWay() throws {
+@Test func aChiefsWorkersStandUnderItAloneInTheOrderTheyWereOpened() throws {
     let rows = try [
         session("chief", status: "attention", worker: false, active: 900),
-        session("works-a", status: "busy", active: 800), session("works-b", status: "busy", active: 700),
-        session("asks", status: "waiting", active: 600), session("queue", active: 500, queued: 1),
-        session("done", status: "attention", active: 400), session("rests", active: 300),
+        session("d-works", status: "busy", active: 800), session("a-asks", status: "waiting", active: 600),
+        session("b-queue", active: 500, queued: 1), session("c-done", status: "attention", active: 400),
         session("pinned", active: 200, pinned: true), session("far", status: "busy", host: "mini"),
     ]
     let sections = inbox(rows)
-    #expect(sections.running.map(\.key) == ["works-a", "works-b", "far"], "at work while their Chief rests: rows of their own")
-    let team = try #require(sections.teams["chief"])
-    #expect(team.map(\.key) == ["works-a", "works-b", "asks", "done", "queue", "rests", "pinned"],
-            "all of them, wherever each is listed: at work, then with news, then at rest; another host's isn't its own")
-    #expect(Set(team.map(\.key)) == Set(SpacePortalLogic.workersOf(rows, chiefUid: "chief", host: "studio").map(\.key)), "the ones its Space's page and its session count")
-    #expect(sections.workers["chief"]?.map(\.key) == ["done", "rests"], "folded under it: only those with no row of their own")
-    #expect(sections.listed.isDisjoint(with: ["done", "rests"]) && sections.listed.isSuperset(of: ["works-a", "works-b", "asks", "queue", "pinned"]))
+    #expect(sections.chiefs.map(\.key) == ["chief"])
+    #expect(sections.workers["chief"]?.map(\.key) == ["a-asks", "b-queue", "c-done", "d-works"], "whatever they do; opened at once, by their keys")
+    #expect(sections.pinned.map(\.key) == ["pinned"], "your hand goes before its Chief")
+    #expect(sections.rest.map(\.key) == ["far"], "another host's Chief isn't its own")
+    #expect(sections.waiting.map(\.key) == ["a-asks"], "a card on top, and its row where it always is")
+    #expect(sections.everyone.count == rows.count && Set(sections.everyone.map(\.key)).count == rows.count, "each session once")
+    #expect(rows[2].chief(among: rows)?.key == "chief", "and says whose it is")
 
-    #expect(team.atWork == 2, "a request, a queue or news isn't work")
+    let team = try #require(sections.teams["chief"])
+    #expect(Set(team.map(\.key)) == Set(SpacePortalLogic.workersOf(rows, chiefUid: "chief", host: "studio").map(\.key)), "its line counts all of them, the pinned one too")
+    #expect(team.atWork == 1, "a request, a queue or news isn't work")
 
     // One whose machine can't be reached is a worker still; whether it works, nobody knows (web/status.ts).
     let away: [String: Any] = ["id": "h-mini", "name": "mini", "online": false], back = away.merging(["online": true]) { $1 }
@@ -62,32 +45,30 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
 
     // Narrowed to a Space, a worker that went to another is its Chief's all the same.
     let narrowed = InboxSections(rows: [rows[0], rows[1]], among: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
-    #expect(narrowed.teams["chief"]?.count == 7 && narrowed.running.map(\.key) == ["works-a"])
-
-    // A card that has a session twice, on its own and under its Chief, tells the two apart.
-    let both = InboxCardRow.rows([rows[0], rows[1]], on: "working", workers: ["chief": [rows[1], rows[6]]], listed: ["works-a"], open: ["chief"])
-    #expect(both.map(\.id) == ["chief", "team:chief", "chief>works-a", "rests", "works-a"])
+    #expect(narrowed.teams["chief"]?.count == 5 && narrowed.workers["chief"]?.count == 5)
+    // And in that other Space, without its Chief, it stands with the rest.
+    #expect(inbox([rows[1]]).rest.map(\.key) == ["d-works"])
 }
 
 @Test func aFamilyIsOneCard() throws {
     let chief = try session("chief", status: "busy", worker: false), other = try session("other", status: "busy", worker: false)
     let team = try [session("a", status: "busy"), session("b")]
     let card = CardName(group: "working")
-    let closed = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], open: [])
+    let closed = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], teams: [:], folded: ["chief"])
     #expect(closed.map(\.id) == ["chief", "team:chief", "other"])
     #expect(closed.map(\.place) == [CardPlace(0, of: 3, on: card, joins: true), CardPlace(1, of: 3, on: card, line: .none), CardPlace(2, of: 3, on: card, line: .words)])
 
-    let open = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], open: ["chief"])
+    let open = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], teams: [:])
     #expect(open.map(\.id) == ["chief", "team:chief", "a", "b", "other"])
     #expect(open.map(\.place.first) == [true, false, false, false, false] && open.map(\.place.last) == [false, false, false, false, true])
     #expect(open.map(\.place.line) == [.none, .none, .worker, .worker, .words], "nothing parts a Chief from its workers' line")
     #expect(open.allSatisfy { $0.place.card == card && $0.place.count == 5 }, "the same card, now of five rows")
     #expect(open[2].part == .worker(under: chief))
 
-    let alone = InboxCardRow.rows([chief], on: "quiet", workers: ["chief": team], open: ["chief"])
+    let alone = InboxCardRow.rows([chief], on: "quiet", workers: ["chief": team], teams: [:])
     #expect(alone.last?.place == CardPlace(3, of: 4, on: CardName(group: "quiet"), line: .worker) && alone.last?.place.last == true, "the last worker ends the card")
-    let more = InboxCardRow.rows([chief], on: "finished", workers: [:], open: [], more: true)
-    #expect(more.map(\.place) == [CardPlace(0, of: 2, on: "finished")] && more[0].place.last == false, "\"4 more\" ends the card")
+    let more = InboxCardRow.rows([chief], on: "finished", workers: [:], after: 1)
+    #expect(more.map(\.place) == [CardPlace(0, of: 2, on: "finished")] && more[0].place.last == false, "a note ends the card")
 }
 
 @Test func theOpenRequestPartsTheOthersCards() {

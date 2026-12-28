@@ -61,7 +61,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         }
     }
 
-    /// The Inbox by status (what needs you, what's working, the rest), or in the session
+    /// The Inbox in one list (what needs you, the pinned, the Chiefs, the rest), or in the session
     /// list's own blocks (per project, or per host with more than one), as Sessions was.
     enum InboxGrouping: String, Codable, Sendable, CaseIterable {
         case status, project
@@ -80,7 +80,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     }
 
     /// What orders the rows inside a block, or the one list (Settings → Sessions; the web's
-    /// `SessionOrder`): when each last had a message (the default), when you last wrote to it,
+    /// `SessionOrder`): when you last wrote to it (the default), when each last had a message,
     /// or the order you dragged them into (never-arranged ones in opening order).
     enum SessionOrder: String, Codable, Sendable, CaseIterable {
         case message, yours, manual
@@ -133,7 +133,13 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var terminalFontSize: Double = TerminalTextSize.standard
     var inboxGrouping: InboxGrouping = .status
     var sessionSort: SessionSort = .project
-    var sessionOrder: SessionOrder = .message
+    var sessionOrder: SessionOrder = .yours
+    /// The Chiefs whose workers are folded away, by their sessions' keys; open until you fold them.
+    var foldedTeams: [String] = []
+    /// The Chiefs shown with every worker, not only the first few.
+    var wholeTeams: [String] = []
+    /// The Inbox's older sessions, shown under their line.
+    var olderOpen = false
     var pictureLook: PictureLook = .stack
     /// The queue above the box folded to its one line (what's next), on this device.
     var queueFolded = false
@@ -229,9 +235,9 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", foldedTeams, wholeTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
-    private enum LegacyKeys: String, CodingKey { case keyBarVisible }
+    private enum LegacyKeys: String, CodingKey { case keyBarVisible, sessionOrder }
 
     /// Fields added later decode with their defaults, so older rows keep working.
     init(from decoder: any Decoder) throws {
@@ -257,7 +263,12 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         groupOrder = (try? c.decode(GroupOrder.self, forKey: .groupOrder)) ?? GroupOrder()
         collapsedGroups = (try? c.decode([String].self, forKey: .collapsedGroups)) ?? []
         sessionSort = (try? c.decode(SessionSort.self, forKey: .sessionSort)) ?? .project
-        sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? .message
+        // The first name's "latest message" was the default, written down as if chosen: whoever has it goes to
+        // the order no agent's message moves. Chosen from here on, it stays.
+        sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? ((try? legacy.decode(SessionOrder.self, forKey: .sessionOrder)) == .manual ? .manual : .yours)
+        foldedTeams = (try? c.decode([String].self, forKey: .foldedTeams)) ?? []
+        wholeTeams = (try? c.decode([String].self, forKey: .wholeTeams)) ?? []
+        olderOpen = (try? c.decode(Bool.self, forKey: .olderOpen)) ?? false
         queueFolded = (try? c.decode(Bool.self, forKey: .queueFolded)) ?? false
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true
         readAloud = (try? c.decode(ReadAloud.self, forKey: .readAloud)) ?? ReadAloud()

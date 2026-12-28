@@ -482,11 +482,11 @@ enum HistoryFilter {
     }
 
     /// Live sessions for Search, as the query narrows them: with every word in the name first, then
-    /// elsewhere; in each the latest active first (pins on top).
+    /// elsewhere; in each as every list has them (`SessionOrdering.placed`), so none moves by what it does.
     static func live(_ rows: [SessionRow], _ query: SearchQuery, statuses: Set<SessionStatusFilter> = []) -> [SessionRow] {
-        let found = SessionOrdering.byRecency(rows.filter { row in
+        let found = SessionOrdering.sorted(rows.filter { row in
             (statuses.isEmpty || statuses.contains(.of(row))) && matches(row, query.q) && (query.host == nil || row.host == query.host) && (query.from.map { max(row.lastActive, row.dto.createdAt) * 1000 >= $0 } ?? true)
-        })
+        }, order: .yours)
         func named(_ row: SessionRow) -> Bool { CommandMatcher.closeness(query.q, name: row.title) == 2 }
         return found.filter(named) + found.filter { !named($0) }
     }

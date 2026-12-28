@@ -285,7 +285,7 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     #expect(runs.first { $0.marked }?.text == "Postgres")
 }
 
-@Test func sessionsSortByProjectOrLatestActivity() throws {
+@Test func sessionsSortByProjectOrInOneList() throws {
     func row(_ uid: String, project: String, activity: Double, created: Double, pinned: Bool = false) throws -> SessionRow {
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try session(uid, title: uid, project: project).dto)) as! [String: Any]
         object["activity"] = activity
@@ -301,7 +301,7 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     ]
     let byProject = SessionOrdering.sections(rows, multiHost: false, sort: .project)
     #expect(byProject.map(\.id) == ["web", "api"], "blocks per project, as before")
-    let recent = SessionOrdering.sections(rows, multiHost: false, sort: .recent)
+    let recent = SessionOrdering.sections(rows, multiHost: false, sort: .recent, order: .message)
     #expect(recent.map(\.id) == [SessionOrdering.recentSection], "one list, no blocks")
     #expect(recent.first?.rows.map(\.key) == ["d", "b", "c", "a"], "pins on top, then the latest active; one that never printed goes by its opening")
     #expect(SessionOrdering.sections([], multiHost: false, sort: .recent).isEmpty)
@@ -313,7 +313,7 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     #expect(try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"inboxGrouping":"status"}"#.utf8)).inboxGrouping == .status)
 }
 
-@Test func theInboxPutsPinsOnTopAndGoesByWhenEachLastSaidSomething() throws {
+@Test func theLatestMessageIsAnOrderForWhoeverChoosesIt() throws {
     func row(_ uid: String, status: String, activity: Double, said: Double? = nil, pinned: Bool = false) throws -> SessionRow {
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try session(uid, title: uid, project: "ah").dto)) as! [String: Any]
         object["status"] = status
@@ -333,13 +333,9 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
         try row("working", status: "busy", activity: 9500, said: 100),
         try row("working-pin", status: "busy", activity: 9400, pinned: true),
     ]
-    let sections = InboxSections(rows: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
-    #expect(sections.finished.map(\.key) == ["this-morning"], "finished and unread is worth a look")
-    #expect(sections.quiet.map(\.key) == ["pinned", "shell", "last-night"], "the rest, pins first")
-    #expect(sections.running.map(\.key) == ["working-pin", "working"])
     #expect(rows[0].lastActive == 1000)
     #expect(rows[4].lastActive == 9500, "a working one is drawing its work: its output time is its own")
-    #expect(SessionOrdering.byRecency(rows).map(\.key) == ["working-pin", "pinned", "working", "this-morning", "shell", "last-night"], "pins first, each band by its latest")
+    #expect(SessionOrdering.sorted(rows, order: .message).map(\.key) == ["pinned", "working-pin", "working", "this-morning", "shell", "last-night"], "pins as arranged, the rest by its latest")
 }
 
 @Test func searchListsLiveAndPastSessionsAsTheQueryNarrowsThem() throws {
@@ -454,7 +450,7 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     #expect(plain == "Relaunch with YOLO mode?")
 }
 
-@Test func theSidebarGoesByTheLatestMessageByDefaultAndYourLatestOrAsArrangedOnRequest() throws {
+@Test func theSidebarGoesByYourLatestMessageOrTheLatestOrAsArrangedOnRequest() throws {
     func row(_ uid: String, said: Double?, role: String = "assistant", yours: Double? = nil, created: Double, order: Double? = nil, pinned: Bool = false, sends: Bool = true) throws -> SessionRow {
         var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try session(uid, title: uid, project: "web").dto)) as! [String: Any]
         object["activity"] = 1
@@ -479,9 +475,9 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
         SessionOrdering.sections(rows, multiHost: false, sort: sort, order: order).flatMap(\.rows).map(\.key)
     }
     #expect(keys(.message) == ["pinned-quiet", "newest-answer", "said-last-by-you", "silent", "old-but-yours"], "the newest message first, pins on top; one that never spoke goes by its opening")
-    #expect(keys(.yours) == ["pinned-quiet", "said-last-by-you", "silent", "old-but-yours", "newest-answer"], "when you last wrote: the host's userAt, else your message when it was the last, else its opening")
+    #expect(keys(.yours) == ["pinned-quiet", "said-last-by-you", "old-but-yours", "newest-answer", "silent"], "when you last wrote: the host's userAt, else your message when it was the last; one you never wrote to at the end")
     #expect(keys(.manual) == ["pinned-quiet", "old-but-yours", "newest-answer", "silent", "said-last-by-you"], "as dragged")
-    #expect(keys(.manual, .recent) == keys(.message, .recent), "one list has nothing to arrange: it goes by the latest message")
+    #expect(keys(.manual, .recent) == keys(.yours, .recent), "one list has nothing to arrange: it goes by your latest message")
     #expect(keys(.yours, .recent) == keys(.yours))
     #expect(SessionOrdering.sections(rows, multiHost: false).flatMap(\.rows).map(\.key) == keys(.manual), "without an order asked for, as before")
 
@@ -497,8 +493,14 @@ private func shortcut(_ uid: String, _ title: String, status: String = "idle", p
     let older = try JSONDecoder().decode(SessionDTO.Reply.self, from: Data(#"{"role":"assistant","text":"done","at":9000}"#.utf8))
     #expect(older.userAt == nil, "a host that predates it sends none")
     #expect(HubStore.sendsUserAt(nil) == false)
-    #expect(DevicePreferences().sessionOrder == .message, "the newest message first until chosen otherwise")
+    #expect(DevicePreferences().sessionOrder == .yours, "no agent's message moves a row until you choose that")
     let saved = try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"sessionOrder":"yours","sessionSort":"recent"}"#.utf8))
     #expect(saved.sessionOrder == .yours && saved.sessionSort == .recent)
-    #expect(try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"sessionOrder":"nonsense"}"#.utf8)).sessionOrder == .message, "one this build can't read falls back to the default")
+    #expect(try JSONDecoder().decode(DevicePreferences.self, from: Data(#"{"sessionOrder":"nonsense"}"#.utf8)).sessionOrder == .yours, "one this build can't read falls back to the default")
+    func order(_ json: String) throws -> DevicePreferences.SessionOrder { try JSONDecoder().decode(DevicePreferences.self, from: Data(json.utf8)).sessionOrder }
+    #expect(try order(#"{"sessionOrder":"message"}"#) == .yours, "what an older build wrote down unasked")
+    #expect(try order(#"{"sessionOrder":"manual"}"#) == .manual)
+    var chosen = DevicePreferences()
+    chosen.sessionOrder = .message
+    #expect(try JSONDecoder().decode(DevicePreferences.self, from: JSONEncoder().encode(chosen)).sessionOrder == .message, "chosen here, it stays")
 }

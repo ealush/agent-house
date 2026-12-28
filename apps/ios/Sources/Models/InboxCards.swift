@@ -45,11 +45,12 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     enum Part: Equatable, Sendable {
         case session
         case team([SessionRow], open: Bool)
-        /// `again`: it has a row of its own as well.
-        case worker(under: SessionRow, again: Bool = false)
+        case worker(under: SessionRow)
+        /// "14 more": the workers past the first few, shown or not.
+        case more([SessionRow], open: Bool)
     }
 
-    /// The session; for a team's line, its Chief.
+    /// The session; for a team's lines, its Chief.
     let row: SessionRow
     let part: Part
     let place: CardPlace
@@ -57,26 +58,45 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     var id: String {
         switch part {
         case .team: "team:\(row.key)"
-        case .worker(let chief, again: true): "\(chief.key)>\(row.key)"
+        case .more: "more:\(row.key)"
         case .session, .worker: row.key
         }
     }
 
-    /// A group's sessions as the rows of one card, a Chief's workers right under it. `more`: a row
-    /// of its own ends the card ("4 more"). `listed`: the sessions with a row of their own.
-    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], listed: Set<String> = [], open: Set<String>, more: Bool = false) -> [InboxCardRow] {
+    /// The Chief a worker's row is under.
+    var chief: SessionRow? {
+        if case .worker(let chief) = part { chief } else { nil }
+    }
+
+    /// A row that opens a session.
+    var isSession: Bool { id == row.key }
+
+    /// A group's sessions as the rows of one card, a Chief's workers right under it. `teams`: all of a Chief's,
+    /// also one that stands elsewhere, for the line that counts them; without it there's no such line. `folded`:
+    /// the Chiefs whose workers aren't shown; `whole`: those with every one of them. `open`: the session on
+    /// screen, never folded away. `after`: how many rows of another kind end the card.
+    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], teams: [String: [SessionRow]]? = nil, folded: Set<String> = [], whole: Set<String> = [], open: String? = nil, after: Int = 0) -> [InboxCardRow] {
         var rows: [(row: SessionRow, part: Part, line: CardPlace.Line, joins: Bool)] = []
         for session in sessions {
             let team = workers[session.key] ?? []
-            rows.append((session, .session, .words, !team.isEmpty))
+            rows.append((session, .session, .words, teams != nil && !team.isEmpty))
             guard !team.isEmpty else { continue }
-            let shown = open.contains(session.key)
-            rows.append((session, .team(team, open: shown), .none, false))
-            if shown { for worker in team { rows.append((worker, .worker(under: session, again: listed.contains(worker.key)), .worker, false)) } }
+            if let teams { rows.append((session, .team(teams[session.key] ?? team, open: !folded.contains(session.key)), .none, false)) }
+            if teams != nil, folded.contains(session.key) { continue }
+            // One over is shown, not counted: "1 more" takes its room.
+            let first = SessionOrdering.firstWorkers, rest = team.count > first + 1 ? Array(team.dropFirst(first)) : []
+            let all = rest.isEmpty || whole.contains(session.key)
+            for (index, worker) in team.enumerated() where all || index < first || worker.key == open { rows.append((worker, .worker(under: session), .worker, false)) }
+            if !rest.isEmpty { rows.append((session, .more(rest, open: all), .worker, false)) }
         }
         return rows.enumerated().map { index, item in
-            InboxCardRow(row: item.row, part: item.part, place: CardPlace(index, of: rows.count + (more ? 1 : 0), on: CardName(group: group), line: item.line, joins: item.joins))
+            InboxCardRow(row: item.row, part: item.part, place: CardPlace(index, of: rows.count + after, on: CardName(group: group), line: item.line, joins: item.joins))
         }
+    }
+
+    /// "14 more · 3 working".
+    static func more(_ workers: [SessionRow], open: Bool) -> String {
+        open ? "Show fewer" : (["\(workers.count) more"] + (workers.atWork > 0 ? ["\(workers.atWork) working"] : [])).joined(separator: " · ")
     }
 }
 
