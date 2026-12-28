@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { endMigrator, migrator, NotBegun } from './migrator.ts';
+import { withoutWriters } from './updateWatchdog.ts';
 import { sqliteAdapter } from './sqliteAdapter.ts';
 
 const require = createRequire(import.meta.url);
@@ -246,33 +247,6 @@ function noteMigrating(path: string, copy: string) {
   renameSync(`${note}.new`, note);
 }
 
-/**
- * Puts the database back (`putBack`) with SQLite's own lock on it from before to after: a write another program began between
- * the journal's going and the copy's coming would leave its journal beside the copy, to be replayed into it. One that has it
- * open and is at rest is kept from beginning, and can't write in it once it's replaced. Rejected while one is in the middle of a
- * write. Only for that: one that can't be read has nobody's lock to wait for, and is just what the copy is for.
- */
-async function putBackAlone(path: string, copy: string): Promise<void> {
-  const { DatabaseSync } = await import('node:sqlite');
-  let held: InstanceType<typeof DatabaseSync> | undefined;
-  try {
-    held = new DatabaseSync(path, { timeout: BUSY_MS });
-    held.exec('BEGIN EXCLUSIVE');
-  } catch (err) {
-    held?.close();
-    held = undefined;
-    if (isBusy(err)) throw new Error(`another program is writing in it (${(err as Error).message})`);
-  }
-  // Nothing in here may open the database itself: closed again, that would let go of the lock.
-  try {
-    putBack(path, copy);
-  } finally {
-    held?.close();
-  }
-}
-/** SQLITE_BUSY, in any of its kinds. */
-const isBusy = (err: unknown) => ((err as { errcode?: number }).errcode ?? 0) % 256 === 5;
-
 /** Put the database back as it was: the copy named, or empty when it was (never on a guess: `holds`, `hasRows`). */
 function putBack(path: string, copy: string) {
   if (copy) return restoreDb(join(migrateBackupDir(path), copy), path);
@@ -293,7 +267,7 @@ async function undoCutOff(path: string) {
   if (copy === null || (copy === '' && (await hasRows(path))) || (copy !== '' && readdirSync(dir).filter((f) => f.endsWith('.db')).sort().at(-1) !== copy)) {
     throw new Error(`A migration of ${path} was cut off, and ah can't tell which copy was taken before it, so nothing was changed. With ah stopped, put a copy from ${dir} in its place (and delete its -wal, -shm and -journal files).`);
   }
-  await putBackAlone(path, copy).catch((err: Error) => {
+  await withoutWriters(path, BUSY_MS, () => putBack(path, copy)).catch((err: Error) => {
     throw new Error(`A migration of ${path} was cut off, and the copy taken before it couldn't be put back: ${err.message}. ah didn't start. The copy is ${copy ? join(dir, copy) : 'empty: there was nothing in it before'}.`);
   });
   console.error(`ah: a migration was cut off; the database is back as it was before${copy ? ` (${join(dir, copy)})` : ''}.`);
@@ -315,16 +289,20 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA, li
   await endMigrator(path).catch((err: Error) => {
     throw new Error(`ah didn't start, and changed nothing: an ah before it was changing the database at ${path}, and ${err.message}. ${copiesOf(path)}`);
   });
-  if (await upToDate(path, join(dirname(schema), 'migrations'))) {
-    rmSync(migratingNote(path), { force: true });
-    return;
-  }
-  if (holds(path)) {
+  const undoHalf = async () => {
+    if (!holds(path)) return;
     const half = await cutOff(path).catch((err: Error) => {
       throw new Error(`ah can't read its database at ${path} (${err.message}), so it didn't start, and changed nothing. ${copiesOf(path)}`);
     });
     if (half) await undoCutOff(path);
+  };
+  // Marked, so before asking what's missing: to an older ah, started again after an update, nothing is.
+  if (existsSync(migratingNote(path))) await undoHalf();
+  if (await upToDate(path, join(dirname(schema), 'migrations'))) {
+    rmSync(migratingNote(path), { force: true });
+    return;
   }
+  await undoHalf();
   let saved: string | null = null;
   if (holds(path)) {
     const dir = migrateBackupDir(path);
@@ -353,7 +331,7 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA, li
     }
     try {
       await endMigrator(path);
-      await putBackAlone(path, copy);
+      await withoutWriters(path, BUSY_MS, () => putBack(path, copy));
       rmSync(migratingNote(path), { force: true });
       if (saved) console.error(`ah: migrating failed; the database is back as it was before (${saved}).`);
     } catch (again) {

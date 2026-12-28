@@ -152,6 +152,11 @@ puts that copy back and tries again. The copy needs as much free space as the da
 the database can't be read, Agent House doesn't start: it changes nothing, and says why and where the newest
 copy is.
 
+A copy goes back only while no other program is writing in the database. After an update that didn't come up,
+Agent House waits for that as long as it takes, then starts again by itself. Until then `ah doctor` and
+`systemctl --user status ah` (`~/.local/state/ah/ah.log` on a Mac) say what it's waiting for, and the command
+that ends the wait.
+
 With [several computers joined together](features.md#several-computers), updating the main one updates the
 others too. Set `"updatesFromHub": false` on a computer to stop that.
 

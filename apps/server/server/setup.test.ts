@@ -48,6 +48,7 @@ function mac(o: { tailscale?: 'absent' | 'signed out' | 'running'; launchd?: 're
     server: async () => (jobs.has('dev.ealush.ah') ? { enabled: true, enrolled: false } : null),
     hooks: () => ({ claude: { wired: 7, of: 7, file: '' }, codex: { wired: true, otherNotify: false, file: '' } }),
     hub: null,
+    waiting: null,
     tailscale: 'tailscale',
     projectRoots: ['~/code'],
     agents: [{ id: 'claude', name: 'Claude Code', command: 'claude' }],

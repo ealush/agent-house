@@ -13,7 +13,7 @@ import { importLegacyJson } from './migrate.ts';
 import { Registry } from './registry.ts';
 import { PromptStore } from './prompts.ts';
 import { SideChatStore } from './sidechat.ts';
-import { restoreAlone, restoreDb as watchdogRestoreDb } from './updateWatchdog.ts';
+import { restoreDb as watchdogRestoreDb, withoutWriters } from './updateWatchdog.ts';
 
 async function freshDb() {
   const path = join(tmpdir(), `ah-migrate-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
@@ -168,11 +168,11 @@ async function killedMidMigration(path: string, schema: string, reached: string)
     assert.equal(child.exitCode, null, 'it was still migrating');
     await new Promise((done) => setTimeout(done, 20));
   }
+  const all = [child.pid!, ...under(child.pid!)];
   process.kill(-child.pid!, 'SIGKILL');
   await ended;
-  // The CLI too: until it's gone, it holds the database.
-  const left = () => { try { return process.kill(-child.pid!, 0); } catch { return false; } };
-  while (left()) await new Promise((done) => setTimeout(done, 20));
+  // What it had started ends with it, a moment later: until then, that holds the database.
+  for (const until = Date.now() + 10_000; running(all).length; await new Promise((done) => setTimeout(done, 20))) assert.ok(Date.now() < until, 'it runs on');
 }
 
 test('a migration cut off by ah being killed is undone at the next start, from the copy taken before it', async () => {
@@ -346,7 +346,7 @@ for (const [who, back] of [['a start', 'start'], ['an update’s watchdog', 'wat
     syncBuiltinESMExports();
     try {
       if (back === 'start') await ensureMigrated(path, await schemaWith(NEXT));
-      else await restoreAlone(join(dir, copies.at(-1)!), path);
+      else await withoutWriters(path, 1000, () => watchdogRestoreDb(join(dir, copies.at(-1)!), path));
     } finally {
       t.mock.restoreAll();
       syncBuiltinESMExports();
@@ -359,6 +359,41 @@ for (const [who, back] of [['a start', 'start'], ['an update’s watchdog', 'wat
     assert.deepEqual(read(path, 'SELECT count(*) AS n, min(length(y)) AS y FROM Rows'), [{ n: 20_000, y: 100 }]);
   });
 }
+
+for (const [who, back] of [['a start', 'start'], ['an update’s watchdog', 'watchdog']] as const) {
+  test(`a program that only reads doesn’t keep ${who} from putting the copy back, a killed write’s journal lying there or not`, async () => {
+    for (const journal of [false, true]) {
+      const { path, dir, copies } = await withState(`reads-${back}`);
+      const other = new DatabaseSync(path);
+      other.exec("INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0); BEGIN");
+      other.prepare('SELECT count(*) FROM Setting').get();
+      if (journal) {
+        const code = `import { DatabaseSync } from 'node:sqlite'; new DatabaseSync(${JSON.stringify(path)}).exec("BEGIN IMMEDIATE; UPDATE Setting SET value = 'half'"); process.kill(process.pid, 'SIGKILL');`;
+        await new Promise((done) => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'ignore' }).once('exit', done));
+        assert.equal(existsSync(`${path}-journal`), true);
+      }
+      await writeFile(`${path}.migrating`, copies.at(-1)!);
+      if (back === 'start') await ensureMigrated(path, await schemaWith(NEXT));
+      else await withoutWriters(path, 1000, () => watchdogRestoreDb(join(dir, copies.at(-1)!), path));
+      other.close();
+      assert.deepEqual(read(path, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+      assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+      assert.deepEqual(read(path, 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL'), []);
+    }
+  });
+}
+
+test('an older ah, to which nothing is missing, puts a half-changed database back too before it runs on it', async () => {
+  const { path, copies } = await withState('older');
+  const half = new DatabaseSync(path);
+  half.exec("CREATE TABLE Half (id INTEGER); INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_later', 0)");
+  half.close();
+  await writeFile(`${path}.migrating`, copies.at(-1)!);
+  await ensureMigrated(path);
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Half'"), []);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+  assert.equal(existsSync(`${path}.migrating`), false);
+});
 
 test('a start with nothing to migrate begins nothing and waits for nobody', async (t) => {
   const path = await migratedDb('nothing');

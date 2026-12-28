@@ -11,6 +11,7 @@ import { hooksStatus, type HooksStatus } from './hooks.ts';
 import { readJoined } from './hosts/joined.ts';
 import { joinPaths, shellPath } from './shellPath.ts';
 import { tailscaleBin } from './tailscale.ts';
+import { alive, readRecord } from './updateWatchdog.ts';
 
 /** `needed`: ah doesn't run without it. `advised`: it runs, and something people expect of it doesn't. `optional`: one feature's. */
 export type Need = 'needed' | 'advised' | 'optional';
@@ -48,6 +49,8 @@ export type Machine = {
   hub: string | null;
   /** The program to run for it. */
   readonly tailscale: string;
+  /** Why an update keeps ah stopped, and what ends that (updateWatchdog.ts), or null. */
+  waiting: { why: string; fix: string } | null;
   projectRoots: string[];
   agents: { id: string; name: string; command: string }[];
 };
@@ -98,10 +101,13 @@ async function tools(m: Machine, mac: boolean): Promise<Check[]> {
 }
 
 async function background(m: Machine, mac: boolean): Promise<Check[]> {
-  const [server, service] = await Promise.all([m.server(), mac ? launchd(m) : systemd(m)]);
+  const [server, runs] = await Promise.all([m.server(), mac ? launchd(m) : systemd(m)]);
+  const waits = server ? null : m.waiting;
+  // Starting it is what the update's watchdog does, once it can.
+  const service = waits ? runs.map((c): Check => (c.id === 'service' ? { ...c, fix: undefined } : c)) : runs;
   const running: Check = server
     ? { id: 'server', name: 'Server', state: 'ok', need: 'needed', detail: `answers at http://localhost:${m.port}` }
-    : { id: 'server', name: 'Server', state: 'missing', need: 'needed', detail: `nothing answers at http://localhost:${m.port}`, fix: service.find((c) => c.id === 'service')?.fix ?? `cd ${m.root} && pnpm start` };
+    : { id: 'server', name: 'Server', state: 'missing', need: 'needed', detail: waits?.why ?? `nothing answers at http://localhost:${m.port}`, fix: waits?.fix ?? service.find((c) => c.id === 'service')?.fix ?? `cd ${m.root} && pnpm start` };
   const device: Check[] = !server
     ? []
     : m.hub
@@ -254,6 +260,10 @@ export async function thisMachine(o: { root: string; port: number; config: Confi
     },
     hooks: hooksStatus,
     hub,
+    get waiting() {
+      const rec = readRecord(join(o.stateDir, 'update.json'));
+      return rec?.waiting && alive(rec.watchdog) ? rec.waiting : null;
+    },
     // Asked each time: setup may have just installed it.
     get tailscale() {
       return tailscaleBin(path);

@@ -9,9 +9,10 @@
 // Self-contained, node built-ins only: the running server keeps this file's text as it
 // loaded it at startup, and runs a copy of that from the state directory. The code that
 // heals a broken update is the code that was working, never the update's own.
-import { execFile } from 'node:child_process';
-import { copyFileSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { appendFileSync, copyFileSync, existsSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { dirname, join } from 'node:path';
 
 /** Still waiting (`restarting`, `failed` by the new server's own word) or how it ended. */
 export type UpdatePhase = 'restarting' | 'failed' | 'updated' | 'rolled_back' | 'rollback_failed';
@@ -50,6 +51,8 @@ export type UpdateRecord = {
   /** Why it didn't take, and the end of ah's log then. */
   reason?: string;
   log?: string;
+  /** While the database can't be put back, and no ah runs: what it waits for, and the command that ends that (`ah doctor`). */
+  waiting?: { why: string; fix: string };
   plan: UpdatePlan;
 };
 
@@ -138,28 +141,34 @@ async function waitUp(plan: UpdatePlan, file: string | null): Promise<string | n
 }
 
 /**
- * `restoreDb` with SQLite's own lock on the database from before to after, as db.ts does (putBackAlone): what a stopped ah
- * was changing it with may be at it for a moment longer. One that can't be read has nobody's lock to wait for.
+ * Runs `swap`, which puts another file in the database's place, with SQLite's write lock on it from before to after: a write
+ * begun between its journal's going and the copy's coming would leave its own journal beside the copy, to be replayed into it.
+ * A program that only reads is in nobody's way, and once it's replaced SQLite lets none write by an old handle. Rejected when
+ * another is writing for longer than `ms`. Only for that: one that can't be read has nobody's lock to wait for, and is just what
+ * the copy is for. `swap` may not open the database itself: closed again, that would let go of the lock.
  */
-export async function restoreAlone(saved: string, path: string): Promise<void> {
+export async function withoutWriters(path: string, ms: number, swap: () => void): Promise<void> {
   const { DatabaseSync } = await import('node:sqlite');
   let held: InstanceType<typeof DatabaseSync> | undefined;
   try {
-    held = new DatabaseSync(path, { timeout: 30_000 });
-    held.exec('BEGIN EXCLUSIVE');
+    held = new DatabaseSync(path, { timeout: ms });
+    held.exec('BEGIN IMMEDIATE');
   } catch (err) {
     held?.close();
     held = undefined;
-    if (((err as { errcode?: number }).errcode ?? 0) % 256 === 5) throw new Error(`another program is writing in it, so it's as it was (the copy is ${saved})`);
+    if (isBusy(err)) throw Object.assign(new Error(`another program is writing in it (${(err as Error).message})`), { writing: true });
   }
   try {
-    restoreDb(saved, path);
+    swap();
   } finally {
     held?.close();
   }
 }
 
-/** Put a copy of the database in place of the one at `path` (nothing writes in it: `restoreAlone`). */
+/** SQLITE_BUSY, in any of its kinds. */
+const isBusy = (err: unknown) => ((err as { errcode?: number }).errcode ?? 0) % 256 === 5;
+
+/** Put a copy of the database in place of the one at `path` (nothing writes in it: `withoutWriters`). */
 export function restoreDb(saved: string, path: string): void {
   // Whole beside it first, as db.ts does: with no room for it, what's there keeps its journal.
   try {
@@ -170,6 +179,103 @@ export function restoreDb(saved: string, path: string): void {
   }
   for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
   renameSync(`${path}.restoring`, path);
+}
+
+const putBack = (plan: UpdatePlan, ms: number) => withoutWriters(plan.db, ms, () => restoreDb(plan.backup!, plan.db));
+
+/** db.ts's note that a migration of the database was begun and not ended: it may be changed by half, and no ah may run on it. */
+const halfNote = (db: string) => `${db}.migrating`;
+
+/** Tries every few seconds, for as long as it takes, and says where a person without a page would look what it waits for. */
+async function putBackWhenFree(file: string, plan: UpdatePlan, err: Error): Promise<void> {
+  for (let said = ''; ; ) {
+    const waiting = await waitingFor(plan, err);
+    if (said !== waiting.why) {
+      said = waiting.why;
+      markRecord(file, { waiting });
+      await sayInLog(file, plan, `${waiting.why} To end the wait: ${waiting.fix}`);
+    }
+    await pause(2000);
+    try {
+      if (await whileNoAhRuns(dirname(file), () => (existsSync(halfNote(plan.db)) ? putBack(plan, 3000) : undefined))) break;
+    } catch (again) {
+      err = again as Error;
+    }
+    // An ah started by hand meanwhile put it back itself, and runs on it.
+    if (!existsSync(halfNote(plan.db))) break;
+  }
+  markRecord(file, { waiting: undefined });
+  await sayInLog(file, plan, 'The database is as it was before the update: starting ah.');
+}
+
+/** With the state folder's lock (stateLock.ts), so never under an ah that runs. False when one does. */
+async function whileNoAhRuns(stateDir: string, fn: () => unknown): Promise<boolean> {
+  const { DatabaseSync } = await import('node:sqlite');
+  const lock = new DatabaseSync(join(stateDir, 'server.lock'), { timeout: 0 });
+  try {
+    try {
+      lock.exec('BEGIN EXCLUSIVE');
+    } catch (err) {
+      if (isBusy(err)) return false;
+      throw err;
+    }
+    await fn();
+    return true;
+  } finally {
+    lock.close();
+  }
+}
+
+async function waitingFor(plan: UpdatePlan, err: Error): Promise<{ why: string; fix: string }> {
+  const start = plan.start[0] === '/bin/sh' ? plan.start.at(-1)! : plan.start.join(' ');
+  const half = `ah is stopped: the update changed its database (${plan.db}) only by half,`;
+  if (!(err as { writing?: boolean }).writing) return { why: `${half} and it can't be put back yet: ${err.message}. It's tried again every few seconds.`, fix: `${start}   (ah then puts back the copy it took itself)` };
+  const who = await holders(plan.db);
+  const names = who.map((p) => `${p.name} (process ${p.pid})`).join(' and ');
+  const does = !who.length ? 'another program is writing in it' : process.platform === 'linux' ? `${names} ${who.length > 1 ? 'are' : 'is'} writing in it` : `${names} ${who.length > 1 ? 'have' : 'has'} it open`;
+  return {
+    why: `${half} and ${does}. Once that's over, it's put back and ah starts by itself, as before the update.`,
+    fix: who.length === 1 ? `kill ${who[0].pid}` : `lsof ${plan.db}   (shows what has it open: end that)`,
+  };
+}
+
+/** Linux tells who writes in it (the holder of SQLite's lock), a Mac only who has it open. None when it can't be told. */
+async function holders(path: string): Promise<Array<{ pid: number; name: string }>> {
+  try {
+    if (process.platform !== 'linux') {
+      const out = await run(['/usr/sbin/lsof', '-F', 'pc', '--', path], undefined, 10_000);
+      return [...out.matchAll(/^p(\d+)\nc(.*)$/gm)].map((m) => ({ pid: Number(m[1]), name: m[2] })).filter((p) => p.pid !== process.pid);
+    }
+    const file = realpathSync(path);
+    const { ino } = statSync(file);
+    // SQLite's locks lie from its first GiB's end on. "12: POSIX  ADVISORY  WRITE <pid> <device>:<inode> <from> <to>"
+    const pids = [...readFileSync('/proc/locks', 'utf8').matchAll(/^\d+: POSIX +\S+ +WRITE (\d+) \S+:(\d+) (\d+) /gm)].filter((m) => Number(m[2]) === ino && Number(m[3]) >= 2 ** 30).map((m) => Number(m[1]));
+    return [...new Set(pids)].flatMap((pid) => {
+      try {
+        // Another disk may have a file of that number too.
+        const has = readdirSync(`/proc/${pid}/fd`).some((fd) => existsSync(`/proc/${pid}/fd/${fd}`) && readlinkSync(`/proc/${pid}/fd/${fd}`) === file);
+        return has ? [{ pid, name: readFileSync(`/proc/${pid}/comm`, 'utf8').trim() }] : [];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** In this process's own log, and in ah's: its unit's journal, which `systemctl status` shows too, or its file on a Mac. */
+async function sayInLog(file: string, plan: UpdatePlan, text: string): Promise<void> {
+  console.error(`update: ${text}`);
+  const unit = plan.log?.[0] === 'journalctl' && plan.log.includes('--user') ? plan.log[plan.log.indexOf('-u') + 1] : null;
+  const its = join(dirname(file), 'ah.log');
+  try {
+    // By the unit's name: ah is stopped, and this isn't its process.
+    if (unit) execFileSync('logger', ['--journald'], { input: `MESSAGE=update: ${text.replaceAll('\n', ' ')}\nPRIORITY=3\nSYSLOG_IDENTIFIER=ah\nUSER_UNIT=${unit.replace(/\.service$/, '')}.service\n`, stdio: ['pipe', 'ignore', 'ignore'], timeout: 10_000 });
+    else if (existsSync(its)) appendFileSync(its, `update: ${text}\n`);
+  } catch {
+    // The record has it (`ah doctor`), and this process's own log.
+  }
 }
 
 /** Restart into the update, watch it, and undo it when it doesn't come up. */
@@ -199,7 +305,14 @@ export async function watch(file: string): Promise<UpdateRecord | null> {
   await step('stopping ah', () => run(plan.stop, undefined, 60_000));
   await step(`moving the checkout back to ${plan.from.slice(0, 8)}`, () => run(['git', '-C', plan.repo, 'reset', '--keep', plan.from], undefined, 60_000));
   await step(`building ${plan.from.slice(0, 8)} again`, () => run(plan.build, plan.repo));
-  if (plan.backup) await step('putting the database back', () => restoreAlone(plan.backup!, plan.db));
+  if (plan.backup) {
+    await step('putting the database back', () =>
+      putBack(plan, Math.min(30_000, plan.deadlineMs)).catch((err: Error) => {
+        if (!existsSync(halfNote(plan.db))) throw err;
+        return putBackWhenFree(file, plan, err);
+      }),
+    );
+  }
   await step('starting ah', () => run(plan.start, undefined, 60_000));
   await step(`${plan.from.slice(0, 8)} coming back`, async () => {
     const back = await waitUp(plan, null);
