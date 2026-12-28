@@ -35,7 +35,12 @@ them for new code.
 | Brand (marks) / accent (text) / accent-strong (fills) | `#e91e63` `#f47199` `#d81b60` | `#e91e63` `#c2185b` `#d81b60` |
 | Working / done / limited / danger | `#4dd9ea` `#81d88a` `#f5b84b` `#ff8a80` | `#00737d` `#276b2b` `#8a5a00` `#c62828` |
 | Agents | `--c-<agent>`: one tint each, logos are the agents' own | darker tints |
+| Projects | seven, by the name (`projectTones.ts`): no pink, cyan, green or red, which mean something | the same hues, darker |
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
+
+A project's color reads at 4.5 to 1 or more on a card and on the page, in both of these and in every palette (held by its test).
+What's worked out from a palette so that words read on it comes on the web with a project's colors (`rooms.ts`), loaded once one is worn
+and kept on the device: the next visit opens in the colors this one had. Until it's here a palette has its own colors, and a session no project's.
 
 The app icon, the PWA's theme color and the terminal's palette (sunken
 ground, pink cursor) use the same values.
@@ -57,7 +62,7 @@ ground, pink cursor) use the same values.
   500 is a button's word only: in Rubik it looks like 600, so it never means "less than bold".
 - **Radius**: on the web, by what a thing is (`--corner-*` in `tokens.css`, the only place with
   numbers): a card that waits on you 16 (20 under a finger), a sheet 20, the message box 24, a menu
-  14 with rows of 10, a field, code and anything else on its own ground 12, a button and a row 10
+  14 with rows of 10, an answer 14 however many lines it has, a field, code and anything else on its own ground 12, a button and a row 10
   (a capsule and 14 under a finger), what stands in a line of text 4, a picture a quarter of its
   size, a pane and a diff 0. Segmented controls and state labels are capsules. Concentric corners come from
   padding, not new radii.
@@ -78,7 +83,17 @@ ground, pink cursor) use the same values.
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
-  surface too. Your bubble (1.13:1 in light, 1.22 in dark), inline
+  surface too.
+- **Rooms** (web, `rooms.ts`; the app's come later): a session's page, header and conversation, has a little of its project's color,
+  one of seven by its name: 11% of it over the ground in dark and 3% in light, and your own bubbles up to 30% and 12%, as far as your words read there at 7:1 (or as they did).
+  A bubble then takes the project's own hue at the same lightness, as much of it for all seven (0.046 in oklch in dark,
+  0.026 in light): mixed alone, an orange or a yellow over ah's blue ground turns gray. The ground stays the plain mix, beside the sidebar's.
+  So you see where you are before you read a word. A session in no project (Home is none) stands on the plain ground, and so do the
+  Inbox, sheets and Review. Code, warnings and the agents' marks keep theirs; the
+  message box and cards are the same steps off the ground as anywhere, by the rules below, so words read there as they do without it, and a quote's
+  card in the box is of the ground itself. A palette in which the
+  color of what works or waits for its limit would fall under 4.5:1 for it gets less, down to none (`test/rooms.test.ts`: every palette, all seven colors).
+- **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
@@ -388,7 +403,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
-- **Every answer looks like a button.** In the app each has an edge of at least 3:1 against the card in every palette,
+- **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
+  every palette), 15 under the pointer, 20 pressed, and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
+  The pink one, and the one that's in the box, have an edge of their own color. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
+  It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny, and a job's Go Ahead and Stop Here, are equally wide on every device. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
@@ -455,7 +474,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
   tone does. The accent is on a small round "?" before what it asks, one a card, and on the filled answer. The
   command is a band from edge to edge (1.15:1 or more on the card), no box in it and no outline, its words on the
-  card's text edge. Every other answer has the card's ground and an edge of 3:1 (4.5 with Increase
+  card's text edge. Every other answer has its fill and an edge of 3:1 (4.5 with Increase
   Contrast). A request's answers are equally wide, the filled one too. Approve and Deny, or Go ahead and Stop here, share a
   phone's width evenly; on a wide screen they're the two halves of the 480 px column a picker's answers are. Words on the card and the band read at 4.5:1, the greys too.
 - **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme.

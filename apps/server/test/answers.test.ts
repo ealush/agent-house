@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { contrast } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
+import { readingTones } from '../web/readingTones.ts';
 import { codeSpans, cutText, uncoded } from '../web/codeSpans.ts';
 import { linkSpans, shortLink } from '../web/links.ts';
 
@@ -33,7 +34,9 @@ function colour(name: string, vars: Record<string, string>): string {
 }
 
 const CARDS = ':is(.ask-banner, .approval, .card-needs)';
-const ANSWERS = ':is(.ask-banner, .approval, .card-needs, .widget-choices)';
+const ANSWERS = ':is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask)';
+/** Those of an agent's reply, which stand on the conversation. */
+const SAID = ':is(.widget-choices, .closing-ask)';
 const own = (mode: 'dark' | 'light') => {
   const block = (sel: string) => Object.fromEntries([...tokens.slice(tokens.indexOf(`${sel} {`), tokens.indexOf('\n}', tokens.indexOf(`${sel} {`))).matchAll(/(--[\w-]+): (#[\da-f]{6});/gi)].map((m) => [m[1], m[2]]));
   return { ...block(':root'), ...(mode === 'light' ? block(":root[data-theme='light']") : {}) };
@@ -42,18 +45,30 @@ const looks = [
   { id: 'dark', mode: 'dark', vars: own('dark') },
   { id: 'light', mode: 'light', vars: own('light') },
   ...palettes.map((p) => ({ id: p.id, mode: p.mode, vars: { ...own(p.mode as 'dark' | 'light'), ...omarchyVars(p) } as Record<string, string> })),
-].map((l) => ({ id: l.id, vars: { ...l.vars, ...rule(CARDS), ...rule(ANSWERS), } as Record<string, string> }));
+].map((l) => ({ id: l.id, own: l.vars, vars: { ...l.vars, ...rule(CARDS), ...rule(ANSWERS), } as Record<string, string> }));
+/** Where answers stand, with a theme's own tones there: on a request's card, and in a reply on a wide page and on a phone, whose conversation has another ground (styles.css .main). */
+const stand = looks.flatMap(({ id, own }): Array<{ id: string; fill: number; vars: Record<string, string> }> => {
+  const vars = { ...own, ...readingTones(own) };
+  return [
+    { id: `${id}, on a card`, fill: 1.15, vars: { ...vars, ...rule(CARDS), ...rule(ANSWERS) } },
+    { id: `${id}, in a reply`, fill: 1.14, vars: { ...vars, '--canvas': vars['--surface'], ...rule(ANSWERS), ...rule(SAID) } },
+    { id: `${id}, in a phone's reply`, fill: 1.14, vars: { ...vars, '--canvas': vars['--reading'], '--read-edge': vars['--phone-edge'], ...rule(ANSWERS), ...rule(SAID) } },
+  ];
+});
 
-test('an answer stands out from its card in every palette by its edge, 3:1 or more, and more with more contrast', () => {
+test('an answer is filled, a step off what it stands on in every palette, and has an edge of 3:1 there or more, and more with more contrast', () => {
   assert.equal(looks.length, 17);
   const more = /--answer-edge: ([^;]+);/.exec(styles.slice(styles.indexOf(`  :root ${ANSWERS} {`)))![1];
-  for (const { id, vars } of looks) {
-    const on = (name: string) => contrast(colour(name, vars), colour('--ask-ground', vars));
-    assert.ok(on('--answer-edge') >= 3, `${id}: its edge is ${on('--answer-edge').toFixed(2)}:1`);
-    const strong = contrast(colour('--answer-edge', { ...vars, '--answer-edge': more }), colour('--ask-ground', vars));
-    assert.ok(strong >= 4.5, `${id}: with Increase Contrast its edge is ${strong.toFixed(2)}:1`);
+  for (const { id, fill, vars } of stand) {
+    const under = colour('--answer-on', vars);
+    const edge = contrast(colour('--answer-edge', vars), under);
+    assert.ok(edge >= 3, `${id}: its edge is ${edge.toFixed(2)}:1`);
+    const strong = contrast(colour('--answer-edge', { ...vars, '--answer-edge': more }), under);
+    assert.ok(strong >= 4.5 && strong > edge + 1, `${id}: with Increase Contrast its edge is ${strong.toFixed(2)}:1, without ${edge.toFixed(2)}`);
     // Pointed at and pressed, each is a step further from where it rests.
     const [rest, hover, press] = ['--answer-ground', '--answer-hover', '--answer-press'].map((n) => colour(n, vars));
+    const filled = contrast(rest, under);
+    assert.ok(filled >= fill, `${id}: its fill is ${filled.toFixed(2)}:1`);
     assert.ok(contrast(press, rest) > contrast(hover, rest) && contrast(hover, rest) > 1.05, `${id}: hover ${contrast(hover, rest).toFixed(2)}, press ${contrast(press, rest).toFixed(2)}`);
   }
 });

@@ -1,8 +1,7 @@
 import { PHONE } from './sheet.tsx';
-import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
+import { createContext, forwardRef, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { askMovedOn, type Gate, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
-import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, nameOf, readable, RESTS, useAskCame, useAskShown, useRests } from './askGuard.ts';
 import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
@@ -101,7 +100,21 @@ export function useKeyboardBack(held: { current: boolean }, asks: boolean, back:
 
 export { cleanScreen, questionLine } from './screenText.ts';
 import { readAsk } from './askView.ts';
-import { GATE_LABEL, GateActions, GateBack, GateText } from './GateView.tsx';
+import { lazyPage } from './hostReach.ts';
+import { whenIdle } from './idle.ts';
+
+/** What a screen in front of the prompt is about. */
+const GATE_LABEL: Record<Gate['kind'], string> = {
+  trust: 'Asks to trust this folder',
+  signin: 'Needs you to sign in',
+  setup: 'Needs setting up',
+};
+// The rest of such a screen is rare, and not in the page's first load: it comes once the page is idle.
+const gates = () => import('./GateView.tsx');
+const GateText = lazyPage(() => gates().then((m) => ({ default: m.GateText })));
+const GateActions = lazyPage(() => gates().then((m) => ({ default: m.GateActions })));
+const GateBack = lazyPage(() => gates().then((m) => ({ default: m.GateBack })));
+if (typeof window !== 'undefined') whenIdle(() => [GateText, GateActions, GateBack].forEach((part) => part.fetch()));
 
 /**
  * What a waiting agent asks, the same everywhere (the Inbox card, the GUI, the bar
@@ -126,7 +139,7 @@ export function AskSummary({ w, id, onRead, aside }: { w: Win; id?: string; /** 
     return (
       <div className="ask-summary" id={id}>
         <span className="card-kind">{GATE_LABEL[w.ask.gate.kind]}</span>
-        <GateText text={w.ask.text} gate={w.ask.gate} />
+        <Suspense fallback={<div className="gate-text"><p>{w.ask.text}</p></div>}><GateText text={w.ask.text} gate={w.ask.gate} /></Suspense>
       </div>
     );
   if (!parts) return null;
@@ -343,7 +356,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         />
       ) : (
         <>
-          {ask.gate && <GateActions w={w} client={client} gate={ask.gate} />}
+          {ask.gate && <Suspense><GateActions w={w} client={client} gate={ask.gate} /></Suspense>}
           {options.length > 0 ? (
             // Keyed by the prompt: the next prompt is a fresh set of buttons, never the last one's "sent" state. By its
             // name, not its words: a clock in them would build the answer anew under the keyboard, and Enter would never reach it.
@@ -364,7 +377,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           )}
           {ask.gate?.back || (onUseTerminal && !denyOnly) || !compact ? (
             <div className="actions">
-              {ask.gate?.back && <GateBack w={w} client={client} rests={rests ? RESTS : {}} />}
+              {ask.gate?.back && <Suspense><GateBack w={w} client={client} rests={rests ? RESTS : {}} /></Suspense>}
               <MoreWays onUseTerminal={denyOnly ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
@@ -508,7 +521,6 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     }
   };
   useAskKeys(keys, onKey);
-  useAnswerShape(group);
   return (
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
@@ -696,7 +708,6 @@ export function QuestionForm({ keptAs, keys, may = () => true, onState, labelId,
     }
   };
   useAskKeys(keys, onKey);
-  useAnswerShape(form);
 
   if (state === 'sent') return <p className="muted small ask-sent">Answer sent.</p>;
 

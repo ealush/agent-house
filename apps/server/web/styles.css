@@ -334,6 +334,7 @@ html {
   --read-box: var(--phone-box);
   --read-box-focus: var(--phone-box-focus);
   --read-box-hint: var(--phone-box-hint);
+  --read-edge: var(--phone-edge);
   --read-bubble: var(--phone-bubble);
   --read-bubble-raised: var(--phone-bubble-raised);
   --read-bubble-sunken: var(--phone-bubble-sunken);
@@ -374,7 +375,17 @@ html {
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--reading) !important;
+  background: var(--room, var(--reading)) !important;
+}
+
+/* A session's page has a little of its project's color: rooms.ts puts the ground and what lies on it here. */
+[data-colored] {
+  --canvas: var(--room);
+  /* A pane has no ground of its own otherwise. */
+  background: var(--canvas);
+  --link: var(--read-link);
+  --chip-fill: var(--read-chip);
+  --chip-ink: var(--read-chip-ink);
 }
 
 .page {
@@ -1235,18 +1246,11 @@ button.pill {
   background: color-mix(in srgb, var(--agent) 16%, transparent);
 }
 
-.chip.lg {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--corner-tile);
-  font-size: var(--type-13);
-}
-
-.chip.pane-drag {
+.pane-drag {
   cursor: grab;
 }
 
-.chip.pane-drag:active {
+.pane-drag:active {
   cursor: grabbing;
 }
 
@@ -1700,13 +1704,11 @@ a.side-session {
   align-content: center;
 }
 
-/* The agent's mark alone, on no tile. */
-.app:not(.narrow) .session-head > .chip.lg {
+/* The session's mark. */
+.session-head > .session-disc {
   grid-area: logo;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--corner-tile);
-  background: none;
+  width: 34px;
+  height: 34px;
 }
 
 .app:not(.narrow) .session-head > .session-title {
@@ -1802,9 +1804,36 @@ a.side-session {
   color: var(--muted);
 }
 
-.narrow .session-location {
+/* On a phone the session's mark stands small before it. */
+.session-where {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.narrow .session-where {
   /* The title is a finger's 32px to press, and reads as 24. */
   margin-top: -4px;
+}
+
+.session-where > .session-disc {
+  width: 18px;
+  height: 18px;
+}
+
+.session-where > .session-disc :is(img, svg) {
+  width: 11px;
+  height: 11px;
+}
+
+.session-where > .session-disc[data-is]::after {
+  inset: -2px;
+  border-width: 1.5px;
+}
+
+.narrow .session-location {
   /* Quieter than the glass's own secondary ink: the title is what you look for. Never fainter than the page's grey. */
   color: color-mix(in srgb, var(--text) 35%, var(--page-muted));
 }
@@ -2508,17 +2537,22 @@ a.side-session {
   --card-end: 16px;
 }
 
-/* What you can answer with is a button: an edge you can see (3:1 on the card, in every palette:
-   test/answers.test.ts) and the card's own ground, darker or lighter under the pointer. An agent's choices in
-   the conversation stand on the page. */
-:is(.ask-banner, .approval, .card-needs, .widget-choices) {
-  --answer-on: var(--ask-ground, var(--surface));
-  --answer-ground: var(--answer-on);
-  --answer-hover: color-mix(in srgb, var(--text) 6%, var(--answer-on));
-  --answer-press: color-mix(in srgb, var(--text) 12%, var(--answer-on));
+/* What you can answer with is a button: filled, a step off its card and further under the pointer, with an edge you can see
+   (3:1 on the card), both in every palette (test/answers.test.ts). */
+:is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
+  --answer-on: var(--ask-ground);
+  --answer-ground: color-mix(in srgb, var(--text) 10%, var(--answer-on));
+  --answer-hover: color-mix(in srgb, var(--text) 15%, var(--answer-on));
+  --answer-press: color-mix(in srgb, var(--text) 20%, var(--answer-on));
   --answer-edge: var(--ask-edge);
   /* A description on it: the quiet greys are too quiet there. */
   --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
+}
+
+/* An agent's choices, and the answers to what its reply ends in, stand on the conversation. */
+:is(.widget-choices, .closing-ask) {
+  --answer-on: var(--canvas);
+  --answer-edge: var(--read-edge);
 }
 
 /* The mark before what it asks, one a card: the round "?" of a sidebar's row. */
@@ -2543,7 +2577,7 @@ a.side-session {
 }
 
 @media (prefers-contrast: more) {
-  :root :is(.ask-banner, .approval, .card-needs, .widget-choices) {
+  :root :is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
     --answer-edge: color-mix(in srgb, var(--text) 85%, var(--answer-on));
   }
 }
@@ -2552,6 +2586,7 @@ a.side-session {
 :is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot, .decision-text, .ask-own, .gate-input) > .btn:not(.ghost) {
   min-height: var(--answer);
   padding-inline: 16px;
+  border-radius: var(--corner-answer);
 }
 
 :is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary) {
@@ -7936,13 +7971,14 @@ ul.queue-items {
   cursor: pointer;
 }
 
+/* As a quote in the conversation: a bar that says nothing by its color, which is for what needs you. */
 .snippet.quote .snippet-open::before {
   content: '';
   align-self: stretch;
   flex: none;
   width: 3px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
 .snippet-quoted {
@@ -7973,6 +8009,19 @@ ul.queue-items {
 
 .quote-lines .snippet-open {
   padding-block: 0;
+}
+
+/* In a session's box it's of the page's own color, a step off the box, with words that read there no fainter than on the dark one. */
+.session-main .snippet.quote {
+  background: var(--canvas);
+}
+
+.session-main .snippet.quote > .snippet-open {
+  color: var(--text-2);
+}
+
+:where(:root:not([data-touch])) .session-main .snippet.quote > .snippet-open:hover {
+  color: var(--text);
 }
 
 .quote-lines .snippet-open::before {
@@ -10241,9 +10290,7 @@ ul.queue-items {
 }
 
 /* Every "choose one" in ah (the design system's OptionList): a permission picker, an agent's
-   question, a widget's choices. Each is a button to look at: its own ground, an edge, its words 16 in.
-   A capsule under a finger while they're on one line, a rounded block once they wrap or have a
-   description (answerShape.ts). */
+   question, a widget's choices. Each is a button to look at: its own ground, its words 16 in. */
 .ask-row,
 .ask-option {
   position: relative;
@@ -10259,13 +10306,9 @@ ul.queue-items {
   color: var(--text);
   background: var(--answer-ground);
   border: 1px solid var(--answer-edge);
-  border-radius: var(--corner-button);
+  border-radius: var(--corner-answer);
   cursor: pointer;
-  transition: background-color var(--dur-1), border-color var(--dur-1), transform var(--dur-1) var(--ease);
-}
-
-:is(.ask-row, .ask-option):is([data-tall], :has(.ask-desc)) {
-  border-radius: var(--corner-row);
+  transition: background-color var(--dur-1), border-color var(--dur-1);
 }
 
 :where(:root:not([data-touch])) .ask-row:hover,
@@ -10281,7 +10324,6 @@ ul.queue-items {
 
 :is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, [data-missed], .ask-other) {
   background: var(--answer-press);
-  transform: scale(0.985);
 }
 
 .ask-row:focus-visible,
@@ -11684,7 +11726,7 @@ li:first-child > .palette-section {
 @container (max-width: 380px) {
   .session-head .session-pills,
   .session-head .view-toggle.labels,
-  .session-head .chip.lg {
+  .app:not(.narrow) .session-head .session-disc {
     display: none;
   }
 }
@@ -15126,8 +15168,8 @@ label:has(> input[type='checkbox'][switch]) {
 .decision-text .field input {
   min-height: var(--answer);
   padding: 5px 15px;
-  border-color: var(--answer-edge);
-  border-radius: var(--corner-button);
+  border-color: var(--ask-edge);
+  border-radius: var(--corner-answer);
   background: transparent;
 }
 .notices {

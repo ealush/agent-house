@@ -32,6 +32,7 @@
   --read-box: #30313f;
   --read-box-focus: #343644;
   --read-box-hint: #9c9eaf;
+  --read-edge: #6c6d77;
   --read-bubble: #323441;
   --read-bubble-raised: #2a2c3e;
   --read-bubble-sunken: #15161f;
@@ -46,6 +47,7 @@
   --phone-box: #30313f;
   --phone-box-focus: #343644;
   --phone-box-hint: #b4b5ba;
+  --phone-edge: #6c6d77;
   --phone-bubble: #323441;
   --phone-bubble-raised: #2a2c3e;
   --phone-bubble-sunken: #15161f;
@@ -224,7 +226,8 @@
   --corner-card: 16px; /* a request that waits on you */
   --corner-button: 10px; /* a button with words; an icon's is --corner-icon */
   --corner-icon: 10px;
-  --corner-row: 10px; /* the row you're on, or point at; an answer; a menu's rows */
+  --corner-row: 10px; /* the row you're on, or point at; a menu's rows */
+  --corner-answer: 14px; /* what you can answer with, however many lines it has */
   --corner-field: 12px;
   --corner-menu: 14px;
   --corner-code: 12px;
@@ -385,6 +388,7 @@
   --read-box: #efeff0;
   --read-box-focus: #ebebec;
   --read-box-hint: #676a79;
+  --read-edge: #929397;
   --read-bubble: #ededee;
   --read-bubble-raised: #d6d6d8;
   --read-bubble-sunken: #dcdcde;
@@ -399,6 +403,7 @@
   --phone-box: #efeff0;
   --phone-box-focus: #ebebec;
   --phone-box-hint: #68696f;
+  --phone-edge: #929397;
   --phone-bubble: #ededee;
   --phone-bubble-raised: #d6d6d8;
   --phone-bubble-sunken: #dcdcde;

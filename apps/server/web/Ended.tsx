@@ -18,6 +18,8 @@ import { withoutLost } from './attachments.tsx';
 import { asWas, dropFailed, endWas, failedSends, failSend, giveWas, sendId, setBoxed, takeWas, withdraw } from './outbox.ts';
 import { bringsBack, useOver, type Rest } from './over.ts';
 import type { Kept } from './gui/NotSent.tsx';
+import { SessionMark } from './SessionMark.tsx';
+import { useRoom } from './useRoom.ts';
 import { dropWords, keepOther, keepWords, onWords, wordsOf, wordsVersion, type Words } from './words.ts';
 
 type Props = {
@@ -55,6 +57,8 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   const [text, setText] = useState(() => boxOf(item.ref));
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useRoom(body, item.project, narrow);
   const client = useClientOf(hub, item);
   // A message that couldn't go stands in the empty box. It stays kept as that message until the host has it or you
   // change it: this page may be gone in a moment (a session that moved, or was relaunched), and it's no draft besides.
@@ -232,11 +236,8 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
           <button className="icon-btn" onClick={onClose} aria-label="Back" data-back>
             <Icon name="back" size={24} />
           </button>
-        ) : (
-          <span className="chip lg" style={{ '--agent': look(agent).color } as React.CSSProperties}>
-            <AgentLogo id={agent} size={22} />
-          </span>
-        )}
+        ) : null}
+        {!narrow && <SessionMark w={{ agent, status: 'idle' }} />}
         {/* As a live session's header: the title and how it stands, then where it worked. */}
         <div className="session-title">
           <div className="session-line">
@@ -245,7 +246,10 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
               {endedWord}
             </span>
           </div>
-          <span className="session-location">{[item.project ?? (agent ? null : item.cwd), agent ? name : 'Shell', shortModel(item.model), machineNote(item, false)].filter(Boolean).join(' · ')}</span>
+          <span className="session-where">
+            {narrow && <SessionMark w={{ agent, status: 'idle' }} />}
+            <span className="session-location">{[item.project ?? (agent ? null : item.cwd), agent ? name : 'Shell', shortModel(item.model), machineNote(item, false)].filter(Boolean).join(' · ')}</span>
+          </span>
         </div>
         {reviewPill}
         {!narrow && (
@@ -254,7 +258,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
           </button>
         )}
       </header>
-      <div className="session-body">
+      <div className="session-body" ref={body}>
         <div className="session-main">
           {Surface && win ? (
             <Suspense fallback={<div className="surface" />}>

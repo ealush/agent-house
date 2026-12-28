@@ -531,7 +531,7 @@ test('an option pressed too late says which counted; the same one as counted say
 // asked one read as running, and the one that ran was nowhere. And the card made one row of two, as soon as the first was 45 letters long.
 test('a command stands on its card as drawn, and leaves the chat only where the card says it to the letter', { skip, timeout: 90_000 }, async () => {
   const [asked, twin] = [`echo ${'x'.repeat(40)} # tidy up\nrm -rf ~/work`, `echo ${'x'.repeat(40)} # tidy up rm -rf ~/work`];
-  const [runs, waits] = ['Running a command', 'Run a command'];
+  const [runs, waits] = ['Running', 'Run a command'];
   for (const [what, now, stay] of [
     ['the twin began last', { asks: asked, open: [asked, twin] }, [runs]],
     ['the twin began first', { asks: asked, open: [twin, asked] }, [runs]],

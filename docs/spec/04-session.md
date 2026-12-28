@@ -23,8 +23,10 @@ header doesn't repeat them.
 
 ### VIEW-2 · Phone header — shipped
 
-56 px. Back (a flat circle, 44) · the title, then how it stands (or, with nothing to say, what its review
-waits for), over one line with its project and branch alone · while it has subagents, their mark and how many
+56 px. Back (a flat circle, 44) · the title, which has the whole line, then how it stands (or, with nothing to say, what its review
+waits for), over one line with its project and branch alone. On the web the session's mark stands small before those:
+its agent's sign in a circle of 18 (34, before the title, on a desktop) with a ring that turns while it works and is pink
+while it needs you · while it has subagents, their mark and how many
 work (all of them once none does), which opens them · one flat capsule: the view you aren't in
 (chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
@@ -215,6 +217,13 @@ older pages on demand). Same live session; switching views restarts nothing.
   message's menu and selected words' menu have **React** too, for all of it
   (or the words), as do VoiceOver's actions. Your own bubble and a tool's step
   have no reactions. Not in a session that has ended.
+- **A question a reply ends in has its answers under it** (web, `closingAsk.ts`), once the turn is over and until you've
+  said something: "Should I merge it now?" has Yes and No, "Postgres or Redis?" those two, four at most. A press writes the
+  question into the message box as a quote with the answer under it; another takes its place, what you wrote
+  after it stays, and pressed again it goes with its question (a double press is one press: within 0.4 s and a finger's width of the first, the second does nothing, whatever came there as the box grew). Nothing is sent without Send: the key
+  that pressed it, still held or pressed again before a pause, isn't Send's in the box it comes to, nor is it after a
+  quote taken from a menu. On a phone the keyboard stays away. An answer is 44 px tall wherever a finger may come (`data-touchable`), not once it has: it would grow under it. The one in the box is the other way round, with a check. Where the answers aren't plain
+  ("What should the limit be?", two questions in one paragraph) it stays words: a wrong button is worse than none.
 - **A quote goes to where it's from**: a tap (a click) on a quoted block in one
   of your messages scrolls to the paragraph, list item, code block or table it
   quotes, a table's rows to the first of them: a little under the top edge, lit
@@ -276,8 +285,10 @@ older pages on demand). Same live session; switching views restarts nothing.
   tense (Run, Edit); a call waiting on you says **Waiting for you**; a call the
   turn ended without says **No result**. Every kind of ask (a command, an
 edit, a question) marks the call it is about.
-- **Working line**: "Working · 12s" and what it is doing, "Esc stops", from the
-  moment you send to the moment the turn ends. Its clock is the host's (`turnSince`):
+- **Working line**: "Working · 12s" and what it is doing (that Esc stops it is said on the web's Stop button), from the
+  moment you send to the moment the turn ends. On the web a step that's the last thing there is that line itself, with the
+  clock at its end ("Running `pnpm test` · 12s"), also in the moment after it's done: one line, never two. Under what the
+  agent said, that step's line, "Working" and the time the turn ends with take the same room: the words stay where they are. Its clock is the host's (`turnSince`):
   from the message that started the turn, through its waits and its questions, the
   same on every device and after a reload. The box reads the same answer
   (`web/turn.ts`), so the two never disagree. The turn over with agents it
@@ -296,7 +307,7 @@ edit, a question) marks the call it is about.
 - **A request comes fully into view** when you are at the end, or at the request before it; one taller
   than the room shows its top. **Latest** is never drawn over it; scrolled away from it, that button is
   **Question**, in the accent, and goes there. The words fade out above the box where the button stands over them.
-- **A command that waits for a yes** is on its card alone: the conversation has no "Running a command" for it
+- **A command that waits for a yes** is on its card alone: the conversation has no "Running" for it
   until it runs.
 - **What stopped a turn**: an error the agent showed you in its own window
   (agy's "Individual quota reached … Resets in 2h5m", a request that failed)
@@ -305,7 +316,7 @@ edit, a question) marks the call it is about.
   message like its last one. Claude Code writes it as a thinking block
   labelled `narration` in its signature; only its own thinking reads as
   thinking.
-- **A step** is a row: what the agent did in words ("Running a command", "Edited"),
+- **A step** is a row: what the agent did in words ("Running", "Edited"),
   what it was for (its own description, else the command or the file), and how it
   stands: a shape (a grey ✓, a red ×, a dot while it runs, a ring when it never finished), with a
   word where the shape needs one ("Failed", "Waiting for you"). One that was refused, by you or by

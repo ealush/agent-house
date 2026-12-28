@@ -1802,6 +1802,15 @@
   animation: gui-pulse var(--dur-beat) var(--ease-breathe) infinite;
 }
 
+/* A turn's last step says how long the turn has been at it, at its line's end. */
+.gui .tool-now {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+}
+
 /* A step that failed: an ×, not a dot one has to tell by its colour (the app's statusMark). */
 .gui .tool-dot.error {
   border-radius: 0;
@@ -2110,6 +2119,59 @@
   align-self: flex-start;
 }
 
+/* A question the last reply ends in, and its answers under it: pressed, one is written into the message box (ClosingAsk.tsx). */
+.gui .md .asks {
+  font-weight: 600;
+}
+
+.gui .closing-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gui .closing-answer {
+  position: relative;
+  min-height: 36px;
+  padding: 6px 27px;
+  border: 1px solid var(--answer-edge);
+  border-radius: var(--corner-answer);
+  background: var(--answer-ground);
+  color: var(--text);
+  font: 600 var(--type-14)/calc(20rem / 14) var(--ui);
+}
+
+/* Wherever a finger may come (pointer.ts), not once it has: they'd grow under it, and it would press another. */
+:root[data-touchable] .gui .closing-answer {
+  min-height: 44px;
+  font-size: var(--type-15);
+}
+
+:where(:root:not([data-touch])) .gui .closing-answer:hover {
+  background: var(--answer-hover);
+}
+
+/* The one in the box: the other way round, with a check in its edge, so its words stay where they are. */
+.gui .closing-answer[aria-pressed='true'] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--canvas);
+}
+
+.gui .closing-answer .icon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 10px;
+  margin-block: auto;
+  /* As thick as the word. */
+  stroke-width: 3.6;
+}
+
+.gui .closing-answer:not([aria-pressed='true']) .icon {
+  visibility: hidden;
+}
+
 /* ---------- live state */
 
 .gui .approval {
@@ -2132,9 +2194,21 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* A step's line, which says it instead while there is one (tools.tsx). */
+  min-height: 32px;
   min-width: 0;
   color: var(--muted);
   font-size: var(--type-13);
+}
+
+/* Under a reply it stands where its next step's line will and takes that line's room, 36 under the words (.turn > .steps),
+   and so does what the turn ends with: the words over it stay where they are from the first of it to the last. */
+.gui .msg.agent + .working:not(.background) {
+  margin-block: -16px -4px;
+}
+
+.gui .msg.agent:last-child .turn-footer {
+  margin-bottom: 8px;
 }
 
 .gui .working-label {

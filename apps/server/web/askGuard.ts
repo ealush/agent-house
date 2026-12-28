@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Ask, Win } from './api.ts';
+import { changing } from './boxEdit.ts';
 import { lastPress } from './pointer.ts';
 
 // A key pressed before you could have read a question never answers it. Keys come in bursts (held down,
@@ -80,9 +81,10 @@ export const caretMoved = (key: string, box: unknown, at: number, repeating = fa
   if (!repeating && CARET.test(key) && brought.has(box as Element)) written = at;
 };
 
-/** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. */
-export function edited(at: number): void {
-  written = at;
+/** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. Not `yours`: the page
+ *  wrote it for a press (a quote, an answer), whose key may still be down in the box the words went to, and would send them. */
+export function edited(at: number, yours = true): void {
+  if (yours) written = at;
   choice = -Infinity;
   if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
@@ -415,7 +417,7 @@ export function listen(target: EventTarget): void {
   // Only text says how it changed (a ticked box doesn't). While a finger is down it's the finger's doing:
   // leaving the field finishes the word.
   target.addEventListener('input', (e) => {
-    if (!down && (e as InputEvent).inputType) edited(e.timeStamp);
+    if (!down && (e as InputEvent).inputType) edited(e.timeStamp, !changing());
   }, true);
   target.addEventListener('click', (e) => {
     if (down) {

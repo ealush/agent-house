@@ -1,9 +1,9 @@
 // Appearance theme: 'system' follows the OS, 'dark' / 'light' pin it.
 // The resolved value lands on <html data-theme="..."> so every CSS variable
 // flips at once; the terminal's palette follows (terminalPalette.ts).
-// Pure logic (no React) so node --test can import this directly.
+// It draws nothing, so node --test can import this directly.
 
-import { readingTones } from './readingTones.ts';
+import { onceHere } from './hostReach.ts';
 import { statusVars } from './statusColors.ts';
 
 export type ThemeMode = 'system' | 'dark' | 'light' | 'omarchy' | 'palette';
@@ -169,6 +169,22 @@ export const paletteWorn = (): OmarchyPalette | null => (cachedMode === 'omarchy
 
 let painted: string[] = [];
 
+// What's worked out from a palette loads once one is worn, and is kept: the next visit opens in the colors this one had.
+const FITTED_KEY = 'ah.palette.fitted';
+let fit: ((vars: Record<string, string>) => Record<string, string>) | null = null;
+/** The part that works out what reads on a ground: a palette's, and a project's color on it. */
+export const loadRooms = onceHere(() => import('./rooms.ts'));
+/** Loads it, so that a palette put on after it is whole at once (Appearance.tsx). */
+export const readyToFit = (): Promise<unknown> => loadRooms().then((m) => (fit = m.readingTones));
+const lastFit = (of: string): Record<string, string> => {
+  try {
+    const last = JSON.parse(localStorage.getItem(FITTED_KEY) ?? 'null');
+    return last?.of === of ? last.colors : {};
+  } catch {
+    return {};
+  }
+};
+
 /** Paint the resolved theme onto the document (no-op outside a browser). */
 export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
   cachedMode = mode;
@@ -182,9 +198,25 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
     const worn = paletteWorn();
     const vars = worn ? omarchyVars(worn) : null;
     if (vars) {
-      const colors = { ...vars, ...statusVars(vars), ...readingTones(vars) };
-      for (const [k, v] of Object.entries(colors)) if (v) root.style.setProperty(k, v);
-      painted = Object.keys(colors);
+      const [now, of] = [painted, JSON.stringify(vars)];
+      const put = (colors: Record<string, string>) => {
+        for (const [k, v] of Object.entries(colors)) if (v) (root.style.setProperty(k, v), now.push(k));
+      };
+      const fitted = () => {
+        if (painted !== now) return;
+        const colors = fit!(vars);
+        put(colors);
+        paintBar();
+        try {
+          localStorage.setItem(FITTED_KEY, JSON.stringify({ of, colors }));
+        } catch {}
+      };
+      put({ ...vars, ...statusVars(vars) });
+      if (fit) fitted();
+      else {
+        put(lastFit(of));
+        void readyToFit().then(fitted, () => {});
+      }
     }
     // The terminal's gutter matches its canvas, whichever palette it has.
     root.style.setProperty('--term-bg', paletteWorn()?.colors.background ?? TERMINAL_BG);
@@ -199,7 +231,8 @@ export function paintBar(): void {
   const meta = doc?.querySelector('meta[name="theme-color"]');
   if (!doc || !meta) return;
   const root = doc.documentElement;
-  const color = getComputedStyle(root).getPropertyValue(root.dataset.reading === undefined ? '--bg' : '--reading').trim();
+  const now = getComputedStyle(root);
+  const color = (root.dataset.reading === undefined ? '' : now.getPropertyValue('--room').trim() || now.getPropertyValue('--reading').trim()) || now.getPropertyValue('--bg').trim();
   meta.setAttribute('content', color || (root.dataset.theme === 'light' ? '#eef0f4' : '#191a25'));
 }
 

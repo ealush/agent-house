@@ -305,6 +305,43 @@ test('desktop: a conversation read before Clear does not come back after it', { 
   await ctx.close();
 });
 
+test("desktop: the Enter on Discuss, held or pressed again, doesn't ask the reviewer what was half written", { skip, timeout: 120_000 }, async () => {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  const asked: string[] = [];
+  await page.route(`**/stacks/${host.stackId}/chat`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    asked.push(route.request().postDataJSON().text);
+    return route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const discuss = page.getByRole('button', { name: 'Discuss c.ts with the reviewer' });
+  await discuss.click();
+  const box = page.getByRole('complementary', { name: 'Reviewer' }).getByRole('textbox');
+  await box.fill('Why does it');
+  for (const ms of [120, 0]) {
+    await discuss.focus();
+    await page.waitForTimeout(700);
+    if (ms) await page.keyboard.press('Enter'), await page.waitForTimeout(ms), await page.keyboard.press('Enter');
+    else {
+      await page.keyboard.down('Enter');
+      await page.waitForTimeout(330);
+      for (let i = 0; i < 20; i++) await page.keyboard.down('Enter'), await page.waitForTimeout(33);
+      await page.keyboard.up('Enter');
+    }
+    await page.waitForTimeout(400);
+    assert.deepEqual([asked, await box.inputValue()], [[], 'Why does it'], ms ? `again after ${ms} ms` : 'held');
+    assert.ok(await box.evaluate((el) => el === document.activeElement), 'the keyboard is in its box');
+  }
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  for (const end = Date.now() + 5000; !asked.length && Date.now() < end; ) await page.waitForTimeout(50);
+  assert.deepEqual(asked, ['Why does it'], 'pressed later, it asks');
+  assert.deepEqual(errors.filter((e) => !/502/.test(e)), []);
+  await ctx.close();
+});
+
 test("desktop: the reviewer's box takes a long paste as a chip, sent before the question, as a session's box does", { skip, timeout: 120_000 }, async () => {
   await fetched(2);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);

@@ -44,6 +44,8 @@ import { partOf, Plain } from './part.tsx';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
+import type { Answer } from './answerInBox.ts';
+import { sayBox } from './boxSays.ts';
 import { full, loadQuotes, quoteInWords, quotes as quotesHere, shown, useQuotes } from './quotesLater.ts';
 import { reactionMessage, type Reaction } from './reactions.ts';
 
@@ -376,6 +378,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:snippet', onSnippet);
     return () => window.removeEventListener('ah:snippet', onSnippet);
   }, [target]);
+  // An answer to the question the last reply ends in (gui/ClosingAsk.tsx): under it, here.
+  useEffect(() => {
+    const onAnswer = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string } & Answer>).detail;
+      // Late, on a slow line, it comes without the keyboard: what you press by then is for where you are.
+      const late = performance.now() + 300;
+      if (d.uid === target) void loadQuotes().then(() => latest.current.target === d.uid && latest.current.answer(d, performance.now() > late));
+    };
+    window.addEventListener('ah:answer', onAnswer);
+    return () => window.removeEventListener('ah:answer', onAnswer);
+  }, [target]);
   // A reaction to a reply's block (reactions.ts): sent at once, the block quoted over it, past the box.
   useEffect(() => {
     const onReact = (e: Event) => {
@@ -622,6 +635,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     }
     syncCaret();
   }
+  function answer(a: Answer, late: boolean) {
+    takePlace();
+    if (area.current) quotesHere()!.answer(area.current, a, touchOnly || late, setText);
+  }
+  useEffect(() => {
+    sayBox(target, hasQuotes ? text : '');
+    return () => sayBox(target, '');
+  }, [target, hasQuotes && text]);
   /** A quote changed where it stands, or taken out by an empty body. */
   const setQuote = (n: number, body: string) => area.current && (q!.editQuote(area.current, n, body, setText), syncCaret());
   // With the machine it was opened on: a session that moves meanwhile doesn't change the file shown.
@@ -1091,8 +1112,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, doKept, stops: false });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, doKept, stops: false };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, answer, target, stop, recall, submit, boxEmpty, typeSign, takeOther, doKept, stops: false });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, answer, target, stop, recall, submit, boxEmpty, typeSign, takeOther, doKept, stops: false };
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
   const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);

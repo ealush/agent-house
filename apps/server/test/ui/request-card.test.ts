@@ -122,30 +122,39 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
 
 const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 const inkOf = (at: Locator) => at.evaluate((el) => getComputedStyle(el).color.match(/\d+/g)!.slice(0, 3).map(Number)).then(hex);
-/** The theme's own `--ask`, however the build wrote it (#fff). */
-const cardTone = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ask').trim()).then((c) => (c.length === 4 ? c.replace(/[^#]/g, '$&$&') : c));
+/** The tone a card has where it stands, however the build wrote it (#fff): the theme's own `--ask` in the Inbox, and on a session's page
+ *  that of the room its project's color makes there (web/rooms.ts), once that's in. */
+async function cardTone(page: Page, where: 'inbox' | 'gui' | 'terminal') {
+  const from = page.locator(where === 'inbox' ? ':root' : '[data-colored]');
+  await from.waitFor();
+  const tone = await from.evaluate((el) => getComputedStyle(el).getPropertyValue('--ask').trim());
+  return tone.length === 4 ? tone.replace(/[^#]/g, '$&$&') : tone;
+}
 const size = async (at: Locator) => (await at.boundingBox())!;
 
 const themes = process.env.AH_THEMES ? process.env.AH_THEMES.split(',') : ['dark', 'light', 'catppuccin-latte', 'solarized-light', 'everforest'];
 for (const theme of themes) {
-  test(`${theme}: the card is neutral, its command a band across it, its words read and Deny has an edge`, { skip, timeout: 60_000 }, async () => {
+  test(`${theme}: the card is neutral, its command a band across it, its words read and Deny has an edge and a fill`, { skip, timeout: 60_000 }, async () => {
     for (const desktop of [false, true]) for (const where of ['inbox', 'gui', 'terminal'] as const) {
       const at = `${theme}, ${desktop ? 'desktop' : 'phone'}, ${where}`;
       const { ctx, page, card } = await open(theme, desktop, where, 'approve');
+      const tone = await cardTone(page, where);
       const [box, band, deny] = [await size(card), await size(card.locator('.ask-band')), await size(card.getByRole('button', { name: 'Deny', exact: true }))];
       const approve = await size(card.getByRole('button', { name: 'Approve', exact: true }));
-      const [ground, code, edge, under, line] = (await readPixels(page, [
+      const [ground, code, edge, fill, under, line] = (await readPixels(page, [
         { x: box.x + box.width / 2, y: box.y + 5 }, { x: band.x + band.width - 5, y: band.y + 5 }, { x: deny.x + deny.width / 2, y: deny.y + 0.25 },
+        { x: deny.x + 8, y: deny.y + deny.height / 2 },
         { x: box.x - 4, y: box.y + box.height / 2 }, { x: box.x + box.width / 2, y: box.y + (where === 'inbox' ? -0.5 : 0.25) },
       ])).map(hex);
-      assert.equal(ground, await cardTone(page), `${at}: the card's own ground`);
+      assert.equal(ground, tone, `${at}: the card's own ground`);
       assert.ok(contrast(code, ground) >= 1.14, `${at}: the band is ${contrast(code, ground).toFixed(2)}:1`);
       assert.ok(contrast(edge, ground) >= 2.95, `${at}: Deny's edge is ${contrast(edge, ground).toFixed(2)}:1`);
+      assert.ok(contrast(fill, ground) >= 1.15, `${at}: Deny's fill is ${contrast(fill, ground).toFixed(2)}:1`);
       // Off the page by its tone, or by a line where a conversation or a wide page is as light as it is.
       if (where === 'inbox' && !desktop) assert.ok(contrast(ground, under) >= 1.07, `${at}: the card is ${contrast(ground, under).toFixed(2)}:1`);
       else assert.ok(contrast(line, ground) >= 1.2 || contrast(line, under) >= 1.2, `${at}: its line is ${line} between ${under} and ${ground}`);
       assert.ok(Math.abs(band.x - box.x) <= 1 && Math.abs(band.x + band.width - box.x - box.width) <= 1, `${at}: the band goes from edge to edge (${band.x}+${band.width} in ${box.x}+${box.width})`);
-      for (const [what, words, on] of [['heading', '.card-kind', ground], ['description', '.ask-desc', ground], ['command', '.ask-command', code], ['its $', '.ask-command .prompt', code], ['Deny', '.btn:not(.primary)', ground], ...(where === 'gui' ? [['More ways', '.ask-way-out', ground]] : []), ...(where === 'inbox' ? [['its place', '.card-from', ground], ['its time', '.card-age', ground]] : [])]) {
+      for (const [what, words, on] of [['heading', '.card-kind', ground], ['description', '.ask-desc', ground], ['command', '.ask-command', code], ['its $', '.ask-command .prompt', code], ['Deny', '.btn:not(.primary)', fill], ...(where === 'gui' ? [['More ways', '.ask-way-out', ground]] : []), ...(where === 'inbox' ? [['its place', '.card-from', ground], ['its time', '.card-age', ground]] : [])]) {
         const reads = contrast(await inkOf(card.locator(words).first()), on);
         assert.ok(reads >= 4.5, `${at}: ${what} is ${reads.toFixed(2)}:1`);
       }
@@ -165,9 +174,10 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
     for (const desktop of [false, true]) for (const where of ['inbox', 'gui'] as const) {
       const at = `${kind}, ${desktop ? 'desktop' : 'phone'}, ${where}`;
       const { ctx, page, card } = await open(theme, desktop, where, kind);
+      const tone = await cardTone(page, where);
       const box = await size(card);
       const [ground] = (await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + 5 }])).map(hex);
-      assert.equal(ground, await cardTone(page), at);
+      assert.equal(ground, tone, at);
       const marks = await card.evaluate((el) => [...el.querySelectorAll('*')].filter((e) => getComputedStyle(e, '::before').content.startsWith('"?"')).map((e) => e.textContent!.trim()));
       if (kind === 'picker' && where === 'gui') {
         await card.getByRole('button', { name: 'More ways to answer' }).click();
