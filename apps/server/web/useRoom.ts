@@ -1,9 +1,9 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { quietly } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
+import { loadRooms } from './theme.ts';
 
 let rooms: typeof import('./rooms.ts') | undefined;
-const load = () => quietly(() => import('./rooms.ts')).then((m) => (rooms = m), () => undefined);
+const load = () => loadRooms().then((m) => (rooms = m), () => undefined);
 whenIdle(load);
 
 /** The page a session stands on has a little of its project's color (rooms.ts): `inside` is anything on that page. */

@@ -65,7 +65,7 @@ const feed = {
   ],
 };
 
-async function phone(theme: string, desktop = false) {
+async function phone(theme: string, desktop = false, first?: (page: Page) => Promise<unknown>) {
   const palette = palettes.find((p) => p.id === theme);
   const mode: 'light' | 'dark' = palette?.mode ?? (theme as 'light' | 'dark');
   const ctx = await browser.newContext({ viewport: desktop ? DESKTOP : SIZE, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: mode });
@@ -104,6 +104,7 @@ async function phone(theme: string, desktop = false) {
       api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {};
     return route.fulfill({ json });
   });
+  await first?.(page);
   await page.goto('https://ah.test/');
   await page.locator(desktop ? '.sidebar' : '.rows .row', { hasText: chat.title }).first().waitFor();
   return { ctx, page, errors };
@@ -144,7 +145,7 @@ async function standsOn(page: Page, name: '--bg' | '--reading' | '--room', where
 const light = (c: number[]) => { const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-// What's worked out from a palette is a part of its own (web/fitted.ts), kept from the last visit: the page never opens in one color and goes on in another.
+// What's worked out from a palette is a part of its own (web/rooms.ts), kept from the last visit: the page never opens in one color and goes on in another.
 test("a palette's worked-out colors are there from the first frame of the next visit, though their part never comes", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await phone('gruvbox-dark');
   const kept = (await page.waitForFunction(() => JSON.parse(localStorage.getItem('ah.palette.fitted') ?? 'null')?.colors)).jsonValue() as Promise<Record<string, string>>;
@@ -159,18 +160,71 @@ test("a palette's worked-out colors are there from the first frame of the next v
     };
     look();
   }, Object.keys(want));
-  await page.route(/\/fitted-[^/]*\.js$/, () => {});
-  const asked = page.waitForRequest(/\/fitted-/);
-  await page.reload();
+  // (Firefox and WebKit call a page loaded once what it asked for as it opened is here: not waited for.)
+  await page.route(/\/rooms-[^/]*\.js$/, () => {});
+  const asked = page.waitForRequest(/\/rooms-/);
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.rows .row', { hasText: chat.title }).first().waitFor();
   assert.deepEqual(await page.evaluate(() => (window as unknown as { first: unknown }).first), want, 'the first frame of the next');
   await asked;
   assert.deepEqual(await now(), want, 'and it stays');
   // Another palette has none of this one's.
   await page.addInitScript((p) => localStorage.setItem('ah.palette', JSON.stringify(p)), palettes.find((p) => p.id === 'nord'));
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.rows .row', { hasText: chat.title }).first().waitFor();
   assert.deepEqual(Object.entries(await now()).filter(([n, v]) => v === want[n] && !v.endsWith('%')), [], 'its colors (two palettes may have a share in common)');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// Taken away by a deploy, say. main.tsx may load the new build for a part that's gone, and end its import as nothing: that isn't the part.
+for (const [way, stays] of [['the page loads itself again', false], ['it did so just now', true], ['words you haven\'t sent', true], ['the host out of reach', true]] as const) test(`the part a palette's and a project's colors are worked out by is gone as the page opens, ${way}: nothing is said, and it ends in them once it can`, { skip, timeout: 60_000 }, async () => {
+  const usual = await phone('gruvbox-dark');
+  const want = (await (await usual.page.waitForFunction(() => JSON.parse(localStorage.getItem('ah.palette.fitted') ?? 'null')?.colors)).jsonValue()) as Record<string, string>;
+  await usual.ctx.close();
+  let [loads, gone] = [0, true];
+  const { ctx, page, errors } = await phone('gruvbox-dark', false, async (page) => {
+    page.on('request', (r) => { if (r.isNavigationRequest()) (loads++, gone &&= stays || loads === 1); });
+    if (way === 'it did so just now') await page.addInitScript(() => sessionStorage.getItem('ah.chunkReload') ?? sessionStorage.setItem('ah.chunkReload', String(Date.now())));
+    // A box of the page's own, written in as it opens.
+    if (way === 'words you haven\'t sent') await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+      if (sessionStorage.getItem('wrote')) return;
+      sessionStorage.setItem('wrote', 'yes');
+      const box = Object.assign(document.createElement('textarea'), { id: 'mine' });
+      document.body.append(box);
+      box.value = 'Not sent yet';
+      box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    }));
+    await page.route(/\/rooms-[^/]*\.js$/, async (route) => {
+      if (gone && way === 'words you haven\'t sent') await page.waitForFunction(() => document.getElementById('mine')).catch(() => {});
+      return !gone ? route.fallback() : way === 'the host out of reach' ? route.abort() : route.fulfill({ status: 404, body: 'Not found' });
+    });
+    // Whether the host is there is asked of the page itself (hostReach.ts).
+    if (way === 'the host out of reach') await page.route('https://ah.test/', (route) => (gone && !route.request().isNavigationRequest() ? route.abort() : route.fallback()));
+  });
+  const now = () => page.evaluate((names) => Object.fromEntries(names.map((n) => [n, document.documentElement.style.getPropertyValue(n)])), Object.keys(want));
+  const row = page.locator('.rows .row', { hasText: chat.title });
+  if (stays) {
+    await row.tap();
+    await page.locator('.gui .msg.from').waitFor();
+    // Asked again half a minute on, or as the connection is back.
+    await page.waitForTimeout(1000);
+    assert.deepEqual([loads, (await now())['--reading'], await page.locator('[data-colored]').count()], [1, '', 0], 'open, in the palette\'s own colors');
+    gone = false;
+    await page.evaluate(() => {
+      document.getElementById('mine')?.remove();
+      // Half a minute on. (Chromium before 159 never asks for a file again on the same page, which is loaded anew for it then.)
+      if (sessionStorage.getItem('ah.chunkReload')) sessionStorage.setItem('ah.chunkReload', '0');
+      dispatchEvent(new Event('ah:host-back'));
+    });
+  }
+  await page.waitForFunction((want) => Object.entries(want).every(([n, v]) => document.documentElement.style.getPropertyValue(n) === v), want, { timeout: 15_000 }).catch(() => {});
+  assert.deepEqual(await now(), want);
+  if (!stays) await row.tap();
+  await page.locator('[data-colored]').waitFor({ timeout: 8000 });
+  const cached = browser.browserType().name() === 'chromium' && Number(browser.version().split('.')[0]) < 159;
+  const again = !stays || way === 'words you haven\'t sent' || cached;
+  assert.equal(loads, again ? 2 : 1, 'times the page loaded');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

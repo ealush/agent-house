@@ -85,16 +85,16 @@ export function untilHere(load: () => Promise<unknown>) {
 const STEPS = ['focusin', 'pointerover', 'online', 'ah:host-back'];
 
 /**
- * What stands beside the page and takes nothing from it. Missing, the new build is loaded for it as for any part, but
- * where that was just now (newBuild.ts) or brings nothing new, its own place stays empty, never the page: it's asked
- * for again every 30 seconds, and whenever the host has another build by then, that one is loaded. So a tab doesn't stay on an
- * old build unsaid. An error of its own code isn't a missing part: thrown, as before. `at` is its place, `here` its code.
+ * A part the page goes on without until it's here, asked for once however many want it. Missing, the new build is loaded
+ * for it as for any part, but where that was just now (newBuild.ts) or brings nothing new, it's asked for again every
+ * 30 seconds, and whenever the host has another build by then, that one is loaded. So a tab doesn't stay on an
+ * old build unsaid. An error of its own code isn't a missing part: thrown, as before.
  *
  * Chromium 153 keeps a failed import for as long as the page is open and never asks the host again (159, Firefox and
  * WebKit do): a file that was gone and answers a plain fetch again is loaded with the page, as a new build is. One that
  * was there all along and still fails is broken, and loading the page again wouldn't mend it. (WebKit's error doesn't name a file that's gone.)
  */
-export function beside<M>(load: () => Promise<M>, part: (m: M) => ComponentType) {
+export function onceHere<M>(load: () => Promise<M>): () => Promise<M> {
   let coming: Promise<M> | undefined;
   const get = async () => {
     let gone = false;
@@ -115,7 +115,12 @@ export function beside<M>(load: () => Promise<M>, part: (m: M) => ComponentType)
       await hostBack(30_000);
     }
   };
-  const here = () => (coming ??= get());
+  return () => (coming ??= get());
+}
+
+/** What stands beside the page and takes nothing from it: missing, its own place stays empty, never the page. `at` is its place, `here` its code. */
+export function beside<M>(load: () => Promise<M>, part: (m: M) => ComponentType) {
+  const here = onceHere(load);
   return { here, at: createElement(Suspense, { fallback: null }, createElement(lazy(() => here().then((m) => ({ default: part(m) }))))) };
 }
 

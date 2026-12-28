@@ -39,8 +39,8 @@ them for new code.
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
 
 A project's color reads at 4.5 to 1 or more on a card and on the page, in both of these and in every palette (held by its test).
-What's worked out from a palette so that words read on it is on the web a part of its own (`fitted.ts`), loaded once one is worn
-and kept on the device: the next visit opens in the colors this one had.
+What's worked out from a palette so that words read on it comes on the web with a project's colors (`rooms.ts`), loaded once one is worn
+and kept on the device: the next visit opens in the colors this one had. Until it's here a palette has its own colors, and a session no project's.
 
 The app icon, the PWA's theme color and the terminal's palette (sunken
 ground, pink cursor) use the same values.

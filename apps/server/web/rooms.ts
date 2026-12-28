@@ -4,10 +4,13 @@ import { bubbles, readingTones } from './readingTones.ts';
 import { contrast, mix } from './statusColors.ts';
 import { paintBar, subscribeTheme } from './theme.ts';
 
+// With it, what's worked out from a palette alone (theme.ts): one part, so neither can be here without the other.
+export { readingTones };
+
 // A session's room: its page has a little of its project's color, one of seven by its name, so you see where you
 // are before you read a word. The ground takes it and your own bubbles more of it; code, cards and the agents' marks keep
 // theirs. What lies on it is worked out anew for that ground (readingTones.ts), so words read as they do without one.
-// Loaded with the first session.
+// Loaded once a palette is worn, else after the page.
 
 /** How much of the project's color the ground has, and your bubble, in percent: this much, or as much as the words there allow.
  *  Your bubble then takes that color's own hue, as much of it for all seven (`hue`): only mixed, a warm one and a blue ground make gray. */
