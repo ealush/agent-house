@@ -9,10 +9,12 @@ import { CROWDED, reachText } from './errors.ts';
 import { hostAnswered, openStream, type HostStream } from './live.ts';
 import { otherTabs, outOfConnections } from './otherTabs.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
+import type { SetupView } from '../server/checkouts/setup.ts';
+import type { RowSetup } from '../server/checkouts/setupModel.ts';
 import type { TrustedView } from '../server/trusted.ts';
 import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
 
-export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult };
+export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult, RowSetup, SetupView };
 
 export type SessionRole = 'chief' | 'worker' | 'reviewer';
 export type Supervision = {
@@ -147,6 +149,8 @@ export type Win = {
   subagents?: SubagentSummary | null;
   /** Something went wrong and ah is (or could be) keeping it going (server/recovery). */
   recovery?: Recovery | null;
+  /** How its new checkout was set up, its project having a setup; `running`: its agent starts once that's over. */
+  setup?: RowSetup | null;
   /** Supervision role, owner, Space scope, alert muting and tags (server/supervision.ts). */
   supervision?: Supervision | null;
   /** Epoch seconds when the session entered `busy` (null/absent when not busy). */

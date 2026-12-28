@@ -127,6 +127,9 @@ export function mayAnswer(shown: number, came = shown, landed = came): boolean {
 export const readable = (came: number, rest = SETTLE_MS, beside = false): boolean =>
   (by === 'pointer' && !beside) || began - came >= rest || (only !== null && !quick && began >= came && own - came >= rest);
 
+/** When the press you're making was itself made: a finger's or a mouse's as it came down, a key's own, whatever was pressed before it; never, by a key that's held. */
+export const pressAt = (): number => (by === 'pointer' ? began : repeat ? -Infinity : own);
+
 /** The key press being handled now, if one is. */
 let handling: number | null = null;
 
@@ -269,7 +272,7 @@ export function useAskCame(w: Win | undefined): () => [at: number, rest: number]
  *  stands: it came under a finger that was after something else, or pressed twice. */
 export const SETTLE_MS = 400;
 /** One that comes up into the place of a request you've just answered: a second, for the second press of an impatient finger. */
-const AFTER_MS = 1000;
+export const AFTER_MS = 1000;
 
 /** The request you last pressed something in, whichever card it stood in: that card may have gone since. */
 let usedIn: string | null = null;

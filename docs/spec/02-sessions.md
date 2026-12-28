@@ -35,17 +35,19 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    choices, which close once you've made one: **Model** (live catalog, or an exact custom id),
    **Effort**, **Permissions** (Skip permissions in red), **Space** and **Supervision**; only the
    ones this agent and host have. **Worktree** (own or shared, SES-14; in a repository) and
-   **Conversation** (new, or the last one in the folder) change where they stand. The last capsule
+   **Conversation** (new, or the last one in the folder) change where they stand. With a worktree of its own,
+   **Setup** says what that gets before the agent starts ([CHK-7](18-checkouts.md)) and opens its page. The last capsule
    holds the rare ones: Name, tmux session, additional CLI arguments (quoted, never concatenated
    into a shell string). One you changed has its value heavier. What the host still has to say when the page
    opens moves nothing on the web: its Spaces and a repository known already are drawn at once, and until the host
    says whether an unknown folder is one, Worktree's room is held. Under them, in words: who already
-   writes in a shared checkout, and what the chosen permissions mean. Last, for an agent that asks at
+   writes in a shared checkout, and what the chosen permissions mean. For an agent that asks at
    its start whether to trust the folder, the checkbox **Trust the folder automatically**: on, ah
    says yes to that question for you in a project you've trusted before, and in a new one leaves it
    to you, once (below); off, the question is always yours, and it stays off for that
    agent on this device. An agent that never asks, and a shell, have no such checkbox; on another
-   machine, that machine's agent counts.
+   machine, that machine's agent counts. Last, once the project is trusted and until you've answered:
+   the setup it proposes, that this has changed, or what an agent here would lack without one, with a link to its page.
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
