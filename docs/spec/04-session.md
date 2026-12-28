@@ -524,8 +524,9 @@ still: the header's ring and the conversation's "Working" line say so.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
   host and inserted as paths.
   In the app a HEIC, which is what an iPhone's camera saves and no agent reads, goes up as a JPEG, however it was
-  attached: upright, in sRGB, its longest side at most 4,096, without the place, camera and time written in it. A shell and
-  a folder in Files get the file as it is.
+  attached, also dropped on an agent's terminal or sent from the share sheet: upright, in sRGB, its longest side at most
+  4,096 (2,048 from the share sheet, which gets little memory), without the place, camera and time written in it. One that
+  can't be read isn't sent, and it says so. A shell and a folder in Files get the file as it is.
 - **Dictation** (mic): VOX's page. On the web the words it isn't sure of yet stand muted under yours, and once it has tidied
   what you said, **Use what I said** brings your own words back.
 - **Autocomplete**: `/` the agent's slash commands (built-in, yours, the

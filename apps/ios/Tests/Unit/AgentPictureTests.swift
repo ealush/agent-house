@@ -132,13 +132,20 @@ private actor Uploaded: HTTPTransport {
 
     /// A shell's file comes this way: its upload has no ring to fill.
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if request.url?.path == "/api/state" {
+            func window(_ uid: String, _ agent: String) -> String { #"{"id":"@\#(uid)","uid":"\#(uid)","name":"\#(uid)","title":"\#(uid)","statusSource":"hook","project":"orbit","projectPath":"/p/orbit","status":"idle","agent":\#(agent),"activity":1}"# }
+            return (Data(#"{"api":28,"hostname":"desk","windows":[\#(window("talk", #""claude""#)),\#(window("shell", "null"))]}"#.utf8), answer(request))
+        }
+        if request.url?.path.hasSuffix("/send") == true { return (Data(#"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#.utf8), answer(request)) }
         guard request.url?.path == "/api/upload", let body = request.httpBody else { return (Data(#"{"draft":null}"#.utf8), answer(request)) }
         return keep(body, request)
     }
 
     func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
-        guard case .data(let data) = body else { throw CancellationError() }
-        return keep(data, request)
+        switch body {
+        case .data(let data): return keep(data, request)
+        case .file(let file): return keep(try Data(contentsOf: file), request)
+        }
     }
 
     private func keep(_ data: Data, _ request: URLRequest) -> (Data, HTTPURLResponse) {
@@ -184,6 +191,49 @@ private func box(_ host: Uploaded, isShell: Bool = false) -> ComposerModel {
     await box.attach(name: "photo.heic", data: Data("not a picture".utf8), image: true)
     #expect(box.attachments.isEmpty)
     #expect(await host.files.isEmpty, "never under a JPEG's name with something else in it")
+}
+
+@MainActor
+@Test func aHEICFromTheShareSheetGoesToAnAgentAsAJPEG() async throws {
+    let photo = try heic(4032, 3024, left: [0.8, 0.1, 0.1], right: [0.1, 0.1, 0.8], held: .right)
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-IMG_0001.HEIC")
+    try photo.write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    func share(into uid: String, _ url: URL) async throws -> (ShareModel.Phase, [String: Data]) {
+        let host = Uploaded()
+        let item = SharedItem.file(StagedFile(name: "IMG_0001.HEIC", url: url, bytes: 1, kind: .image))
+        let model = ShareModel(accounts: [SharedAccount(origin: "https://desk.example.ts.net", token: "t", expired: false)], items: [item], transport: host, device: DeviceDescriptor(name: "iPhone", client: "share"))
+        await model.load()
+        model.destination = .session(try #require(model.sessions.first { $0.uid == uid }))
+        await model.send()
+        return (model.phase, await host.files)
+    }
+    let (_, toAgent) = try await share(into: "talk", file)
+    #expect(Array(toAgent.keys) == ["IMG_0001.jpg"])
+    let sent = try Read(#require(toAgent["IMG_0001.jpg"]))
+    #expect(sent.type == "public.jpeg" && sent.image.width == 1536 && sent.image.height == 2048, "smaller than the app's: an extension gets little memory")
+
+    let (_, toShell) = try await share(into: "shell", file)
+    #expect(toShell == ["IMG_0001.HEIC": photo])
+
+    let broken = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-broken.HEIC")
+    try photo.prefix(photo.count / 2).write(to: broken)
+    defer { try? FileManager.default.removeItem(at: broken) }
+    let (phase, nothing) = try await share(into: "talk", broken)
+    guard case .failed(let why) = phase else { Issue.record("sent: \(phase)"); return }
+    #expect(nothing.isEmpty && why.contains("Nothing was sent"), "\(why)")
+}
+
+@Test func aHEICDroppedOnAnAgentsTerminalIsAJPEGOnAShellsItself() async throws {
+    let photo = try heic(640, 480, left: [0.8, 0.1, 0.1], right: [0.1, 0.1, 0.8])
+    let agent = try await AgentPicture.dropped("IMG_0001.HEIC", photo, onShell: false)
+    #expect(agent.name == "IMG_0001.jpg")
+    let type = try Read(agent.data).type
+    #expect(type == "public.jpeg")
+    let shell = try await AgentPicture.dropped("IMG_0001.HEIC", photo, onShell: true)
+    #expect(shell.name == "IMG_0001.HEIC" && shell.data == photo)
+    let other = try await AgentPicture.dropped("notes.txt", photo, onShell: false)
+    #expect(other.name == "notes.txt" && other.data == photo)
 }
 
 @MainActor

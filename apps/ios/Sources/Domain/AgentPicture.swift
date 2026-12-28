@@ -12,6 +12,9 @@ enum AgentPicture {
     /// to about that. More than any agent is shown at once (Claude 2,576, Codex 2,048 as a rule), so a
     /// corner it crops is still sharp.
     static let longestSide = 4096
+    /// The share sheet's: an extension gets little memory, and the photo's size is what takes it
+    /// (measured on a Mac: 60 MB at this, 205 at 4,096). Small text still reads.
+    static let longestSideShared = 2048
     /// Small text on a photographed screen stays clean at this, and a photo weighs about what its HEIC did.
     static let quality = 0.85
 
@@ -22,12 +25,18 @@ enum AgentPicture {
         return file.deletingPathExtension + ".jpg"
     }
 
+    /// A file dropped on a terminal, as it goes up: a HEIC as a JPEG for an agent's, itself for a shell's.
+    static func dropped(_ name: String, _ data: Data, onShell: Bool) async throws -> (name: String, data: Data) {
+        guard !onShell, let jpeg = jpegName(for: name) else { return (name, data) }
+        return (jpeg, try await self.jpeg(data))
+    }
+
     /// The photo as a JPEG: upright, in sRGB, with nothing written beside the picture (no place,
     /// camera or time). Off the main thread, one photo at a time however many are attached: a
     /// decoded photo is large, and ten of them at once took over a gigabyte.
-    static func jpeg(_ data: Data) async throws -> Data {
+    static func jpeg(_ data: Data, longestSide: Int = longestSide) async throws -> Data {
         #if canImport(ImageIO)
-        try await Darkroom.shared.jpeg(data)
+        try await Darkroom.shared.jpeg(data, longestSide: longestSide)
         #else
         throw CocoaError(.fileReadCorruptFile)
         #endif
@@ -38,13 +47,13 @@ enum AgentPicture {
     private actor Darkroom {
         static let shared = Darkroom()
 
-        func jpeg(_ data: Data) throws -> Data {
+        func jpeg(_ data: Data, longestSide: Int) throws -> Data {
             try Task.checkCancellation()
             let out = NSMutableData()
             let made = autoreleasepool {
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                       let destination = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return false }
-                return AgentPicture.draw(source, to: destination)
+                return AgentPicture.draw(source, to: destination, longestSide: longestSide)
             }
             try Task.checkCancellation()
             guard made else { throw APIError.device("This picture can’t be read.") }
@@ -52,7 +61,7 @@ enum AgentPicture {
         }
     }
 
-    private static func draw(_ source: CGImageSource, to destination: CGImageDestination) -> Bool {
+    private static func draw(_ source: CGImageSource, to destination: CGImageDestination, longestSide: Int) -> Bool {
         // Decoded at the size it's sent, turned the way it was held.
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: longestSide] as CFDictionary
         let index = CGImageSourceGetPrimaryImageIndex(source)
