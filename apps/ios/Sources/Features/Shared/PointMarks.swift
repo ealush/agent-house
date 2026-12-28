@@ -310,7 +310,8 @@ struct PullCard: View {
             card
             ScrollView { card }
         }
-        .onChange(of: "\(title ?? "")\n\(words)") { changed() }
+        // Its text size too, once the words have it: as it comes on screen, and changed while it's open.
+        .onChange(of: "\(title ?? "")\n\(words)\n\(typeSize)", initial: true) { changed() }
     }
 
     private var card: some View {
@@ -394,12 +395,6 @@ struct PullCard: View {
 /// A popover on a phone too, never a sheet.
 private final class PullCardController: UIHostingController<PullCard>, UIPopoverPresentationControllerDelegate {
     var widest: CGFloat = 360
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        // Text made larger or smaller while it's open: as tall as its words again.
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (card: PullCardController, _) in card.fit() }
-    }
 
     /// As wide as its words, up to `widest`.
     func fit() { preferredContentSize = sizeThatFits(in: CGSize(width: widest, height: .greatestFiniteMagnitude)) }

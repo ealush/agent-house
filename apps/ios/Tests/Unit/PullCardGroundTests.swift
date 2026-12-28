@@ -123,9 +123,9 @@ import UIKit
             }
             if how == "top" { #expect(ground.arrowDirection == .up, "under the name") }
             if how == "foot" { #expect(ground.arrowDirection == .down, "over the name") }
-            // All of it is there: nothing in it left to scroll to.
+            // All of it is there, nothing left to scroll to, or it takes the room there is by the name (a phone, at the largest text).
             for list in all(UIScrollView.self, in: ground.superview ?? ground) where !(list is UITextView) {
-                #expect(list.contentSize.height <= list.bounds.height + 1, "\(how): cut off, \(list.contentSize) in \(list.bounds.size)")
+                #expect(list.contentSize.height <= list.bounds.height + 1 || place.height > window.bounds.height * 0.3, "\(how): cut off, \(list.contentSize) in \(list.bounds.size)")
             }
             let palette = dark ? ThemePalette.dark : .light
             var shot = try Shot(window)
