@@ -418,6 +418,7 @@ private struct ParagraphView: View {
     @Environment(\.theme) private var theme
     @Environment(\.textMenu) private var textMenu
     @Environment(\.proseInk) private var ink
+    @Environment(\.tapTaken) private var tapTaken
 
     var body: some View {
         let images = inlines.compactMap(\.picture)
@@ -427,13 +428,14 @@ private struct ParagraphView: View {
                 if !words.isEmpty { SelectableProse(blocks: [.paragraph(words)], menu: textMenu, points: points, pullCard: pullCard) }
             } else {
                 let direction = Bidi.direction(inlines)
-                InlineText.text(inlines, theme: theme, direction: direction)
+                InlineText.text(inlines, theme: theme, direction: direction, pressed: tapTaken)
                     .foregroundStyle(ink ?? theme.text2)
                     .chips(InlineText.hasChips(inlines), font: AhType.uiFont(.body), colors: theme.mention, rightToLeft: direction == .rightToLeft)
                     // Room between its lines for the chips on them, as SelectableProse has.
                     .lineSpacing(MentionChip.leading(AhType.uiFont(.body)))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .linkPresses(tapTaken && inlines.contains(where: InlineText.linked))
             }
             ForEach(Array(images.enumerated()), id: \.offset) { _, image in
                 HostImage(source: image.src, alt: image.alt)
@@ -533,8 +535,11 @@ enum InlineText {
     /// chip are isolated runs of their own (so `foo.bar()` and a path keep their order), and the
     /// room at a chip's sides is made by the letters outside it: its own last letter, kerned, sits
     /// at whichever side its own words end.
-    static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, direction: TextDirection? = nil, points: ProsePoints = .none, scheme: ColorScheme = .dark) -> Text {
+    ///
+    /// `pressed`: each link marked with where it leads (`LinkPlace`), for `linkPresses`.
+    static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, direction: TextDirection? = nil, points: ProsePoints = .none, scheme: ColorScheme = .dark, pressed: Bool = false) -> Text {
         let rtl = direction == .rightToLeft
+        let marked = pressed ? Self.linked : Self.marked
         guard inlines.contains(where: marked) else { return Text(attributed(inlines, theme: theme, style: style, isolating: rtl)) }
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
@@ -557,16 +562,16 @@ enum InlineText {
                 var words = attributed(inline, theme: theme, style: style)
                 words.backgroundColor = nil
                 parts.append(.chip(words, lead: lead(url)))
-            case .link(_, let url) where LinkMark.of(url) != nil:
+            case .link(_, let url) where pressed || LinkMark.of(url) != nil:
                 // A link that isn't a chip: its mark, then its words.
                 let words = attributed(inline, theme: theme, style: style, isolating: rtl)
-                parts.append(.text(lead(url).map { Text("\($0)\(Text(words))") } ?? Text(words)))
+                parts.append(.text((lead(url).map { Text("\($0)\(Text(words))") } ?? Text(words)).leading(to: words)))
             case .emphasis(let children) where children.contains(where: marked):
-                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme).italic()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme, pressed: pressed).italic()))
             case .strong(let children) where children.contains(where: marked):
-                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme).bold()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme, pressed: pressed).bold()))
             case .strike(let children) where children.contains(where: marked):
-                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme).strikethrough()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme, pressed: pressed).strikethrough()))
             default:
                 if case .words(let before) = parts.last {
                     parts[parts.count - 1] = .words(before + attributed(inline, theme: theme, style: style, isolating: rtl))
@@ -619,7 +624,7 @@ enum InlineText {
             case .chip(let words, let lead) where rtl && !words.characters.isEmpty:
                 // Isolated, in its own words' direction (FSI … PDI), its letters unkerned.
                 let chip = lead.map { Text("\($0)\(Text(words))") } ?? Text(words)
-                piece = Text("\(Text(verbatim: Bidi.firstStrongIsolate))\(chip.customAttribute(MentionChipAttribute()))\(Text(verbatim: Bidi.popIsolate))")
+                piece = Text("\(Text(verbatim: Bidi.firstStrongIsolate))\(chip.customAttribute(MentionChipAttribute()).leading(to: words))\(Text(verbatim: Bidi.popIsolate))")
             case .chip(let words, let lead) where !words.characters.isEmpty:
                 // Its last letter apart, kerned, and marked so: the renderer ends the chip short of that.
                 let last = words.characters.index(before: words.endIndex)
@@ -628,7 +633,7 @@ enum InlineText {
                 end.kern = (end.kern ?? 0) + trail
                 let first = Text(AttributedString(words[words.startIndex..<last]))
                 let head = lead.map { Text("\($0)\(first)") } ?? first
-                piece = Text("\(head.customAttribute(MentionChipAttribute()))\(Text(end).customAttribute(MentionChipAttribute(trail: trail)))")
+                piece = Text("\(head.customAttribute(MentionChipAttribute()))\(Text(end).customAttribute(MentionChipAttribute(trail: trail)))").leading(to: words)
             case .chip(let words, _): piece = Text(words)
             case .text(let text): piece = text
             }
@@ -645,6 +650,15 @@ enum InlineText {
         switch inline {
         case .link(_, let url): MentionChip.isChip(url) || LinkMark.of(url) != nil
         case .emphasis(let children), .strong(let children), .strike(let children): children.contains(where: marked)
+        default: false
+        }
+    }
+
+    /// Whether a link is in it, at any depth.
+    static func linked(_ inline: MarkdownInline) -> Bool {
+        switch inline {
+        case .link: true
+        case .emphasis(let children), .strong(let children), .strike(let children): children.contains(where: linked)
         default: false
         }
     }
@@ -702,6 +716,63 @@ enum InlineText {
             return AttributedString()
         case .lineBreak:
             return AttributedString("\n")
+        }
+    }
+}
+
+/// Where the link leads that a run of a `Text` belongs to.
+private struct LinkPlace: TextAttribute { let url: URL }
+
+extension Text {
+    /// Marked with where `words`' link leads.
+    fileprivate func leading(to words: AttributedString) -> Text {
+        words.runs.lazy.compactMap(\.link).first.map { customAttribute(LinkPlace(url: $0)) } ?? self
+    }
+}
+
+extension EnvironmentValues {
+    /// These words stand in a place with a tap of its own (your bubble, whose tap shows the message's menu). It took a
+    /// press on a link in them too, and the link opened nothing.
+    @Entry var tapTaken = false
+}
+
+extension View {
+    /// Each link of a `Text` made with `pressed` takes its own press (`tapTaken`).
+    @ViewBuilder fileprivate func linkPresses(_ any: Bool) -> some View {
+        if any { modifier(LinkPresses()) } else { self }
+    }
+}
+
+private struct LinkPresses: ViewModifier {
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(Text.LayoutKey.self) { texts in
+            GeometryReader { geometry in
+                ForEach(Array(places(texts, geometry).enumerated()), id: \.offset) { _, place in
+                    Color.clear
+                        .frame(width: place.rect.width, height: place.rect.height)
+                        .contentShape(Rectangle())
+                        .onTapGesture { openURL(place.url) }
+                        .position(x: place.rect.midX, y: place.rect.midY)
+                }
+            }
+            // A run's place counts from the left in a right-to-left paragraph too, where `position` counts from the right.
+            .environment(\.layoutDirection, .leftToRight)
+            // The words' own link is what's read out, and opened from there.
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Each run of a link, a line of it at a time, and a little around it as its chip has.
+    private func places(_ texts: Text.LayoutKey.Value, _ geometry: GeometryProxy) -> [(url: URL, rect: CGRect)] {
+        texts.flatMap { text in
+            let at = geometry[text.origin]
+            return text.layout.flatMap { line in
+                line.compactMap { run in
+                    run[LinkPlace.self].map { ($0.url, run.typographicBounds.rect.offsetBy(dx: at.x, dy: at.y).insetBy(dx: -3, dy: -4)) }
+                }
+            }
         }
     }
 }
