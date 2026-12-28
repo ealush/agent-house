@@ -13,6 +13,7 @@ import { FindingRow } from './Findings.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useComposerMic } from '../composerCore.tsx';
 import { SnippetChips } from '../SnippetChips.tsx';
 import { addSnippet, combine, type Snippet } from '../snippets.ts';
+import { bring, cameWith } from '../askGuard.ts';
 
 type Row = ThreadMsg & { key: string; pending?: boolean; failed?: string; question?: Question; followups?: Followup[] };
 
@@ -151,6 +152,7 @@ export function Thread({
     if (!focus.n) return;
     if (focus.text && !brought.has(focus)) setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${focus.text}` : focus.text));
     brought.add(focus);
+    if (areaRef.current) bring(areaRef.current);
     areaRef.current?.focus({ preventScroll: true });
     areaRef.current?.scrollIntoView({ block: 'nearest' });
   }, [focus.n]);
@@ -427,6 +429,8 @@ export function Thread({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
+                // The Enter that brought you here, still held or pressed again, asks nothing.
+                if (cameWith(e.currentTarget)) return;
                 if (mic.writing) mic.arm();
                 else void ask(draft, snippets);
               }
