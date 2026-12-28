@@ -110,6 +110,42 @@ async function without(part: string, way: Way, options: BrowserContextOptions, u
 const picked = (box: Locator, ...names: string[]) => box.locator('input[type=file]').first().setInputFiles(names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })));
 const TEXT = 'Rename the ledger, then its tests';
 
+test("what's fetched ahead with a part of it missing doesn't load the page again; opened, it still gets the new build", T, async () => {
+  const uid = await session('Ahead');
+  const ctx = await browser.newContext(desktop);
+  const page = await ctx.newPage();
+  // From before the page's first load on.
+  let loads = 0;
+  page.on('load', () => loads++);
+  const asked: string[] = [];
+  page.on('request', (r) => void asked.push(r.url()));
+  const wants = (part: string) => until(() => asked.some((url) => url.includes(`/${part}-`)), 15_000, `${part} asked for`);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await ctx.route('**/assets/launchChange-*.js', (route) => route.fulfill({ status: 503, body: 'Not there' }));
+  // The palette comes by itself, after the rest of the first round: while anything is fetched quietly, every miss is. So the settings,
+  // which wait for it too, aren't there at all.
+  await ctx.route('**/assets/Settings-*.js', (route) => route.fulfill({ status: 503, body: 'Not there' }));
+  let go!: () => void;
+  const alone = new Promise<void>((r) => (go = r));
+  await ctx.route('**/assets/CommandPalette-*.js', async (route) => (await alone, route.continue()));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await wants('CommandPalette');
+  await page.waitForTimeout(1500);
+  const came = page.waitForResponse(/CommandPalette-/).then((r) => r.finished());
+  go();
+  await came;
+  await page.waitForTimeout(1000);
+  assert.equal(loads, 1, 'the palette (main.tsx)');
+  // A session's dialogs, five seconds in.
+  await wants('ForkDialog');
+  await wants('ContinueDialog');
+  await page.waitForTimeout(1500);
+  assert.equal(loads, 1, "a session's dialogs (Session.tsx)");
+  await page.keyboard.press('Control+Shift+P');
+  await until(() => loads === 2, 10_000, 'opened: the new build');
+  await ctx.close();
+});
+
 for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) for (const way of ['dropped', 503] as const) {
   test(`${on}, ${way}: a file's tiles don't come: each stands by its name, can be taken out, and goes with your words`, T, async () => {
     const uid = await session(`Tiles ${on} ${way}`);

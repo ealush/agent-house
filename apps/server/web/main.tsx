@@ -14,7 +14,7 @@ import { installPointer } from './pointer.ts';
 import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
-import { fetchingAhead, lazyRetry, untilHere } from './hostReach.ts';
+import { fetchingAhead, lazyRetry, quietly, untilHere } from './hostReach.ts';
 import { loadNewBuild } from './newBuild.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
@@ -139,7 +139,7 @@ whenIdle(() => untilHere(() => import('./slide.ts').then((m) => m.installSlide(S
 // A control's title shows to the keyboard too.
 whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installTooltips())));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
-whenIdle(() => void loadCommandViews().catch(() => {}));
+whenIdle(() => void quietly(loadCommandViews).catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).
 if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
   whenIdle(() => void import('./keyboardRide.ts').then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
