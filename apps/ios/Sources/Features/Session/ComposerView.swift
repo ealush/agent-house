@@ -3245,7 +3245,7 @@ struct AttachPickers: ViewModifier {
                     continue
                 }
                 // Named for what it is; the box makes a HEIC a JPEG, which an agent can read.
-                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                let ext = Self.photoExtension(item.supportedContentTypes)
                 Task {
                     await composer.attach(name: "photo.\(ext)", image: true) {
                         guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileNoSuchFile) }
@@ -3275,6 +3275,13 @@ struct AttachPickers: ViewModifier {
                 }
             }
         }
+    }
+
+    /// A picked photo's file extension: its HEIC's wherever that is in the list, else its first
+    /// picture's. A Live Photo comes with a bundle too, which is no picture.
+    static func photoExtension(_ types: [UTType]) -> String {
+        let type = types.first { $0.conforms(to: .heic) || $0.conforms(to: .heif) } ?? types.first { $0.conforms(to: .image) }
+        return type?.preferredFilenameExtension ?? "jpg"
     }
 
     /// A picked item's file extension if it's a video (a Live Photo is a photo).

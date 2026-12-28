@@ -2,6 +2,7 @@
 import ImageIO
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 @testable import AgentHubNative
 
 // No agent reads a HEIC, which is what an iPhone's camera saves: the box sends a JPEG.
@@ -86,6 +87,34 @@ private func near(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs($
     #expect(large.image.width == 3072 && large.image.height == 4096)
     let usual = try Read(await AgentPicture.jpeg(heic(4032, 3024, left: [0.2, 0.5, 0.3], right: [0.9, 0.9, 0.9])))
     #expect(usual.image.width == 4032 && usual.image.height == 3024, "a 12-megapixel photo goes whole")
+}
+
+@Test func aDamagedPhotoIsRefusedNotSentWhite() async throws {
+    let photo = try heic(4032, 3024, left: [0.8, 0.1, 0.1], right: [0.1, 0.1, 0.8])
+    _ = try await AgentPicture.jpeg(photo)
+    for share in [0.5, 0.9] {
+        let cut = photo.prefix(Int(Double(photo.count) * share))
+        await #expect(throws: APIError.device("This picture can’t be read."), "\(share) of it") { _ = try await AgentPicture.jpeg(Data(cut)) }
+    }
+}
+
+@Test func aPhotoTakenOffBeforeItsTurnIsNotMade() async throws {
+    let photo = try heic(640, 480, left: [0.8, 0.1, 0.1], right: [0.1, 0.1, 0.8])
+    let made = Task { () -> Data in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await AgentPicture.jpeg(photo)
+    }
+    await #expect(throws: CancellationError.self) { _ = try await made.value }
+}
+
+@MainActor
+@Test func aLivePhotoIsNamedForItsPictureNotItsBundle() throws {
+    let bundle = try #require(UTType("com.apple.live-photo-bundle"))
+    #expect(AttachPickers.photoExtension([bundle, .heic]) == "heic")
+    #expect(AttachPickers.photoExtension([bundle, .jpeg]) == "jpeg")
+    #expect(AttachPickers.photoExtension([.jpeg, .heic]) == "heic")
+    #expect(AttachPickers.photoExtension([.png]) == "png")
+    #expect(AttachPickers.photoExtension([]) == "jpg")
 }
 
 @Test func onlyAHEICIsNamedAJPEG() {
