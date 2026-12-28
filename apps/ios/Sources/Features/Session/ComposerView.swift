@@ -137,7 +137,8 @@ struct ComposerView: View {
                                       withAnimation(reduceMotion ? nil : QueueTrayView.motion) { scene.app.preferences.queueFolded.toggle() }
                                   }
                               },
-                              showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil)
+                              showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil,
+                              tell: { session.notify($0) })
             }
             if !composer.failures.isEmpty || !composer.aside.isEmpty {
                 VStack(spacing: 8) {
@@ -2756,6 +2757,8 @@ struct QueueTrayView: View {
     var toggleFold: () -> Void = {}
     /// The whole queue in the session's Queue panel, to read and arrange it there.
     var showInPanel: (() -> Void)?
+    /// Words for the session's notices.
+    var tell: (String) -> Void = { _ in }
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The list's own height, the line's and the "more" row's, as laid out: the list's scroll view
@@ -2887,7 +2890,7 @@ struct QueueTrayView: View {
                                     // Its agent exited (agent_gone): start it again; what's queued goes in once it's back.
                                     if queue.offersResume {
                                         Spacer(minLength: 8)
-                                        Button("Resume") { Task { await queue.resumeAgent() } }
+                                        Button("Resume") { Task { if let said = await queue.resumeAgent() { tell(said) } } }
                                             .font(.ah(.caption).weight(.semibold))
                                             .accessibilityHint("Starts its agent again on this conversation; what's queued goes in once it's back")
                                     }

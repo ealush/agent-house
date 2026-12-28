@@ -678,9 +678,13 @@ final class QueueModel {
     }
 
     /// Resume, offered when Send Now met an exited agent: the host starts it again in its window,
-    /// on its conversation, and what's queued goes in once it's back (`resumeInPlace`).
-    func resumeAgent() async {
-        await act("resume it") { _ = try await api.resume(uid) }
+    /// on its conversation, and what's queued goes in once it's back (`resumeInPlace`). What to
+    /// say of it (`ResumeResult.said`).
+    @discardableResult
+    func resumeAgent() async -> String? {
+        var said: String?
+        await act("resume it") { said = try await api.resume(uid).said }
+        return said
     }
 
     @discardableResult
