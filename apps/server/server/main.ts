@@ -24,10 +24,10 @@ import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
 import { COME_BACK_MS } from './push.ts';
-import { Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
+import { CoreError, Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
-import { attach, clientId, viewers } from './terminal.ts';
+import { attach, clientId, leadOn, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
 import { namedSession, titleAmong } from './names.ts';
 import { ahSays, isUnknown, jobSession, recallPlain, setEnvelopeKey, type Says } from './envelope.ts';
@@ -92,6 +92,7 @@ import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { CheckoutSetups } from './checkouts/setup.ts';
 import { setUpInto } from './checkouts/copyIn.ts';
+import { setupIn } from './checkouts/setupModel.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
@@ -238,6 +239,7 @@ const checkouts = new CheckoutsService(getDb(), {
       lifecycle: r.lifecycle,
       lastActivityAt: r.lastActivityAt,
       worktree: r.meta['ah.worktree'] as Worktree | undefined,
+      ...setupIn(r.meta['ah.setup']),
     })),
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
@@ -774,7 +776,11 @@ const recovery = new RecoveryEngine(getDb(), {
   send: async (uid, text, id) =>
     interruptions.pending(uid) && (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? { outcome: 'queued' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' })),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
-  restartInPlace: (uid) => core.resumeInPlace(uid),
+  restartInPlace: (uid) =>
+    core.resume(uid, { inPlace: true, alone: true }).then((out) => out.resumed).catch((err) => {
+      if (err instanceof CoreError && err.code === 'window_not_free') return err.message;
+      throw err;
+    }),
   queueIds: (uid) => sessions.queueIds(uid),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
@@ -1152,7 +1158,7 @@ async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
 core.connect({
   setupNow: async (root) => {
     const is = await setups.forStart(root);
-    return is.state === 'set' ? is.command : null;
+    return is.state === 'set' && is.command !== null ? { command: is.command, env: is.env ?? {} } : null;
   },
   sayElsewhere: async (uid, m) => (await elsewhere.say(uid, m)) as SendResult,
   harnesses,
@@ -1200,6 +1206,7 @@ core.connect({
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
   onChiefActive: (o) => ensureChiefSubscriptions(o),
+  onWindowLeft: (windowId) => leadOn(windowId),
   onChiefInactive: (uid) => void scheduler.cancelByOwner(`system:chief:${uid}`).catch(() => {}),
 });
 setRoots([...config.files.roots.map(expandHome), ...(joined?.roots ?? []).map(expandHome), expandHome(config.spaces.root), spacesStateDir]);
@@ -1369,7 +1376,7 @@ async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, pa
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
   notFromHere(req);
-  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn))) return;
+  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller), personDevice(req, caller))) return;
   // A session on another host of this House: asked of that host.
   if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller), personDevice(req, caller))) return;
   return await dispatch(req, res, url, path, caller);

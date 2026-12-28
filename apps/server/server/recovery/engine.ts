@@ -58,7 +58,8 @@ export type RecoveryDeps = {
    * command there (the same conversation and launch choices). False when the pane isn't
    * at a shell prompt, so nothing is typed.
    */
-  restartInPlace: (uid: string) => Promise<boolean>;
+  /** True once its agent's line went in; why nothing was typed, where its window wasn't free for it. */
+  restartInPlace: (uid: string) => Promise<boolean | string>;
   queueIds: (uid: string) => string[];
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   changed: () => void;
@@ -563,9 +564,12 @@ export class RecoveryEngine {
     try {
       if (crashed) {
         // Its window is alive, its agent isn't: restart the agent where it was, then continue.
-        if (!(await this.deps.restartInPlace(row.uid))) {
-          await this.save(row.key, { uid: row.uid, state: 'needs_user', nextAttemptAt: null });
-          await this.event(row.key, 'needs_user', "its window isn't at a shell prompt, so ah won't type into it; restart the agent there yourself");
+        const restarted = await this.deps.restartInPlace(row.uid);
+        if (restarted !== true) {
+          // Said on the session too, not only in its history: what holds it is yours to clear, and it isn't tried again.
+          const said = restarted || "Its agent can't be started again in its window; start it there yourself.";
+          await this.save(row.key, { uid: row.uid, state: 'needs_user', nextAttemptAt: null, evidence: `${row.evidence.replace(/[.\s]*$/, '.')} ${said}` });
+          await this.event(row.key, 'needs_user', said);
           return;
         }
         await this.save(row.key, { uid: row.uid, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why, ...of, phase: 'restarting' }) });

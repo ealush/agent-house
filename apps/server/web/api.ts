@@ -796,7 +796,7 @@ export function hostApi(base: string, machine = '') {
     state: () => r<State>('GET', '/api/state'),
     projects: () => r<string[]>('GET', '/api/projects'),
     /** Whether a path is a folder, a folder ah would create, or unusable; `root` is where new projects go. */
-    dir: (path: string) => r<{ state: DirState; root: string; git?: boolean; hasHead?: boolean }>('GET', `/api/dir?path=${encodeURIComponent(path)}`),
+    dir: (path: string) => r<{ state: DirState; root: string; git?: boolean; hasHead?: boolean; isolates?: boolean }>('GET', `/api/dir?path=${encodeURIComponent(path)}`),
     create: (body: { preset: string; cwd: string; session: string; label: string; resume: boolean; worktree?: boolean; create?: boolean; git?: boolean; mode?: string; model?: string; effort?: string; extraArgs?: string; /** ah accepts the agent's folder-trust question, once. */ trust?: boolean; space?: string; supervision?: Supervision | null; /** On a joined host, named; `requestId` is one press, so asking again never starts a second. */ placement?: { hostId: string }; requestId?: string }) =>
       r<{ id: string; uid: string; checkoutId?: string; worktree?: string; branch?: string }>('POST', '/api/windows', body),
     setSupervision: (uid: string, patch: Record<string, unknown>) =>
@@ -825,7 +825,7 @@ export function hostApi(base: string, machine = '') {
     openTerminal: (uid: string, command?: string, run?: boolean) => r<{ terminal: AttachedTerminal }>('POST', `/api/sessions/${enc(uid)}/terminal`, command === undefined ? {} : run === false ? { command, run } : { command }),
     closeTerminal: (uid: string) => r('DELETE', `/api/sessions/${enc(uid)}/terminal`),
     capture: (uid: string) => r<string>('GET', `/api/sessions/${enc(uid)}/capture?lines=3000`),
-    resume: (ref: string) => r<{ id: string; uid: string; resumed: boolean }>('POST', `/api/sessions/${enc(ref)}/resume`),
+    resume: (ref: string) => r<{ id: string; uid: string; resumed: boolean; /** The window it was in, still open as a terminal of its own. */ left?: string }>('POST', `/api/sessions/${enc(ref)}/resume`),
     forkInfo: (ref: string) => r<ForkInfo>('GET', `/api/sessions/${enc(ref)}/fork-info`),
     fork: (ref: string, body: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string; requestId?: string }) => r<ForkResult>('POST', `/api/sessions/${enc(ref)}/fork`, body),
     /** Continue in another agent (server/portable): what it would transfer, then doing it. */

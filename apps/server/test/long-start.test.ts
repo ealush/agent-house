@@ -85,6 +85,8 @@ test('a relaunch whose line is refused leaves the agent it was to replace runnin
   const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets }, dir);
   try {
     const w = await launch(Object.assign(ah, { project }), 'claude', project, 'stays');
+    // Started, it's working until it says itself that it's up; only then may it be relaunched.
+    await until(async () => (await windows(ah)).find((x) => x.uid === w.uid)?.status === 'idle', 15_000, 'at rest');
     const relaunch = () => http(ah, 'POST', `/api/sessions/${w.uid}/relaunch`, { body: {} });
     rmSync(go);
     const r = await relaunch();

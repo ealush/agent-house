@@ -4,11 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
-import { http, until, type Ah } from './helpers.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { http, signIn, until, type Ah } from './helpers.ts';
 import { ahAs, hostNamed, identityOf, QUICK_PING_MS, startHouse, started, state, terminal, tool, windowOf } from './hosts-bed.ts';
 
 type House = Awaited<ReturnType<typeof startHouse>>;
@@ -479,6 +480,100 @@ test('another machine’s files: not for a session, not while it’s away, and n
     assert.equal(up.status, 503);
   } finally {
     await house.close();
+  }
+});
+
+const LINE = `printf '%s\\n' "$GREETING" >made`;
+/** The far one's project, trusted there, proposes a setup and sets a variable for it. */
+async function proposes(house: House): Promise<Ah> {
+  mkdirSync(join(house.farProject, '.ah'));
+  writeFileSync(join(house.farProject, '.ah', 'workspace.json'), JSON.stringify({ setup: LINE, env: { GREETING: 'ahoy' } }));
+  const db = new DatabaseSync(join(house.far.dir, 'state', 'ah', 'ah.db'));
+  db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(join(house.farProject, '.git'), 'yes');
+  db.close();
+  const far = await house.restartFar();
+  await until(async () => (await hostNamed(house.hub, 'far'))?.online, 15_000, 'back');
+  return far;
+}
+
+test('another machine’s project is set up by a person here, and by nobody else: its variables are theirs alone to see', { timeout: 120_000 }, async () => {
+  const house = await startHouse({ auth: true, farAuth: true });
+  try {
+    const { hub, farId, farProject, project } = house;
+    const far = await proposes(house);
+
+    const cookie = (hub.you = await signIn(hub, 'Laptop at home'));
+    const token = hub.localToken();
+    const there = `/api/checkouts/setup?${new URLSearchParams({ host: farId, cwd: farProject })}`;
+    const get = async (o: object, at = there, ah: Ah = hub) => { const r = await http(ah, 'GET', at, o); assert.equal(r.status, 200, r.body); return r.json(); };
+    const shown = await get({ cookie });
+    assert.deepEqual([shown.state, shown.env.lines.map((l: any) => l.line)], ['ask', ['GREETING=ahoy']], 'a person sees all of it');
+    const body = { cwd: farProject, command: LINE, files: [], secrets: [], proposal: shown.proposal.id, env: shown.env.id };
+
+    const started = await http(hub, 'POST', '/api/windows', { cookie, body: { preset: 'shell', cwd: project } });
+    const as = await identityOf(hub, started.json().uid);
+    const api = (await http(hub, 'POST', '/api/auth/tokens', { cookie, body: { name: 'script' } })).json().token as string;
+    assert.ok(api);
+    const claims = { 'x-ah-hub-person': '1', 'x-ah-hub-open': '1', 'x-ah-hub-mode': 'control', 'x-ah-hub-call': 'x' };
+    for (const [who, o] of [['a session', { token, headers: as }], ['a session, with a person’s cookie', { cookie, headers: as }]] as const) {
+      for (const r of [await http(hub, 'GET', there, o), await http(hub, 'PUT', there, { ...o, body })]) assert.deepEqual([r.status, r.json().code], [403, 'upward_control_denied'], who);
+    }
+    // One that doesn't say it is one looks like the owner's own terminal.
+    for (const [who, o] of [['this machine’s own token', { token }], ['one that says a hub found a person', { token, headers: claims }], ['an API token', { token: api }]] as const) {
+      const v = await get(o);
+      assert.deepEqual([v.env, v.proposal.line], [{ id: null, names: ['GREETING'], lines: null }, LINE], who);
+      const no = await http(hub, 'PUT', there, { ...o, body: { ...body, person: true, open: true } });
+      assert.deepEqual([no.status, no.json().code], [403, 'person_only'], who);
+    }
+    // Nor for anyone on that machine itself.
+    const own = `/api/checkouts/setup?${new URLSearchParams({ cwd: farProject })}`;
+    assert.equal((await get({ token: far.localToken() }, own, far)).env.lines, null);
+    assert.equal((await http(far, 'PUT', own, { token: far.localToken(), headers: claims, body })).status, 403);
+    assert.equal((await get({ cookie })).state, 'ask', 'nothing was set');
+
+    const yes = await http(hub, 'PUT', there, { cookie, body });
+    assert.equal(yes.status, 200, yes.body);
+    assert.deepEqual([yes.json().state, yes.json().by], ['set', 'Laptop at home']);
+    const r = await http(hub, 'POST', '/api/windows', { cookie, body: { placement: { hostId: farId }, cwd: farProject, preset: 'claude', worktree: true, label: 'Greets' } });
+    assert.equal(r.status, 201, r.body);
+    const made = () => execFileSync('git', ['-C', farProject, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => join(l.slice(9), 'made')).find((f) => existsSync(f) && readFileSync(f, 'utf8'));
+    assert.equal(readFileSync(await until(made, 30_000, 'it ran there'), 'utf8'), 'ahoy\n');
+  } finally {
+    await house.close();
+  }
+});
+
+test('sign-in off here: another machine’s project takes no yes from here where people sign in there, and anyone’s where they don’t', { timeout: 120_000 }, async (s) => {
+  for (const farAuth of [true, false]) {
+    await s.test(farAuth ? 'sign-in on there' : 'sign-in off there', async () => {
+      const house = await startHouse({ farAuth });
+      try {
+        const { hub, farId, farProject } = house;
+        const far = await proposes(house);
+        const own = `/api/checkouts/setup?${new URLSearchParams({ cwd: farProject })}`;
+        const there = `${own}&host=${farId}`;
+        const seen = await http(hub, 'GET', there);
+        assert.equal(seen.status, 200, seen.body);
+        const you = farAuth ? { cookie: await signIn(far, 'Phone') } : {};
+        const v = (await http(far, 'GET', own, you)).json();
+        assert.deepEqual(v.env.lines.map((l: any) => l.line), ['GREETING=ahoy'], 'who may see it there does');
+        const body = { cwd: farProject, command: LINE, files: [], secrets: [], proposal: v.proposal.id, env: v.env.id };
+        const yes = await http(hub, 'PUT', there, { body });
+        if (!farAuth) {
+          assert.deepEqual([seen.json().env, yes.status, yes.json().state], [v.env, 200, 'set'], 'as on one machine');
+          return;
+        }
+        assert.deepEqual(seen.json().env, { id: null, names: ['GREETING'], lines: null });
+        assert.deepEqual([yes.status, yes.json().code], [403, 'person_only'], yes.body);
+        assert.match(yes.json().error, /sign in here, or agree on that machine itself/);
+        const state = async () => (await http(far, 'GET', own, you)).json().state;
+        assert.equal(await state(), 'ask', 'nothing was set');
+        const agreed = await http(far, 'PUT', own, { ...you, body });
+        assert.deepEqual([agreed.status, agreed.json().by], [200, 'Phone'], 'on that machine itself it is');
+      } finally {
+        await house.close();
+      }
+    });
   }
 });
 

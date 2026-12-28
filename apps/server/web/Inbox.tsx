@@ -604,7 +604,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 {quiet.length > 0 && (
                   <>
                     <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" data-holds={quietOpen ? undefined : quiet.map((w) => w.key).join(' ')} onClick={toggleQuiet}>
-                      {quiet.length} quiet{limited > 0 ? ` · ${limited} limited` : ''}
+                      {[quiet.length > limited && `${quiet.length - limited} quiet`, limited > 0 && `${limited} limited`].filter(Boolean).join(' · ')}
                       <Icon name={quietOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                     </button>
                     {quietOpen && <Rows windows={quiet} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
