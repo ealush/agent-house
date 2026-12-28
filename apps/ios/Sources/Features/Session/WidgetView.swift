@@ -15,6 +15,8 @@ struct WidgetView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.hostFiles) private var hostFiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var picked: Int?
     @State private var asTable = false
     /// Over its heading or question and under it, more than between paragraphs; a phone's column has no room to spare.
@@ -129,9 +131,12 @@ struct WidgetView: View {
                         BarMark(x: .value(unit.isEmpty ? "Value" : unit, bar.value), y: .value("Label", bar.label))
                             .foregroundStyle(theme.chart) // ah draws data in blue; pink is only for what needs you
                             .annotation(position: .trailing) {
-                                Text(bar.value.plainString + (unit.isEmpty ? "" : " \(unit)")).font(.ah(.caption2)).foregroundStyle(theme.muted)
+                                Text(bar.value.plainString + (unit.isEmpty ? "" : " \(unit)")).font(.ah(.caption2)).foregroundStyle(theme.chartWords(scheme, contrast))
                             }
                     }
+                    // The lines and places a chart has by itself, its words in the theme's grey. Ticks at the names would move it aside.
+                    .chartXAxis { AxisMarks { AxisGridLine(); AxisTick(); AxisValueLabel().foregroundStyle(theme.chartWords(scheme, contrast)) } }
+                    .chartYAxis { AxisMarks { AxisGridLine(); AxisValueLabel().foregroundStyle(theme.chartWords(scheme, contrast)) } }
                     .frame(height: CGFloat(max(1, data.count)) * 28 + 20)
                     .accessibilityLabel("\(title.isEmpty ? "Bar chart" : title): " + data.map { "\($0.label) \($0.value.plainString) \(unit)" }.joined(separator: ", "))
                 }
