@@ -1,6 +1,6 @@
-// Resume starts an exited agent again: in its own window by a line typed into the shell it left behind and an Enter, or, where
-// that shell isn't surely free, in a new window beside it. What somebody left half typed must never run by ah's Enter.
-// Real host, real tmux and bash, a stand-in agent.
+// Resume starts an exited agent again: in its own window, its shell replaced by a fresh one, or, where that shell isn't surely
+// free, in a new window beside it. What somebody left half typed there must never run. Real host, real tmux and bash, a
+// stand-in agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,6 +14,7 @@ import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
 type Bed = Ah & { project: string };
 const zz = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const screen = (ah: Ah, id: string) => ah.tmux('capture-pane', '-p', '-J', '-t', id).trimEnd();
+const bare = (rows: string) => rows.replace(/[ \t]+$/gm, '').trim();
 const option = (ah: Ah, id: string, name: string) => ah.tmux('display-message', '-p', '-t', id, `#{${name}}`).trim();
 const of = async (ah: Ah, uid: string) => (await windows(ah)).filter((w) => w.uid === uid);
 const exits = async (ah: Ah, s: { uid: string }) => {
@@ -75,20 +76,133 @@ for (const [what, half] of Object.entries(HALF))
     }
   });
 
-test('Resume at a free prompt stays in its window, though the clock in it went on', { timeout: 90_000 }, async () => {
+// The two where no row says that a line was entered, as the shell asks for the rest with the very sign of its prompt: the window
+// looks free. That line goes with its shell, and never runs; nor does what the shell would do as it's hung up.
+for (const [what, rc] of [
+  ["behind the agent's last words, which had no line end", "PS1='> '\nPS2='> '\nPROMPT_COMMAND='[ $? = 0 ] || printf Bye'\n"],
+  ['behind the sign a prompt has after a failure', "PS1='$([ $? = 0 ] && echo ❯ || echo ✗) '\nPS2='❯ '\n"],
+])
+  test(`Resume with a command half typed ${what} doesn't run it`, { timeout: 90_000 }, async () => {
+    const ah = await startBed();
+    try {
+      for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `${rc}trap '' HUP\ntrap 'touch ${join(ah.project, 'last')}-$$' EXIT\n`);
+      const s = await gone(ah);
+      keys(ah, s.id, `touch ${join(ah.project, 'ran')} &&`, 'Enter');
+      await zz(500);
+      assert.match(screen(ah, s.id), /(Bye>|✗) touch .* &&\n(>|❯)$/, 'as somebody finds it');
+      const pid = option(ah, s.id, 'pane_pid');
+      const r = await resume(ah, s.uid);
+      assert.equal(r.status, 201, r.body);
+      assert.deepEqual([r.json().id, r.json().left], [s.id, undefined], 'in its window');
+      await back(ah, s.uid);
+      assert.deepEqual(readdirSync(ah.project).filter((f) => f === 'ran' || f === `last-${pid}`), []);
+      assert.match(ah.tmux('capture-pane', '-p', '-J', '-S', '-', '-t', s.id), /touch .* &&\n/, 'it stands in the history');
+    } finally {
+      await cleanup(ah);
+    }
+  });
+
+test('Resume at a free prompt stays in its window, in a fresh shell, though the clock in it went on', { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {
     for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='[\\t] \\W $ '\n");
     const s = await gone(ah);
     assert.match(option(ah, s.id, '@ah-prompt'), /^\[[\d:]+\] \S+ \$$/, 'kept as it stood');
+    // Somebody has it open: their page stays connected.
+    const page = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(s.id)}?cols=80&rows=24`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
+    await once(page, 'message');
+    ah.tmux('set-option', '-w', '-t', s.id, 'remain-on-exit', 'failed');
     for (let i = 0; i < 2; i++) {
+      const [pid, seen] = [option(ah, s.id, 'pane_pid'), bare(screen(ah, s.id))];
       const r = await resume(ah, s.uid);
       assert.equal(r.status, 201, r.body);
       assert.deepEqual([r.json().id, r.json().left], [s.id, undefined], screen(ah, s.id));
-      await back(ah, s.uid);
+      assert.equal((await back(ah, s.uid)).harnessId, s.harnessId, 'on its conversation');
+      assert.notEqual(option(ah, s.id, 'pane_pid'), pid, 'a shell of its own');
+      assert.match(seen, /\S\n.*\$$/, 'the agent’s last words, and the prompt');
+      assert.ok(bare(ah.tmux('capture-pane', '-p', '-J', '-S', '-', '-t', s.id)).includes(seen), `all that stood there can be scrolled up to:\n${seen}`);
+      assert.deepEqual([option(ah, s.id, 'remain-on-exit'), option(ah, s.id, '@ah-renewing')], ['failed', '']);
       await zz(500);
       if (!i) await exits(ah, s);
     }
+    assert.equal(page.readyState, WebSocket.OPEN);
+    page.close();
+    // What the window was opened with is there again: the session's own words get in.
+    await exits(ah, s);
+    keys(ah, s.id, `printf '%s' "$AH_SESSION_UID $AH_PORT" > ${join(ah.dir, 'has')}`, 'Enter');
+    assert.equal(await until(() => existsSync(join(ah.dir, 'has')) && readFileSync(join(ah.dir, 'has'), 'utf8'), 5000, 'its variables'), `${s.uid} ${ah.port}`);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('somebody types there just as the shell is replaced: their words are not entered, nor is ah’s line behind them', { timeout: 90_000 }, async () => {
+  const ah = await startBed();
+  try {
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='$ '\nsleep 1\n");
+    const s = await gone(ah);
+    const pid = option(ah, s.id, 'pane_pid');
+    const resumed = resume(ah, s.uid);
+    await until(() => option(ah, s.id, 'pane_dead') !== '1' && option(ah, s.id, 'pane_pid') !== pid, 10_000, 'a fresh shell');
+    ah.tmux('send-keys', '-t', s.id, '-l', '--', `touch ${join(ah.project, 'ran')}; `);
+    const r = await resumed;
+    assert.deepEqual([r.status, r.json().code], [409, 'window_not_free'], r.body);
+    assert.match(screen(ah, s.id), /\$ touch \S+ran;$/, 'theirs stands there as they typed it');
+    // Asked again, it goes on beside them.
+    const again = await resume(ah, s.uid);
+    assert.deepEqual([again.status, again.json().left], [201, s.id], again.body);
+    assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);
+    assert.ok(!existsSync(join(ah.project, 'ran')));
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// By itself, with nothing on the screen that tells of it: in the shell's own group, where it's no program in front either; and
+// stopped, in a group of its own, as Ctrl+Z leaves one.
+for (const [what, rc, ks] of [
+  ['a job in the background', '(sleep 300) &', []],
+  ['a stopped job', 'set -m; sleep 300 & kill -STOP $!; clear', []],
+  ['a command stopped with Ctrl+Z', '', ['sleep 300', 'Enter', 'C-z']],
+] as const)
+  test(`${what} under the shell keeps its window: Resume goes on in a new one`, { timeout: 90_000 }, async () => {
+    const ah = await startBed();
+    try {
+      for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `PS1='$ '\n${rc}\n`);
+      const s = await gone(ah);
+      const pid = option(ah, s.id, 'pane_pid');
+      for (const k of ks) {
+        ah.tmux('send-keys', '-t', s.id, k);
+        await zz(300);
+      }
+      const jobs = () => execFileSync('pgrep', ['-P', pid, '-l'], { encoding: 'utf8' });
+      const had = jobs();
+      const r = await resume(ah, s.uid);
+      assert.deepEqual([r.status, r.json().left], [201, s.id], r.body);
+      await back(ah, s.uid);
+      assert.equal(option(ah, s.id, 'pane_pid'), pid, 'the shell stands as it stood');
+      assert.equal(jobs(), had, 'and its job with it');
+    } finally {
+      await cleanup(ah);
+    }
+  });
+
+test('a window whose shell was being replaced as ah was killed has a shell again with the next ah', { timeout: 90_000 }, async () => {
+  let ah: Bed = await startBed();
+  try {
+    const s = await gone(ah);
+    ah.proc.kill('SIGKILL');
+    await once(ah.proc, 'exit');
+    // As it stands between the two halves of that step.
+    ah.tmux('set-option', '-w', '-t', s.id, '@ah-renewing', 'was:', ';', 'set-option', '-w', '-t', s.id, 'remain-on-exit', 'on');
+    process.kill(Number(option(ah, s.id, 'pane_pid')), 'SIGKILL');
+    await until(() => option(ah, s.id, 'pane_dead') === '1', 5000, 'dead');
+    ah = Object.assign(await ah.restart(), { project: ah.project });
+    await until(() => option(ah, s.id, 'pane_dead') !== '1' && option(ah, s.id, '@ah-renewing') === '', 10_000, 'a shell again');
+    assert.equal(ah.tmux('show-options', '-w', '-q', '-v', '-t', s.id, 'remain-on-exit').trim(), '', 'and as other windows are');
+    const r = await until(async () => { const got = await resume(ah, s.uid); return got.status === 201 ? got : null; }, 20_000, 'resumed');
+    assert.equal(r.json().resumed, true);
+    assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);
   } finally {
     await cleanup(ah);
   }
@@ -130,7 +244,7 @@ test('Resume starts no second agent beside a program in front, which can be the 
   }
 });
 
-test("ah's line that stands there not entered gets no second one behind it, and no second agent", { timeout: 90_000 }, async () => {
+test("ah's own line that stands there not entered is nobody's: Resume goes on in that window, and starts one agent", { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {
     const s = await gone(ah);
@@ -138,11 +252,10 @@ test("ah's line that stands there not entered gets no second one behind it, and 
     keys(ah, s.id, line);
     ah.tmux('set-option', '-w', '-t', s.id, '@ah-line', line);
     await zz(300);
-    const before = screen(ah, s.id);
     const r = await resume(ah, s.uid);
-    assert.equal(r.status, 409, r.body);
-    assert.match(r.json().error, /stands in its terminal, but not entered.*press Enter there if it's right, or clear it/, r.body);
-    assert.equal(screen(ah, s.id), before);
+    assert.deepEqual([r.status, r.json().id, r.json().left], [201, s.id, undefined], r.body);
+    assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);
+    assert.equal((await of(ah, s.uid)).length, 1);
   } finally {
     await cleanup(ah);
   }

@@ -507,6 +507,8 @@ type NewWindow = { session: string; cwd: string; name: string; env?: Record<stri
 /** A window's prompt as it stood before ah's first line, and the last line ah typed in it (freePrompt.ts): on the window, so an ah that starts later has them too. */
 export const PROMPT = '@ah-prompt';
 export const OURS = '@ah-line';
+/** On a window whose shell is being replaced (freePrompt.ts, `freshShell`): its remain-on-exit from before. */
+export const RENEWING = '@ah-renewing';
 
 /** What makes a window its agent's: all of it goes when the session goes on in another window. */
 const AGENTS = ['@ah-harness', '@ah-harness-id', '@ah-model', '@ah-detail', '@ah-ask', '@ah-done-at', '@ah-state', '@ah-state-at', '@ah-told', '@ah-wants', PROMPT, OURS];
@@ -663,10 +665,23 @@ export async function readyForLine(target: string, text: string): Promise<void> 
   }
 }
 
+const unset = (target: string, option: string) => [';', 'set-option', '-w', '-q', '-u', '-t', target, option];
+
 /** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
   await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter', ';', 'set-option', '-w', '-q', '-u', '-t', target, STARTING);
+  await sendKeys(target, 'Enter', ...unset(target, STARTING));
+}
+
+/** A shell being replaced as ah was stopped, or as tmux failed at it: its window would stand there dead. It gets its shell, and nothing is typed. */
+export async function renewCutShort(): Promise<void> {
+  const out = await tmux('list-windows', '-a', '-F', `#{window_id} #{pane_dead} #{${RENEWING}}`).catch(() => '');
+  for (const [id, dead, was] of out.split('\n').map((l) => l.split(' '))) {
+    if (!was?.startsWith('was:')) continue;
+    const stays = was.slice(4);
+    if (dead === '1') await tmux('respawn-pane', '-t', id);
+    await tmux('set-option', '-w', ...(stays ? ['-t', id, 'remain-on-exit', stays] : ['-q', '-u', '-t', id, 'remain-on-exit']), ...unset(id, RENEWING));
+  }
 }
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };
