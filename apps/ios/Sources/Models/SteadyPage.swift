@@ -10,6 +10,13 @@ final class UnderFinger<Lists: Sendable> {
     @ObservationIgnored private var last = ContinuousClock.now
     @ObservationIgnored private var release: Task<Void, Never>?
     @ObservationIgnored private let rests: Duration
+    /// What stood over the list as the finger came down, while it is.
+    @ObservationIgnored private var over: Set<String>?
+    @ObservationIgnored private var keptOut = false
+    /// The finger is up and something waited for that.
+    private var turn = 0
+    /// What stands over the list moves its rows.
+    @ObservationIgnored let moves = RowMoves()
 
     /// `rests`: how long after the last touch.
     init(rests: Duration = .seconds(4)) { self.rests = rests }
@@ -31,18 +38,78 @@ final class UnderFinger<Lists: Sendable> {
 
     private func left(of rests: Duration) -> Duration { down ? rests : rests - (ContinuousClock.now - last) }
 
+    /// The finger is on it, `came` when: `over`, the ids of what stands over the list.
+    func press(_ drawn: Lists, over: [String], came: TimeInterval, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        touch(drawn, down: true)
+        self.over = Set(over)
+        moves.down(came: came, now: now)
+    }
+
+    /// Whether this may stand over the list: nothing comes in there while a finger is down, for it moves every row.
+    func lets(_ id: String) -> Bool {
+        _ = turn
+        guard let over, !over.contains(id) else { return true }
+        keptOut = true
+        return false
+    }
+
     /// The finger is up.
-    func lift() {
+    func lift(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard down else { return }
         down = false
         last = .now
+        moves.up(now: now)
+        letIn()
+    }
+
+    private func letIn() {
+        over = nil
+        guard keptOut else { return }
+        keptOut = false
+        turn += 1
     }
 
     func letGo() {
         release?.cancel()
         release = nil
         down = false
+        letIn()
         if held != nil { held = nil }
+    }
+}
+
+/// Whether a tap on a row meets the row it was going for. A request that comes in over the list, or goes, takes every
+/// row to another place, and the finger was already on its way. As with answers (`AnswerStanding`), but by what moved
+/// them: after your own scroll or tap a row takes the next one at once. Times are the system's uptime.
+@MainActor
+final class RowMoves {
+    /// The list takes its rows there (InboxView's own animation).
+    static let way: TimeInterval = 0.35
+    private var over: [String]?
+    private var until: TimeInterval = 0
+    /// The finger that's down, or was a moment ago: whether it missed, and when it went.
+    private var finger: (missed: Bool, up: TimeInterval?)?
+
+    /// What stands over the list now. The first time, the page is only being opened.
+    func stands(_ ids: [String], now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        defer { over = ids }
+        guard let over, over != ids else { return }
+        until = now + Self.way + AnswerStanding.usual
+    }
+
+    /// Another Space, or the page opened anew: the rows are others, none was moved.
+    func forget() { until = 0 }
+
+    /// `came`: when it touched the glass, which a busy app hears of later.
+    func down(came: TimeInterval, now: TimeInterval) { finger = (min(came, now) < until, nil) }
+
+    func up(now: TimeInterval) { finger?.up = now }
+
+    /// Whether a row that's pressed opens. With no finger known of, VoiceOver or a key pressed it; `pointer`: or a
+    /// click, that nobody told of.
+    func takes(pointer: Bool = false, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        if let finger, finger.up.map({ now - $0 < 0.5 }) ?? true { return !finger.missed }
+        return !pointer || now >= until
     }
 }
 
@@ -56,6 +123,7 @@ final class SteadyPage {
     /// The page comes to be looked at: opened, back from the background, another Space.
     func open(_ rows: [SessionRow], now: Double = Date().timeIntervalSince1970) {
         still.letGo()
+        still.moves.forget()
         pick = nil
         settle(rows, now: now)
     }

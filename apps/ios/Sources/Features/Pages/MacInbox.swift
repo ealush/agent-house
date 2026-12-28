@@ -86,7 +86,7 @@ struct MacInbox: View {
             .contentMargins(.top, MacSpace.s, for: .scrollContent)
             .contentMargins(.bottom, MacSpace.xl, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .standsStill(page.still, drawn: lists)
+            .standsStill(page.still, drawn: lists, over: drawn.map(\.id) + sections.reviews.map { "\($0.stackId):\($0.pr):\($0.kind)" } + (waits.notices == nil ? [] : ["notices"]))
             .modifier(SettlesOnOpening(page: page, hub: hub, project: project, inBackground: scene.inBackground))
             .onAppear { here = true }
             .onDisappear { here = false }
@@ -312,7 +312,7 @@ struct MacInbox: View {
                         .modifier(Plain())
                 } else {
                     let row = line.row, chief = line.chief
-                    MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, lit: keyRow == row.key, from: scene.from(row), under: chief, elsewhere: chief == nil ? row.chief(among: hub.rows)?.title : nil, heading: group.title) { scene.openClicked(row.key) }
+                    MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, lit: keyRow == row.key, from: scene.from(row), under: chief, elsewhere: chief == nil ? row.chief(among: hub.rows)?.title : nil, heading: group.title) { if Optional(page.still.moves).takesTap { scene.openClicked(row.key) } }
                         .padding(.leading, chief == nil ? 0 : 32)
                         .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                         .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -325,7 +325,7 @@ struct MacInbox: View {
     /// "6 older · 1 working": the sessions you haven't been in for a day, one row until it's opened.
     private func older(_ rows: [SessionRow], open: Bool) -> some View {
         let words = InboxSections.older(rows, open: open)
-        return Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { scene.app.preferences.olderOpen = !open } } label: {
+        return Button { if Optional(page.still.moves).takesTap { withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { scene.app.preferences.olderOpen = !open } } } label: {
             HStack(spacing: 10) {
                 Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(open ? 90 : 0))

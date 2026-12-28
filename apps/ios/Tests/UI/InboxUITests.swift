@@ -40,13 +40,11 @@ final class InboxUITests: XCTestCase {
     /// A row is as wide as the list; its words are what's moved in.
     private func words(_ row: XCUIElement) -> CGRect { row.staticTexts.firstMatch.frame }
     /// The rows that say they're under this Chief, from the top, as VoiceOver meets them.
-    private var workers: [XCUIElement] {
-        let chief = team.identifier.dropFirst("team:".count)
-        return sessions.filter { $0.label.contains("Worker of \(chief).") }
-    }
+    private var workers: [XCUIElement] { workers(of: String(team.identifier.dropFirst("team:".count))) }
+    private func workers(of chief: String) -> [XCUIElement] { sessions.filter { $0.label.contains("Worker of \(chief).") } }
     /// One of those, by its name.
     private func worker(_ identifier: String) -> XCUIElement {
-        let chief = team.identifier.dropFirst("team:".count)
+        let chief = String(team.identifier.dropFirst("team:".count))
         return app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", identifier, "Worker of \(chief).")).firstMatch
     }
     /// All of the Chief's workers, and the Chief at the top: with others above it, they stand behind the bar at
@@ -117,8 +115,9 @@ final class InboxUITests: XCTestCase {
         keep("family")
         let first = try XCTUnwrap(workers.first)
         XCTAssertEqual(first.frame.minY, team.frame.maxY, accuracy: 1, "the first right under its line")
-        let edge = words(chief).minX
-        let found = all({ workers }) { workers in
+        // Its line, and the Chief, are gone from the list further down.
+        let edge = words(chief).minX, name = String(team.identifier.dropFirst("team:".count))
+        let found = all({ workers(of: name) }) { workers in
             for (worker, next) in zip(workers, workers.dropFirst()) {
                 XCTAssertEqual(next.frame.minY, worker.frame.maxY, accuracy: 1, "\(next.identifier) follows on the same card")
             }

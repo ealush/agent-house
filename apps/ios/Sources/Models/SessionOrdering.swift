@@ -202,19 +202,42 @@ enum SessionOrdering {
         var rows: [SessionRow] { (pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest }
     }
 
+    /// Who stands under whom among these: whoever a Chief on the same host manages, whatever its role is called (a
+    /// reviewer; one started in a Chief's Space says none). Not a pinned one, nor a Chief: each has a place of its own.
+    /// The web's `inTeam`. Every list asks this, so none has a session twice.
+    struct Leads {
+        private let chiefs: [String: SessionRow]
+
+        init(_ rows: [SessionRow]) {
+            chiefs = Dictionary(rows.filter(\.isChief).map { ($0.host + "/" + $0.uid, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+
+        func chief(over row: SessionRow) -> SessionRow? {
+            guard !row.dto.pinned, !row.isChief, let owner = row.dto.supervision?.managedBy else { return nil }
+            return chiefs[row.host + "/" + owner]
+        }
+    }
+
+    /// Each Chief's own, by its key, in the order they were opened: a new one comes last.
+    static func teams(_ rows: [SessionRow]) -> [String: [SessionRow]] {
+        let leads = Leads(rows)
+        return rows.reduce(into: [String: [SessionRow]]()) { teams, row in
+            if let chief = leads.chief(over: row) { teams[chief.key, default: []].append(row) }
+        }.mapValues(byOpening)
+    }
+
     static func placed(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .yours) -> Placed {
         var placed = Placed()
         var pinned: [SessionRow] = [], chiefs: [SessionRow] = [], rest: [SessionRow] = []
-        let leads = Dictionary(rows.filter(\.isChief).map { ($0.host + "/" + $0.uid, $0.key) }, uniquingKeysWith: { first, _ in first })
+        let leads = Leads(rows)
         for row in rows {
             if row.dto.pinned { pinned.append(row) }
             else if row.isChief { chiefs.append(row) }
-            else if row.dto.supervision?.role == .worker, let owner = row.dto.supervision?.managedBy, let chief = leads[row.host + "/" + owner] { placed.workers[chief, default: []].append(row) }
-            else { rest.append(row) }
+            else if leads.chief(over: row) == nil { rest.append(row) }
         }
         placed.pinned = arrange(pinned)
         placed.chiefs = arrange(chiefs)
-        placed.workers = placed.workers.mapValues(byOpening)
+        placed.workers = teams(rows)
         placed.rest = order == .manual ? arrange(rest) : byTime(rest, order)
         return placed
     }
@@ -251,12 +274,8 @@ enum SessionOrdering {
 
         /// Its rows as they stand, a Chief's workers here apart from the others.
         var families: (sessions: [SessionRow], workers: [String: [SessionRow]]) {
-            let leads = Dictionary(rows.filter(\.isChief).map { ($0.host + "/" + $0.uid, $0.key) }, uniquingKeysWith: { first, _ in first })
-            func lead(_ row: SessionRow) -> String? {
-                guard !row.dto.pinned, row.dto.supervision?.role == .worker, let owner = row.dto.supervision?.managedBy else { return nil }
-                return leads[row.host + "/" + owner]
-            }
-            return (rows.filter { lead($0) == nil }, Dictionary(grouping: rows.filter { lead($0) != nil }) { lead($0)! })
+            let leads = Leads(rows)
+            return (rows.filter { leads.chief(over: $0) == nil }, SessionOrdering.teams(rows))
         }
 
         /// `now` as `held` had it (`InboxSections.standing`).
@@ -404,7 +423,7 @@ struct InboxSections: Equatable, Sendable {
     let waiting: [SessionRow]
     private(set) var pinned: [SessionRow]
     private(set) var chiefs: [SessionRow]
-    /// The rows under each Chief, by its key: its workers here or in another Space, but for the pinned ones.
+    /// The rows under each Chief, by its key (`SessionOrdering.Leads`), here or in another Space.
     private(set) var workers: [String: [SessionRow]]
     private(set) var rest: [SessionRow]
     /// Those of the rest you did nothing in for a day (`OlderFold`): one line.
@@ -419,11 +438,11 @@ struct InboxSections: Equatable, Sendable {
         let placed = SessionOrdering.placed(rows, order: order)
         pinned = placed.pinned
         chiefs = placed.chiefs
-        let own = Set(placed.pinned.map(\.key))
-        workers = (placed.pinned + placed.chiefs).reduce(into: [:]) { workers, chief in
-            guard chief.isChief else { return }
-            let team = SpacePortalLogic.workersOf(all ?? rows, chiefUid: chief.uid, host: chief.host).filter { !own.contains($0.key) }
-            if !team.isEmpty { workers[chief.key] = SessionOrdering.byOpening(team) }
+        if let all {
+            let here = Set((placed.pinned + placed.chiefs).map(\.key))
+            workers = SessionOrdering.teams(all).filter { here.contains($0.key) }
+        } else {
+            workers = placed.workers
         }
         rest = placed.rest.filter { !fold.holds($0) }
         older = placed.rest.filter(fold.holds)

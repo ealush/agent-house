@@ -104,6 +104,14 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
         return rows
     }
 
+    /// The sessions a sidebar's blocks show, top to bottom.
+    static func sessions(_ blocks: [SessionOrdering.Section], opened: Set<String>, open: String?) -> [SessionRow] {
+        blocks.flatMap { block in
+            let families = block.families
+            return rows(families.sessions, on: block.id, workers: families.workers, opened: opened, open: open).filter(\.isSession).map(\.row)
+        }
+    }
+
     /// Where the `index`th of the `count` rows after a group's own stands (a Space's notes): on its last card, or on one of their own.
     static func after(_ index: Int, of count: Int, rows: [InboxCardRow], on group: String) -> CardPlace {
         guard let last = rows.last, last.part != .gap else { return CardPlace(index, of: count, on: CardName(group: "\(group):after")) }
@@ -131,9 +139,9 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
 }
 
 extension SessionRow {
-    /// The Chief of Staff it reports to, when that one is running too.
+    /// The Chief of Staff it reports to, a Chief itself or not, when that one is running too.
     func chief(among rows: [SessionRow]) -> SessionRow? {
-        guard dto.supervision?.role == .worker, let owner = dto.supervision?.managedBy else { return nil }
-        return rows.first { $0.uid == owner && $0.host == host }
+        guard let owner = dto.supervision?.managedBy else { return nil }
+        return rows.first { $0.uid == owner && $0.host == host && $0.isChief && $0.key != key }
     }
 }

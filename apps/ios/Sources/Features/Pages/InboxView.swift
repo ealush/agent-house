@@ -64,6 +64,7 @@ struct InboxView: View {
 
     private func olderButton(_ words: String, open: Bool, @ViewBuilder label: () -> some View) -> some View {
         Button {
+            guard Optional(page.still.moves).takesTap else { return }
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { scene.app.preferences.olderOpen = !open }
         } label: {
@@ -137,7 +138,7 @@ struct InboxView: View {
     }
 
     private func sessionLink(_ row: SessionRow, space: String?, leads: Bool = false, under: SessionRow? = nil, heading: String? = nil) -> some View {
-        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space, openOn: scene.openElsewhere(row.key), leads: leads, under: under, elsewhere: under == nil ? row.chief(among: hub.rows)?.title : nil, heading: heading) { scene.openClicked(row.key) }
+        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space, openOn: scene.openElsewhere(row.key), leads: leads, under: under, elsewhere: under == nil ? row.chief(among: hub.rows)?.title : nil, heading: heading) { [moves = page.still.moves] in if Optional(moves).takesTap { scene.openClicked(row.key) } }
             .equatable()
             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
             .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -173,6 +174,9 @@ struct InboxView: View {
         let decisions = waits.decisions
         // Sessions cut off together (a tmux stop, a restart).
         let interrupted = waits.interrupted
+        // Nothing comes in over the lists while a finger is on them: it would take every row to another place.
+        let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews).filter { page.still.lets($0.id) }
+        let notices = waits.notices.flatMap { page.still.lets("notices") ? $0 : nil }
         // Sessions or notes, when there are notes to show (a Space can always have one).
         let switches = space != nil || !notes.isEmpty
         let showingNotes = showsNotes && switches
@@ -255,7 +259,6 @@ struct InboxView: View {
                 if let space {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
-                let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews)
                 if !needs.isEmpty {
                     NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, standing: standing)
                 } else if project != nil, waits.count == 0, let words = SpaceNeeds.elsewhere(all.count) {
@@ -272,7 +275,7 @@ struct InboxView: View {
                     Section { InboxLines(hub: hub, standing: standing, under: true).padding(.top, cards ? InboxView.cardStep : 0) }
                         .listSectionSeparator(.hidden)
                 }
-                if let notices = waits.notices, let jobs {
+                if let notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
@@ -314,7 +317,7 @@ struct InboxView: View {
         .modifier(FlatListStyle())
         .modifier(InboxLeaves(standing: standing))
         .modifier(SettlesOnOpening(page: page, hub: hub, project: project, inBackground: scene.inBackground))
-        .standsStill(page.still, drawn: drawn)
+        .standsStill(page.still, drawn: drawn, over: needs.map(\.id) + (notices == nil ? [] : ["notices"]))
         .modifier(AsksAgain(scene: scene, model: search, on: searching))
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
@@ -387,7 +390,7 @@ struct InboxView: View {
         // cutting to its new order. How it stands moves nothing.
         .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: drawn.order)
         // …and the card that asked folds away.
-        .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: inbox.waiting.map(\.key))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: needs.map(\.id))
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: scene.app.preferences.inboxGrouping)
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: searching)
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: scene.inboxProject)
@@ -1469,9 +1472,7 @@ struct SessionListView: View {
         // A Mac's search is a page of its own: a click on Inbox leaves it.
         if MacCheck.on, scene.searchShown { return nil }
         if scene.workspace.layout == nil, scene.route.page != "session" { return Self.tag(scene.route) }
-        // New Session is no session yet: none is lit.
-        if scene.route == .session(SceneModel.newSessionKey) { return nil }
-        return selection
+        return scene.sidebarSession
     }
 
     @ViewBuilder private func pageRow(_ title: String, symbol: String, on: Bool, waiting: Int) -> some View {
@@ -1564,6 +1565,7 @@ struct SessionBlocks: View {
     var openKey: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.inboxCards) private var cards
+    @Environment(\.rowMoves) private var moves
 
     var body: some View {
         let notes = NoteGrouping.place(notes ?? scene.notes.summaries, sections: sections, multiHost: hub.multiHost)
@@ -1648,11 +1650,11 @@ struct SessionBlocks: View {
         if sidebar {
             MacSessionRow(row: row, section: section.id, multiHost: hub.multiHost, isOpen: row.key == openKey, led: chief != nil, from: scene.from(row)).macSidebarRow()
         } else {
-            SessionRowView(row: row, multiHost: false, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey, under: chief, elsewhere: elsewhere) { scene.openClicked(row.key) }.equatable().modifier(UnderNames(on: chief != nil))
+            SessionRowView(row: row, multiHost: false, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey, under: chief, elsewhere: elsewhere) { if moves.takesTap { scene.openClicked(row.key) } }.equatable().modifier(UnderNames(on: chief != nil))
         }
         #else
         // Under a Space's name, its rows say their project alone.
-        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey, openOn: scene.openElsewhere(row.key), under: chief, elsewhere: elsewhere) { scene.openClicked(row.key) }
+        SessionRowView(row: row, multiHost: false, dense: sidebar, selectable: sidebar, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey, openOn: scene.openElsewhere(row.key), under: chief, elsewhere: elsewhere) { if moves.takesTap { scene.openClicked(row.key) } }
             .equatable()
             .modifier(UnderNames(on: chief != nil, narrow: sidebar))
         #endif

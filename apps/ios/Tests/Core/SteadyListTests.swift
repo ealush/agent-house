@@ -10,14 +10,14 @@ import Testing
 
 private let day = 86_400.0, noon = 1_000_000_000.0
 
-private func session(_ uid: String, _ status: String = "idle", _ more: [String: Any] = [:], sends: Bool = true) throws -> SessionRow {
+private func session(_ uid: String, _ status: String = "idle", _ more: [String: Any] = [:], sends: Bool = true, host: String = "studio") throws -> SessionRow {
     var object: [String: Any] = [
         "id": "%\(uid)", "uid": uid, "name": uid, "title": uid, "agent": "claude", "statusSource": "hook",
         "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "queued": 0, "createdAt": noon - 3600, "activity": noon,
     ]
     object.merge(more) { $1 }
     let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
-    return SessionRow(key: uid, host: "studio", isLocal: true, dto: dto, hostSendsUserAt: sends)
+    return SessionRow(key: host == "studio" ? uid : "\(host)/\(uid)", host: host, isLocal: host == "studio", dto: dto, hostSendsUserAt: sends)
 }
 
 private func inbox(_ rows: [SessionRow], older: OlderFold = OlderFold()) -> InboxSections {
@@ -94,6 +94,122 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
     // The sidebar, the switcher and ⌘1 to ⌘9 have the same.
     #expect(SessionOrdering.sections(rows, multiHost: false, sort: .project, order: .yours).flatMap(\.rows).map(\.key) == sections.everyone.map(\.key))
     #expect(HistoryFilter.live(rows, SearchQuery(q: "")).map(\.key) == sections.everyone.map(\.key))
+}
+
+/// Everybody a Chief can have, and those who only look like it.
+private func family() throws -> [SessionRow] {
+    func under(_ role: String?, _ owner: String = "chief") -> [String: Any] { ["supervision": ["managedBy": owner].merging(role.map { ["role": $0] } ?? [:]) { $1 }] }
+    return try [
+        session("chief", "idle", chief), session("worker", "busy", under("worker")), session("reviewer", "attention", under("reviewer")),
+        session("no-role", "idle", under(nil)), session("sub", "busy", under("chief")), session("subs-own", "busy", under("worker", "sub")),
+        session("pinned", "busy", under("worker").merging(["pinned": true]) { $1 }), session("chief-gone", "idle", under("worker", "gone")),
+        // Its manager is there, and no Chief.
+        session("helped", "idle", under("worker", "rests")), session("rests"),
+        // The same names on another machine: that Chief is another.
+        session("chief", "idle", chief, host: "mini"), session("worker", "busy", under("worker"), host: "mini"), session("elsewhere", "busy", under("worker", "sub"), host: "mini"),
+    ]
+}
+
+@Test func everySessionStandsOnceWhateverItsRole() throws {
+    let rows = try family(), sections = inbox(rows)
+    let places = (sections.pinned + sections.chiefs + sections.workers.values.flatMap { $0 } + sections.rest + sections.older).map(\.key)
+    #expect(places.count == rows.count && Set(places) == Set(rows.map(\.key)), "each once: \(places)")
+    #expect(sections.workers.mapValues { Set($0.map(\.key)) } == ["chief": ["worker", "reviewer", "no-role"], "sub": ["subs-own"], "mini/chief": ["mini/worker"]])
+    #expect(sections.pinned.map(\.key) == ["pinned"], "under Pinned only")
+    #expect(Set(sections.chiefs.map(\.key)) == ["chief", "sub", "mini/chief"], "a Chief under a Chief has a card of its own")
+    #expect(Set(sections.rest.map(\.key)) == ["chief-gone", "helped", "rests", "mini/elsewhere"])
+    // Which says whose it is.
+    func under(_ key: String) -> String? { rows.first { $0.key == key }?.chief(among: rows)?.key }
+    #expect(under("sub") == "chief" && under("pinned") == "chief" && under("mini/worker") == "mini/chief")
+    #expect(under("chief-gone") == nil && under("helped") == nil && under("chief") == nil && under("mini/elsewhere") == nil)
+    // With every Chief opened, no row twice; and the same in the sidebar's blocks and the switcher.
+    let open = Set(rows.map(\.key))
+    for apart in [true, false] {
+        let drawn = InboxCardRow.rows(sections.pinned + sections.chiefs + sections.rest, on: "all", workers: sections.workers, opened: open, apart: apart).map(\.id)
+        #expect(Set(drawn).count == drawn.count && open.isSubset(of: drawn))
+    }
+    let block = SessionOrdering.Section(id: "orbit", rows: rows), shown = InboxCardRow.sessions([block], opened: open, open: nil).map(\.key)
+    #expect(shown.count == rows.count && Set(shown) == open)
+    #expect(block.families.workers.mapValues { $0.map(\.key) } == sections.workers.mapValues { $0.map(\.key) })
+    let placed = SessionOrdering.placed(rows).rows.map(\.key)
+    #expect(placed.count == rows.count && Set(placed) == open)
+}
+
+@Test func narrowedToASpaceItsChiefsHaveTheirOwnFromAnywhere() throws {
+    let rows = try family(), here = rows.filter { ["chief", "reviewer", "subs-own"].contains($0.key) }
+    let sections = InboxSections(rows: here, among: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
+    #expect(sections.chiefs.map(\.key) == ["chief"] && Set(sections.workers["chief"]?.map(\.key) ?? []) == ["worker", "reviewer", "no-role"] && sections.workers.count == 1)
+    #expect(sections.rest.map(\.key) == ["subs-own"], "its Chief is in another Space")
+    #expect(sections.pinned.isEmpty)
+}
+
+@Test func aSpacesFirstFewNeverFold() throws {
+    func one(_ uid: String, _ yours: Double) throws -> SessionRow {
+        try session(uid, "idle", ["activity": yours, "createdAt": noon - 9 * day, "reply": ["role": "user", "text": "x", "at": yours * 1000, "userAt": yours * 1000]])
+    }
+    // Everything newer is in another Space.
+    let others = try (0..<8).map { try one("o\($0)", noon - Double($0)) }, here = try (0..<7).map { try one("h\($0)", noon - 5 * day - Double($0)) }
+    #expect(inbox(here, older: OlderFold(here, now: noon)).rest.map(\.key) == ["h0", "h1", "h2", "h3", "h4"])
+    #expect(inbox(here, older: OlderFold(here, now: noon)).older.map(\.key) == ["h5", "h6"])
+    #expect(inbox(others + here, older: OlderFold(others + here, now: noon)).older.count == 7, "over all of them, the first five are others")
+}
+
+@Test func theNumbersCountTheRowsTheSidebarShows() throws {
+    let team = try (10..<14).map { try session("w\($0)", "busy", worker) }
+    let blocks = try [SessionOrdering.Section(id: "orbit", rows: [session("chief", "idle", chief)] + team), SessionOrdering.Section(id: "atlas", rows: [session("a")])]
+    #expect(InboxCardRow.sessions(blocks, opened: [], open: nil).map(\.key) == ["chief", "a"])
+    #expect(InboxCardRow.sessions(blocks, opened: [], open: "w12").map(\.key) == ["chief", "w12", "a"], "the open one stands there under a closed Chief")
+    #expect(InboxCardRow.sessions(blocks, opened: ["chief"], open: "w12").map(\.key) == ["chief", "w10", "w11", "w12", "w13", "a"])
+}
+
+@MainActor @Test func nothingComesInOverTheListUnderAFinger() throws {
+    let still = UnderFinger<InboxSections>(), drawn = inbox(try [session("a")])
+    #expect(still.lets("ask:b"), "no finger")
+    still.press(drawn, over: ["ask:a"], came: 10, now: 10)
+    #expect(still.lets("ask:a") && !still.lets("ask:b"), "what was there stays, what's new waits")
+    still.lift(now: 12)
+    #expect(still.lets("ask:b"), "the finger is up")
+    still.press(drawn, over: ["ask:a"], came: 13, now: 13)
+    #expect(!still.lets("ask:b"))
+    still.letGo()
+    #expect(still.lets("ask:b"), "the page went away meanwhile")
+}
+
+@MainActor @Test func aTapThatWasOnItsWayAsARequestMovedTheRowsOpensNothing() {
+    let moves = RowMoves()
+    func tap(_ came: TimeInterval, heard: TimeInterval? = nil, up: TimeInterval = 0.08) -> Bool {
+        let heard = heard ?? came
+        moves.down(came: came, now: heard)
+        moves.up(now: heard + up)
+        return moves.takes(now: heard + up)
+    }
+    moves.stands(["a"], now: 100)
+    #expect(tap(100.1), "the page has only been opened")
+    moves.stands(["a"], now: 101)
+    #expect(tap(101.1), "nothing came")
+    moves.stands(["b", "a"], now: 110)
+    let there = 110 + RowMoves.way
+    #expect(!tap(110.05) && !tap(there) && !tap(there + 0.39), "till the rows have stood there for 0.4 s")
+    #expect(tap(there + 0.41))
+    moves.stands(["a"], now: 120)
+    #expect(!tap(120.2), "one that goes moves them too")
+    // A finger that came first, heard of late: it was going for what stood there before.
+    moves.stands(["c", "a"], now: 130)
+    #expect(!tap(129.95, heard: 130.1))
+    // Down before it came in, up after: it's on the row it met.
+    moves.down(came: 140, now: 140)
+    moves.stands(["a"], now: 140.3)
+    moves.up(now: 140.3)
+    #expect(moves.takes(now: 140.31))
+    // One that missed says nothing of the next, nor of VoiceOver's or a key's press.
+    moves.stands([], now: 150)
+    #expect(!tap(150.1))
+    #expect(moves.takes(now: 150.7))
+    // A click nobody told of is judged as it comes; another Space's rows weren't moved.
+    #expect(!moves.takes(pointer: true, now: 150.7) && moves.takes(pointer: true, now: 150.8))
+    moves.stands(["x"], now: 160)
+    moves.forget()
+    #expect(tap(160.1))
 }
 
 @Test func whatYouWroteIsRememberedWhenTheHostForgetsIt() throws {

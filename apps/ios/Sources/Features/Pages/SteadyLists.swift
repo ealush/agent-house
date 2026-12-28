@@ -9,6 +9,7 @@ struct StandingBar: View {
     let pick: (Standing) -> Void
     @Environment(\.theme.inRow) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.rowMoves) private var moves
 
     private static let shape = RoundedRectangle(cornerRadius: Corner.row, style: .continuous)
 
@@ -36,6 +37,7 @@ struct StandingBar: View {
     private func part(_ count: StandingCount) -> some View {
         let on = picked == count.standing, none = count.count == 0
         return Button {
+            guard moves.takesTap else { return }
             Haptics.selection()
             pick(count.standing)
         } label: {
@@ -72,17 +74,20 @@ struct SettlesOnOpening: ViewModifier {
 
     private struct Look: Equatable { let project: InboxProject?, looked: Bool }
 
+    /// The place's own: the first few that never fold are the first few seen here.
+    private var rows: [SessionRow] { project.map { place in hub.rows.filter { place.holds($0) } } ?? hub.rows }
+
     func body(content: Content) -> some View {
         content
             .onAppear { here = true }
             .onDisappear { here = false }
             .task(id: Look(project: project, looked: here && !inBackground)) {
                 guard here, !inBackground else { return page.still.letGo() }
-                page.open(hub.rows)
+                page.open(rows)
                 for _ in 0..<100 where hub.awaitingState || hub.showingCached || hub.phase != .live {
                     guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
                 }
-                page.settle(hub.rows)
+                page.settle(rows)
             }
             .onChange(of: hub.rows) { if page.pick != nil { page.join(hub.rows) } }
     }
@@ -98,6 +103,7 @@ struct TeamLine: View {
     @Environment(\.theme.inRow) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rowMoves) private var moves
     #if targetEnvironment(macCatalyst)
     private static let height = MacSidebar.row
     #else
@@ -107,6 +113,7 @@ struct TeamLine: View {
     var body: some View {
         let words = InboxCardRow.team(workers, open: open), asking = sidebar && !open ? InboxCardRow.asking(workers) : nil
         Button {
+            guard moves.takesTap else { return }
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                 let teams: WritableKeyPath<DevicePreferences, [String]> = sidebar ? \.sidebarTeams : \.openTeams
@@ -156,14 +163,15 @@ struct CardGap: View {
 #if !targetEnvironment(macCatalyst)
 /// Says when a finger is on a list, and takes no touch from it.
 struct ListTouches: UIGestureRecognizerRepresentable {
-    let down: () -> Void
+    /// When it came.
+    let down: (TimeInterval) -> Void
     let up: () -> Void
 
     func makeUIGestureRecognizer(context: Context) -> Watch { Watch() }
     func updateUIGestureRecognizer(_ watch: Watch, context: Context) { (watch.down, watch.up) = (down, up) }
 
     final class Watch: UIGestureRecognizer {
-        var down: () -> Void = {}, up: () -> Void = {}
+        var down: (TimeInterval) -> Void = { _ in }, up: () -> Void = {}
         private var on: Set<UITouch> = []
 
         init() {
@@ -176,7 +184,7 @@ struct ListTouches: UIGestureRecognizerRepresentable {
         override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            if on.isEmpty { down() }
+            if on.isEmpty { down(PressTime.came(event.timestamp)) }
             on.formUnion(touches)
         }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }
@@ -194,13 +202,40 @@ struct ListTouches: UIGestureRecognizerRepresentable {
 }
 #endif
 
+extension EnvironmentValues {
+    /// Whether what stands over the list has just moved its rows.
+    @Entry var rowMoves: RowMoves? = nil
+}
+
+extension RowMoves? {
+    /// A row's press, asked as it acts: false while the rows have only just come where they are.
+    @MainActor var takesTap: Bool { self?.takes(pointer: MacCheck.on) ?? true }
+}
+
 extension View {
-    /// While a finger is on it, or a pointer moves over it, and a moment after, the list stands as `drawn`.
-    @ViewBuilder func standsStill<Lists: Sendable>(_ still: UnderFinger<Lists>, drawn: @autoclosure @escaping () -> Lists) -> some View {
+    /// While a finger is on it, or a pointer moves over it, and a moment after, the list stands as `drawn`. `over`:
+    /// the ids of what stands over its rows, and moves them.
+    func standsStill<Lists: Sendable>(_ still: UnderFinger<Lists>, drawn: @autoclosure @escaping () -> Lists, over: [String] = []) -> some View {
+        modifier(StandsStill(still: still, drawn: drawn, over: over))
+    }
+}
+
+private struct StandsStill<Lists: Sendable>: ViewModifier {
+    let still: UnderFinger<Lists>
+    let drawn: () -> Lists
+    let over: [String]
+
+    func body(content: Content) -> some View {
+        touched(content)
+            .environment(\.rowMoves, still.moves)
+            .onChange(of: over, initial: true) { still.moves.stands(over) }
+    }
+
+    private func touched(_ content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
-        onContinuousHover { phase in if case .active = phase { still.touch(drawn()) } else { still.letGo() } }
+        content.onContinuousHover { phase in if case .active = phase { still.touch(drawn()) } else { still.letGo() } }
         #else
-        gesture(ListTouches { still.touch(drawn(), down: true) } up: { still.lift() })
+        content.gesture(ListTouches { still.press(drawn(), over: over, came: $0) } up: { still.lift() })
         #endif
     }
 }
