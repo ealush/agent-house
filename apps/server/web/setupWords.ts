@@ -23,6 +23,12 @@ export function setupValue(v: SetupView): { says: string; asks: boolean } {
 /** It's asked again for the variables' sake: the line it proposes isn't another one, as far as that's known. `wasEnv.shown` false: agreed to before ah showed them, so nobody knows whether they changed. */
 export const onlyVariables = (v: Pick<SetupView, 'state' | 'was' | 'wasEnv' | 'newLine'>) => v.state === 'changed' && v.wasEnv !== null && !(v.newLine ?? v.was !== null);
 
+/** It couldn't be read just now, or the folder itself couldn't be looked at. `before`: what it was the last time is shown. */
+export function setupUnread(folder: boolean, before: boolean): string {
+  if (folder) return `This folder couldn’t be looked at just now, so its project’s setup isn’t known.${before ? ' This is what it was.' : ''}`;
+  return `The setup of this project couldn’t be read${before ? ' just now: this is what it was' : ''}.`;
+}
+
 /** Said once under New session's settings, until you answer. Null when there's nothing to say, or nothing to be done about it yet. */
 export function setupAsks(v: SetupView): string | null {
   if (!v.trusted || !v.project) return null;

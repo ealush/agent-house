@@ -762,6 +762,53 @@ test('New session says when it doesn’t know the setup yet, and doesn’t start
   await page.context().close();
 });
 
+test('a folder that can’t be looked at isn’t taken for one without a setup: said, looked at again, and no reason not to start', { skip, timeout: 120_000 }, async () => {
+  const { page } = await device();
+  propose('pnpm install && pnpm test');
+  let how: 'slow' | 'away' | 'there' = 'slow';
+  let looks = 0;
+  await page.route('**/api/dir?*', async (r) => {
+    looks++;
+    if (how === 'there') return r.continue();
+    if (how === 'slow') await new Promise((go) => setTimeout(go, 1500));
+    return r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"git took too long"}' });
+  });
+  const sessions = async () => (await http(ah, 'GET', '/api/state')).json().windows.length;
+  const count = await sessions();
+  const unread = 'This folder couldn’t be looked at just now, so its project’s setup isn’t known.';
+  // Pressed before that's known: said once, and nothing has started.
+  await openNew(page);
+  await form(page).getByRole('textbox', { name: 'Message' }).fill('Count the tides');
+  await form(page).getByRole('button', { name: /^Start/ }).click();
+  const asks = form(page).locator('.ns-setup-asks');
+  await form(page).getByRole('alert').getByText(`Not started yet. ${unread}`).waitFor();
+  await form(page).getByRole('button', { name: 'Start anyway' }).waitFor();
+  assert.equal(await line(page).count(), 0);
+  assert.equal(await sessions(), count);
+  await shoot(page, '18-folder-unread', async () => {});
+  // By itself, and its setup with it.
+  how = 'there';
+  await line(page).waitFor({ timeout: 10_000 });
+  assert.equal(await asks.getByText('looked at just now').count(), 0);
+  // Asked for by you.
+  how = 'away';
+  await openNew(page);
+  await asks.getByText(unread).waitFor();
+  assert.equal(await form(page).getByRole('alert').count(), 0, 'nothing was pressed');
+  how = 'there';
+  const before = looks;
+  await asks.getByRole('button', { name: 'Try again' }).click();
+  await line(page).waitFor({ timeout: 3000 });
+  assert.equal(looks, before + 1);
+  // In sight, one press starts.
+  how = 'away';
+  await openNew(page);
+  await asks.getByText(unread).waitFor();
+  await start(page);
+  await until(async () => (await sessions()) === count + 1, 10_000, 'it started');
+  await page.context().close();
+});
+
 test('a setup that its shell didn’t get to asks for you, with the line to enter, and is over once you have', { skip, timeout: 120_000 }, async () => {
   const { page } = await device();
   const asks = join(ah.dir, 'home', 'asks');

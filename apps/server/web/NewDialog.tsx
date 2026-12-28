@@ -26,7 +26,7 @@ import { catalogOf, effectiveModel, effortsFor } from './presets.ts';
 import { fitting } from './presetFitting.ts';
 import { SetupPage } from './SetupPage.tsx';
 import { setupCalls } from './setupCalls.ts';
-import { setupAsks, setupValue } from './setupWords.ts';
+import { setupAsks, setupUnread, setupValue } from './setupWords.ts';
 import { useAfter } from './sighted.tsx';
 import { AFTER_MS, mayAnswer, RESTS } from './askGuard.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
@@ -270,6 +270,8 @@ const trees = new Map<string, boolean>();
 const shares = new Set<string>();
 /** And how a new checkout of it is set up, as it was last said. */
 const setups = new Map<string, SetupView>();
+/** An older machine that can't say, or one that won't for that folder: an answer, and nothing to ask again for. */
+const saysSo = (e: unknown) => e instanceof ApiError && ([400, 404, 501].includes(e.status) || e.code === 'outside_roots');
 
 /** How many agents get a button of their own; the rest wait in the menu beside them. */
 const FRONT = 3;
@@ -581,8 +583,10 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const [projects, setProjects] = useState<string[]>([]);
   // What the typed path is, for the host it was asked of; `root` is where new projects go.
   const [place, setPlace] = useState<{ host: string; cwd: string; state: DirState; git?: boolean; hasHead?: boolean } | null>(null);
-  // The folder it couldn't say anything of.
-  const [unsaid, setUnsaid] = useState<string | null>(null);
+  // The folder it couldn't say anything of. `failed`: it couldn't look just now, which isn't an answer.
+  const [unsaid, setUnsaid] = useState<{ key: string; failed: boolean } | null>(null);
+  const [lookTry, setLookTry] = useState(0);
+  const lookAgain = () => setLookTry((n) => n + 1);
   const [root, setRoot] = useState<string | null>(null);
   const [gitInit, setGitInit] = useState(() => localStorage.getItem('ah.newGit') !== '0');
   const [outside, setOutside] = useState(false);
@@ -644,12 +648,14 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   useEffect(() => {
     if (settling) return;
     let live = true;
+    let t: ReturnType<typeof setTimeout>;
     const check = () =>
       there
         .dir(path)
         .then((d) => {
           if (!live) return;
           setOutside(false);
+          setUnsaid(null);
           trees.set(`${where}|${path}`, !!d.git && d.hasHead !== false);
           shares[d.isolates === false ? 'add' : 'delete'](where);
           setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
@@ -658,15 +664,21 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
         .catch((e) => {
           if (!live) return;
           setPlace(null); // an older peer can't say
-          setUnsaid(`${where}|${path}`);
+          const failed = !saysSo(e);
+          setUnsaid({ key: `${where}|${path}`, failed });
           setOutside((e as { code?: string } | null)?.code === 'outside_roots');
+          // Until its host is back.
+          if (!failed) return;
+          t = setTimeout(lookAgain, 5000);
+          window.addEventListener('online', lookAgain);
         });
-    const t = setTimeout(check, place ? 150 : 0);
+    t = setTimeout(check, place ? 150 : 0);
     return () => {
       live = false;
       clearTimeout(t);
+      window.removeEventListener('online', lookAgain);
     };
-  }, [there, path, settling]);
+  }, [there, path, settling, lookTry]);
 
   // Per-agent memory of the last launch choices. A dangerous mode is never restored.
   const launching = useRef(its ? `${host}/${preset?.id}` : '');
@@ -724,9 +736,10 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const here = trimmedPath(path);
   const itsWindows = state.windows.filter((w) => (w.runsOn?.id ?? '') === machine);
   const writersHere = itsWindows.filter((w) => w.agent && w.agent !== 'shell' && trimmedPath(w.cwd) === here).length;
-  // Whether a worktree can be made of it: the host's answer, the last one while the next is on its way. Before its first:
-  // what it said the last time, or a session at work on a branch there; else nobody knows yet.
-  const isRepo = place?.host === where ? !!place.git && place.hasHead !== false : unsaid === `${where}|${path}` ? false : (trees.get(`${where}|${path}`) ?? (itsWindows.some((w) => w.branch && trimmedPath(w.projectPath) === here) || undefined));
+  // Whether a worktree can be made of it: the host's answer, the last one while the next is on its way. Before its first,
+  // or while it can't look: what it said the last time, or a session at work on a branch there; else nobody knows yet.
+  const wasRepo = trees.get(`${where}|${path}`) ?? (itsWindows.some((w) => w.branch && trimmedPath(w.projectPath) === here) || undefined);
+  const isRepo = place?.host === where ? !!place.git && place.hasHead !== false : unsaid?.key !== `${where}|${path}` ? wasRepo : unsaid.failed && wasRepo === true;
   const isNew = shown === 'new';
   const trimmed = path.trim().replace(/\/+$/, '');
   const newName = trimmed.slice(trimmed.lastIndexOf('/') + 1);
@@ -1113,7 +1126,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   );
   // What a new checkout of this project gets before its agent starts: only a session with its own has one.
   const setupKey = `${where}|${path}`;
-  const hasSetup = (state.features?.checkoutSetup ?? 0) >= 2 && supportsCheckouts && offersTree && worktree;
+  const mayAsk = (state.features?.checkoutSetup ?? 0) >= 2 && supportsCheckouts && !isShell && !isNew && !resume && worktree;
+  const hasSetup = mayAsk && offersTree;
   /** `failed`: it couldn't be read just now; `view` is what it was the last time, if there was one. */
   const [saidSetup, setSaidSetup] = useState<{ key: string; view: SetupView | null; failed?: boolean } | null>(null);
   const setupIs = saidSetup?.key === setupKey ? saidSetup : null;
@@ -1126,7 +1140,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const readSetup = (key = setupKey, of = path) =>
     setupCalls(there).view(of).then(
       (view) => ({ key, view, failed: false }),
-      (e) => (e instanceof ApiError && [400, 404, 501].includes(e.status) ? { key, view: null, failed: false } : { key, view: setups.get(key) ?? null, failed: true }),
+      (e) => (saysSo(e) ? { key, view: null, failed: false } : { key, view: setups.get(key) ?? null, failed: true }),
     );
   const [setupTry, setSetupTry] = useState(0);
   useEffect(() => {
@@ -1150,8 +1164,10 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   }, [there, setupKey, hasSetup, known !== null, setupTry]);
   const setupSays = setup?.project ? setupValue(setup) : null;
   const askSetup = setup && setupAsks(setup);
-  const setupFailed = hasSetup && !!setupIs?.failed;
-  const setupSlow = useAfter(hasSetup && !setup && !setupIs);
+  /** The folder couldn't be looked at, so whether its project has one isn't known: only where a new session would get a checkout. */
+  const folderUnread = !!unsaid?.failed && unsaid.key === setupKey && known === null && trees.get(setupKey) !== false && mayAsk;
+  const setupFailed = folderUnread || (hasSetup && !!setupIs?.failed);
+  const setupSlow = useAfter(hasSetup && !setup && !setupIs && !folderUnread);
   /** Send was pressed before it was known what the project asks, and it does ask: said once, and the next press goes without. */
   const [stoppedAt, setStoppedAt] = useState<{ key: string; at: number } | null>(null);
   const stopped = stoppedAt?.key === setupKey && (setupFailed ? 'unread' : askSetup ? 'asks' : false);
@@ -1159,10 +1175,18 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const stoodThere = useAfter(stopped, AFTER_MS);
   /** Pressed before that's known, it's looked at first. Answers whether to go on. */
   async function pastSetup(): Promise<boolean> {
-    if ((state.features?.checkoutSetup ?? 0) < 2 || !supportsCheckouts || isShell || isNew || resume || !worktree || setup || setupIs || stopped) return true;
+    if (!mayAsk || setup || setupIs || stopped) return true;
     setBusy(true);
     try {
-      const d = known === null ? await there.dir(path).catch(() => null) : null;
+      let failed = false;
+      const d = known === null ? await there.dir(path).catch((e) => ((failed = !saysSo(e)), null)) : null;
+      if (failed && trees.get(setupKey) !== false) {
+        // It was in sight already, or there's nobody to say it to.
+        if (folderUnread || !stillOpen.current) return true;
+        setUnsaid({ key: setupKey, failed });
+        setStoppedAt({ key: setupKey, at: performance.now() });
+        return false;
+      }
       if (d) setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
       // Whatever else is wrong with that folder, the start says it.
       if (d ? d.state !== 'dir' || !d.git : isRepo !== true) return true;
@@ -1313,7 +1337,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
         <button ref={setupChip} type="button" className={`ns-set ns-setup ${setupSays.asks ? 'own' : ''}`} aria-haspopup="dialog" aria-expanded={page === 'setup'} title={setup?.command?.line} onClick={openPage('setup')}>
           <span className="ns-set-name">Setup</span> <span className="ns-set-value">{setupSays.says}</span>
         </button>
-      ) : hasSetup && !setupIs && (
+      ) : hasSetup && !setupIs && !folderUnread && (
         <span className={`ns-set ${setupSlow ? 'waits' : 'held'}`} aria-hidden={!setupSlow} role={setupSlow ? 'status' : undefined}>
           <span className="ns-set-name">Setup</span> <span className="ns-set-value">Checking…</span>
         </span>
@@ -1642,9 +1666,9 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
         {(askSetup || setupFailed) && (
           <p className="hint ns-setup-asks" role={stopped ? 'alert' : undefined}>
             {stopped && <strong>Not started yet. </strong>}
-            {setupFailed && `The setup of this project couldn’t be read${setup ? ' just now: this is what it was' : ''}. `}
+            {setupFailed && `${setupUnread(folderUnread, !!setup)} `}
             {askSetup && `${askSetup} `}
-            {setupFailed && <button type="button" className="linkish" onClick={() => setSetupTry((n) => n + 1)}>Try again</button>}
+            {setupFailed && <button type="button" className="linkish" onClick={() => (folderUnread ? lookAgain() : setSetupTry((n) => n + 1))}>Try again</button>}
             {setupFailed && askSetup && ' '}
             {askSetup && <button type="button" className="linkish" aria-haspopup="dialog" onClick={openPage('setup')}>{setup?.proposal || setup?.state === 'changed' ? 'Look at it' : 'Set it up'}</button>}
           </p>

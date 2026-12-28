@@ -2,12 +2,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SetupView } from '../web/api.ts';
-import { changedVariables, holds, savedMeanwhile, setupAsks, setupOpens, setupValue } from '../web/setupWords.ts';
+import { changedVariables, holds, savedMeanwhile, setupAsks, setupOpens, setupUnread, setupValue } from '../web/setupWords.ts';
 
 const line = (l: string) => ({ line: l, drawn: [{ text: l }], secret: false });
 const vars = (...lines: string[]) => ({ id: lines.join(), names: lines.map((l) => l.split('=')[0]), lines: lines.map(line) });
 const view = (is: Partial<SetupView> = {}): SetupView => ({ project: { name: 'harbor', path: '/code/harbor' }, trusted: true, another: false, state: 'ask', command: null, files: [], at: null, by: null, proposal: null, was: null, newLine: false, env: null, wasEnv: null, suggestion: null, offered: [], ...is }) as SetupView;
 const says = (o: { first: string; rest: string }) => `${o.first} ${o.rest}`.trim();
+
+test('what couldn’t be read is said: the setup, or the folder before it', () => {
+  assert.equal(setupUnread(false, false), 'The setup of this project couldn’t be read.');
+  assert.equal(setupUnread(false, true), 'The setup of this project couldn’t be read just now: this is what it was.');
+  assert.equal(setupUnread(true, false), 'This folder couldn’t be looked at just now, so its project’s setup isn’t known.');
+  assert.equal(setupUnread(true, true), 'This folder couldn’t be looked at just now, so its project’s setup isn’t known. This is what it was.');
+});
 
 test('the first words of a setup’s page name what there is to see', () => {
   const proposal = { ...line('make'), id: 'p' };
