@@ -12,7 +12,8 @@ import Testing
 /// A host that answers as things are when it's asked, and whose answers can be held on their way back.
 private actor SlowHost {
     enum Kind { case read, move }
-    private var queued = ["a", "b", "c"]
+    private(set) var queued = ["a", "b", "c"]
+    private var refuses = false
     private(set) var removed: [String] = []
     private var holding: Set<Kind> = []
     private var held: [(kind: Kind, go: CheckedContinuation<Void, Never>)] = []
@@ -35,10 +36,13 @@ private actor SlowHost {
     }
 
     func read() async -> Data { await answer(.read) }
-    func move(_ id: String, to: Int) async -> Data {
+    func move(_ id: String, to: Int) async -> Data? {
+        if refuses { return nil }
         if let from = queued.firstIndex(of: id) { queued.insert(queued.remove(at: from), at: min(to, queued.count)) }
         return await answer(.move)
     }
+    func add(_ id: String) { queued.append(id) }
+    func refuse() { refuses = true }
     func remove(_ id: String) {
         queued.removeAll { $0 == id }
         removed.append(id)
@@ -53,7 +57,8 @@ private struct SlowTransport: HTTPTransport {
         let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         if url.path.hasSuffix("/move") {
             let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
-            return (await host.move(url.deletingLastPathComponent().lastPathComponent, to: body?["to"] as? Int ?? 0), ok)
+            if let order = await host.move(url.deletingLastPathComponent().lastPathComponent, to: body?["to"] as? Int ?? 0) { return (order, ok) }
+            return (Data(#"{"error":"that message is no longer queued"}"#.utf8), HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!)
         }
         if request.httpMethod == "DELETE" {
             await host.remove(url.lastPathComponent)
@@ -127,4 +132,56 @@ private func slowQueue() async -> (SlowHost, QueueModel) {
     await second.value
     await third.value
     #expect(queue.items.map(\.id) == ["a", "b", "c"])
+}
+
+/// Who is there is never held back by a move on its way, only the order is yours.
+@MainActor
+@Test func whatComesAndGoesDuringAMoveShowsAtOnceInYourOrder() async throws {
+    let (host, queue) = await slowQueue()
+    await host.hold([.move])
+    let move = Task { await queue.move("c", to: 0) }
+    await eventually("the move is on its way") { await host.waiting(.move) == 1 }
+
+    // Its row stayed, and pressed again just as the rows closed up, the press took out the next one.
+    await queue.cancel(queue.items[1])
+    #expect(await host.removed == ["a"])
+    #expect(queue.items.map(\.id) == ["c", "b"], "the one you removed is gone")
+    await host.add("d")
+    await queue.load()
+    #expect(queue.items.map(\.id) == ["c", "b", "d"], "another one's here")
+
+    // The move's answer was written before all that; no row comes back, not even until the read after it.
+    await host.hold([.read])
+    await host.letGo(.move)
+    await eventually("answered, it reads the queue") { await host.waiting(.read) == 1 }
+    #expect(queue.items.map(\.id) == ["c", "b", "d"])
+    await host.letGo(.read)
+    await move.value
+    #expect(queue.items.map(\.id) == ["c", "b", "d"])
+}
+
+/// Edited and queued again while a move is on its way, it still goes back where it was.
+@MainActor
+@Test func aMessageGoesBackToItsPlaceDuringAMove() async throws {
+    let (host, queue) = await slowQueue()
+    await host.hold([.move])
+    let move = Task { await queue.move("b", to: 0) }
+    await eventually("the move is on its way") { await host.waiting(.move) == 1 }
+    await host.hold([])
+    await host.add("d")
+    await queue.place("d", before: "a")
+    #expect(await host.queued == ["b", "d", "a", "c"])
+    #expect(queue.items.map(\.id) == ["b", "d", "a", "c"])
+    await host.letGo(.move)
+    await move.value
+    #expect(queue.items.map(\.id) == ["b", "d", "a", "c"])
+}
+
+@MainActor
+@Test func aMoveTheHostRefusesGoesBackAndSaysWhy() async throws {
+    let (host, queue) = await slowQueue()
+    await host.refuse()
+    await queue.move("c", to: 0)
+    #expect(queue.items.map(\.id) == ["a", "b", "c"])
+    #expect(queue.error == "Couldn’t reorder the queue: that message is no longer queued")
 }

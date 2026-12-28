@@ -619,9 +619,9 @@ final class QueueModel {
     }
 
     private var loadRevision = 0
-    /// Moves the host hasn't answered. Until it has, the order shown is yours: a read that set out
-    /// before the last of them, or an earlier one's answer, has the order from before it, and rows
-    /// that jumped back put another message under a finger on its way to Remove.
+    /// Moves the host hasn't answered. Until it has, the order shown is yours, and a read says only
+    /// who is there: one that set out before the last move has the order from before it, and rows that
+    /// jumped back put another message under a finger on its way to Remove.
     private var moving = 0
 
     var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty }
@@ -634,9 +634,10 @@ final class QueueModel {
         let started = Date().timeIntervalSince1970
         do {
             let list = hostShowsUnsent() ? try await api.queueAndUnsent(uid) : try await api.queue(uid)
-            guard revision == loadRevision, moving == 0, !isDragging else { return }
+            guard revision == loadRevision, !isDragging else { return }
             unsent = list.filter { $0.unsent == true }
-            listed = list.filter { $0.unsent != true }
+            let queued = list.filter { $0.unsent != true }
+            listed = moving == 0 ? queued : listed.compactMap { mine in queued.first { $0.id == mine.id } } + queued.filter { new in !listed.contains { $0.id == new.id } }
             outbox.retireQueued(key: key, fetchStarted: started)
             unreadable = nil
         } catch {
@@ -723,8 +724,8 @@ final class QueueModel {
         moving += 1
         await act("reorder the queue") {
             defer { moving -= 1 }
-            let order = try await api.moveQueued(uid, item: id, to: to)
-            if moving == 1 { listed = order }
+            // Not shown from its answer: that may be from before a message you've removed since. The read after it is newer.
+            _ = try await api.moveQueued(uid, item: id, to: to)
         }
     }
 
