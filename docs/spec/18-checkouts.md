@@ -244,6 +244,21 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   you've answered. An answer names the proposal it was shown; one that has changed since is
   `409 setup_changed`. A proposal that changes later asks again, the old one beside it, and nothing
   runs meanwhile.
+- **A yes is to the line and to the variables the project sets for it** (`env` in that file, CHK-3), one of your own too: they
+  can have the same line run another program (`npm_config_script_shell`, `MAKEFLAGS`). Clients show them beside the line, each
+  as `NAME=value`, whole and marked as the line is (`env`), and an answer names the ones it was shown. Any other since, one
+  more or one less, is `changed`: nothing runs, and it's asked again with the old ones beside them (`wasEnv`). The line's
+  window gets those that were agreed to, never what the file says by then; and line and variables are compared once more, as
+  one yes, just before the line is typed. An answer from before they were part of it is asked for once more where there are
+  any, and says that they weren't shown then (`wasEnv.shown` false), never that there were none. It's the line that doesn't
+  run without a yes: the session itself gets the project's variables as ever, with a setup or without, and nobody is asked.
+- **What a variable says is for a person's eyes**: it can be a key. Anybody else gets the names (`env.names`; `lines` and `id`
+  null), the host's own token included, and so the `ah` command.
+- **Another machine's projects** are set up from here by a person too (`?host=`): this ah tells that one whether a person
+  asks, as it found itself. One too old to hear that is refused with `501 unsupported_on_host`, and nothing is set.
+  Where sign-in is off here, nobody can tell who asks. A machine with sign-in on takes that for nobody's yes (`403
+  person_only`, and names only): sign in here, or agree on that machine itself. One with sign-in off takes it from
+  whoever asks, as it does its own.
 - **The line is exactly what you saw.** Clients show it whole, with a mark for every character that
   can't be seen. One line, up to 2,000 characters; line breaks, control characters and invisible
   ones are refused (`400 setup_command`).
@@ -336,4 +351,4 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
-(`{ cwd, command, files, secrets, proposal }`) answers it, with neither a command nor files for none.
+(`{ cwd, command, files, secrets, proposal, env }`) answers it, with neither a command nor files for none.

@@ -11,8 +11,14 @@ import { copyable, FILE_MAX, FILES_MAX, ignoredOf, type CheckoutSetups } from '.
 
 export type Left = { path: string; why: string };
 export type CopiedIn = { copied: string[]; left: Left[] };
-/** What a new checkout got, and the `command` to run in it before its agent starts (setupRun.ts). `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. */
+/** What a new checkout got, and the `command` to run in it before its agent starts (setupRun.ts). `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. As its session keeps it. */
 export type SetUp = (CopiedIn & { command?: string }) | { without: 'ask' | 'changed' | 'untrusted' | 'error' };
+/** With the variables its command was agreed to with, for its window alone: no session keeps them (`keptSetUp`). */
+export type GivenSetUp = SetUp & { env?: Record<string, string> };
+export function keptSetUp(given: GivenSetUp): SetUp {
+  const { env: _, ...kept } = given;
+  return kept as SetUp;
+}
 
 class Why extends Error {}
 
@@ -135,14 +141,14 @@ export async function copyIn(main: string, to: string, files: string[], secrets:
 }
 
 /** What the setup of the project at `main` gives its new checkout at `to`; null when there's none. A start never waits on it, nor fails by it. */
-export async function setUpInto(setups: Pick<CheckoutSetups, 'forStart'>, main: string, to: string): Promise<SetUp | null> {
+export async function setUpInto(setups: Pick<CheckoutSetups, 'forStart'>, main: string, to: string): Promise<GivenSetUp | null> {
   try {
     // Whatever is agreed to by now: what a copying that was cut off left half there goes.
     await settleCopied(to);
     const s = await setups.forStart(main);
     if (s.state === 'none') return null;
     if (s.state !== 'set') return { without: s.state };
-    return { ...(await copyIn(main, to, s.files, s.secrets)), ...(s.command === null ? {} : { command: s.command }) };
+    return { ...(await copyIn(main, to, s.files, s.secrets)), ...(s.command === null ? {} : { command: s.command, env: s.env ?? {} }) };
   } catch (err) {
     console.error('setting up a new checkout:', err);
     return { without: 'error' };

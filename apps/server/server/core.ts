@@ -85,8 +85,8 @@ import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type Spac
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
-import { settingUp, setupFailedWords } from './checkouts/setupModel.ts';
-import type { SetUp } from './checkouts/copyIn.ts';
+import { sameYes, settingUp, setupFailedWords, type Agreed } from './checkouts/setupModel.ts';
+import { keptSetUp, type GivenSetUp } from './checkouts/copyIn.ts';
 import { setupBack, setupDue } from './copied.ts';
 import { SetupRuns } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
@@ -229,8 +229,8 @@ export type CoreConnections = {
   onWindowLeft?: (windowId: string) => void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
-  /** The command a person has agreed to for the checkouts of the project `root` is in, right now; null: none. */
-  setupNow?: (root: string) => Promise<string | null>;
+  /** The command a person has agreed to for the checkouts of the project `root` is in, right now, with its variables; null: none. */
+  setupNow?: (root: string) => Promise<Agreed | null>;
 };
 
 export type Focus = { key: string; device: string; client: string; at: number };
@@ -422,7 +422,7 @@ export class Core {
   /** The setups that run in new checkouts, their agents not started yet. */
   private setups = new SetupRuns(join(STATE_DIR, 'setups'), {
     withInput: (uid, fn) => this.withInput(uid, fn),
-    agreed: async (root, line) => !this.setupNow || (await this.setupNow(root)) === line,
+    agreed: async (root, yes) => !this.setupNow || sameYes(yes, await this.setupNow(root)),
     starting: (w, then) => this.startsAfterSetup(w, then),
     runs: async (uid) => !!(await this.tick()).windows.find((w) => w.uid === uid)?.agent || (this.agentSession(uid) ? false : null),
     over: async (w, exit) => this.setupEnded(w.uid, exit),
@@ -1105,7 +1105,7 @@ export class Core {
     /** The Space whose folder the command gives the agent beside its own, by id (prepareSpaceContext). */
     addedSpace?: string | null;
     /** How the checkout made for this very start is set up. No other start says it: resumed or restarted there, nothing is run again. */
-    setup?: SetUp | null;
+    setup?: GivenSetUp | null;
     /** Runs once the window exists and is registered, just before the command is typed. */
     beforeCommand?: () => Promise<void>;
     /** The session's window, its agent gone: started there, in a fresh shell. Where that can't be, in a new one, and this stays open as a terminal of its own; unless it's to be `only` there. */
@@ -1114,7 +1114,7 @@ export class Core {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
     o.chose?.(uid);
-    let meta = o.setup ? { ...o.meta, 'ah.setup': o.setup } : o.meta;
+    let meta = o.setup ? { ...o.meta, 'ah.setup': keptSetUp(o.setup) } : o.meta;
     // A new agent conversation has no id yet: snapshot the transcript ids that
     // already exist so adoption binds by novelty (session identity), never by
     // recency. Taken before the agent starts, so its own transcript is novel.
@@ -1222,7 +1222,7 @@ export class Core {
       if (o.command && !setsUp) await t.readyForLine(windowId, o.command);
       await o.beforeCommand?.();
       if (setsUp) {
-        await this.setups.begin({ id: windowId, uid }, setsUp, setup!);
+        await this.setups.begin({ id: windowId, uid }, setsUp, { command: setup!, env: o.setup!.env ?? {} });
         // The one line ah types there: its agent is started by a file the shell reads.
         void keepPrompt(windowId, setsUp.typed.trim()).catch(() => {});
       } else if (o.command) {

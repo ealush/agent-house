@@ -4,6 +4,7 @@
 
 import type { GateRead } from '../agentgate.ts';
 import { quoteArg } from '../launch.ts';
+import { settable } from './model.ts';
 
 /** A line as it's drawn: what can be read as it is, and in its place what can't be seen, by name. */
 export type Drawn = Array<{ text: string } | { mark: string }>;
@@ -52,6 +53,29 @@ export function proposedIn(json: string): string | null {
   }
 }
 
+/** Variables as they stand in a project's file, `${AH_…}` in them too, by name. */
+export type Vars = Array<[name: string, value: string]>;
+/**
+ * What a project's `.ah/workspace.json` sets in the shell of its new checkouts, and so for the setup's line. That can have it
+ * run another program with not a word of the line changed (npm_config_script_shell, MAKEFLAGS), so a yes is to both.
+ */
+export function varsIn(json: string): Vars {
+  try {
+    const env = (JSON.parse(json) as { env?: unknown } | null)?.env;
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return [];
+    return Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && settable(e[0])).sort(([a], [b]) => (a < b ? -1 : 1));
+  } catch {
+    return [];
+  }
+}
+export const sameVars = (a: Vars, b: Vars): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** What a yes was to: the line, and the variables it runs with. */
+export type Agreed = { command: string; env: Record<string, string> };
+const byName = (env: Record<string, string>): Vars => Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1));
+/** Whether that's the very same yes still. `now`: null once there's none. */
+export const sameYes = (a: Agreed, now: Agreed | null): boolean => !!now && a.command === now.command && sameVars(byName(a.env), byName(now.env));
+
 const INSTALLS: Array<[lockfiles: string[], line: string]> = [
   [['pnpm-lock.yaml'], 'pnpm install'],
   [['package-lock.json', 'npm-shrinkwrap.json'], 'npm ci'],
@@ -72,17 +96,19 @@ export function suggested(names: Iterable<string>): { command: string; from: str
 }
 const JS = new Set(['pnpm install', 'npm ci', 'yarn install', 'bun install']);
 
-/** What a person answered for a project. No command and no files: they want none. `proposal`: what the project proposed then, as they saw it. */
-export type Answered = { command: string | null; files: string[]; secrets: string[]; proposal: string | null; at: number; by: string | null };
+/** What a person answered for a project. No command and no files: they want none. `proposal` and `vars`: what the project proposed and set then, as they saw it; `vars` null for an answer from before those were shown. */
+export type Answered = { command: string | null; files: string[]; secrets: string[]; proposal: string | null; vars: Vars | null; at: number; by: string | null };
 
 /**
  * Where a project stands. `ask`: nobody has answered. `changed`: it proposes something else than what was
- * answered. Neither runs anything, not even what was agreed to before. A proposal taken back asks nothing.
+ * answered, or sets other variables for the line agreed to, one of your own too. Neither runs anything, not even what was
+ * agreed to before. A proposal taken back asks nothing; a variable does, as the line runs without it then.
  */
 export type SetupState = 'ask' | 'changed' | 'set' | 'none';
-export function stateOf(answered: Answered | null, proposal: string | null): SetupState {
+export function stateOf(answered: Answered | null, proposal: string | null, vars: Vars): SetupState {
   if (!answered) return 'ask';
   if (proposal !== null && proposal !== answered.proposal) return 'changed';
+  if (answered.command !== null && !sameVars(vars, answered.vars ?? [])) return 'changed';
   return answered.command !== null || answered.files.length ? 'set' : 'none';
 }
 

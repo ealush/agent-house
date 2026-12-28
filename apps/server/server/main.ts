@@ -1156,7 +1156,7 @@ async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
 core.connect({
   setupNow: async (root) => {
     const is = await setups.forStart(root);
-    return is.state === 'set' ? is.command : null;
+    return is.state === 'set' && is.command !== null ? { command: is.command, env: is.env ?? {} } : null;
   },
   sayElsewhere: async (uid, m) => (await elsewhere.say(uid, m)) as SendResult,
   harnesses,
@@ -1374,7 +1374,7 @@ async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, pa
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
   notFromHere(req);
-  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn))) return;
+  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller), personDevice(req, caller))) return;
   // A session on another host of this House: asked of that host.
   if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller), personDevice(req, caller))) return;
   return await dispatch(req, res, url, path, caller);

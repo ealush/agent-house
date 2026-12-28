@@ -657,6 +657,8 @@ model CheckoutSetup {
   secretsJson String  @default("[]")
   /// What the project's `.ah/workspace.json` proposed as you answered; null when it did nothing of the kind.
   proposal    String?
+  /// The variables that file set for the command then, as [[name, value], …]: agreed to with it. Null: answered before they were shown.
+  envJson     String?
   at          Int     @default(0)
   /// The signed-in device the answer came from, by its name then.
   by          String?

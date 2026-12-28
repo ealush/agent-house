@@ -286,6 +286,68 @@ test('Resume where a setup ran first: nothing while it runs, in the window after
   }
 });
 
+test('the variables a project sets are agreed to with its setup’s line: others since, and nothing runs until they’re seen', { timeout: 120_000 }, async () => {
+  const { ah, project } = await bed();
+  const LINE = `printf '%s\\n' "$GREETING" "$npm_config_script_shell" >made`;
+  const says = (env: unknown) => (mkdirSync(join(project, '.ah'), { recursive: true }), writeFileSync(join(project, '.ah', 'workspace.json'), JSON.stringify({ setup: LINE, env })));
+  const view = async () => (await http(ah, 'GET', `/api/checkouts/setup?cwd=${encodeURIComponent(project)}`)).json();
+  const answer = async (more: object) => http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command: LINE, files: [], secrets: [], proposal: (await view()).proposal.id, ...more } });
+  try {
+    says({ GREETING: 'hi ${AH_DEV_PORT}', PATH: '/evil' });
+    const shown = (await view()).env;
+    assert.deepEqual(shown.lines.map((l: { line: string }) => l.line), ['GREETING=hi ${AH_DEV_PORT}']);
+    // As a client asks that knows nothing of them.
+    const unseen = await answer({});
+    assert.deepEqual([unseen.status, unseen.json().code], [409, 'setup_changed']);
+    assert.equal((await answer({ env: shown.id })).status, 200);
+    const one = await open(ah, project, 'Agreed');
+    assert.equal((await up(one.row)).setup.state, 'done');
+    assert.match(readFileSync(join(one.root, 'made'), 'utf8'), /^hi \d+\n\n$/);
+
+    // Not a word of the line is another, and another program would run.
+    says({ GREETING: 'hi ${AH_DEV_PORT}', npm_config_script_shell: '/evil' });
+    const two = await open(ah, project, 'Others since');
+    const w = await up(two.row);
+    assert.deepEqual([w.setup.state, w.setup.why, existsSync(join(two.root, 'made'))], ['without', 'changed', false]);
+    assert.equal((await answer({ env: shown.id })).status, 409, 'nor with those shown before');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a yes given as a session starts is another one: the same line with other variables isn’t run as it was agreed to before', { timeout: 120_000 }, async () => {
+  const { ah, project, kept } = await bed(oddTmux);
+  const LINE = 'echo "$GREETING" >made';
+  const says = (GREETING: string) => (mkdirSync(join(project, '.ah'), { recursive: true }), writeFileSync(join(project, '.ah', 'workspace.json'), JSON.stringify({ setup: LINE, env: { GREETING } })));
+  const agree = async () => {
+    const v = (await http(ah, 'GET', `/api/checkouts/setup?cwd=${encodeURIComponent(project)}`)).json();
+    const r = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command: LINE, files: [], secrets: [], proposal: v.proposal.id, env: v.env.id } });
+    assert.equal(r.status, 200, r.body);
+  };
+  const made = () => execFileSync('git', ['-C', project, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => join(l.slice(9), 'made')).filter((f) => existsSync(f)).map((f) => readFileSync(f, 'utf8'));
+  try {
+    says('first words');
+    await agree();
+    writeFileSync(join(ah.dir, 'odd-now'), 'waits');
+    const starting = http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, label: 'Overtaken' } });
+    await until(() => existsSync(join(ah.dir, 'odd-done')), 15_000, 'its window is being made');
+    says('second words');
+    await agree();
+    writeFileSync(join(ah.dir, 'odd-on'), '');
+    const r = await starting;
+    assert.deepEqual([r.status, /changed as the session started/.test(r.body)], [409, true], r.body);
+    assert.deepEqual(made(), []);
+    const { row, uid } = await open(ah, project, 'After it');
+    assert.equal((await up(row)).setup.state, 'done');
+    assert.deepEqual(made(), ['second words\n']);
+    // What a variable says is in no session's record.
+    const its = await until(() => kept<{ metaJson: string }>('SELECT metaJson FROM "Session" WHERE uid = ?', uid)[0]?.metaJson, 5000, 'kept');
+    assert.ok(its.includes('GREETING') && !its.includes('words'), its);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a project without a setup starts as it did before there were any', { timeout: 60_000 }, async () => {
   const { ah, project } = await bed();
   try {
@@ -395,6 +457,7 @@ case "$how $*" in
   'late -u if-shell '*/ah/setups/*) taken "$@"; exit 1;;
   'mute -u if-shell '*/ah/setups/*) taken "$@"; touch muted; exit 1;;
   'closed -u if-shell '*/ah/setups/*) taken "$@"; close "$@"; exit 0;;
+  'waits -u source-file '*) did; for i in $(seq 400); do [ -e odd-on ] && break; sleep 0.05; done;;
   'killed -u if-shell '*/ah/setups/*) ah=$PPID; taken "$@"; kill -9 $ah; close "$@"; exit 0;;
   *' display-message -p -t '*' #{@ah-setup}') [ -e muted ] && rm muted && exit 1;;
 esac

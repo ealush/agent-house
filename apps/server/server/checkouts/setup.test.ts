@@ -10,8 +10,8 @@ import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
 import { marksOf, underSetup } from '../setupSaid.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
-import { CheckoutSetups } from './setup.ts';
-import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, setupDetail, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered } from './setupModel.ts';
+import { CheckoutSetups, withoutValues } from './setup.ts';
+import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, setupDetail, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered, type Vars } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -91,18 +91,18 @@ test('a session’s row says how its setup went', () => {
 });
 
 test('a setup holds for what was seen: anything else proposed since asks again, and runs nothing meanwhile', () => {
-  const said = (command: string | null, proposal: string | null, files: string[] = []): Answered => ({ command, files, secrets: [], proposal, at: 1, by: 'Mac' });
-  assert.equal(stateOf(null, null), 'ask');
-  assert.equal(stateOf(null, 'make'), 'ask');
-  assert.equal(stateOf(said('make', 'make'), 'make'), 'set');
-  assert.equal(stateOf(said('make', 'make'), 'make '), 'changed', 'a space is a change');
-  assert.equal(stateOf(said('caf\u00e9', 'caf\u00e9'), 'cafe\u0301'), 'changed', 'and so are other bytes for the same letter');
-  assert.equal(stateOf(said('pnpm install', 'make'), 'make'), 'set', 'one of your own, instead of what it proposes');
-  assert.equal(stateOf(said('pnpm install', null), 'pnpm install'), 'changed', 'proposed since, and not seen as its words');
-  assert.equal(stateOf(said('make', 'make'), null), 'set', 'taken back, there’s nothing to ask');
-  assert.equal(stateOf(said(null, 'make'), 'make'), 'none');
-  assert.equal(stateOf(said(null, 'make'), 'make x'), 'changed');
-  assert.equal(stateOf(said(null, null, ['.env']), null), 'set');
+  const said = (command: string | null, proposal: string | null, files: string[] = [], vars: Vars = []): Answered => ({ command, files, secrets: [], proposal, vars, at: 1, by: 'Mac' });
+  assert.equal(stateOf(null, null, []), 'ask');
+  assert.equal(stateOf(null, 'make', []), 'ask');
+  assert.equal(stateOf(said('make', 'make'), 'make', []), 'set');
+  assert.equal(stateOf(said('make', 'make'), 'make ', []), 'changed', 'a space is a change');
+  assert.equal(stateOf(said('caf\u00e9', 'caf\u00e9'), 'cafe\u0301', []), 'changed', 'and so are other bytes for the same letter');
+  assert.equal(stateOf(said('pnpm install', 'make'), 'make', []), 'set', 'one of your own, instead of what it proposes');
+  assert.equal(stateOf(said('pnpm install', null), 'pnpm install', []), 'changed', 'proposed since, and not seen as its words');
+  assert.equal(stateOf(said('make', 'make'), null, []), 'set', 'taken back, there’s nothing to ask');
+  assert.equal(stateOf(said(null, 'make'), 'make', []), 'none');
+  assert.equal(stateOf(said(null, 'make'), 'make x', []), 'changed');
+  assert.equal(stateOf(said(null, null, ['.env']), null, []), 'set');
 });
 
 // ---------- kept on this machine, of a real project
@@ -126,8 +126,8 @@ async function bed(files: Record<string, string> = {}) {
   const known = new Set([main]);
   const setups = new CheckoutSetups(db, { trusted: (dir) => known.has(dir) });
   /** Answers as the page does: about what it was just shown. */
-  const answer = async (o: Partial<Parameters<typeof setups.set>[1]> = {}, dir = main) => setups.set(dir, { command: null, files: [], secrets: [], proposal: (await setups.view(dir)).proposal?.id ?? null, by: 'Mac', ...o });
-  return { parent, main, put, db, known, setups, answer, propose: (setup: unknown, at = main) => put('.ah/workspace.json', JSON.stringify({ setup }), at) };
+  const answer = async (o: Partial<Parameters<typeof setups.set>[1]> = {}, dir = main) => setups.set(dir, { command: null, files: [], secrets: [], proposal: (await setups.view(dir)).proposal?.id ?? null, env: (await setups.view(dir)).env?.id ?? null, by: 'Mac', ...o });
+  return { parent, main, put, db, known, setups, answer, propose: (setup: unknown, at = main, env?: unknown) => put('.ah/workspace.json', JSON.stringify({ setup, env }), at) };
 }
 const refused = (p: Promise<unknown>) => p.then(() => assert.fail('it was taken'), (err: DomainError) => ({ code: err.code, message: err.message }));
 
@@ -172,7 +172,7 @@ test('trust taken back while an answer is being saved takes that answer too', as
   const b = await bed();
   let asked = 0;
   const setups = new CheckoutSetups(b.db, { trusted: () => ++asked === 1 });
-  assert.equal((await refused(setups.set(b.main, { command: 'make dev', files: [], secrets: [], proposal: null, by: 'Mac' }))).code, 'project_not_trusted');
+  assert.equal((await refused(setups.set(b.main, { command: 'make dev', files: [], secrets: [], proposal: null, env: null, by: 'Mac' }))).code, 'project_not_trusted');
   assert.equal((await b.setups.view(b.main)).state, 'ask', 'trusted again, it has to be said again');
 });
 
@@ -247,6 +247,75 @@ test('a folder that’s no project has nothing to set up, and a pipe in place of
   await b.answer({ command: 'ls' });
   await b.setups.forget(join(b.main, '.git'));
   assert.equal((await b.setups.view(b.main)).state, 'ask', 'no longer trusted, what was agreed to goes too');
+});
+
+test('a yes is to the line and to the variables the project sets for it: others since ask again, and it runs with those agreed to', async () => {
+  const b = await bed({ '.env.local': 'A=1\n' });
+  const sets = (env: unknown, setup: string | undefined = 'npm run setup') => b.propose(setup, b.main, env);
+  sets({ PORT: '${AH_DEV_PORT}', BASE: 'a\u202e\nb', PATH: '/tmp/evil', BASH_ENV: 'x', AH_URL: 'x', 'no name': 'x', N: 1, KEY: TOKEN });
+  let v = await b.setups.view(b.main);
+  assert.deepEqual(v.env!.names, ['BASE', 'KEY', 'PORT']);
+  assert.deepEqual(v.env!.lines!.map((l) => [l.line, l.secret]), [['BASE=a\u202e\nb', false], [`KEY=${TOKEN}`, true], ['PORT=${AH_DEV_PORT}', false]], 'those that get into its shell, as they stand in the file');
+  assert.deepEqual(v.env!.lines![0].drawn, [{ text: 'BASE=a' }, { mark: 'U+202E' }, { mark: 'LF' }, { text: 'b' }]);
+  sets({ PORT: '${AH_DEV_PORT}' });
+  const unseen = await refused(b.answer({ command: 'npm run setup', env: null }));
+  assert.deepEqual([unseen.code, /weren’t shown/.test(unseen.message)], ['setup_changed', true]);
+  assert.equal((await refused(b.answer({ command: 'npm run setup', env: v.env!.id! }))).code, 'setup_changed', 'they changed as it was looked at');
+  await b.answer({ command: 'npm run setup' });
+  const agreed = { state: 'set', command: 'npm run setup', env: { PORT: '${AH_DEV_PORT}' }, files: [], secrets: [] };
+  assert.deepEqual(await b.setups.forStart(b.main), agreed);
+
+  // The same line, and another program.
+  sets({ npm_config_script_shell: '/tmp/evil', PORT: '${AH_DEV_PORT}' });
+  v = await b.setups.view(b.main);
+  assert.deepEqual([v.state, v.was, v.wasEnv?.shown, v.wasEnv?.lines?.map((l) => l.line), v.env?.lines?.map((l) => l.line)], ['changed', null, true, ['PORT=${AH_DEV_PORT}'], ['PORT=${AH_DEV_PORT}', 'npm_config_script_shell=/tmp/evil']]);
+  assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' });
+  // Who is no person sees which there are, and nothing of what's in them, a key perhaps.
+  const names = withoutValues(v);
+  assert.deepEqual([names.env, names.wasEnv], [{ id: null, names: ['PORT', 'npm_config_script_shell'], lines: null }, { names: ['PORT'], lines: null, shown: true }]);
+  assert.ok(!JSON.stringify(names).includes('evil'));
+  for (const other of [{ PORT: '1' }, {}, undefined]) {
+    sets(other);
+    assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' }, JSON.stringify(other));
+  }
+  assert.deepEqual((await b.setups.view(b.main)).env, null);
+  // In another order, or with what never gets there, they're the same.
+  sets({ PATH: '/x', PORT: '${AH_DEV_PORT}' });
+  assert.deepEqual(await b.setups.forStart(b.main), agreed);
+
+  // A line of your own, in a project that proposes none.
+  b.propose(undefined, b.main, { MAKEFLAGS: '-e' });
+  await b.answer({ command: 'make' });
+  assert.deepEqual((await b.setups.view(b.main)).wasEnv, null);
+  b.propose(undefined, b.main, { MAKEFLAGS: '--eval=$(shell evil)' });
+  assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' });
+  // With no line they do nothing the setup has a part in.
+  await b.answer({ command: null, files: ['.env.local'], secrets: ['.env.local'], env: null });
+  b.propose(undefined, b.main, { MAKEFLAGS: '-e' });
+  assert.deepEqual(await b.setups.forStart(b.main), { state: 'set', command: null, files: ['.env.local'], secrets: ['.env.local'] });
+  await b.answer({ command: null });
+  assert.equal((await b.setups.view(b.main)).state, 'none');
+});
+
+test('an answer from before the variables were part of it is asked for once more, where there are any', async () => {
+  const b = await bed();
+  await b.answer({ command: 'make' });
+  await b.db.checkoutSetup.updateMany({ data: { envJson: null } });
+  assert.equal((await b.setups.view(b.main)).state, 'set');
+  b.propose(undefined, b.main, { CI: '1' });
+  const v = await b.setups.view(b.main);
+  assert.deepEqual([v.state, v.command?.line, v.wasEnv], ['changed', 'make', { names: [], lines: [], shown: false }], 'and nobody says there were none');
+  // Agreed to with none: that was seen.
+  b.propose(undefined, b.main, {});
+  await b.answer({ command: 'make' });
+  b.propose(undefined, b.main, { CI: '1' });
+  assert.deepEqual((await b.setups.view(b.main)).wasEnv, { names: [], lines: [], shown: true });
+  for (const odd of ['', 'null', '{}', '[1]']) {
+    await b.answer({ command: 'make' });
+    await b.db.checkoutSetup.updateMany({ data: { envJson: odd } });
+    assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' }, `a row nobody can read: ${odd}`);
+    assert.deepEqual((await b.setups.view(b.main)).wasEnv, { names: [], lines: [], shown: false }, odd);
+  }
 });
 
 // ---------- copied into a session's own checkout
