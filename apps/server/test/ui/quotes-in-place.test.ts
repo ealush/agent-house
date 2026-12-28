@@ -263,11 +263,16 @@ test('a draft with quotes: the same after a reload, on another device, from the 
     assert.equal(await said(page), whole, where);
   };
   await field(page).focus();
+  // What reads quotes loads once the page is idle, on a slow computer after the first words: a draft saved before it is
+  // here goes without naming its quote (the rows on that part arriving late). So one is drawn first, and let go of.
+  await quote(page, uid, B);
+  await cards(page).first().waitFor({ timeout: 15_000 });
+  await press(page, 'Control+a');
+  await press(page, 'Backspace');
+  const kept = page.waitForRequest((r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && r.postDataJSON()?.text === whole, { timeout: 15_000 });
   await both(page, uid);
-  const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft;
-  // The words may be saved before what reads quotes has loaded; what counts is what the host has for the next device.
-  await until(async () => (await draft())?.text === whole && !!(await draft()).parts, 10_000, 'the draft on the host, its quote with it');
-  assert.deepEqual((await draft()).parts, [{ kind: 'quote', body: A }], 'an older box still draws the first as a card');
+  assert.deepEqual((await kept).postDataJSON().parts, [{ kind: 'quote', body: A }], 'an older box still draws the first as a card');
+  await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text === whole, 10_000, 'the draft on the host');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await same('after a reload');
   // Another device: a page of its own, with nothing kept from this one.
@@ -428,37 +433,39 @@ test('a quote before that part is there: in the text at once, what you type goes
   await ctx.close();
 });
 
-for (const elsewhere of ['nothing', 'cleared'] as const)
-  test(`that part arriving once the words are saved, ${elsewhere === 'nothing' ? 'the host gets the quote with them all the same, once' : 'the draft cleared on another device meanwhile: it does not come back'}`, { skip, timeout: 60_000 }, async () => {
-    const uid = await session(`eridanus ${elsewhere}`);
+for (const when of ['before', 'after'] as const)
+  test(`that part arriving ${when} the words are saved: ${when === 'before' ? 'one save goes, with the quote' : 'nothing goes again, which could bring back a draft sent or cleared elsewhere'}`, { skip, timeout: 60_000 }, async () => {
+    const uid = await session(`eridanus ${when}`);
     for (const previous of browser.contexts()) await previous.close();
     const ctx = await browser.newContext(narrow);
-    await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await ctx.addInitScript((longer) => {
+      localStorage.setItem('ah.view', 'gui');
+      // The wait before a save (700 ms, useDraftSync.ts), long enough here for that part to come within it on any computer.
+      const set = window.setTimeout;
+      if (longer) window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => set(f, ms === 700 ? 5_000 : ms, ...rest)) as typeof window.setTimeout;
+    }, when === 'before');
     const page = await ctx.newPage();
     let go = () => {};
     const held = new Promise<void>((resolve) => (go = resolve));
     await page.route(/\/assets\/quotes-[^/]*\.js$/, async (route) => (await held, route.continue()));
     const saves: unknown[] = [];
-    page.on('request', (r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && r.postDataJSON()?.text === whole && saves.push(r.postDataJSON().parts ?? 'none'));
+    page.on('request', (r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && saves.push(r.postDataJSON().text === whole ? (r.postDataJSON().parts ?? 'none') : r.postDataJSON().text));
     await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
     await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
     await field(page).focus();
     await both(page, uid);
     const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft;
-    await until(async () => (await draft())?.text === whole, 10_000, 'the words on the host, without waiting for that part');
-    assert.equal((await draft()).parts, undefined);
-    if (elsewhere === 'cleared') await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'iPhone', client: 'app-1' } });
+    if (when === 'after') await until(async () => (await draft())?.text === whole, 10_000, 'the words on the host, without waiting for that part');
     go();
     await until(async () => (await cards(page).count()) === 2, 10_000, 'both cards');
-    if (elsewhere === 'nothing') {
-      await until(async () => !!(await draft()).parts, 5_000, 'the quote on the host too');
-      assert.deepEqual((await draft()).parts, [{ kind: 'quote', body: A }]);
-      assert.equal((await draft()).text, whole);
+    if (when === 'before') {
+      assert.deepEqual(saves, [], 'not saved yet');
+      await until(async () => (await draft())?.text === whole, 10_000, 'the draft on the host');
     }
     await page.waitForTimeout(2_000);
-    assert.deepEqual(saves, elsewhere === 'nothing' ? ['none', [{ kind: 'quote', body: A }]] : ['none']);
-    if (elsewhere === 'cleared') assert.equal((await draft())?.text ?? '', '');
-    assert.equal(await said(page), whole, 'what you wrote here stays in the box');
+    assert.deepEqual(saves, [when === 'before' ? [{ kind: 'quote', body: A }] : 'none']);
+    assert.equal((await draft()).text, whole);
+    assert.equal(await said(page), whole, 'what you wrote stays in the box');
     await ctx.close();
   });
 
