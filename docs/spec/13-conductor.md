@@ -291,7 +291,8 @@ either:    failed  (retry resumes: a file already staged with the right hash isn
   an existing file), its portable record and lineage, and an *ended* session record
   (`continued: { kind: 'migration', fromHost, … }`), so it is in History and resumable.
 - **verifying:** the destination's own discovery must find the transcript where the
-  restore put it. Only then does the source mark its record `movedTo` (History:
+  restore put it, and it is in the destination's list by the time that is answered (a list held up
+  for over 10 seconds doesn't hold the move). Only then does the source mark its record `movedTo` (History:
   "→ moved to <host>") and record a `migration` lineage edge. **The source's
   conversation is never deleted**: it stays resumable there.
 - A restart of the source resumes every unfinished outgoing move; each step is

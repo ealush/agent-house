@@ -70,6 +70,8 @@ export type MigrateDeps = {
   rules: () => PathRule[];
   roots: () => string[];
   changed: () => void;
+  /** Resolves once clients are told all that has changed so far. */
+  shown?: () => Promise<unknown>;
   /** A conversation's file is no longer where its agent keeps them. */
   gone?: (file: string) => void;
   /** A transcript restored here from another host: its history's usage was counted there. */
@@ -82,6 +84,8 @@ const MADE_MS = 3 * 60 * 60_000;
 /** How long it's known what a move made: a hub that was away can still ask for it back. */
 const KNOWN_MS = 30 * 24 * 60 * 60_000;
 const MOVABLE = new Set(Object.keys(REHOME));
+/** How long a move waits to be in the list of the host it went to: a pass takes a moment, a loaded machine's a few seconds. */
+const SHOWN_MS = 10_000;
 /** What stays free on a disk that takes a session's work. */
 const ROOM = 1024 ** 3;
 
@@ -1051,6 +1055,9 @@ export class MigrationService {
     if (resumable) {
       await this.update(id, { state: 'verified' });
       await rm(this.staging(id), { recursive: true, force: true });
+      // The source says 'completed' after this, and "it's in History there": so it is by then. Held up for longer, the
+      // move is no less done: its record is here.
+      if (!done.house) await soon(this.deps.shown?.(), SHOWN_MS);
     }
     return { resumable, uid: row.destUid! };
   }
@@ -1108,6 +1115,14 @@ const ofHouse = (r: Row) => parse<{ from?: string }>(r.preflightJson, {}).from =
 function untouched(r: Row, file: string, size: number): boolean {
   const done = parse<{ file?: string; size?: number }>(r.progressJson, {});
   return done.file === file && (r.state === 'receiving' ? size <= (done.size ?? 0) : size === done.size);
+}
+
+/** Once `p` is done, however it ends, or after `ms`. */
+function soon(p: Promise<unknown> | undefined, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void Promise.resolve(p).catch(() => {}).then(() => (clearTimeout(timer), resolve()));
+  });
 }
 
 async function errorOf(res: Response): Promise<string> {
