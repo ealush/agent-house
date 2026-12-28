@@ -10,7 +10,7 @@ import { Sheet } from './sheet.tsx';
 import { setupCalls, type SetupSaid } from './setupCalls.ts';
 import { reason, type SetupSays } from './setupSays.ts';
 import { variablesIn } from './setupWords.ts';
-import { useStood } from './sighted.tsx';
+import { restUnder, useStood } from './sighted.tsx';
 
 /** A command that would run or did, or the variables it runs with: six rows of it. A longer one fades out where it's cut, and the rest of it is a press away. */
 function Command({ as: Tag, of, className, label, children }: { as: 'code' | 'pre'; /** What it says, to know another one by. */ of: string; className?: string; label?: string; children?: ReactNode }) {
@@ -70,6 +70,9 @@ export function SetupNote({ at, client, w, says, onTerminal, onClose, refresh }:
   const [vars, setVars] = useState(false);
   const [reading, setReading] = useState(false);
   const [changing, setChanging] = useState<{ view: SetupView; at: CSSProperties } | null>(null);
+  const over = reading || !!changing;
+  // The second of two quick presses on Save is on what the page lay over, once it's gone: the chat's Send.
+  useLayoutEffect(() => (over ? restUnder : undefined), [over]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const again = !!w.setup?.again;

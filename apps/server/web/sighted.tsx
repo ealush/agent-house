@@ -87,6 +87,15 @@ export function useStood(key: string, opens = true): { rest: typeof RESTS | null
   return { rest: stood === key ? null : RESTS, takes };
 }
 
+/** A page over a session has gone: what lay under it, the chat's own Send and Stop and the terminal's keys, takes a press a second later too (setup.css). */
+let bared: ReturnType<typeof setTimeout> | undefined;
+export function restUnder(): void {
+  const { dataset } = document.documentElement;
+  dataset.bared = '';
+  clearTimeout(bared);
+  bared = setTimeout(() => delete dataset.bared, AFTER_MS);
+}
+
 /** Whether it has been `on` for `ms`, and the same: what's over at once says nothing on its way. */
 export function useAfter(on: unknown, ms = 400): boolean {
   const [long, setLong] = useState(false);

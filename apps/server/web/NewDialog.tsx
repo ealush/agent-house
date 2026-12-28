@@ -927,7 +927,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
       /** Whether a worktree can be made of it, as far as the host has said. */
       let forks = known === null ? null : offersTree;
       if (!dirState) {
-        const d = await there.dir(path).catch(() => null);
+        // Nor does the press that goes on without an answer wait for one for good.
+        const d = await inTime(there.dir(path)).catch(() => null);
         dirState = d?.state ?? null;
         forks = d && !!d.git && d.hasHead !== false;
         if (dirState) setPlace({ host: where, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
@@ -1058,6 +1059,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!stood.takes()) return;
+    if (stopped === 'known') setStoppedAt(null);
     setStarting(prompt.trim());
     if (await pastSetup()) await submitWith();
   }
@@ -1191,14 +1193,16 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   /** A start that git didn't answer for says so itself, with its own ways on: once is enough. */
   const setupUnsaid = setupFailed && instead !== 'here';
   const setupSlow = useAfter(hasSetup && !setup && !setupIs && !folderUnread);
-  /** Send was pressed before it was known what the project asks, and it does ask: said once, and the next press goes without. */
+  /** Start was pressed before it was known what the project asks, and nothing began: said until the next press, also once that's `known`. */
   const [stoppedAt, setStoppedAt] = useState<string | null>(null);
-  const stopped = stoppedAt === setupKey && (setupFailed ? 'unread' : askSetup ? 'asks' : false);
+  const stopped = mayAsk && stoppedAt === setupKey && (setupFailed ? 'unread' : askSetup ? 'asks' : 'known');
+  /** The next press goes without it, and its button says so. */
+  const without = stopped && stopped !== 'known';
   /** What Send would do, and that nothing lies over it: what's pressed right after the setup's page goes was pressed in that. */
   const stood = useStood(`${stopped} ${page === 'setup'}`, false);
   /** Pressed before that's known, it's looked at first. Answers whether to go on. */
   async function pastSetup(): Promise<boolean> {
-    if (!mayAsk || setup || setupIs || stopped) return true;
+    if (!mayAsk || setup || setupIs || without) return true;
     setBusy(true);
     try {
       let failed = false;
@@ -1238,7 +1242,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     setPage(to);
   };
   const pages: Record<Exclude<Page, 'more'>, () => React.ReactNode> = {
-    setup: () => setup && <SetupPage key={setupKey} client={there} cwd={path} view={setup} machine={on?.name} onAnswered={(v) => setSetup(setupKey, v)} onDone={done} onClose={() => setPage(null)} />,
+    setup: () => setup && <SetupPage key={setupKey} client={there} cwd={path} view={setup} machine={on?.name} onAnswered={(v) => (setStoppedAt(null), setSetup(setupKey, v))} onDone={done} onClose={() => setPage(null)} />,
     model: () => (
       <ModelPicker
         preset={preset}
@@ -1426,7 +1430,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     box?.toggleAttribute('data-tall', !!prompt && (box.hasAttribute('data-tall') || promptArea.current!.scrollHeight > 50));
   }, [prompt]);
   const promptField = (
-    <div ref={promptBox} data-says={stopped ? '' : undefined} className={`ns-prompt composer composer-like ${document.documentElement.dataset.touch !== undefined ? 'mobile' : ''}`} {...fileDrop.handlers}>
+    <div ref={promptBox} data-says={without ? '' : undefined} className={`ns-prompt composer composer-like ${document.documentElement.dataset.touch !== undefined ? 'mobile' : ''}`} {...fileDrop.handlers}>
       {fileDrop.over && <div className="drop-hint">{noFiles ?? 'Drop to attach to the first message'}</div>}
       {!isShell && <AttachmentTiles files={files} onRemove={removeFile} />}
       <div className="composer-row">
@@ -1460,8 +1464,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
         <div className="composer-actions">
           <ComposerMic mic={mic} />
           {(
-            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={stopped ? undefined : `Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()} {...(page !== 'setup' && stood.rest)}>
-              {stopped ? <span>{setupFailed ? 'Start anyway' : 'Start without setup'}</span> : <Icon name="up" size={18} />}
+            <ConfirmButton type="submit" className={`send-btn ${activeMode?.dangerous ? 'danger' : ''}`} disabled={busy || !preset || settling} aria-label={without ? undefined : `Start ${preset?.name ?? ''}`.trim()} title={`Start ${preset?.name ?? ''}`.trim()} {...(page !== 'setup' && stood.rest)}>
+              {without ? <span>{setupFailed ? 'Start anyway' : 'Start without setup'}</span> : <Icon name="up" size={18} />}
             </ConfirmButton>
           )}
         </div>
@@ -1686,9 +1690,10 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
           </label>
         )}
         {/* The last of them: it's known a moment after the rest, and moves nothing. */}
-        {(askSetup || setupUnsaid) && (
+        {(askSetup || setupUnsaid || stopped === 'known') && (
           <p className="hint ns-setup-asks" role={stopped ? 'alert' : undefined}>
             {stopped && <strong>Not started yet. </strong>}
+            {stopped === 'known' && setup && 'Its setup is known now.'}
             {setupUnsaid && `${setupUnread(folderUnread, !!setup)} `}
             {askSetup && `${askSetup} `}
             {setupUnsaid && <button type="button" className="linkish" onClick={() => (folderUnread ? lookAgain() : setSetupTry((n) => n + 1))}>Try again</button>}

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { http, until } from '../helpers.ts';
-import { ah, atRest, command, DESKTOP, device, down, first, form, line, openNew, PHONE, project, propose, rested, sheet, shoot, skip, start, trust, twice, up } from './setupHost.ts';
+import { ah, atRest, command, DESKTOP, device, down, first, form, line, openNew, PHONE, project, propose, rested, sheet, shoot, skip, start, timed, trust, twice, up } from './setupHost.ts';
 
 before(async () => {
   if (skip) return;
@@ -13,6 +13,24 @@ before(async () => {
   await trust();
 });
 after(down);
+
+/** Done anew, and sooner, where the press came too late to be a quick one: `once` answers how long after the page it came (`timed`). */
+async function quickly(once: (again: number) => Promise<number>) {
+  const late: number[] = [];
+  while (late.length < 6) {
+    const came = await once(late.length);
+    if (came < 1000) return;
+    late.push(came);
+  }
+  assert.fail(`no press came within a second: ${late.join(', ')} ms`);
+}
+
+/** Its answer, given elsewhere. */
+async function setup(command: string) {
+  const now = (await http(ah, 'GET', `/api/checkouts/setup?cwd=${encodeURIComponent(project)}`)).json();
+  const put = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: [], secrets: [], proposal: now.proposal?.id ?? null, env: now.env?.id ?? null, at: now.at } });
+  assert.equal(put.status, 200, put.body);
+}
 
 test('what changed while the page stood open stands beside what it had shown, though nobody had answered it', { skip, timeout: 60_000 }, async () => {
   const { page } = await device();
@@ -126,12 +144,12 @@ test('the second of two quick presses is no yes to what the first one brought up
 test('nor does it start a session where the page was, run a line that came up, or hide what you haven’t read', { skip, timeout: 240_000 }, async () => {
   const { page, answers } = await device();
   const sessions = async () => (await http(ah, 'GET', '/api/state')).json().windows as { uid: string; setup?: { state: string; at: number; again?: boolean } }[];
-  const count = (await sessions()).length;
   const primary = sheet(page).locator('.actions .primary');
   // Saved, the page goes; Start stands under it, on a phone in the very corner.
-  for (const [size, ms] of [[PHONE, 80], [PHONE, 300], [PHONE, 700], [DESKTOP, 300]] as const) {
+  for (const [size, ms] of [[PHONE, 80], [PHONE, 300], [PHONE, 700], [DESKTOP, 300]] as const) await quickly(async (again) => {
+    const count = (await sessions()).length;
     await page.setViewportSize(size);
-    propose(`pnpm install --again ${size.width}-${ms}`);
+    propose(`pnpm install --again ${size.width}-${ms}-${again}`);
     await openNew(page);
     await form(page).getByRole('textbox', { name: 'Message' }).fill('Count the buoys');
     await line(page).click();
@@ -142,24 +160,27 @@ test('nor does it start a session where the page was, run a line that came up, o
     const sent = answers.length;
     // The second at Start itself: where it lies under the page differs by the window.
     const at = (await form(page).locator('.send-btn').boundingBox())!;
+    const after = await timed(page);
     await primary.click();
     await sheet(page).waitFor({ state: 'detached' });
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-    await page.waitForTimeout(ms);
+    await page.waitForTimeout(ms / (again + 1));
     await page.keyboard.press('Control+Enter');
+    const came = await after();
     await page.waitForTimeout(500);
+    if (came >= 1000) {
+      // It counted: what it began is there before the next try counts them.
+      await until(async () => (await sessions()).length > count, 8000, 'it started').catch(() => {});
+      return came;
+    }
     assert.equal(answers.length, sent + 1);
-    assert.equal((await sessions()).length, count, `${size.width} px, ${ms} ms: nothing was started`);
+    assert.equal((await sessions()).length, count, `${size.width} px, ${came} ms: nothing was started`);
     assert.equal(await form(page).getByRole('textbox', { name: 'Message' }).inputValue(), 'Count the buoys');
-  }
+    return came;
+  });
   await page.setViewportSize(DESKTOP);
 
   // Under a session's header: what it runs has changed by the time you press.
-  const setup = async (command: string) => {
-    const now = (await http(ah, 'GET', `/api/checkouts/setup?cwd=${encodeURIComponent(project)}`)).json();
-    const put = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: [], secrets: [], proposal: now.proposal?.id ?? null, env: now.env?.id ?? null, at: now.at } });
-    assert.equal(put.status, 200, put.body);
-  };
   await setup('pnpm install');
   await openNew(page);
   await rested(form(page).locator('.send-btn'));
@@ -189,6 +210,81 @@ test('nor does it start a session where the page was, run a line that came up, o
   }
   assert.ok(await note.count(), 'still there');
   assert.deepEqual(await ran(), was);
+  await page.context().close();
+});
+
+test('a Start that began nothing says so until the next press, also once what it waited for is known', { skip, timeout: 180_000 }, async () => {
+  const { page } = await device();
+  await setup('pnpm install');
+  const sessions = async () => (await http(ah, 'GET', '/api/state')).json().windows.length as number;
+  let count = await sessions();
+  const says = form(page).getByRole('alert');
+  // Its setup is long in coming, then its folder: New session says so after five seconds, and is answered after that.
+  for (const slow of ['**/api/checkouts/setup*', '**/api/dir?*']) {
+    await page.route(slow, async (r) => {
+      await new Promise((go) => setTimeout(go, 8000));
+      await r.continue().catch(() => {});
+    });
+    await openNew(page);
+    await form(page).getByRole('textbox', { name: 'Message' }).fill('Count the piers');
+    await form(page).getByRole('button', { name: /^Start/ }).click();
+    await says.getByText('Not started yet.').waitFor();
+    await form(page).getByRole('button', { name: 'Start anyway' }).waitFor();
+    await page.unroute(slow);
+    await says.getByText('Not started yet. Its setup is known now.').waitFor();
+    await rested(form(page).getByRole('button', { name: /^Start Claude/ }));
+    assert.equal(await says.innerText(), 'Not started yet. Its setup is known now.');
+    assert.deepEqual([await form(page).getByRole('textbox', { name: 'Message' }).inputValue(), await sessions()], ['Count the piers', count], 'and it doesn’t start by itself');
+    await start(page);
+    assert.equal(await sessions(), ++count);
+  }
+  // Its folder is never answered for: the press that goes on without doesn't wait for that either.
+  await page.route('**/api/dir?*', () => {});
+  await openNew(page);
+  await form(page).getByRole('button', { name: /^Start/ }).click();
+  await form(page).getByRole('button', { name: 'Start anyway' }).waitFor();
+  await start(page);
+  assert.equal(await sessions(), count + 1);
+  await page.context().close();
+});
+
+test('what’s pressed in the chat right after the setup’s page went from over it sends nothing', { skip, timeout: 180_000 }, async () => {
+  const { page } = await device();
+  const sent: string[] = [];
+  page.on('request', (r) => void (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/send$/.test(new URL(r.url()).pathname) && sent.push(r.postDataJSON().text)));
+  await setup('pnpm install');
+  await openNew(page);
+  await start(page);
+  const note = page.getByRole('region', { name: 'Setup' });
+  await note.waitFor({ timeout: 30_000 });
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Chat' }).click();
+  await page.setViewportSize(PHONE);
+  const box = page.locator('.composer textarea');
+  await box.fill('Not to be sent yet');
+  const send = page.locator('.composer .send-btn');
+  await atRest(page.locator('.composer'));
+  const at = (await send.boundingBox())!;
+  const primary = sheet(page).locator('.actions .primary');
+  for (const ms of [0, 80, 160, 300, 700]) await quickly(async (again) => {
+    await box.fill('Not to be sent yet');
+    sent.length = 0;
+    await note.getByRole('button', { name: 'Change it' }).click();
+    await command(page).fill(`pnpm install --chat ${ms}-${again}`);
+    await rested(primary);
+    await atRest(sheet(page));
+    const after = await timed(page);
+    await primary.click();
+    await sheet(page).waitFor({ state: 'detached' });
+    await page.waitForTimeout(ms / (again + 1));
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    const came = await after();
+    await page.waitForTimeout(500);
+    if (came < 1000) assert.deepEqual([sent, await box.inputValue()], [[], 'Not to be sent yet'], `${came} ms after`);
+    return came;
+  });
+  // A second later it's a press like any other.
+  await send.click();
+  await until(async () => sent.length === 1, 10_000, 'it was sent');
   await page.context().close();
 });
 

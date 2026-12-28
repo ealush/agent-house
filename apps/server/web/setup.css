@@ -1,6 +1,12 @@
 /* A project's setup: the page that answers it (SetupPage.tsx) and what stands under a session's header when it didn't go well
    (SetupNote.tsx). They come late, and this comes with them: after styles.css and site-theme.css. */
 
+/* What the setup's page lay over in a session, as it goes (sighted.tsx, restUnder): looks and rests as [data-rests] does. */
+:root[data-bared] :is(.composer-actions, .keybar) {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 /* Under a session's header, when its setup didn't go well (SetupNote.tsx). What it says scrolls, so that with its
    buttons in sight it's never more than two fifths of the window: the conversation is what the page is for. */
 .setup-note {

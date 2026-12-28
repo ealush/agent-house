@@ -195,5 +195,22 @@ export async function twice(page: Page, at: Locator | string, ms: number) {
   await page.waitForTimeout(ms);
   await page.mouse.click(x, y);
 }
+/**
+ * From now on the page itself notes when the setup's page goes and when a press begins; answers how long after it the last one came.
+ * On a busy computer one that was to come after 300 ms can come after more than a second, and then it counts, as it should.
+ */
+export async function timed(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const at = ((window as any).setupTimes = { gone: 0, pressed: 0 });
+    const watch = new MutationObserver(() => {
+      if (document.querySelector('.setup-form')) return;
+      at.gone = performance.now();
+      watch.disconnect();
+    });
+    watch.observe(document.documentElement, { childList: true, subtree: true });
+    for (const kind of ['pointerdown', 'keydown']) window.addEventListener(kind, () => (at.pressed = performance.now()), true);
+  });
+  return () => page.evaluate(() => { const at = (window as any).setupTimes; return Math.round(at.pressed - at.gone); });
+}
 /** It can be pressed: it has stood there long enough. */
 export const rested = (button: Locator) => button.and(button.page().locator(':not([data-rests]):enabled')).waitFor();

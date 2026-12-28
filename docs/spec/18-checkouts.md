@@ -408,14 +408,16 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   isn't a yes to it. **A press is a yes only to what stood there to be read before it**: the line, the variables and what's proposed have
   been in sight to their end (until then the button takes you there), and nothing of it was new for a second before the
   press began. So the second of two quick presses, or Enter again and again, answers nothing that the first brought up. The same
-  goes for Start under the page as it closes, and in a session for running the line again and for putting away what it says.
+  goes for Start under the page as it closes, and in a session for running the line again, for putting away what it says, and for
+  the chat's Send and Stop and the terminal's keys as the page goes from over them.
   As the words on a button change, no other answer comes to stand where it was. What was new since this page opened stands
   beside what it had shown, also where nobody had answered that yet.
   An answer that comes after its page was closed closes nothing else,
   and what's written while it's saved stays, to be saved too.
 - **What can't be read holds nothing up**: with no answer about the folder or its setup within five seconds New session says so,
   with **Try again**, and asks again by itself; one that comes after all is taken. A press on Start before that waits for
-  it, starts nothing past a question nobody saw, and says so; the next one starts.
+  it, starts nothing past a question nobody saw, and says so; the next one starts. Where the answer comes after all, "Not started yet"
+  stays until that next press: nothing starts by itself later.
 - **In the session**: "Setting up" with its time, where its state stands; then nothing when it went well. Where its shell doesn't go on by itself the
   session needs you, and its request says why, with the line to enter. **Setup failed** opens under the header by itself: the line of its output that says why, whole, and that something may be missing. A line
   that looks like it holds a key isn't shown there, and that's said: it waits behind "See what it said". What was put
