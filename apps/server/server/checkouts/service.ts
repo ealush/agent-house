@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { CopiesDiffer, createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
+import { CopiesDiffer, createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, unanswered, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -377,12 +377,13 @@ export class CheckoutsService {
     const there = existsSync(absCwd);
     await leftoverSettled(absCwd);
     if (there && !existsSync(absCwd)) throw new CheckoutError(404, 'checkout_not_found', 'That checkout was only half made when ah was stopped, so it was taken back. Start from its project instead.');
-    const id = await repoIdentity(absCwd);
+    let id = await repoIdentity(absCwd);
     const repo = { config: this.deps.config(), preset: input.preset, creatingDir: !!input.creatingDir, resumingInPlace: !!input.resumingInPlace, explicitWorktree: input.explicitWorktree };
     // It would get a checkout of its own if this is a repository, and git doesn't say: never the project's own folder instead, unasked.
     if (id.unread && !input.continuation && shouldAutoIsolate({ ...repo, isGitRepo: true, hasHead: true }).isolate) {
       throw new CheckoutError(503, 'git_unanswered', 'Git didn’t answer for this folder just now, so no checkout of its own could be made. Nothing was started: try again, or start in the folder itself.');
     }
+    if (id.unread) id = await this.byRecord(absCwd, id);
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
       // Asked outright for a worktree of a folder that isn't a repository: refuse, as before Checkouts.
       if (input.explicitWorktree === true && !input.creatingDir && !input.continuation) await createWorktree(absCwd, input.name, input.fromRef);
@@ -662,6 +663,7 @@ export class CheckoutsService {
           if (inside) await mkdir(absCwd, { recursive: true }).catch(() => {});
           if (!inside || !existsSync(absCwd)) absCwd = await folderIn(top, place);
         } catch (err) {
+          if (unanswered(err)) throw new CheckoutError(503, 'git_unanswered', 'Git didn’t answer just now, so the checkout it worked in couldn’t be made again. Nothing was started: try again.');
           // Resume still works, in the home folder as it always did when a folder was gone.
           console.warn(`checkouts: could not recreate ${absCwd} for resume: ${(err as Error).message}`);
         }
@@ -677,7 +679,7 @@ export class CheckoutsService {
       return { checkoutId: null, cwd: absCwd, recreated: false, setup: null, env: {}, rollback: async () => {} };
     }
 
-    const id = await repoIdentity(absCwd);
+    const id = await this.byRecord(absCwd, await repoIdentity(absCwd));
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
       return { checkoutId: null, cwd: absCwd, recreated, setup: null, env: {}, rollback: async () => {} };
     }
@@ -720,6 +722,12 @@ export class CheckoutsService {
   async lookupByPath(cwd: string): Promise<{ path: string; repoRoot: string; branch: string | null; kind: string } | null> {
     const row = await this.rowAround(resolve(cwd));
     return row && { path: row.path, repoRoot: row.repoRoot, branch: row.branch, kind: row.kind };
+  }
+
+  /** What `dir` is where git gave no answer: the checkout ah has it down as. A session that goes on there keeps its ports and its place in it. */
+  private async byRecord(dir: string, id: RepoIdentity): Promise<RepoIdentity> {
+    const row = id.unread ? await this.rowAround(dir) : null;
+    return row ? { ...id, isGit: true, repoRoot: row.repoRoot, checkoutRoot: row.path, isWorktree: row.kind === 'worktree', branch: row.branch, headSha: row.baseSha, trunkBranch: row.baseBranch } : id;
   }
 
   /** The checkout at `abs`, else the worktree it's in: the innermost, should one be inside another. By its real place, where worktrees are kept behind a link. */

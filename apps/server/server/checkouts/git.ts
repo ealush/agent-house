@@ -329,14 +329,18 @@ export function recreateWorktree(repoRoot: string, targetPath: string, branch: s
 
 async function remake(repoRoot: string, targetPath: string, branch: string | null, fallbackSha: string): Promise<Remade> {
   if (existsSync(targetPath)) return { path: targetPath, branch, recreated: false };
+  // No answer isn't "gone": that would have the session go on somewhere else.
+  const has = (...args: string[]) => git(repoRoot, ...args).then(() => true, (err) => {
+    if (unanswered(err)) throw err;
+    return false;
+  });
   // A session goes on in it: one the project's hook failed on is still all of the checkout.
-  if (branch && (await hasBranch(repoRoot, branch))) {
+  if (branch && (await has('show-ref', '--verify', '--quiet', `refs/heads/${branch}`))) {
     await addWorktree(repoRoot, targetPath, { at: branch, keepWhole: true });
     return { path: targetPath, branch, recreated: true };
   }
   if (fallbackSha && /^[0-9a-f]{7,40}$/.test(fallbackSha)) {
-    const hasCommit = await git(repoRoot, 'cat-file', '-e', `${fallbackSha}^{commit}`).then(() => true).catch(() => false);
-    if (hasCommit) {
+    if (await has('cat-file', '-e', `${fallbackSha}^{commit}`)) {
       if (branch) {
         await addWorktree(repoRoot, targetPath, { newBranch: branch, at: fallbackSha, keepWhole: true });
         return { path: targetPath, branch, recreated: true };

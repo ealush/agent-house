@@ -39,10 +39,12 @@ final class NewSessionDraft {
     /// Untouched, a host with Checkouts isolates a coding agent in a repository by itself;
     /// an older host makes a worktree only when asked.
     var worktree: Bool {
-        get { worktreeChosen ?? hostIsolates }
+        get { worktreeChosen ?? (hostIsolates && isolates != false) }
         set { worktreeChosen = newValue }
     }
     private var hostIsolates: Bool { hub?.state(host: host)?.supports("checkouts") == true }
+    /// What the machine says of that itself: false where `checkouts.autoIsolate` is off, and a session starts in the folder.
+    private var isolates: Bool?
     var resume = false
     var mode = "default"
     private(set) var model: String?
@@ -315,6 +317,7 @@ final class NewSessionDraft {
     private func machineChanged(from was: PresetDTO?, opening: Bool = false) {
         projects = []
         root = nil
+        isolates = nil
         dirState = nil
         dirRefusal = nil
         if !presets.contains(where: { $0.id == presetID }), let first = presets.first { choose(preset: first) } else { refit(from: was, opening: opening) }
@@ -496,7 +499,7 @@ final class NewSessionDraft {
         guard cwd.trimmingCharacters(in: .whitespaces) == path, host == asked, machine == there else { return }
         dirRefusal = refusal
         dirState = status?.state
-        if let status { root = status.root }
+        if let status { (root, isolates) = (status.root, status.isolates) }
     }
 
     private func request(_ preset: PresetDTO) -> NewSessionRequest {

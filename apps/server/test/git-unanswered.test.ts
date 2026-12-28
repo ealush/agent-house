@@ -2,16 +2,22 @@
 // checkout of its own isn't started in the project's folder instead.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitError, unanswered } from '../server/git.ts';
-import { echoAgent, http, startAh } from './helpers.ts';
+import { cleanup, echoAgent, http, startAh, until } from './helpers.ts';
 import { quietGit } from './quietGit.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'ah-quiet-git-'));
 const git = quietGit(dir);
-const ah = await startAh({ presets: [{ id: 'claude', name: 'Claude Code', command: echoAgent(dir, 'claude') }, { id: 'shell', name: 'Shell', command: '' }] });
+const claude = echoAgent(dir, 'claude');
+/** The first of its checkout's own ports, of each that was started. */
+const PORTS = join(dir, 'ports');
+writeFileSync(claude, `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(PORTS)}, (process.env.AH_DEV_PORT ?? 'none') + '\\n');\nprocess.stdin.pipe(process.stdout);\n`);
+const ports = () => (existsSync(PORTS) ? readFileSync(PORTS, 'utf8').split('\n').filter(Boolean) : []);
+const PRESETS = [{ id: 'claude', name: 'Claude Code', command: claude }, { id: 'shell', name: 'Shell', command: '' }];
+const ah = await startAh({ presets: PRESETS });
 after(async () => {
   git.answers();
   await ah.stop();
@@ -22,7 +28,11 @@ const repo = (name: string) => git.repo(join(ah.dir, 'files', name));
 const token = ah.localToken();
 const look = (at: string) => http(ah, 'GET', `/api/dir?path=${encodeURIComponent(at)}`, { token });
 const start = (cwd: string, more: Record<string, unknown> = {}) => http(ah, 'POST', '/api/windows', { token, body: { preset: 'claude', cwd, ...more } });
-const windows = async () => (await http(ah, 'GET', '/api/state', { token })).json().windows as Array<{ uid: string; cwd: string; branch: string | null }>;
+const windows = async () => ((await http(ah, 'GET', '/api/state', { token })).json().windows as Array<{ uid: string; cwd: string; session: string; index: number }>).filter((w) => !(w.session === '_harness' && w.index === 0));
+const end = async (uid: string) => {
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`, { token })).status, 200);
+  await until(async () => !(await windows()).some((w) => w.uid === uid), 10_000, `${uid} ended`);
+};
 const code = (r: { status: number; json(): any }) => [r.status, r.json().code];
 const UNANSWERED = [503, 'git_unanswered'];
 
@@ -44,6 +54,7 @@ test('git that doesn’t answer starts no session in the project’s folder, whe
   const r = await start(was);
   assert.equal(r.status, 201, r.body);
   assert.match(r.json().worktree, /\.worktrees\/was\//);
+  await end(r.json().uid);
 });
 
 test('and holds up nothing that starts in the folder anyway: your own word, a shell; nor a folder git says is no repository', { timeout: 120_000 }, async () => {
@@ -53,6 +64,7 @@ test('and holds up nothing that starts in the folder anyway: your own word, a sh
     for (const more of [{ worktree: false }, { preset: 'shell' }]) {
       const r = await start(at, more);
       assert.deepEqual([r.status, r.json().worktree], [201, undefined], r.body);
+      await end(r.json().uid);
     }
   } finally {
     git.answers();
@@ -63,6 +75,83 @@ test('and holds up nothing that starts in the folder anyway: your own word, a sh
   assert.deepEqual([(await look(odd)).status, (await look(odd)).json().git], [200, false]);
   const r = await start(odd);
   assert.deepEqual([r.status, r.json().worktree], [201, undefined], r.body);
+  await end(r.json().uid);
+});
+
+test('a start nobody watches hears it too: a job’s run fails with the reason, asked again starts one, and the same request never two', { timeout: 120_000 }, async () => {
+  const at = repo('nightly');
+  const of = async () => (await windows()).filter((w) => w.cwd.includes('nightly'));
+  const post = (path: string, body: object = {}) => http(ah, 'POST', path, { token, body });
+  const job = (await post('/api/jobs', { name: 'Nightly', action: { kind: 'launch', preset: 'claude', cwd: at, prompt: 'Count the tides', worktree: true }, trigger: { kind: 'manual' }, policy: { retries: 0 } })).json();
+  type Run = { state: string; error: string | null };
+  const runs = async () => (await http(ah, 'GET', `/api/jobs/${job.id}`, { token })).json().runs as Run[];
+  git.falls();
+  try {
+    assert.equal((await post(`/api/jobs/${job.id}/run`)).status, 200);
+    await until(async () => (await runs())[0]?.state === 'failed', 20_000, 'the run is over');
+    assert.match((await runs())[0].error ?? '', /^Git didn’t answer for this folder just now/);
+    // What `session_spawn` asks, by its name: the agent that called it is told, and again when it asks again.
+    for (let i = 0; i < 2; i++) assert.deepEqual(code(await start(at, { requestId: 'spawn-one' })), UNANSWERED);
+    assert.deepEqual(await of(), []);
+  } finally {
+    git.answers();
+  }
+  assert.equal((await post(`/api/jobs/${job.id}/run`)).status, 200);
+  await until(async () => (await of()).length === 1, 20_000, 'the next run starts it');
+  for (let i = 0; i < 3; i++) await start(at, { requestId: 'spawn-two' });
+  assert.equal((await of()).length, 2, 'one of the job, one of the three that were the same request');
+  for (const w of await of()) await end(w.uid);
+});
+
+test('a session that comes back keeps its checkout and its ports by ah’s own record; one whose checkout was cleaned up isn’t started elsewhere', { timeout: 120_000 }, async () => {
+  const made = (await start(repo('kept'), { label: 'Tides' })).json();
+  await until(() => ports().length > 0, 10_000, 'started');
+  const before = ports().at(-1)!;
+  assert.match(before, /^\d+$/);
+  const top = made.worktree;
+  const back = () => http(ah, 'POST', `/api/sessions/${made.uid}/resume`, { token });
+  await end(made.uid);
+  const n = ports().length;
+  git.falls();
+  try {
+    const r = await back();
+    assert.equal(r.status, 201, r.body);
+    await until(() => ports().length === n + 1, 10_000, 'back');
+    assert.equal(ports().at(-1), before, 'its own ports');
+    assert.equal((await windows()).find((w) => w.uid === made.uid)!.cwd, top);
+    await end(made.uid);
+  } finally {
+    git.answers();
+  }
+  const removed = await http(ah, 'DELETE', `/api/checkouts/${made.checkoutId}`, { token });
+  assert.equal(removed.status, 200, removed.body);
+  git.falls();
+  try {
+    const r = await back();
+    assert.deepEqual(code(r), UNANSWERED, 'not in the home folder');
+    assert.match(r.json().error, /the checkout it worked in couldn’t be made again\. Nothing was started: try again\.$/);
+    assert.deepEqual(await windows(), []);
+  } finally {
+    git.answers();
+  }
+  const again = await back();
+  assert.equal(again.status, 201, again.body);
+  assert.equal((await windows()).find((w) => w.uid === made.uid)!.cwd, top);
+  await end(made.uid);
+});
+
+test('the look at a folder says whether a session starts in a checkout of its own there', { timeout: 60_000 }, async () => {
+  assert.equal((await look(repo('own'))).json().isolates, true);
+  const off = await startAh({ presets: PRESETS, checkouts: { autoIsolate: false } });
+  try {
+    const at = git.repo(join(off.dir, 'files', 'shared'));
+    const asked = { token: off.localToken() };
+    const r = (await http(off, 'GET', `/api/dir?path=${encodeURIComponent(at)}`, asked)).json();
+    assert.deepEqual([r.git, r.hasHead, r.isolates], [true, true, false]);
+    assert.equal((await http(off, 'POST', '/api/windows', { ...asked, body: { preset: 'claude', cwd: at } })).json().worktree, undefined);
+  } finally {
+    await cleanup(off);
+  }
 });
 
 test('no answer is a time limit or a computer that couldn’t run it, never what git refuses or a computer without git', () => {

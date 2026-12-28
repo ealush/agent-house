@@ -63,13 +63,13 @@ async function device() {
   return { page, sent };
 }
 const form = (page: Page) => page.locator('.new-session');
-async function openNew(page: Page) {
+async function openNew(page: Page, host = ah) {
   await page.goto('about:blank');
-  await page.goto(`http://localhost:${ah.port}/#new`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://localhost:${host.port}/#new`, { waitUntil: 'domcontentloaded' });
   await form(page).waitFor();
   await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.new-session .send-btn')?.disabled === false);
 }
-const windows = async () => (await http(ah, 'GET', '/api/state')).json().windows as Array<{ uid: string; branch: string | null; cwd: string }>;
+const windows = async () => ((await http(ah, 'GET', '/api/state')).json().windows as Array<{ uid: string; cwd: string; session: string; index: number }>).filter((w) => !(w.session === '_harness' && w.index === 0));
 const begun = (n: number) => until(async () => (await windows()).length === n, 15_000, `${n} started`);
 
 test('a start that git doesn’t answer for says that nothing was started, and offers both ways on', { skip, timeout: 120_000 }, async () => {
@@ -101,6 +101,8 @@ test('a start that git doesn’t answer for says that nothing was started, and o
   git.answers();
   await said.getByRole('button', { name: 'Try again' }).click();
   await begun(1);
+  // The page knows it too: left before that, the next press asks for the same one again.
+  await form(page).waitFor({ state: 'detached' });
   assert.match((await windows())[0].cwd, /\.worktrees/);
 
   // In the folder itself, at your own word.
@@ -116,6 +118,7 @@ test('a start that git doesn’t answer for says that nothing was started, and o
 });
 
 test('a checkout you chose by hand is asked for also when the look at the folder failed', { skip, timeout: 120_000 }, async () => {
+  git.answers();
   const { page, sent } = await device();
   await openNew(page);
   // Shared, and its own again: chosen now.
@@ -129,4 +132,24 @@ test('a checkout you chose by hand is asked for also when the look at the folder
   await until(() => sent.length === 1, 10_000, 'asked for');
   assert.deepEqual([sent[0].cwd, sent[0].worktree], [other, true]);
   await page.context().close();
+});
+
+test('where sessions start in the folder itself, the switch says so, and your own word is sent', { skip, timeout: 120_000 }, async () => {
+  git.answers();
+  const off = await withHost('desk', () => startAh({ auth: { mode: 'off' }, checkouts: { autoIsolate: false }, presets: [{ id: 'claude', name: 'Claude Code', command: echoAgent(scratch, 'claude') }] }));
+  const { page, sent } = await device();
+  try {
+    await page.addInitScript((at) => localStorage.setItem('ah.lastCwd.desk', at), git.repo(join(off.dir, 'files', 'harbor-map')));
+    await openNew(page, off);
+    await form(page).getByRole('button', { name: /^Worktree Shared/ }).waitFor();
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, 'git-shared-computer-light.png') });
+    await form(page).getByRole('button', { name: /^Worktree Shared/ }).click();
+    await form(page).getByRole('button', { name: /^Worktree Own/ }).waitFor();
+    await form(page).getByRole('button', { name: /^Start/ }).click();
+    await until(() => sent.length === 1, 10_000, 'asked for');
+    assert.equal(sent[0].worktree, true);
+  } finally {
+    await page.context().close();
+    await off.stop();
+  }
 });

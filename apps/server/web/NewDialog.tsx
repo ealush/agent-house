@@ -268,6 +268,8 @@ const trimmedPath = (p: string) => p.trim().replace(/\/+$/, '');
 
 /** Whether each folder asked about here is a repository a worktree can be made of, by host, machine and path: drawn at once the next time. */
 const trees = new Map<string, boolean>();
+/** The machines, by host and machine, where a session starts in the folder itself unless it's told otherwise (`checkouts.autoIsolate` off). */
+const shares = new Set<string>();
 
 /** How many agents get a button of their own; the rest wait in the menu beside them. */
 const FRONT = 3;
@@ -649,6 +651,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
           if (!live) return;
           setOutside(false);
           trees.set(`${where}|${path}`, !!d.git && d.hasHead !== false);
+          shares[d.isolates === false ? 'add' : 'delete'](where);
           setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
           setRoot(d.root);
         })
@@ -715,7 +718,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const shown = place?.host === where ? place.state : null;
   const known = place?.host === where && place.cwd === path ? place.state : null;
   const supportsCheckouts = (state.features?.checkouts ?? 0) >= 1;
-  const worktree = worktreeTouched ?? supportsCheckouts;
+  const isolates = supportsCheckouts && !shares.has(where);
+  const worktree = worktreeTouched ?? isolates;
   // The main checkout is shared: say who's already writing in it before adding another.
   const here = trimmedPath(path);
   const itsWindows = state.windows.filter((w) => (w.runsOn?.id ?? '') === machine);
@@ -1107,7 +1111,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   );
   const switches: { name: string; value: string; own: boolean; title: string; flip: () => void }[] = preset
     ? [
-        ...(offersTree ? [{ name: 'Worktree', value: worktree ? 'Own' : 'Shared', own: worktree !== supportsCheckouts, title: worktree ? 'Works on its own branch, in its own checkout' : 'Works in the main checkout', flip: () => setWorktree(!worktree) }] : []),
+        ...(offersTree ? [{ name: 'Worktree', value: worktree ? 'Own' : 'Shared', own: worktree !== isolates, title: worktree ? 'Works on its own branch, in its own checkout' : 'Works in the main checkout', flip: () => setWorktree(!worktree) }] : []),
         ...(preset.resume ? [{ name: 'Conversation', value: resume ? 'The last one here' : 'New', own: resume, title: on ? 'Start a new conversation, or continue the last one in this folder' : `Start a new conversation, or continue the last one in this folder (${preset.resume})`, flip: () => setResume(!resume) }] : []),
       ]
     : [];

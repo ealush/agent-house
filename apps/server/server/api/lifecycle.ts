@@ -304,6 +304,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         root: shortPath(expandHome(config.projectRoots[0] ?? '~')),
         git: repo?.isGit ?? false,
         hasHead: repo?.hasHead ?? false,
+        // Whether a session starts in a checkout of its own here unless it's told otherwise: what the switch shows untouched.
+        isolates: config.checkouts.autoIsolate,
         // Which project it is, as any other machine's ah would say it (hosts/places.ts).
         project: state === 'dir' ? await projectId(expandHome(path)) : null,
       });
