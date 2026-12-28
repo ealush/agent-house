@@ -246,9 +246,9 @@ for (const [engine, , path] of ENGINES)
   });
 
 for (const [engine, , path] of ENGINES)
-  test(`${engine}: a button that copied says so in its place, as wide as before, and it's read out; no notice beside it`, { ...T, skip: skipped(path) }, async () => {
+  test(`${engine}: a button that copied says so in its place, as wide as before, and it's read out, with no notice beside it; one that then fails takes the word back`, { ...T, skip: skipped(path) }, async () => {
     const { page, done } = await at(engine, desktop, '#inbox');
-    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } }));
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { if ((window as any).refuses) throw new Error('refused'); } } }));
     await page.route('**/api/auth/overview', async (route) => {
       const answer = await route.fetch();
       await route.fulfill({ response: answer, json: { ...(await answer.json()), enabled: true, address: 'https://box.example.ts.net' } });
@@ -264,5 +264,21 @@ for (const [engine, , path] of ENGINES)
     assert.equal(await page.locator('.address-row [role="status"]').textContent(), 'Copied');
     assert.equal(await page.locator('.toast').count(), 0);
     await until(async () => (await copy.textContent()) === 'Copy', 4000, 'and is Copy again');
+    // Pressed twice in the page, so that the second comes while the first still stands, however slow the machine is.
+    const words = await copy.evaluate(async (el) => {
+      document.execCommand = () => false;
+      const next = () => new Promise<string>((said) => new MutationObserver((_, o) => (o.disconnect(), said(el.textContent!))).observe(el, { subtree: true, childList: true, characterData: true }));
+      const first = next();
+      (el as HTMLElement).click();
+      const one = await first;
+      const second = next();
+      const from = performance.now();
+      (window as any).refuses = true;
+      (el as HTMLElement).click();
+      return [one, await second, performance.now() - from < 1000];
+    });
+    assert.deepEqual(words, ['Copied', 'Copy', true], 'the second failed: taken back at once, not as its time is up');
+    await page.locator('.toast').getByText("Couldn't copy").waitFor({ timeout: 5000 });
+    assert.equal(await page.locator('.address-row [role="status"]').textContent(), '');
     await done();
   });
