@@ -68,7 +68,7 @@ export const FEATURES: Record<string, number> = {
    * 2: ah brings the first two causes back by itself (server/revive.ts); one it couldn't carries `interrupted.failed` ({ at, error }).
    */
   interruptions: 2,
-  /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, on its conversation (`resumed: true`); what waited queued goes in once it's back. */
+  /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, on its conversation (`resumed: true`); what waited queued goes in once it's back. Where its shell isn't free for that (something half typed), it goes on in a new window, and `left` names the old one, a terminal of its own now. */
   resumeInPlace: 1,
   /**
    * Sessions on other hosts of this House (docs/spec/20-one-house.md): POST /api/windows takes

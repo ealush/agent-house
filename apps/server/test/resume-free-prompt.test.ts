@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import { join } from 'node:path';
+import { WebSocket } from 'ws';
 import { cleanup, http, until, type Ah } from './helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
 
@@ -46,13 +48,18 @@ for (const [what, half] of Object.entries(HALF))
       keys(ah, s.id, ...half.map((k) => k.replace('RAN', join(ah.project, 'ran'))));
       await zz(500);
       const before = screen(ah, s.id);
+      // Somebody has the session's terminal open, as an app does that asks for its window again when told it's gone.
+      const page = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${encodeURIComponent(s.id)}?cols=80&rows=24`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}` } });
+      const led = once(page, 'close');
+      await once(page, 'message');
       const sent = await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'waited for it' } });
       assert.equal(sent.json().outcome, 'queued');
       const r = await resume(ah, s.uid);
       assert.equal(r.status, 201, r.body);
       const w = await back(ah, s.uid);
       assert.deepEqual(readdirSync(ah.project).filter((f) => f.startsWith('ran')), [], 'nothing of it ran');
-      assert.equal(screen(ah, s.id), before, 'nothing was typed');
+      assert.equal((await led)[0], 4404, 'whoever watched it there is led on');
+      assert.equal(screen(ah, s.id).replace(/\s+/g, ''), before.replace(/\s+/g, ''), 'nothing was typed');
       assert.deepEqual([r.json().left, r.json().uid, r.json().id], [s.id, s.uid, w.id], r.body);
       assert.notEqual(w.id, s.id);
       assert.equal(w.harnessId, s.harnessId, 'on its conversation');

@@ -221,6 +221,8 @@ export type CoreConnections = {
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
   sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
+  /** A session went on in a new window, and its old one stays: whoever watches it there is to be led on. */
+  onWindowLeft?: (windowId: string) => void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
 };
@@ -464,6 +466,7 @@ export class Core {
   private portFn: (() => number) | null = null;
   private sayElsewhere: CoreConnections['sayElsewhere'] | null = null;
   private onChiefActive: CoreConnections['onChiefActive'] | null = null;
+  private onWindowLeft: CoreConnections['onWindowLeft'] | null = null;
   private onChiefInactive: CoreConnections['onChiefInactive'] | null = null;
   private relaunching = new Set<string>();
   /** The id each will go on under, from before that can be seen until what's kept of it has followed. */
@@ -496,6 +499,7 @@ export class Core {
     this.portFn = c.port ?? null;
     this.sayElsewhere = c.sayElsewhere ?? null;
     this.onChiefActive = c.onChiefActive ?? null;
+    this.onWindowLeft = c.onWindowLeft ?? null;
     this.onChiefInactive = c.onChiefInactive ?? null;
     this.registry.onEnd = c.ended;
     this.applyHarnesses();
@@ -1453,6 +1457,7 @@ export class Core {
       if (resumeSup?.role === 'chief') {
         void Promise.resolve(this.onChiefActive?.({ uid: out.uid, space: resumeSup.space ?? spaceLookup ?? null })).catch(() => {});
       }
+      if (leaves) this.onWindowLeft?.(leaves.id);
       return { ...out, resumed: true, ...(leaves ? { left: leaves.id } : {}) };
     } catch (err) {
       await acquired?.rollback();

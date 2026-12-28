@@ -27,7 +27,7 @@ import { COME_BACK_MS } from './push.ts';
 import { CoreError, Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
-import { attach, clientId, viewers } from './terminal.ts';
+import { attach, clientId, leadOn, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
 import { namedSession, titleAmong } from './names.ts';
 import { ahSays, isUnknown, jobSession, recallPlain, setEnvelopeKey, type Says } from './envelope.ts';
@@ -1199,6 +1199,7 @@ core.connect({
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
   onChiefActive: (o) => ensureChiefSubscriptions(o),
+  onWindowLeft: (windowId) => leadOn(windowId),
   onChiefInactive: (uid) => void scheduler.cancelByOwner(`system:chief:${uid}`).catch(() => {}),
 });
 setRoots([...config.files.roots.map(expandHome), ...(joined?.roots ?? []).map(expandHome), expandHome(config.spaces.root), spacesStateDir]);

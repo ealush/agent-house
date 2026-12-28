@@ -131,9 +131,9 @@ async function whileAt(target: string, place: string, ...commands: string[][]): 
   return (await tmux('if-shell', '-F', '-t', target, same, run, 'display-message -p moved')).trim() === 'done';
 }
 
-/** The place where exactly this line stands behind the prompt a look found, and nothing between: null if it doesn't within three seconds. */
-async function shownBehind(target: string, prompt: string, line: string): Promise<string | null> {
-  for (const until = Date.now() + 3000; ; await new Promise((r) => setTimeout(r, 20))) {
+/** The place where exactly this line stands behind the prompt a look found, and nothing between: null if it doesn't until then. */
+async function shownBehind(target: string, prompt: string, line: string, until: number): Promise<string | null> {
+  for (; ; await new Promise((r) => setTimeout(r, 20))) {
     const [place, x, y] = (await tmux('display-message', '-p', '-t', target, `${PLACE}\n#{cursor_x}\n#{cursor_y}`)).split('\n');
     const rows = (await tmux('capture-pane', '-p', '-t', target, '-S', '-200', '-E', y)).replace(/\n$/, '').split('\n');
     // Up to the cursor: a suggestion in gray goes on behind it, where words of somebody's would have moved it.
@@ -159,12 +159,16 @@ export async function typeAtFreePrompt(target: string, line: string, { then = []
     }[why],
   });
   await readyForLine(target, line);
-  const at = await look(target);
+  // A theme that works out its git state beside the shell draws its prompt again at any moment: then the look was in vain, not wrong.
+  let at = await look(target);
+  for (let i = 0; typeof at !== 'string'; i++) {
+    if (await whileAt(target, at.place, ['if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`], ['send-keys', '-t', target, '-l', '--', line], ['set-option', '-w', '-t', target, OURS, line])) break;
+    at = i < 3 ? await look(target) : 'unclear';
+  }
   if (typeof at === 'string') return held(at);
-  const typed = await whileAt(target, at.place, ['if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`], ['send-keys', '-t', target, '-l', '--', line], ['set-option', '-w', '-t', target, OURS, line]);
-  if (!typed) return held('unclear');
-  const place = await shownBehind(target, at.prompt, line);
-  return place && (await whileAt(target, place, ['send-keys', '-t', target, 'Enter'], ...then)) ? null : held('mixed');
+  const until = Date.now() + 5000;
+  for (let place; Date.now() < until && (place = await shownBehind(target, at.prompt, line, until)); ) if (await whileAt(target, place, ['send-keys', '-t', target, 'Enter'], ...then)) return null;
+  return held('mixed');
 }
 
 /** Keeps what stands before ah's line, just typed into a window it opened, as that window's prompt: once the shell took it. */

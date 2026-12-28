@@ -705,11 +705,13 @@ the generic continuation. Those come back by themselves whether or not recovery 
 (CND-8, `interruptions.autoRestore`, idle ones too); recovery's own attempt for one of
 them goes through the same restore, so it's brought back once. An agent that died in a live window is restarted there with its
 own resume command, only when the pane is at a free shell prompt, and continued once it's up.
-ah's Enter would run whatever stands half typed there, so Resume and this restart type only where the
-cursor's row is the window's prompt as it stood before ah's first line, and the row above isn't a line
-the shell was given: that's where it asks for the rest of one. Anywhere else the session goes on in a new
-window, and the old one stays as it stands, a plain terminal; the restart does that once per session, then
-the session needs you. Where a program is in front, that can be the agent itself, over ssh or in a
+ah's Enter would run whatever stands half typed there, so Resume and this restart type only at a free
+prompt: in all that stands below the last line ah typed there itself, the window's prompt (as it stood before
+ah's first line) stands once, at the cursor. A row that looks like the prompt isn't enough, since some shells ask
+for the rest of a command with the prompt itself. The line goes in first, and its Enter once it's seen there
+alone. Anywhere else, after a command of yours there too, the session goes on in a new window, and the old one
+stays as it stands, a plain terminal; the restart does that once per session, then the session needs you, and
+says why. Where a program is in front, that can be the agent itself, over ssh or in a
 container: nothing is typed or opened (`window_not_free`), and it says so.
 **It never changes model, provider or permissions.** Attempts back off exponentially with
 jitter, capped (`maxBackoffSeconds`), and at most `maxActionsPerMinute` (3) go out across
