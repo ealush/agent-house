@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Locator, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { projectHue } from '../../web/projectColor.ts';
+import { contrast } from '../../web/statusColors.ts';
+import { readPixels } from './paint.ts';
 import { chrome } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -137,6 +139,13 @@ const inked = (l: Locator) => l.evaluate((el) => {
   return { word: [w.left - b.left, w.right - b.left].map(Math.round), check: [c.left - b.left, c.right - b.left].map(Math.round), wide: Math.round(b.width) };
 });
 const ground = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+/** As painted: how far an answer's edge is from the page over it, and its fill; the edge is a pixel or less, so it's looked for from just over it to just in it. */
+async function drawn(page: Page, answer: Locator): Promise<{ edge: number; fill: number }> {
+  const b = (await answer.boundingBox())!, middle = b.x + b.width / 2;
+  const [under, fill, ...edge] = (await readPixels(page, [{ x: middle, y: b.y - 4 }, { x: b.x + 6, y: b.y + b.height / 2 }, ...[-1, -0.5, 0, 0.5, 1, 1.5].map((y) => ({ x: middle, y: b.y + y }))]))
+    .map((c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join(''));
+  return { edge: Math.max(...edge.map((c) => contrast(c, under!))), fill: contrast(fill!, under!) };
+}
 /** The box's sign for model and effort is there, says which, and reads on what it lies on: how far its words are from that. */
 async function settingsRead(page: Page): Promise<number> {
   const sign = page.getByRole('form', { name: 'Message composer' }).getByRole('button', { name: /^Session settings: Opus 5\.6/ });
@@ -195,6 +204,10 @@ for (const [name, options] of SCREENS) {
       await until(async () => (await ground(card)) === (await ground(page.locator('[data-colored]').first())), 5000, `${theme}: a card of the page's color`);
       const reads = await settingsRead(page);
       assert.ok(reads >= 4.5, `${theme}, an answer in the box: ${reads.toFixed(2)}`);
+      // The other one is a button to weak eyes too: an edge of 3:1 round a fill. The one in the box is all of its own color.
+      const [other, picked] = [await drawn(page, answer('No')), await drawn(page, answer('Yes'))];
+      assert.ok(other.edge >= 2.95 && other.fill >= 1.14 && other.fill < 1.6, `${theme}: ${JSON.stringify(other)}`);
+      assert.ok(picked.edge >= 4.5 && Math.abs(picked.edge - picked.fill) < 0.5, `${theme}, picked: ${JSON.stringify(picked)}`);
       await shot(page, `${name}-answered${theme === 'light' ? '-light' : ''}`);
     }
     await press(answer('No'));
@@ -584,11 +597,12 @@ test('desktop: an answer pressed by a key is in the box, and that key sends noth
     await page.waitForTimeout(500);
     assert.deepEqual([sent, await answered(), await box.locator('.snippet.quote').count()], [[], 'Yes', 1], `${key} ${how}: what was sent, what is in the box, its question`);
   }
-  // With more contrast asked for, an answer has an edge, as in a request's card.
-  const edge = () => yes.evaluate((el) => getComputedStyle(el).boxShadow);
-  assert.equal(await edge(), 'none');
+  // An answer has an edge, as in a request's card: another with more contrast asked for (test/answers.test.ts says how strong each is).
+  const edge = () => page.locator('.gui .msg.agent').last().getByRole('button', { name: 'No', exact: true }).evaluate((el) => getComputedStyle(el).borderTopColor);
+  const plain = await edge();
+  assert.notEqual(plain, 'rgba(0, 0, 0, 0)');
   await page.emulateMedia({ contrast: 'more' });
-  assert.match(await edge(), /inset/);
+  assert.notEqual(await edge(), plain);
   await page.emulateMedia({ contrast: null });
   // After words of your own Enter sends at once: no pause is asked for.
   await words.fill('');

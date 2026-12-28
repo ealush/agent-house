@@ -334,6 +334,7 @@ html {
   --read-box: var(--phone-box);
   --read-box-focus: var(--phone-box-focus);
   --read-box-hint: var(--phone-box-hint);
+  --read-edge: var(--phone-edge);
   --read-bubble: var(--phone-bubble);
   --read-bubble-raised: var(--phone-bubble-raised);
   --read-bubble-sunken: var(--phone-bubble-sunken);
@@ -2536,17 +2537,22 @@ a.side-session {
   --card-end: 16px;
 }
 
-/* What you can answer with is a button: filled, a step off its card in every palette (test/answers.test.ts), further under
-   the pointer, and with no outline, which is the keyboard's; with more contrast asked for it has one. An agent's choices in
-   the conversation stand on the page. */
-:is(.ask-banner, .approval, .card-needs, .widget-choices) {
-  --answer-on: var(--ask-ground, var(--surface));
+/* What you can answer with is a button: filled, a step off its card and further under the pointer, with an edge you can see
+   (3:1 on the card), both in every palette (test/answers.test.ts). */
+:is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
+  --answer-on: var(--ask-ground);
   --answer-ground: color-mix(in srgb, var(--text) 10%, var(--answer-on));
   --answer-hover: color-mix(in srgb, var(--text) 15%, var(--answer-on));
   --answer-press: color-mix(in srgb, var(--text) 20%, var(--answer-on));
-  --answer-edge: transparent;
+  --answer-edge: var(--ask-edge);
   /* A description on it: the quiet greys are too quiet there. */
   --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
+}
+
+/* An agent's choices, and the answers to what its reply ends in, stand on the conversation. */
+:is(.widget-choices, .closing-ask) {
+  --answer-on: var(--canvas);
+  --answer-edge: var(--read-edge);
 }
 
 /* The mark before what it asks, one a card: the round "?" of a sidebar's row. */
@@ -2571,7 +2577,7 @@ a.side-session {
 }
 
 @media (prefers-contrast: more) {
-  :root :is(.ask-banner, .approval, .card-needs, .widget-choices) {
+  :root :is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
     --answer-edge: color-mix(in srgb, var(--text) 85%, var(--answer-on));
   }
 }

@@ -83,6 +83,18 @@ test('code and code blocks still stand off what they lie on in a room, in every 
     }
 });
 
+test('an answer has an edge of 3:1 in a room too, on a request’s card and in a reply, and a fill off what it stands on, in every theme', () => {
+  const part = Number(/--answer-ground: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(read('../web/styles.css'))![1]) / 100;
+  for (const { id, vars } of every)
+    for (const hue of HUES) {
+      const room = roomTones(vars, hue);
+      for (const [edge, on, least] of [['--ask-edge', '--ask', 1.15], ['--read-edge', '--room', 1.14], ['--phone-edge', '--reading', 1.14]] as const) {
+        const [line, fill] = [contrast(room[edge]!, room[on]!), contrast(mix(room[on]!, vars['--text']!, part), room[on]!)];
+        assert.ok(line >= 3 && fill >= least, `${id}, color ${hue}: on ${on} its edge is ${line.toFixed(2)}, its fill ${fill.toFixed(3)}`);
+      }
+    }
+});
+
 test('your own words read at 7:1 on your bubble wherever they do without a room', () => {
   for (const { id, vars, room } of rooms) {
     const plain = readingTones(vars);

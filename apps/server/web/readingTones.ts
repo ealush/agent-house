@@ -6,7 +6,7 @@ const PLAIN = 1.06;
 /** On a phone inline code is held to more (DS-4). */
 const PHONE = { code: 1.1, hint: (vars: Record<string, string>, box: string) => mix(box, vars['--text'], 0.64) };
 const DESKTOP = { code: PLAIN, hint: (vars: Record<string, string>) => vars['--faint'] };
-/** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge. */
+/** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge off what the answer stands on. */
 const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
 /** How much of the text's color fills an answer, at rest and with the mouse over it, and is in what says more under one (styles.css, `--answer-*`). */
@@ -157,6 +157,7 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     sunken: reads('sunken', hold(sunken, ground, (under) => [sunken, under], PLAIN), ground),
     box: inked(0.07),
     'box-focus': inked(0.09),
+    edge: reach(ground, ground, ink, ASK.edge),
     link: linkTone(vars, ground),
     ...chip(vars, ground),
   };
@@ -226,7 +227,7 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * background, so that reading never gets darker. A palette's raised and sunken tones are made to differ
  * from its background, and on its surface some are the very same colour. So each tone is held to what it
  * gave before: `raised` (inline code, chips), `sunken` (code blocks, diffs), the boxes with a ground of
- * their own and those two inside each, and the box you type in. A link's words are toned for each of
+ * their own and those two inside each, and the box you type in. An answer there has an edge of 3:1 (`-edge`), as a request's have on their card. A link's words are toned for each of
  * those grounds (`-link`), for the background, where a phone's lists stand (`--bg-link`), and for the raised
  * tone, a fold in a pull request's words (`--raised-link`). A chip's fill and words are too, and for the box
  * you type in, at rest and with the caret in it (`-chip`, `-chip-ink`). Grey words (`--muted`, `--faint`) are

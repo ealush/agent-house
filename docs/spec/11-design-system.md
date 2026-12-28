@@ -403,9 +403,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
-- **Every answer looks like a button.** On the web it's filled: 10% of the text's color over the card (1.15:1 or more in every palette), 15 under
-  the pointer, 20 pressed, corners of 14 on one line or five, and no outline: that is the keyboard's place, and Increase
-  Contrast's. It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
+- **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
+  every palette), 15 under the pointer, 20 pressed, and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
+  The pink one, and the one that's in the box, have an edge of their own color. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
+  It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny, and a job's Go Ahead and Stop Here, are equally wide on every device. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
@@ -472,7 +474,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
   tone does. The accent is on a small round "?" before what it asks, one a card, and on the filled answer. The
   command is a band from edge to edge (1.15:1 or more on the card), no box in it and no outline, its words on the
-  card's text edge. Every other answer has the card's ground and an edge of 3:1 (4.5 with Increase
+  card's text edge. Every other answer has its fill and an edge of 3:1 (4.5 with Increase
   Contrast). A request's answers are equally wide, the filled one too. Approve and Deny, or Go ahead and Stop here, share a
   phone's width evenly; on a wide screen they're the two halves of the 480 px column a picker's answers are. Words on the card and the band read at 4.5:1, the greys too.
 - **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme.

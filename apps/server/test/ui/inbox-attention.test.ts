@@ -197,12 +197,12 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   }
   for (const a of answers) {
     assert.ok(a.ground !== clear && a.ground === answers[0].ground, `${a.name}: a ground, and none leads (${a.ground})`);
-    assert.equal(a.line, clear, `${a.name}: filled, with no outline, which is the keyboard's`);
+    assert.ok(a.line !== clear && a.line === answers[0].line, `${a.name}: an edge you can see, the same on each (${a.line})`);
     assert.ok(Math.abs(a.text - 16) <= 1, `${a.name}: its words start ${a.text} in`);
   }
   assert.ok(answers[1].height > answers[0].height + 10, 'the long one has more lines');
   assert.deepEqual([...answers, field].map((a) => a.round), [corner, corner, corner, corner], 'one corner, however many lines, and the field beside them has it too');
-  assert.ok(field.line !== clear, 'where you write has an edge you can see');
+  assert.ok(field.line === answers[0].line && field.ground !== answers[0].ground, 'where you write has that edge too, and is not filled');
   const down = [...answers, field].slice(1).map((a, i) => Math.round(a.y - answers[i].y - answers[i].height));
   assert.deepEqual(down, [8, 8, 8], 'one group');
   // Closing it: words only, smaller, further off; Answer comes with something to send.
@@ -247,7 +247,8 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   const [yes, always, no] = await looks(wants.page, '.need-open .ask-option');
   assert.ok(yes.ground !== always.ground && always.ground === no.ground && no.ground !== clear, 'one filled, the others alike');
   assert.deepEqual([yes.round, always.round, no.round], [corner, corner, corner], 'one corner, with a description too');
-  assert.deepEqual([always.line, no.line], [clear, clear], 'no outline');
+  assert.ok(always.line !== clear && always.line === no.line, 'with an edge you can see');
+  assert.equal(yes.line, yes.ground, 'the filled one needs none: its edge is its own color, so all are the same size');
   assert.deepEqual(wants.errors, []);
   await wants.ctx.close();
 });
