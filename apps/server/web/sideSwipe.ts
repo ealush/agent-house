@@ -46,6 +46,9 @@ export function settle(shown: number, speed: number): boolean {
  * Taken while it moves (arriving, or let go and settling), it goes on from where it is.
  * A finger that was down before this came is never taken: a drag begins with its touch.
  *
+ * Broken off (a second finger, a call, the tablet turned, the app sent to the back) it comes to rest too, by where
+ * it stood alone: nobody flicked it.
+ *
  * `paint` puts the sheet where the drag has it, for one that has only now come to the page; `listen`: it's open, or closed.
  */
 export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps) {
@@ -71,6 +74,8 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
   // Where the sidebar was when the finger took it, and how much of the finger's way isn't its own.
   let base = 0;
   let slop = 0;
+  // Its width as last seen: a turned tablet has taken it off the page before the drag ends.
+  let wide = 280;
   // The release still settling the sheet: a new touch on it takes it over (true), else it's done at once.
   let settling: ((over: boolean) => void) | null = null;
   // Where it was going when a finger took it: held and let go, not moved, it goes on there.
@@ -88,6 +93,11 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
   };
 
   const onStart = (e: TouchEvent) => {
+    // A second finger, or one whose lift was never heard: what it had goes to rest.
+    if (start && following) {
+      onEnd();
+      if (e.touches.length !== 1) return;
+    }
     moves.disarm();
     start = null;
     following = false;
@@ -95,6 +105,8 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
     bound = null;
     const t = e.touches[0];
     const target = e.target as Element | null;
+    // The page may change under the finger: a lift from what's gone is heard there only. (Heard twice, it's one end.)
+    for (const end of ['touchend', 'touchcancel']) target?.addEventListener(end, onEnd, { once: true });
     if (settling) {
       const mine = e.touches.length === 1 && (sheet.current?.contains(target) || !!target?.closest('.side-scrim'));
       if (!mine) settling(false);
@@ -144,7 +156,7 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
     }
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
-    const w = sheet.current?.offsetWidth ?? 280;
+    const w = (wide = sheet.current?.offsetWidth || wide);
     // In: the sidebar's edge under the finger. Out, or caught on its way: it moves as far as the finger has.
     at = Math.min(0, Math.max(-w, Number.isNaN(base) ? t.clientX - w : base + x - slop));
     paint();
@@ -153,12 +165,12 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
   const onEnd = (e?: Event) => {
     moves.disarm();
     if (!start || !following) return void (start = null);
-    const speed = start.velocity(e?.timeStamp).x;
+    const speed = e?.type === 'touchend' ? start.velocity(e.timeStamp).x : 0;
     const still = Math.abs(start.dx) < 8;
     start = null;
     following = false;
     const el = sheet.current;
-    const w = el?.offsetWidth || 280;
+    const w = el?.offsetWidth || wide;
     const from = at ?? 0;
     const to = still && bound !== null ? bound : settle(1 + from / w, speed);
     bound = to;
@@ -189,6 +201,13 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
     moved.finished.then(() => once(false), () => once(false));
   };
 
+  /** At rest at once, with nobody there to see it go. */
+  const rest = () => {
+    onEnd();
+    settling?.(false);
+  };
+  const onHide = () => document.hidden && rest();
+
   // Moves are listened to only from a touch that may slide the sidebar (touchMoves.ts): a scroll never waits.
   const armed = deps.blockingMoves(window, onMove);
   // Open, the sidebar keeps it: WebKit treats a listener added once a touch has started as
@@ -199,7 +218,10 @@ export function sideSwipe({ sheet, scrim, isOpen, set, peek }: Side, deps: Deps)
   window.addEventListener('touchstart', onStart, { capture: true, passive: true });
   window.addEventListener('touchend', onEnd, true);
   window.addEventListener('touchcancel', onEnd, true);
+  document.addEventListener('visibilitychange', onHide);
   const off = () => {
+    rest();
+    document.removeEventListener('visibilitychange', onHide);
     window.removeEventListener('touchstart', onStart, true);
     moves.disarm();
     window.removeEventListener('touchend', onEnd, true);

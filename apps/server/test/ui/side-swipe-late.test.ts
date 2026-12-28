@@ -2,6 +2,7 @@
 // page is idle. The first swipe of all, with that part there, 600 ms late, never to be had, and failing once: a finger
 // may find nothing happening, but the sidebar never stands half open, nothing else opens or scrolls, no tap is lost,
 // no swipe starts by itself as the part comes, and the page never loads again for it.
+// And a drag of it broken off before the finger lifts: the sidebar comes to rest, open or shut, never half out.
 //
 // Real page → disposable host (tmux shells only, no agent) → Chromium. No production state.
 import { after, before, test } from 'node:test';
@@ -76,6 +77,9 @@ async function open(way: Way) {
     await route.continue().catch(() => {});
     given++;
   });
+  await page.addInitScript(() => {
+    for (const end of ['touchend', 'touchcancel']) addEventListener(end, (e) => (window as unknown as { __deaf?: boolean }).__deaf && e.stopImmediatePropagation(), true);
+  });
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   const button = page.getByRole('button', { name: 'Show sidebar' });
   await button.waitFor();
@@ -139,7 +143,7 @@ async function open(way: Way) {
     assert.equal(await over.count(), 1, what);
     assert.equal(Math.round((await over.boundingBox())!.x), 0, `${what}: all of it`);
   };
-  return { ctx, page, errors, over, button, touch, drag, tap, seen, still, here, nothing, whole, letCome, asked: () => asked, given: () => given };
+  return { ctx, page, cdp, errors, over, button, touch, drag, tap, seen, still, here, nothing, whole, letCome, asked: () => asked, given: () => given };
 }
 
 test('its swipe is there: the first one of all brings the sidebar', T, async () => {
@@ -229,4 +233,115 @@ for (const way of ['when let', 'never', 'failing once'] as const)
     }
     assert.deepEqual(at.errors, []);
     await at.ctx.close();
+  });
+
+/** What can break a drag off, and whether the finger's own lift is still heard after it. */
+const BREAKS = {
+  'a second finger touches': async (at: Open, x: number) => {
+    await at.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: 500, id: 1 }, { x: 600, y: 700, id: 2 }] });
+    await at.still();
+    await at.touch('touchEnd');
+  },
+  'a call comes in': (at: Open) => at.cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] }),
+  // Its lift is never heard.
+  'the app goes to the back': async (at: Open) => {
+    for (const hidden of [true, false]) {
+      await at.page.evaluate((hidden) => {
+        Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+        Object.defineProperty(document, 'visibilityState', { value: hidden ? 'hidden' : 'visible', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+      // The system has taken the finger, and said so to nobody.
+      if (hidden) await at.page.evaluate(() => Object.assign(window, { __deaf: true })), await at.touch('touchEnd');
+      await at.page.waitForTimeout(100);
+    }
+    await at.page.evaluate(() => Object.assign(window, { __deaf: false }));
+  },
+  'the page changes under it': async (at: Open) => {
+    await at.page.evaluate(() => {
+      location.hash = '#notes';
+      document.getElementById('touched')?.remove();
+    });
+    await at.page.waitForTimeout(400);
+    await at.touch('touchEnd');
+    await at.still();
+    await at.page.evaluate(() => (location.hash = ''));
+  },
+  'the tablet is turned, and back': async (at: Open) => {
+    const { width, height } = at.page.viewportSize()!;
+    await at.page.setViewportSize({ width: height, height: width });
+    await at.over.waitFor({ state: 'detached' });
+    await at.touch('touchEnd');
+    await at.page.setViewportSize({ width, height });
+  },
+  'the tablet is turned as it settles': async (at: Open) => {
+    const { width, height } = at.page.viewportSize()!;
+    await at.cdp.send('Animation.enable');
+    await at.cdp.send('Animation.setPlaybackRate', { playbackRate: 0.05 });
+    await at.touch('touchEnd');
+    await at.page.waitForTimeout(100);
+    assert.equal(await at.over.evaluate((el) => el.getAnimations().some((a) => a.playState === 'running')), true, 'still settling');
+    await at.page.setViewportSize({ width: height, height: width });
+    await at.over.waitFor({ state: 'detached' });
+    await at.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
+    await at.page.setViewportSize({ width, height });
+  },
+} satisfies Record<string, (at: Open, x: number) => Promise<unknown>>;
+type Open = Awaited<ReturnType<typeof open>>;
+
+for (const [what, broken] of Object.entries(BREAKS))
+  test(`dragged, and ${what}: the sidebar comes to rest, open or shut by where it stood`, T, async () => {
+    for (const way of ['in', 'out'] as const) for (const shown of [0.25, 0.75]) {
+      const says = `${way}, ${shown * 100}% of it out`;
+      const at = await open('at once');
+      await at.here();
+      await at.button.tap();
+      await at.whole('its button');
+      const wide = (await at.over.boundingBox())!.width;
+      if (way === 'in') {
+        await at.page.keyboard.press('Escape');
+        await at.over.waitFor({ state: 'detached' });
+      }
+      const from = way === 'in' ? 6 : wide - 10, to = way === 'in' ? wide * shown : from - wide * (1 - shown);
+      // The page that goes takes along what was touched.
+      if (what.startsWith('the page')) await at.page.evaluate((x) => {
+        const strip = Object.assign(document.createElement('div'), { id: 'touched' });
+        strip.style.cssText = `position: fixed; z-index: 99; left: ${x - 6}px; top: 450px; width: 12px; height: 100px`;
+        (document.querySelector('.side-over') ?? document.querySelector('main')!).append(strip);
+      }, from);
+      if (what.startsWith('the page')) assert.equal(await at.page.evaluate((x) => document.elementFromPoint(x, 500)?.id, from), 'touched', says);
+      await at.touch('touchStart', from);
+      for (let i = 1; i <= 8; i++) {
+        await at.touch('touchMove', from + ((to - from) * i) / 8);
+        await at.page.waitForTimeout(16);
+      }
+      const out = 1 + (await at.over.boundingBox())!.x / wide;
+      assert.ok(Math.abs(out - shown) < 0.05, `${says}: ${out.toFixed(2)} of it before`);
+      await broken(at, to);
+      await at.still();
+      // Turned to where the sidebar has its own place, the one over the page is put away, as an open one is.
+      const stays = shown > 0.5 && !what.startsWith('the tablet');
+      if (stays) {
+        await at.whole(says);
+        assert.ok(await at.page.locator('main[inert], [inert] main').count(), `${says}: the page under it is out of reach`);
+        // The dimmed page puts it away, and Escape.
+        if (way === 'in') await at.tap(780, 600);
+        else await at.page.keyboard.press('Escape');
+        await at.over.waitFor({ state: 'detached' });
+      } else assert.equal(await at.over.count(), 0, `${says}: put away`);
+      // Nothing of the drag is left: its button is within reach, and a swipe goes as ever.
+      const b = (await at.button.boundingBox())!;
+      await at.tap(b.x + b.width / 2, b.y + b.height / 2);
+      await at.whole(`${says}, then its button`);
+      await at.page.keyboard.press('Escape');
+      await at.over.waitFor({ state: 'detached' });
+      await at.drag(6, 260);
+      await at.whole(`${says}, then a swipe`);
+      const row = (await at.over.locator('.side-session').first().boundingBox())!;
+      await at.tap(row.x + 60, row.y + row.height / 2);
+      await at.over.waitFor({ state: 'detached' });
+      assert.notEqual(await at.page.evaluate(() => location.hash), '', `${says}: a tap on a row opens its session`);
+      assert.deepEqual(at.errors, []);
+      await at.ctx.close();
+    }
   });
