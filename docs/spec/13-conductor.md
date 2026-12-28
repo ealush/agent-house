@@ -532,6 +532,11 @@ holds and types an id once, on another machine and after a restart too. If it ha
 and has its answer, also one given while that machine was away. One that asks for something else by then (the job was edited)
 has the old one taken out, once the new one is in a queue.
 While it's in the queue, or taken out of it, the same words in the conversation are another message's, and so is their answer.
+A session a try started, whose prompt still waits (it asks you something first), is asked for that prompt the same way, here
+and on another machine. A new one starts only when that one won't take it, or has no agent any more, and it's known that it
+never had it; one that ended on another machine without this ah having heard it is started again there for it. A machine
+that's away is asked once it's back, and an ah that fails at it is asked again, also when it failed just after it started
+the session.
 
 ### Never twice on a guess
 

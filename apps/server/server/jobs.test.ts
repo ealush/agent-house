@@ -2929,7 +2929,7 @@ test('scheduler: a message that’s neither waiting nor in the conversation is s
   assert.deepEqual(b.heard(), ONCE);
 });
 
-test('scheduler: a session started for a job that never took its prompt gives way to the next one started, and doesn’t do the work beside it', async (t) => {
+test('scheduler: a session started for a job, with no agent in it to take the prompt, gives way to the next one started, and doesn’t do the work beside it', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T06:00:00Z') });
   const b = await bed();
   b.deps.launch = async (o) => {
@@ -2948,3 +2948,273 @@ test('scheduler: a session started for a job that never took its prompt gives wa
   assert.equal(b.launched.length, 2);
   assert.deepEqual(b.launched.map((uid) => b.sessions.get(uid)!.queue.length), [0, 1]);
 });
+
+/** A job that starts a session whose agent is up and can't take its prompt yet (it asks to trust the folder). `away`: on another machine. */
+async function launchBed(t: TestContext, away: boolean) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T06:00:00Z') });
+  t.after(() => t.mock.timers.reset());
+  const b = await bed();
+  const asked: string[] = [];
+  const net = { down: false, refuses: false, fails: 0 };
+  b.deps.launch = async (o) => {
+    b.launched.push(o.uid);
+    b.sessions.set(o.uid, { uid: o.uid, status: 'waiting', queue: [o.id], transcript: [] });
+  };
+  b.deps.send = async (uid, text, id) => {
+    asked.push(`${uid} ${id}`);
+    if (net.down) throw Object.assign(new Error('mac isn’t answering'), { status: 503, code: 'host_unavailable' });
+    if (net.refuses) throw Object.assign(new Error('that session has ended'), { status: 409, code: 'session_ended' });
+    if (net.fails-- > 0) throw Object.assign(new Error('internal error'), { status: 500 });
+    const s = b.sessions.get(uid)!;
+    const there = s.queue.includes(id);
+    if (!there && !s.transcript.some((e) => e.text === text)) s.queue.push(id);
+    return { outcome: s.queue.includes(id) ? 'queued' : 'delivered', uid };
+  };
+  b.deps.away = () => away;
+  b.deps.queueIds = (uid) => (away ? [] : (b.sessions.get(uid)?.queue ?? []));
+  b.deps.unqueue = (uid, id) => {
+    const q = b.deps.queueIds(uid);
+    return q.includes(id) && !!q.splice(q.indexOf(id), 1);
+  };
+  b.deps.unqueueThere = async (uid, id) => {
+    const q = b.sessions.get(uid)!.queue;
+    if (q.includes(id)) q.splice(q.indexOf(id), 1);
+  };
+  const went = (uid: string, id: string): Went => ((s) => (!s ? 'none' : s.queue.includes(id) ? 'waits' : s.transcript.length ? 'sent' : 'none'))(b.sessions.get(uid));
+  b.deps.went = (uid, id) => (away ? 'none' : went(uid, id));
+  const read = b.deps.readTranscript;
+  b.deps.readTranscript = async (uid, from, own) => {
+    if (net.down) throw Object.assign(new Error('mac isn’t answering'), { status: 503, code: 'host_unavailable' });
+    const t = await read(uid, from, own);
+    return t && own && away ? { ...t, went: went(uid, own.id) } : t;
+  };
+  const windows = (): WindowView[] => b.windows().map((w) => ({ ...w, agent: 'claude', queued: b.sessions.get(w.uid)!.queue.length, ...(away ? { host: { id: 'mac', name: 'mac' } } : {}) }) as WindowView);
+  const go = async (seconds: number) => {
+    for (let i = 0; i < seconds; i += 5) {
+      t.mock.timers.setTime(Date.now() + 5000);
+      await b.sched.tick(windows());
+      await b.sched.tick(windows());
+    }
+  };
+  /** You answer its question: the prompt goes in, and its answer comes. */
+  const goesIn = (uid: string) => {
+    const s = b.sessions.get(uid)!;
+    for (const _ of s.queue.splice(0)) s.transcript.push({ role: 'user', text: 'Run the checks', at: Date.now() }, { role: 'assistant', text: 'Done', at: Date.now() });
+    s.status = 'idle';
+  };
+  const job = await b.sched.create({ name: 'Check', action: { kind: 'launch', preset: 'claude', cwd: '/tmp', prompt: 'Run the checks', ...(away ? { hostId: 'mac' } : {}) }, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0, timeoutSeconds: 60 }, createdBy: 'device:Mac' });
+  await b.sched.runNow(job.id);
+  await go(5);
+  assert.equal(b.launched.length, 1);
+  const heard = () => [...b.sessions.values()].map((s) => s.transcript.filter((e) => e.role === 'user').length + s.queue.length);
+  return { ...b, go, goesIn, asked, net, heard, windows, job, runs: async () => (await b.sched.get(job.id)).runs.toReversed() };
+}
+
+for (const away of [false, true]) {
+  const where = away ? 'on another machine' : 'here';
+  test(`scheduler: a session started ${where} that hasn’t had its prompt yet is asked again, never doubled`, async (t) => {
+    const b = await launchBed(t, away);
+    await b.go(140);
+    assert.deepEqual([b.launched.length, b.heard(), (await b.runs()).map((r) => [r.state, r.sessionUid])], [1, [1], [['failed', b.launched[0]], ['failed', b.launched[0]], ['running', b.launched[0]]]]);
+    b.goesIn(b.launched[0]);
+    await b.go(10);
+    const last = (await b.runs()).at(-1)!;
+    assert.deepEqual([last.state, last.outcome.reply, b.launched.length, b.heard()], ['succeeded', 'Done', 1, [1]]);
+    assert.deepEqual([...new Set(b.asked)], [`${b.launched[0]} ${(await b.runs())[0].id}`], 'under the prompt’s own id');
+  });
+
+  test(`scheduler: a session started ${where} that won’t take its prompt any more has one new one after it`, async (t) => {
+    const b = await launchBed(t, away);
+    await b.go(50);
+    b.net.refuses = true;
+    await b.go(20);
+    assert.equal(b.launched.length, 2);
+    b.net.refuses = false;
+    b.goesIn(b.launched[1]);
+    await b.go(10);
+    assert.deepEqual([(await b.runs()).map((r) => [r.state, r.sessionUid]), b.launched.length], [[['failed', b.launched[0]], ['succeeded', b.launched[1]]], 2]);
+    assert.deepEqual(b.heard(), [0, 1], 'the first has it no more');
+  });
+}
+
+test('scheduler: a machine that doesn’t answer about a session started there is asked until it does, with no second one meanwhile', async (t) => {
+  const b = await launchBed(t, true);
+  await b.go(50);
+  b.net.down = true;
+  await b.go(40);
+  assert.deepEqual([b.launched.length, (await b.runs()).at(-1)!.state], [1, 'running']);
+  b.net.down = false;
+  await b.go(10);
+  b.goesIn(b.launched[0]);
+  await b.go(10);
+  assert.deepEqual([(await b.runs()).map((r) => r.state), b.launched.length, b.heard()], [['failed', 'succeeded'], 1, [1]]);
+});
+
+for (const back of [10, 40]) {
+  test(`scheduler: a session that takes its prompt and answers while its machine is away has done the work, back ${back} s into the next try`, async (t) => {
+    const b = await launchBed(t, true);
+    await b.go(30);
+    b.net.down = true;
+    b.goesIn(b.launched[0]);
+    await b.go(30 + back);
+    b.net.down = false;
+    await b.go(150);
+    const last = (await b.runs()).at(-1)!;
+    assert.deepEqual([last.state, last.outcome.reply, b.launched.length, b.heard()], ['succeeded', 'Done', 1, [1]]);
+  });
+}
+
+test('scheduler: a session whose machine is away for longer than a try is somebody’s to look at, with no other one started', async (t) => {
+  const b = await launchBed(t, true);
+  await b.go(50);
+  b.net.down = true;
+  await b.go(600);
+  assert.deepEqual([b.launched.length, (await b.runs()).at(-1)!.state], [1, 'uncertain']);
+});
+
+test('scheduler: another machine’s ah that fails as it’s asked for the prompt is asked again: it has it still', async (t) => {
+  const b = await launchBed(t, true);
+  await b.go(50);
+  b.net.fails = 2;
+  await b.go(40);
+  b.goesIn(b.launched[0]);
+  await b.go(15);
+  assert.deepEqual([b.net.fails < 1, (await b.runs()).at(-1)!.state, b.launched.length, b.heard()], [true, 'succeeded', 1, [1]]);
+});
+
+for (const away of [false, true]) {
+  const where = away ? 'on another machine' : 'here';
+  test(`scheduler: a job edited while the session it started ${where} hasn’t had its prompt yet: the old prompt is taken out, the new one starts anew`, async (t) => {
+    for (const change of [{ prompt: 'Run the other checks' }, { model: 'opus' }]) {
+      const b = await launchBed(t, away);
+      await b.go(50);
+      await b.sched.update(b.job.id, { by: 'device:Mac', action: { ...(b.job.action as object), ...change } });
+      await b.go(20);
+      assert.deepEqual([b.launched.length, b.heard()], [2, [0, 1]], JSON.stringify(change));
+      t.mock.timers.reset();
+    }
+  });
+
+  test(`scheduler: ah stopped as it asks a session ${where} for its waiting prompt: asked again by the next one, and there once`, async (t) => {
+    for (const reached of [false, true]) {
+      const b = await launchBed(t, away);
+      await b.go(55);
+      const send = b.deps.send;
+      let asks = 0;
+      b.deps.send = async (...a) => {
+        asks++;
+        if (reached) await send(...a);
+        return new Promise(() => {});
+      };
+      void b.go(10).catch(() => {});
+      for (let i = 0; i < 200 && !asks; i++) await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setTimeout(r, 50));
+      assert.ok(asks);
+      b.deps.send = send;
+      const next = new Scheduler(b.db, b.deps);
+      const on = async (passes: number) => {
+        for (let i = 0; i < passes; i++) {
+          t.mock.timers.setTime(Date.now() + 5000);
+          await next.tick(b.windows());
+          await new Promise((r) => setTimeout(r, 10));
+        }
+      };
+      await on(6);
+      b.goesIn(b.launched[0]);
+      await on(8);
+      assert.deepEqual([b.launched.length, b.heard(), (await b.runs()).at(-1)!.state], [1, [1], 'succeeded'], reached ? 'it had reached it' : 'it hadn’t');
+      t.mock.timers.reset();
+    }
+  });
+}
+
+for (const queued of [true, false]) {
+  test(`scheduler: a session that started on another machine, and then failed at its prompt with it ${queued ? 'in' : 'not in'} its queue, is the only one`, async (t) => {
+    const b = await launchBed(t, true);
+    b.deps.away = (uid) => b.sessions.has(uid);
+    await b.sched.cancel(b.job.id);
+    const [start, before] = [b.deps.launch, b.launched.length];
+    let fails = true;
+    // As the real one: it starts the session, once, then says the prompt.
+    b.deps.launch = async (o) => {
+      if (!b.sessions.has(o.uid)) await start(o);
+      const { queue } = b.sessions.get(o.uid)!;
+      if (fails) {
+        fails = false;
+        if (!queued) queue.length = 0;
+        throw Object.assign(new Error('internal error'), { status: 500 });
+      }
+      if (!queue.includes(o.id)) queue.push(o.id);
+    };
+    const job = await b.sched.create({ name: 'Check', action: b.job.action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0, timeoutSeconds: 60 }, createdBy: 'device:Mac' });
+    await b.sched.runNow(job.id);
+    await b.go(30);
+    assert.deepEqual([b.launched.length - before, b.heard().slice(before)], [1, [1]]);
+    b.goesIn(b.launched.at(-1)!);
+    await b.go(10);
+    assert.deepEqual((await b.sched.get(job.id)).runs.map((r) => [r.attempt, r.state, r.outcome.reply]), [[1, 'succeeded', 'Done']]);
+  });
+}
+
+for (const queued of [true, false]) {
+  test(`scheduler: a session that started here, its prompt ${queued ? 'in' : 'not in'} a queue that couldn’t be saved, isn’t started a second time`, async (t) => {
+    const b = await launchBed(t, false);
+    await b.sched.cancel(b.job.id);
+    const [start, before] = [b.deps.launch, b.launched.length];
+    let fails = true;
+    // As the real one here: each time it's asked, it opens a window.
+    b.deps.launch = async (o) => {
+      await start(o);
+      if (!fails) return;
+      fails = false;
+      if (!queued) b.sessions.get(o.uid)!.queue.length = 0;
+      throw Object.assign(new Error('it’s queued, and couldn’t be saved yet'), { status: 503, code: 'launch_uncertain' });
+    };
+    const job = await b.sched.create({ name: 'Check', action: b.job.action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0, timeoutSeconds: 60 }, createdBy: 'device:Mac' });
+    await b.sched.runNow(job.id);
+    await b.go(30);
+    assert.deepEqual([b.launched.length - before, b.heard().slice(before)], [1, [1]]);
+    b.goesIn(b.launched.at(-1)!);
+    await b.go(10);
+    assert.deepEqual((await b.sched.get(job.id)).runs.map((r) => [r.attempt, r.state, r.outcome.reply]), [[1, 'succeeded', 'Done']]);
+  });
+}
+
+test('scheduler: a start that failed on another machine with nothing started is tried anew', async (t) => {
+  const b = await launchBed(t, true);
+  b.deps.away = (uid) => b.sessions.has(uid);
+  await b.sched.cancel(b.job.id);
+  const [start, before] = [b.deps.launch, b.launched.length];
+  let fails = true;
+  b.deps.launch = async (o) => {
+    if (fails) {
+      fails = false;
+      throw Object.assign(new Error('internal error'), { status: 500 });
+    }
+    return start(o);
+  };
+  const job = await b.sched.create({ name: 'Check', action: b.job.action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0, timeoutSeconds: 60 }, createdBy: 'device:Mac' });
+  await b.sched.runNow(job.id);
+  await b.go(30);
+  assert.deepEqual([b.launched.length - before, (await b.sched.get(job.id)).runs.toReversed().map((r) => r.state)], [1, ['failed', 'running']]);
+});
+
+for (const change of [{ prompt: 'Run the other checks' }, { model: 'opus' }]) {
+  test(`scheduler: a job whose ${Object.keys(change)[0]} was edited while its machine was away has one session with a prompt, also when a start failed in between`, async (t) => {
+    const b = await launchBed(t, true);
+    b.deps.away = (uid) => b.sessions.has(uid);
+    const start = b.deps.launch;
+    b.deps.launch = async (o) => {
+      if (b.net.down) throw Object.assign(new Error('mac isn’t answering'), { status: 503, code: 'host_unavailable' });
+      return start(o);
+    };
+    await b.db.job.update({ where: { id: b.job.id }, data: { policyJson: JSON.stringify({ retries: 3, backoffSeconds: 20, timeoutSeconds: 60 }) } });
+    await b.go(30);
+    b.net.down = true;
+    await b.sched.update(b.job.id, { by: 'device:Mac', action: { ...(b.job.action as object), ...change } });
+    for (let i = 0; i < 60 && (await b.runs()).filter((r) => r.state === 'failed').length < 2; i++) await b.go(5);
+    b.net.down = false;
+    await b.go(70);
+    assert.deepEqual([b.launched.length, b.heard()], [2, [0, 1]]);
+  });
+}
