@@ -48,6 +48,8 @@ for (const [name, options] of [
       const answer = page.locator('.msg').filter({ hasText: 'Where things stand' }).last();
       const pull = answer.locator('a.pull-chip', { hasText: 'proj#2' });
       await pull.waitFor({ timeout: 20_000 });
+      // A phone starts a long table with its first rows; the links in the others are there at a press.
+      if (name === 'phone') await answer.getByRole('button', { name: '3 more rows' }).click();
       // The chips: a pull request's arrows, a review's stack, the words after them unchanged.
       assert.equal(await pull.locator('svg.icon').count(), 1);
       assert.equal((await pull.textContent())?.trim(), 'proj#2');

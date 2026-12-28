@@ -5,7 +5,7 @@ import { haptic } from '../haptic.ts';
 import { reactionWords, type Reaction } from '../reactions.ts';
 import { REACTIONS, react } from '../reactionBar.ts';
 import { room } from './room.ts';
-import { BLOCKS, reacts } from './swipeQuote.ts';
+import { BLOCKS, reacts, wordsOf } from './swipeQuote.ts';
 
 // Reacting to a reply's block (VIEW-5), as the app's reaction bar: the reactions (reactions.ts) in
 // a pill over the block, one tapped sent at once with the block quoted. A finger opens it with a
@@ -24,18 +24,21 @@ const GAP = 6;
 /** The feed still this long after it moved: the buttons come for the words the pointer is on now. */
 const STILL_MS = 400;
 
-/** The block a pointer is on, if it can react: a reply's paragraph, item, code or table. */
+/** The block a pointer is on, if it can react: a reply's paragraph, item, code or table's row. */
 function blockUnder(target: EventTarget | null, scroller: HTMLElement): HTMLElement | null {
   if (!(target instanceof Element)) return null;
   const block = target.closest<HTMLElement>(BLOCKS);
   if (!block || !scroller.contains(block) || !reacts(block)) return null;
-  return block.innerText.trim() ? block : null;
+  return wordsOf(block) ? block : null;
 }
 
 /** Where a block's words end: its last line's right end, or a wide block's bottom right corner. */
 function endOf(block: HTMLElement): { x: number; top: number; bottom: number; wide: boolean } {
   const box = block.getBoundingClientRect();
   if (block.matches('pre, table')) return { x: box.right, top: box.bottom - ACTS.h, bottom: box.bottom, wide: true };
+  // A row in columns: past its last one, whose words may end anywhere.
+  const table = block.closest('.md-table:not(.stacked)');
+  if (table) return { x: Math.min(box.right, table.getBoundingClientRect().right), top: box.top, bottom: box.bottom, wide: false };
   const range = document.createRange();
   range.selectNodeContents(block);
   const lines = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
@@ -224,7 +227,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
 
   const pick = (block: HTMLElement, r: Reaction) => {
     haptic('tap');
-    react(uidRef.current, block.innerText.trim(), r);
+    react(uidRef.current, wordsOf(block), r);
     setOpen(null);
     setHover(null);
   };
@@ -248,7 +251,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
             leave();
           }}
           onQuote={() => {
-            window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind: 'quote', body: acts.block.innerText.trim() } }));
+            window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind: 'quote', body: wordsOf(acts.block) } }));
             setOpen(null);
             setHover(null);
           }}

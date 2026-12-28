@@ -149,7 +149,7 @@
   content: none;
 }
 
-.gui .md-table:not(.stacked):has(.jump-mark) {
+.gui .md-table:not(.stacked, .picks):has(.jump-mark) {
   margin-inline: -12px;
   padding-inline: 12px;
   max-width: calc(100% + 24px);
@@ -175,6 +175,15 @@
   border-radius: var(--radius-full);
   background: var(--accent);
   opacity: min(0.95, calc(var(--mark) * 5));
+}
+
+/* In a reply a row has that air inside it (.picks). */
+.gui .picks:not(.stacked) :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  inset-inline: 0;
+}
+
+.gui .picks:not(.stacked) :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before {
+  left: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -902,7 +911,7 @@
 }
 
 /* A numbered point keeps its number, and needs no dot. */
-.gui ul.points > .point > .point-mark:not([role])::before {
+.gui :is(ul.points > .point > .point-mark:not([role]), .row-mark)::before {
   content: '';
   width: 5px;
   height: 5px;
@@ -1457,6 +1466,160 @@
 
 .gui .md-table.stacked .cell {
   min-width: 0;
+}
+
+/* A table in an agent's reply (ReplyTable.tsx): each row is quoted by itself, so it has a point's bullet and room for a
+   hand. In columns it stands on a ground of its own, stacked on the page as points do. Left and right are the table's,
+   not a cell's: one in another direction than its table has its bullet and its air where the others have. */
+.gui .picks:not(.stacked) {
+  padding: 8px;
+  border-radius: var(--corner-sheet);
+  background: var(--read-card);
+  --raised: var(--read-card-raised);
+  --sunken: var(--read-card-sunken);
+  --link: var(--read-card-link);
+  --chip-fill: var(--read-card-chip);
+  --chip-ink: var(--read-card-chip-ink);
+  --muted: var(--read-card-muted);
+  --faint: var(--read-card-faint);
+}
+
+/* As its message has it (.msg): a box that could scroll would take a sideways finger for that, with nothing to scroll. */
+.gui .picks:not(.scrolls) {
+  touch-action: pan-y pinch-zoom;
+}
+
+.gui .picks table {
+  font-size: var(--type-14);
+  line-height: calc(20 / 14);
+}
+
+.gui .picks:not(.stacked) :is(th, td) {
+  padding: 9px 10px;
+  border: 0;
+}
+
+.gui .picks:not(.stacked) :is(th, td):first-child {
+  padding-left: 36px;
+  text-align: left;
+}
+
+.gui .picks:not(.stacked) :is(th, td):last-child {
+  padding-right: 12px;
+}
+
+.gui .picks[dir='rtl']:not(.stacked) :is(th, td):first-child {
+  padding-inline: 10px;
+  padding-right: 36px;
+  text-align: right;
+}
+
+.gui .picks[dir='rtl']:not(.stacked) :is(th, td):last-child {
+  padding-left: 12px;
+}
+
+.gui .picks:not(.stacked) .num {
+  text-align: right;
+}
+
+.gui .picks .num {
+  font-variant-numeric: tabular-nums;
+}
+
+.gui .picks th {
+  font-size: var(--type-13);
+  font-weight: 500;
+}
+
+.gui .picks .row-lead {
+  font-weight: 600;
+}
+
+.gui .row-mark {
+  float: left;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 1lh;
+  margin-left: -24px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gui .picks[dir='rtl'] .row-mark {
+  float: right;
+  margin: 0 -24px 0 0;
+}
+
+.gui .picks.stacked {
+  margin: 0;
+}
+
+.gui .picks.stacked tr {
+  padding-block: 12px;
+  padding-inline-start: 24px;
+  border: 0;
+}
+
+/* One way for the whole of it: each value on a line of its own under its column's name, all from one edge. */
+.gui .picks.stacked td:not(:empty) {
+  display: block;
+  flex-basis: 100%;
+  font-size: var(--type-16);
+  text-align: left;
+}
+
+.gui .picks.stacked[dir='rtl'] td:not(:empty) {
+  text-align: right;
+}
+
+.gui .picks.stacked td::before {
+  display: block;
+}
+
+/* A row without a first value: its bullet stands before what's next. */
+.gui .picks.stacked .row-mark:only-child {
+  margin-bottom: -1lh;
+}
+
+/* Rows folded away, there still for the browser's own search. */
+.gui .picks.stacked tr[hidden] {
+  padding: 0;
+  content-visibility: hidden;
+}
+
+@supports not (content-visibility: hidden) {
+  .gui .picks.stacked tr[hidden] {
+    display: none;
+  }
+}
+
+.gui .table-more {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 48px;
+  width: 100%;
+  padding: 0 5px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--type-15);
+  font-weight: 600;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (pointer: coarse) {
+  .gui .picks table {
+    font-size: var(--type-16);
+    line-height: 1.5;
+  }
+
+  .gui .picks:not(.stacked) td {
+    padding-block: 12px;
+  }
 }
 
 .gui .md-img {
@@ -2983,6 +3146,12 @@
   border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* A row in columns has its air inside it, and a table's row no corners of its own. */
+.gui .md .picks:not(.stacked) .reacting {
+  box-shadow: none;
+  clip-path: inset(0 round var(--corner-field));
 }
 
 .block-acts {

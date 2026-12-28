@@ -1,4 +1,5 @@
 import { sourceOf, type SourceBlock, type SourceMessage } from '../quoteSource.ts';
+import { saidBy } from '../tableRows.ts';
 
 // Reads the conversation as it's drawn for where a quote is from (quoteSource.ts). Loaded with the first tap on one.
 
@@ -15,7 +16,7 @@ function read(root: Element, mine: boolean, out: Drawn[]) {
     else if (el.matches('.code-snippet')) block(el.querySelector('pre')?.textContent ?? '');
     else if (el.matches('.md-table')) {
       const rows = [...el.querySelectorAll('tr')];
-      block({ rows: rows.map((r) => [...r.children].map((c) => c.textContent).join(' ')) }, rows);
+      block({ rows: rows.map((r) => [...r.children].map((c) => c.textContent).join(' ')), said: rows.map((r) => (r.closest('tbody') ? saidBy(r) : '')) }, rows);
     } else if (el.matches('li')) {
       const own = el.cloneNode(true) as HTMLElement;
       for (const inner of own.querySelectorAll(NESTED)) inner.remove();

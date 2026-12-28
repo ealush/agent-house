@@ -13,10 +13,10 @@ import { Icon } from '../icons.tsx';
 import { Pictures, type Picture } from './Gallery.tsx';
 
 type PartOf<T extends Part['type']> = Extract<Part, { type: T }>;
-type PartRenderers = { [T in Part['type']]: (p: PartOf<T>, asks?: string) => ReactNode };
+type PartRenderers = { [T in Part['type']]: (p: PartOf<T>, writing?: boolean, asks?: string) => ReactNode };
 
 const PARTS: PartRenderers = {
-  text: (p, asks) => <Markdown text={p.text} points asks={asks} />,
+  text: (p, writing, asks) => <Markdown text={p.text} points writing={writing} asks={asks} />,
   reasoning: (p) => <Reasoning text={p.text} />,
   media: (p) => <Pictures pictures={[{ src: p.src, name: p.alt || 'Picture' }]} natural />,
   widget: (p) => <WidgetView widget={p.widget} />,
@@ -79,8 +79,9 @@ export function UserText({ text, pictures = [], mine }: { text: string; pictures
   );
 }
 
-export function PartView({ part, asks }: { part: Part; asks?: string }) {
-  return <>{(PARTS[part.type] as (p: Part, asks?: string) => ReactNode)(part, asks)}</>;
+/** `writing`: its turn is still going, and nothing came after it yet. */
+export function PartView({ part, writing, asks }: { part: Part; writing?: boolean; asks?: string }) {
+  return <>{(PARTS[part.type] as (p: Part, writing?: boolean, asks?: string) => ReactNode)(part, writing, asks)}</>;
 }
 
 /** A turn's items as they're drawn: what it thought and did between two things it said is one group of steps. */
@@ -110,7 +111,7 @@ const itemsOf = (g: Group) => ('steps' in g ? g.steps : [g.item]);
 /** Memoized: a turn that grew draws its new item, and a result draws the call it answers. */
 export const GroupView = memo(
   function GroupView({ group, results, newest, since, asks }: GroupProps) {
-    if (!('steps' in group)) return group.item.kind === 'part' ? <PartView part={group.item.part} asks={asks} /> : null;
+    if (!('steps' in group)) return group.item.kind === 'part' ? <PartView part={group.item.part} writing={newest} asks={asks} /> : null;
     return <ToolGroup steps={stepsOf(group.steps)} results={results} newest={newest} since={since} />;
   },
   (a: GroupProps, b: GroupProps) => {

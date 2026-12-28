@@ -189,15 +189,18 @@ test('a lit row has the air a lit paragraph has, and no word of the table moves 
     await page.locator('.msg.user .quote-goes').last().click();
     await marked(page);
     assert.deepEqual(await places(), was, `${name}: the words stay`);
-    const { wash, words, room } = await page.locator('.jump-mark').evaluate((el) => {
+    const { wash, words, room, air } = await page.locator('.jump-mark').evaluate((el) => {
       const first = el.matches('tr') ? el.firstElementChild! : el.querySelector('tbody td')!;
       const wash = getComputedStyle(first, '::after');
       const box = el.closest('.md-table')!.getBoundingClientRect();
-      return { wash: [wash.left, wash.right, parseFloat(wash.width)], words: el.getBoundingClientRect().width, room: [box.left - el.getBoundingClientRect().left, box.right - el.getBoundingClientRect().right] };
+      const row = el.getBoundingClientRect(), last = el.querySelector('tbody td:last-child, td:last-child')!;
+      return { wash: [wash.left, wash.right, parseFloat(wash.width)], words: row.width, room: [box.left - row.left, box.right - row.right], air: [el.querySelector('.row-mark')!.getBoundingClientRect().left - row.left, parseFloat(getComputedStyle(last).paddingRight)] };
     });
-    assert.deepEqual(wash.slice(0, 2), ['-12px', '-12px'], `${name}: 12 px on both sides`);
-    assert.ok(Math.abs(Number(wash[2]) - words - 24) < 1, `${name}: as long as the row, and the air`);
-    if (!was.stacked) assert.ok(room[0] <= -11.5 && room[1] >= 11.5, `${name}: cut off by nothing (${room})`);
+    // In columns a row has its air inside it; stacked it stands on the page as a paragraph does.
+    const past = was.stacked ? 12 : 0;
+    assert.deepEqual(wash.slice(0, 2), [`${-past}px`, `${-past}px`], `${name}: 12 px on both sides`);
+    assert.ok(Math.abs(Number(wash[2]) - words - 2 * past) < 1, `${name}: as long as the row, and the air`);
+    if (!was.stacked) assert.ok(room[0] <= 0 && room[1] >= 0 && air.every((a) => a >= 11.5), `${name}: cut off by nothing (${room}), its words clear of its edges (${air})`);
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `lit-${name}.png`) });
     await ctx.close();
   }

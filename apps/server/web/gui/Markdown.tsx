@@ -15,6 +15,8 @@ import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../medi
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
 import { pullOf, reviewable } from '../pullLinks.ts';
 import { remarkPoints } from '../points.ts';
+import { remarkRows } from '../tableRows.ts';
+import { ReplyCell, ReplyTable, Writing } from './ReplyTable.tsx';
 import { findBarePulls, remarkBarePulls, useKnownPulls } from '../barePulls.ts';
 import { Icon } from '../icons.tsx';
 import { LinkMarkIcon } from '../linkMarkIcon.tsx';
@@ -44,7 +46,7 @@ const li: Components['li'] = ({ node: _, ...item }) => (item.className === 'poin
 
 const closingAsk = ({ uid, question, answers }: { uid: string; question: string; answers: string }) => <ClosingAsk uid={uid} question={question} answers={JSON.parse(answers)} />;
 
-export const Markdown = memo(function Markdown({ text, points, asks, mine, uploads, pictures, onPicture }: { text: string; /** An agent's answer: its lists of points are drawn as such. */ points?: boolean; /** The session a question it ends in is answered to: its answers stand under it. */ asks?: string; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
+export const Markdown = memo(function Markdown({ text, points, writing = false, asks, mine, uploads, pictures, onPicture }: { text: string; /** An agent's answer: its lists of points, and its tables' rows, are drawn as such. */ points?: boolean; /** That answer isn't finished. */ writing?: boolean; /** The session a question it ends in is answered to: its answers stand under it. */ asks?: string; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
   const gui = useGui();
   const m = gui.mentions;
   // "@path" naming a file that's there: a chip that opens it, here as in the composer. And
@@ -69,7 +71,7 @@ export const Markdown = memo(function Markdown({ text, points, asks, mine, uploa
     // "#286": the session's repository's pull request, as GitHub links it (after the sessions' own "#<uid>").
     if (home && (knownKey === null || knownKey !== '')) out.push(remarkBarePulls(home, knownKey === null ? null : new Set(knownKey.split(',').map(Number))));
     // Last: a point is about the pull request its opening names, once that's a link.
-    if (points) out.push(remarkPoints);
+    if (points) out.push(remarkPoints, remarkRows);
     if (asks) out.push(remarkClosingAsk(asks));
     return out;
   }, [key, sessionKey, home, knownKey, points, asks]);
@@ -108,6 +110,7 @@ export const Markdown = memo(function Markdown({ text, points, asks, mine, uploa
       },
       pre,
       ...(mine ? { blockquote } : {}),
+      ...(points ? { table: ReplyTable, td: ReplyCell } : {}),
       li,
       // Always here: added as the turn ends, it would make every link above it anew.
       ...{ 'closing-ask': closingAsk },
@@ -234,8 +237,9 @@ export const Markdown = memo(function Markdown({ text, points, asks, mine, uploa
         );
       },
     }),
-    [onPicture, mine],
+    [onPicture, mine, points],
   );
-  return <SharedMarkdown text={text} plugins={plugins} components={components} />;
+  const drawn = <SharedMarkdown text={text} plugins={plugins} components={components} />;
+  return points ? <Writing value={writing}>{drawn}</Writing> : drawn;
 });
 
