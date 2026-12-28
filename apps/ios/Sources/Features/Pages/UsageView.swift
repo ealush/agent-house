@@ -16,6 +16,7 @@ struct UsageView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -220,14 +221,17 @@ struct UsageView: View {
             AhSection {
                 ForEach(limits.windows) { w in
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
+                        // At the largest text the number stands under the name: beside it, it broke the name's words.
+                        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+                        row {
                             Text(UsageModel.windowWords(w, agent: agent(w.harness))).font(.ah(.callout))
-                            Spacer()
+                            if !typeSize.isAccessibilitySize { Spacer() }
                             Text(w.usedPercent.map { "\(Int(min(max($0, 0), 100)))% used" } ?? "Use unknown")
                                 .font(.ah(.callout).monospacedDigit()).foregroundStyle(tint(w.usedPercent)).layoutPriority(1)
                         }
                         if let used = w.usedPercent { ProgressView(value: min(max(used, 0), 100), total: 100).tint(tint(used)) }
-                        Text(UsageModel.windowDetail(w)).font(.ah(.caption)).foregroundStyle(theme.faint)
+                        let warning = UsageModel.limitWarning(w.usedPercent) ?? "", detail = UsageModel.windowDetail(w)
+                        Text("\(Text(warning).foregroundStyle(tint(w.usedPercent)))\(String(detail.dropFirst(warning.count)))").font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                     .padding(.vertical, 2)
                 }
