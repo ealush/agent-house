@@ -14,6 +14,7 @@ import { heldBy, heldLine } from './queueHeld.ts';
 import { calm, DUR, EASE } from './motion.ts';
 import { yours } from './stay.ts';
 import { bring, cameWith } from './askGuard.ts';
+import { useStill } from './still.ts';
 import { onlyOnce } from './ModelPicker.tsx';
 import { handedOn, QueueLine, QueueRoom, roomStood, UnsentNote, waitStill, type Listed } from './QueueRoom.tsx';
 import { onPressOutside } from './closingPress.ts';
@@ -210,6 +211,9 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   // Open over your words, till you press beside it, Escape, or go on writing. With nothing left it's closed for the next one.
   const open = held.open && !slot && count > 0;
   const root = useRef<HTMLDivElement>(null);
+  /** One comes, or goes, and the others move: a press on its way to one isn't for the one that slid there. */
+  const listOf = useRef<HTMLUListElement>(null);
+  useStill(listOf);
   const line = useRef<HTMLButtonElement>(null);
   // Removed, its row takes the keyboard with it. The notice's Undo has it then (ask.tsx), and put back, its row again; else
   // the row in its place, the one before, or the line: not the top of the page.
@@ -339,6 +343,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             <button
               type="button"
               className="queue-grip hit"
+              data-harmless
               title="Drag to reorder (or ↑/↓)"
               aria-label={`Move “${q.text.slice(0, 40)}”, position ${i + 1} of ${items.length}`}
               onPointerDown={(e) => {
@@ -405,7 +410,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
       ))}
     </>
   );
-  if (slot) return createPortal(<ul className="queue-rows" aria-label="Queued messages">{maybes}{rows}</ul>, slot);
+  if (slot) return createPortal(<ul ref={listOf} className="queue-rows" aria-label="Queued messages">{maybes}{rows}</ul>, slot);
   return (
     <div ref={root} className="queue-tray" onKeyDown={onlyOnce} style={keeps === null ? undefined : { height: keeps }} data-behind={Math.min(count - 1, 2)}>
       {maybes.length > 0 && <ul className="queue-maybes" aria-label="May not have arrived">{maybes}</ul>}
@@ -420,7 +425,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           />
         </button>
       )}
-      {open && <ul className="popover up queue-rows" aria-label="Queued messages">{rows}</ul>}
+      {open && <ul ref={listOf} className="popover up queue-rows" aria-label="Queued messages">{rows}</ul>}
     </div>
   );
 }));
