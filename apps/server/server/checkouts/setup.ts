@@ -256,4 +256,19 @@ export class CheckoutSetups {
     if (a!.command !== null && refusedLine(a!.command)) return { state: 'ask' };
     return { state, command: a!.command, ...(a!.command !== null && a!.vars?.length ? { env: Object.fromEntries(a!.vars) } : {}), files: a!.files, secrets: a!.secrets };
   }
+
+  /** The line you agree to right now for the project at `main`, and the variables with it, to be run again in a checkout of it; or why there's none. */
+  async lineNow(main: string): Promise<{ command: string; vars: Record<string, string>; env: SetupView['env']; why: null } | { command: null; env: null; why: string }> {
+    const is = await this.forStart(main);
+    if (is.state === 'set' && is.command !== null) {
+      const vars = is.env ?? {};
+      const id = idOfVars(Object.entries(vars));
+      return { command: is.command, vars, env: id === null ? null : { id, ...setOf(Object.entries(vars)) }, why: null };
+    }
+    // What was agreed to went with the trust.
+    if (is.state === 'untrusted' || !this.trusted(main)) return { command: null, env: null, why: 'You don’t trust this project any more, so nothing of its setup runs.' };
+    if (is.state === 'changed') return { command: null, env: null, why: 'What this project proposes, or sets for its setup, has changed since you agreed to a line. Say in its setup which one runs.' };
+    if (is.state === 'ask') return { command: null, env: null, why: 'This project’s setup waits for your answer.' };
+    return { command: null, env: null, why: 'This project’s setup has no command any more.' };
+  }
 }

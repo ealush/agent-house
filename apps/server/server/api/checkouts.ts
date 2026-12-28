@@ -1,13 +1,18 @@
 // Checkouts (docs/spec/18-checkouts.md): repository-level concurrency, overlaps,
 // integration compatibility checks, pinning, recreation, and automatic reclamation.
+import type { AttachedTerminals } from '../attachedTerminal.ts';
 import { expandHome } from '../config.ts';
-import { assertOwnerKnown, HttpError, ownerKnown, personDevice, readJson, send, str } from '../http.ts';
+import type { Core } from '../core.ts';
+import { shortPath } from '../sessions.ts';
+import { assertOwner, assertOwnerKnown, HttpError, ownerKnown, personDevice, readJson, send, str } from '../http.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
 import { withoutValues, type CheckoutSetups } from '../checkouts/setup.ts';
 import { route, type Audit, type Route } from './router.ts';
 
 export type CheckoutsRouteDeps = {
   audit: Audit;
+  core: Core;
+  terminals: AttachedTerminals;
   checkouts: CheckoutsService;
   setups: CheckoutSetups;
 };
@@ -24,7 +29,7 @@ const names = (v: unknown, field: string): string[] => {
   return v;
 };
 
-export function checkoutsRoutes({ audit, checkouts, setups }: CheckoutsRouteDeps): Route[] {
+export function checkoutsRoutes({ audit, core, terminals, checkouts, setups }: CheckoutsRouteDeps): Route[] {
   return [
     // What's run and copied in a new session's checkout of the project `cwd` is in (checkouts/setup.ts).
     // Anybody may see it, names and never what's in a file or a variable; those are a person's to see, and what it does is
@@ -43,6 +48,39 @@ export function checkoutsRoutes({ audit, checkouts, setups }: CheckoutsRouteDeps
       // Not its words: a line can hold a key.
       audit(req, 'checkout.setup', { project: out.project?.path, command: out.command !== null, files: out.files.length, secrets: out.files.filter((f) => f.secret).length });
       return send(res, 200, out);
+    }),
+    // What a session's own setup said when it failed. For a person: it can hold a key.
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/setup$/, async ({ req, res, m }) => {
+      assertOwner(req, 'see what a setup said');
+      const said = await core.setupSaid(m[1]);
+      const at = await checkouts.ofSetup(m[1]);
+      const { command, env, why } = at.top !== null ? await setups.lineNow(at.main) : { command: null, env: null, why: at.why };
+      return send(res, 200, { ...said, now: { command, env, why, root: at.top && shortPath(at.top), project: at.main && shortPath(at.main) } });
+    }),
+    // Runs the setup once more, in the session's terminal: the line you agree to now and the variables with it, and they're named, so they're ones you've seen.
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/setup$/, async ({ req, res, m }) => {
+      const uid = m[1];
+      assertOwner(req, 'run a checkout’s setup again');
+      // Where it was given, and looked at again each time before anything goes on.
+      const its = async () => {
+        const now = await checkouts.ofSetup(uid);
+        if (now.top === null) throw new HttpError(409, `${now.why} Nothing was run.`, 'setup_nowhere');
+        return now;
+      };
+      if (!(await core.setupSaid(uid)).command) throw new HttpError(404, 'This session has no setup to run again.');
+      const at = await its();
+      const body = await readJson(req);
+      const line = str(body.command, 'command', 4000);
+      const env = body.env === null || body.env === undefined ? null : str(body.env, 'env', 64);
+      const agreed = async () => {
+        if ((await its()).top !== at.top) throw new HttpError(409, 'It has another checkout by now. Nothing was run.', 'setup_nowhere');
+        const now = await setups.lineNow(at.main);
+        if (now.command !== line || (now.env?.id ?? null) !== env) throw new HttpError(409, `${now.why ?? 'You agreed to another command, or to other variables with it, since.'} Nothing was run.`, 'setup_changed');
+        return now.vars;
+      };
+      await core.setUpAgain(uid, line, at.top, agreed, async (type) => terminals.open(uid, line, true, { env: await at.env(await agreed()), cwd: at.top, type }));
+      audit(req, 'checkout.setup-again', { uid });
+      return send(res, 200, { ok: true });
     }),
     route('GET', /^\/api\/checkouts$/, async ({ res, url }) => {
       const repo = url.searchParams.get('repo')?.trim() || undefined;

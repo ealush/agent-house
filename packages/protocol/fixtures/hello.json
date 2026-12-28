@@ -48,7 +48,7 @@
     "subagents": 1,
     "spaces": 4,
     "checkouts": 1,
-    "checkoutSetup": 2,
+    "checkoutSetup": 3,
     "unsent": 2,
     "turnClock": 1,
     "logging": 1,

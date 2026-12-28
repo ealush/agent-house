@@ -12,7 +12,12 @@ import { copyable, FILE_MAX, FILES_MAX, ignoredOf, type CheckoutSetups } from '.
 export type Left = { path: string; why: string };
 export type CopiedIn = { copied: string[]; left: Left[] };
 /** What a new checkout got, and the `command` to run in it before its agent starts (setupRun.ts). `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. As its session keeps it. */
-export type SetUp = (CopiedIn & { command?: string }) | { without: 'ask' | 'changed' | 'untrusted' | 'error' };
+export type SetUp = SetUpIn & ((CopiedIn & { command?: string; /** When it began, epoch seconds: all that's known of one whose window goes while it runs. */ began?: number }) | { without: 'ask' | 'changed' | 'untrusted' | 'error' });
+/**
+ * The checkout it was for, by its place and by which folder that was (`whichFolder`). Kept as it's given: that's the session's
+ * own, wherever its window goes later.
+ */
+export type SetUpIn = { root?: string; rootId?: string | null };
 /** With the variables its command was agreed to with, for its window alone: no session keeps them (`keptSetUp`). */
 export type GivenSetUp = SetUp & { env?: Record<string, string> };
 export function keptSetUp(given: GivenSetUp): SetUp {

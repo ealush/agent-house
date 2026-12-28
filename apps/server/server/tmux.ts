@@ -539,6 +539,7 @@ export const together = (commands: string[][]) => tmux(...commands.flatMap((c, i
 export const STARTING = '@ah-starting';
 /** On a window whose checkout is being set up: when its setup's line went in (epoch seconds). Its agent starts once that's over (setupRun.ts). */
 export const SETTING_UP = '@ah-setup';
+export const settingUp = async (target: string): Promise<boolean> => !!(await tmux('show-options', '-w', '-q', '-v', '-t', target, SETTING_UP)).trim();
 /** On a window from then on: a setup's line ran in it, in a shell of its own beside the window's. */
 const SET_UP = '@ah-set-up';
 /** Beside it once the setup is over: the marks of the lines it printed (setupSaid.ts). */
@@ -548,20 +549,48 @@ export const setupMarksOf = async (target: string) => (await tmux('show-options'
 /** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
 
+/**
+ * A line and its Enter into a terminal ah has just opened for it: whatever its shell shows there, nobody has typed anything,
+ * for nobody has had it in front of them. Not once somebody has: false. `options`: its own from the same step on.
+ */
+export async function typeAsOpened(target: string, line: string, options: Record<string, string>): Promise<boolean> {
+  const then = Object.entries(options).map(([k, v]) => ['set-option', '-w', '-t', target, k, v]);
+  const step = [['set-option', '-w', '-t', target, OURS, line], ['send-keys', '-t', target, '-l', '--', line], ['send-keys', '-t', target, 'Enter'], ...then, ['display-message', '-p', 'typed']];
+  return (await tmux('if-shell', '-F', '-t', target, '#{==:#{window_active_clients},0}', step.map((c) => c.map(q).join(' ')).join(' ; '), 'display-message -p held')).trim() === 'typed';
+}
+
+/** On a session's window: what its setup said, when it failed. In tmux's memory alone, and gone with the window: it can hold a key. */
+const SETUP_SAID = '@ah-setup-said';
 /** What makes a window its agent's: all of it goes when the session goes on in another window. */
-const AGENTS = ['@ah-harness', '@ah-harness-id', '@ah-model', '@ah-detail', '@ah-ask', '@ah-done-at', '@ah-state', '@ah-state-at', '@ah-told', '@ah-wants', PROMPT, OURS, AFTER_SETUP];
+const AGENTS = ['@ah-harness', '@ah-harness-id', '@ah-model', '@ah-detail', '@ah-ask', '@ah-done-at', '@ah-state', '@ah-state-at', '@ah-told', '@ah-wants', PROMPT, OURS, AFTER_SETUP, SETUP_SAID];
 
 /**
  * The line that starts the agent ('' in a shell's session), the folder it starts in, and the checkout that's set up.
- * `typed`: what goes into the window for that; `dir`: the folder with the files it names (setupModel.ts); `note`: the one
- * by which the setup is still to come, taken away as it runs (copied.ts). All three are of this start alone.
+ * `setup`: its command; `typed`: what goes into the window for that; `dir`: the folder with the files it names
+ * (setupModel.ts); `note`: the one by which the setup is still to come, taken away as it runs (copied.ts). All of this start
+ * alone. `again`: it's run once more, in the session's terminal, and no agent waits for it.
  */
-export type AfterSetup = { line: string; cwd: string; root: string; note: string; dir: string; typed: string };
+export type AfterSetup = { line: string; cwd: string; root: string; setup: string; note: string; dir: string; typed: string; again?: true };
 /** As a window's option, from the window's first moment. */
 export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
 export async function afterSetupOf(target: string): Promise<AfterSetup | null> {
   try {
     return JSON.parse(await tmux('show-options', '-w', '-q', '-v', '-t', target, AFTER_SETUP)) as AfterSetup;
+  } catch {
+    return null;
+  }
+}
+
+/** What says so on a terminal in which a setup runs once more. */
+export const setsUpAgain = (a: AfterSetup): Record<string, string> => ({ [SETTING_UP]: String(Math.floor(Date.now() / 1000)), ...afterSetup(a) });
+
+export async function keepSetupSaid(target: string, said: { text: string; cut: boolean } | null): Promise<void> {
+  if (said?.text) await tmuxPrivately('set-option', '-w', '-t', target, SETUP_SAID, JSON.stringify(said));
+  else await tmux('set-option', '-w', '-q', '-u', '-t', target, SETUP_SAID);
+}
+export async function setupSaidOf(target: string): Promise<{ text: string; cut: boolean } | null> {
+  try {
+    return JSON.parse(await tmux('show-options', '-w', '-q', '-v', '-t', target, SETUP_SAID)) as { text: string; cut: boolean };
   } catch {
     return null;
   }
@@ -761,6 +790,9 @@ export async function renewCutShort(only?: string): Promise<void> {
     await tmux('select-pane', '-e', '-t', id, ';', 'set-option', '-w', ...(stays ? ['-t', id, 'remain-on-exit', stays] : ['-q', '-u', '-t', id, 'remain-on-exit']), ...unset(id, RENEWING));
   }
 }
+
+/** A setup run once more in this terminal is over: it's a shell like any other again. */
+export const setupAgainOver = async (target: string): Promise<void> => void (await tmux('set-option', '-w', '-q', '-u', '-t', target, SETTING_UP, ...unset(target, AFTER_SETUP)));
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };
 

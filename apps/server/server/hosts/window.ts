@@ -92,7 +92,7 @@ const FIELDS: { [K in keyof Required<WindowView>]: Check } = {
   askId: orNull(text),
   delivering: orNull(shape({ id: text, text, at: num })),
   queueHeld: orNull(shape({ reason: text, since: num })),
-  setup: orNull(shape({ state: text, at: orNull(num), command: orNull(text), exit: orNull(num), why: orNull(text), left: list(shape({ path: text, why: text })) })),
+  setup: orNull(shape({ state: text, at: orNull(num), command: orNull(text), exit: orNull(num), why: orNull(text), left: list(shape({ path: text, why: text })) }, { again: orNull(num) })),
   launch: orNull(text),
   launchModel: orNull(text),
   launchEffort: orNull(text),

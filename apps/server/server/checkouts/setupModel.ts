@@ -213,19 +213,25 @@ export function setupGate(kept: unknown, since: number): GateRead | null {
   return held.enter ? { gate: { kind: 'setup', code: held.enter }, text: `${held.text}\n\n${held.enter}` } : { gate: { kind: 'setup' }, text: held.text };
 }
 
-/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one, or what one that's running waits for you to do. */
-export type RowSetup = { state: 'running' | 'done' | 'failed' | 'unknown' | 'without'; at: number | null; command: string | null; exit: number | null; why: string | null; left: Array<{ path: string; why: string }> };
+/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one, or what one that's running waits for you to do. `again`: since when its command runs once more, in the session's terminal; its agent has started, and goes on. */
+export type RowSetup = { state: 'running' | 'done' | 'failed' | 'unknown' | 'without'; at: number | null; command: string | null; exit: number | null; why: string | null; left: Array<{ path: string; why: string }>; again: number | null };
 
 /** `kept`: the session's `ah.setup`; `since`: when its command was started, while it runs. Pure. */
 export function rowSetup(kept: unknown, since: number): RowSetup | null {
   // By its window alone, too: nothing may be typed there meanwhile.
   if (!since && (!kept || typeof kept !== 'object')) return null;
-  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; ended?: number; held?: Held; left?: RowSetup['left'] };
-  const said = { command: k.command ?? null, exit: k.exit ?? null, why: null, left: k.left ?? [] };
+  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; began?: number; ended?: number; held?: Held; left?: RowSetup['left'] };
+  const said = { command: k.command ?? null, exit: k.exit ?? null, why: null, left: k.left ?? [], again: null };
   if (since) return { ...said, state: 'running', at: since, exit: null, why: k.held ? [k.held.text, k.held.enter].filter(Boolean).join(' ') : null };
   if (k.without) return { ...said, state: 'without', at: null, why: k.without };
   if (!k.command) return { ...said, state: 'done', at: null };
-  return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? null };
+  return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? k.began ?? null };
+}
+
+/** Which checkout a session's setup was for (`kept`: its `ah.setup`), as the checkouts ask for it. Pure. */
+export function setupIn(kept: unknown): { setupRoot?: string; setupRootId?: string | null } {
+  const k = (kept && typeof kept === 'object' ? kept : {}) as { root?: unknown; rootId?: unknown };
+  return typeof k.root === 'string' ? { setupRoot: k.root, setupRootId: typeof k.rootId === 'string' ? k.rootId : null } : {};
 }
 
 /** What such a session does, in ah's own words: where others say the last line on their screen, this one has what its setup printed. Undefined: that went well. Pure. */
@@ -237,6 +243,19 @@ export function setupDetail(setup: RowSetup | null): string | undefined {
 
 /** Its setup runs in its window: its agent isn't started, and whatever is typed there goes to the setup. */
 export const settingUp = (w: { setup?: RowSetup | null }): boolean => w.setup?.state === 'running';
+
+/** Above what's kept of a setup's words, in bytes as they're kept. */
+const SAID_MAX = 12_000;
+
+/** The end of what a setup printed, as much as is kept: whole lines, but for one longer than that. `cut`: there was more. Pure. */
+export function saidTail(printed: string): { text: string; cut: boolean } {
+  let text = printed.trimEnd();
+  const size = () => Buffer.byteLength(JSON.stringify(text));
+  if (size() <= SAID_MAX) return { text, cut: false };
+  while (size() > SAID_MAX) text = [...text].slice(Math.ceil(text.length / 10)).join('');
+  const line = text.indexOf('\n');
+  return { text: line < 0 ? text : text.slice(line + 1), cut: true };
+}
 
 /** What the agent is told of a setup that failed. Its line is the owner's and ran in its own terminal. */
 export const setupFailedWords = (command: string, exit: number): string =>

@@ -228,9 +228,9 @@ const PROMPT_MS = 15_000;
 const OTHER_MS = 3000;
 /**
  * Types ah's line into a fresh shell, behind its prompt, and enters it once it's seen standing there alone. Keys get in again
- * with that Enter, or with the answer why not. Null: it's entered.
+ * with that Enter, or with the answer why not. Null: it's entered. `still` is asked once the shell is ready: when it throws, nothing is typed.
  */
-export async function typeAlone(target: string, line: string, kept: string): Promise<NotFree | null> {
+export async function typeAlone(target: string, line: string, kept: string, still?: () => Promise<void>): Promise<NotFree | null> {
   try {
     // In the one step ah's own keys go in, no other does.
     const keys = (...args: string[]) => [['select-pane', '-e', '-t', target], ['send-keys', '-t', target, ...args], ['select-pane', '-d', '-t', target]];
@@ -246,6 +246,7 @@ export async function typeAlone(target: string, line: string, kept: string): Pro
       // The branch in it is another by now, say: nobody's words can stand in this shell.
       if (Date.now() - since > OTHER_MS) prompt = withoutRight(row, Number(w));
       const there = reads && atPrompt({ rows, x: Number(cx), width: Number(w) }, prompt);
+      if (there) await still?.();
       if (there && (await whileAt(target, place, [['if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`], ...keys('-l', '--', line), ['set-option', '-w', '-t', target, OURS, line], ['set-option', '-w', '-t', target, PROMPT, prompt]]))) break;
       if (Date.now() >= until) return { why: 'unclear', text: words('unclear', line) };
     }
@@ -255,6 +256,14 @@ export async function typeAlone(target: string, line: string, kept: string): Pro
   } finally {
     await renewCutShort(target);
   }
+}
+
+/** Keeps what stands at the cursor of a terminal just opened as its prompt, its shell being at it and nobody in front of it. */
+export async function keepShownPrompt(target: string): Promise<void> {
+  const [y, width] = (await tmux('display-message', '-p', '-t', target, '#{cursor_y} #{pane_width}')).trim().split(' ');
+  const rows = (await tmux('capture-pane', '-p', '-J', '-t', target, '-S', '-', '-E', y)).replace(/\n$/, '').split('\n');
+  const prompt = withoutRight(rows.at(-1)!.trimEnd(), Number(width));
+  if (prompt.trim()) await tmux('set-option', '-w', '-t', target, PROMPT, prompt);
 }
 
 /** Keeps what stands before ah's line, just typed into a window it opened, as that window's prompt: once the shell took it. */
