@@ -125,6 +125,9 @@ function adopt(wsUrl: Props['wsUrl'], windowId: string): Live | null {
   return l;
 }
 
+/** How long a terminal waits for the page's font before it opens without. */
+const FONT_WAIT_MS = 300;
+
 /** A new live terminal, opened inside `host` (xterm measures on open, so it must be in the page). */
 function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   const el = document.createElement('div');
@@ -319,7 +322,6 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     f.fit();
     tellSize();
   };
-  document.fonts?.ready.then(() => safeFit());
   let timer: number | undefined;
   const refit = (ms: number) => {
     clearTimeout(timer);
@@ -352,8 +354,10 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   let disposed = false;
   let attempt = 0;
   let retryTimer: number | undefined;
+  let begun = false;
   const connect = () => {
     if (disposed) return;
+    begun = true;
     safeFit();
     setConn(attempt ? 'retrying' : 'connecting');
     const sock = new WebSocket(live.on.wsUrl(windowId, t.cols, t.rows));
@@ -405,7 +409,25 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       connect();
     }
   };
-  connect();
+  // xterm measures its letters as it opens, then only at a change of size. With the page's own font still on its way that was another
+  // font's height: the next size counted rows by it and drew them taller, the last ones under the edge. So they're measured again
+  // with the font there, and the host is asked for the size that gives, unless it takes too long.
+  const letters = `${t.options.fontSize}px ${terminalFont()}`;
+  const first = () => {
+    if (!begun) connect();
+  };
+  if (document.fonts?.check(letters) === false) {
+    window.setTimeout(first, FONT_WAIT_MS);
+    void document.fonts.load(letters).catch(() => {}).then(() => {
+      if (disposed) return;
+      // Only another name makes it measure.
+      const font = terminalFont();
+      t.options.fontFamily = `${font}, monospace`;
+      t.options.fontFamily = font;
+      safeFit();
+      first();
+    });
+  } else connect();
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);
   window.addEventListener('focus', wake);
