@@ -62,6 +62,7 @@ Environments: Arch Linux with the official Swift 6.2 toolchain in `~/.cache/ah-n
 - **A dev server** for Preview.
 - **Sessions in every state:** waiting on you, idle with a full conversation (`scripts/demo/agent.mjs` writes a Claude Code-shaped transcript with thinking, reads, real edits, a test run, a plan and widgets), a plain shell, and an ended session in History.
 - **A second machine** with `DEMO_MACHINE=1`: "studio", another real ah joined to this one, with a session of its own (New session's machine, Settings → Hosts, a session there, Usage and Worktrees; `HostsUITests`).
+- **A long file in the third pull request, one of some 430 lines in the first and two in the second,** with `DEMO_LONG_FILE=1`, to be in as an iPhone or iPad is turned (`ReviewTurnUITests`).
 
 No model, network or secret is involved.
 

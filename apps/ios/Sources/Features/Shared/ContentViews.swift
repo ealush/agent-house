@@ -1171,6 +1171,8 @@ struct DiffLinesView: View {
     var below: [Int: AnyView] = [:]
     /// Where the lines' tops are noted, for a page that goes back to one.
     var tops: LineTops? = nil
+    /// Shows them all, where the page remembers it; else this view does, as long as it's there.
+    var all: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var showAll = false
 
@@ -1197,7 +1199,7 @@ struct DiffLinesView: View {
                 }
             }
             if let maxLines, lines.count > maxLines, !showAll {
-                Button("Show all \(lines.count) lines") { showAll = true }
+                Button("Show all \(lines.count) lines") { if let all { all() } else { showAll = true } }
                     .font(.ah(.caption))
                     .padding(8)
             }

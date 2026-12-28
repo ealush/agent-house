@@ -688,6 +688,34 @@ final class ReviewModel {
         }
     }
 
+    /// The way back to a line, a look at a time: its file until that's laid out, then the line until it stands where it
+    /// stood. Near a page's end it can't: then where it no longer moves. After sixty looks (three seconds) it's over
+    /// either way, so a file that's never laid out keeps nobody.
+    struct WayBack {
+        enum Step { case file, line, there }
+        private let goal: Double
+        private var last: Double?
+        private var still = 0, looks = 0
+        private let least: Int
+        /// `least`: not over before so many looks, for a page that's laid out more than once.
+        init(to goal: Double, least: Int = 0) { (self.goal, self.least) = (goal, least) }
+
+        /// `at` is where the line stands now, nil before it's laid out; `past`, that the page stands further down than its file.
+        mutating func next(from at: Double?, past: Bool = true) -> Step {
+            looks += 1
+            guard looks <= 60 else { return .there }
+            let step = look(at, past)
+            return step == .there && looks < least ? .line : step
+        }
+
+        private mutating func look(_ at: Double?, _ past: Bool) -> Step {
+            guard let at else { (last, still) = (nil, 0); return past ? .file : .there }
+            still = last.map { abs($0 - at) <= 1 } == true ? still + 1 : 0
+            last = at
+            return still >= (abs(at - goal) <= 1 ? 2 : 6) ? .there : .line
+        }
+    }
+
     /// Per layer at its commit, as the Viewed boxes. Kept while the app runs.
     @ObservationIgnored private var places: [String: Place] = [:]
     var place: Place? { viewedKey.flatMap { places[$0] } }

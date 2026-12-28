@@ -1291,7 +1291,7 @@ struct LayerView: View {
     @State private var briefed = false
     /// Files folded shut in the diff, by path.
     @State private var folded: Set<String> = []
-    /// Files shown whole (past the first 300 lines): a line was asked for further down.
+    /// Files shown whole (past the first 300 lines): you asked, or a line further down was.
     @State private var whole: Set<String> = []
     /// Where you were on this commit, until the page is back there: meanwhile nothing notes where it is.
     @State private var returning: ReviewModel.Place?
@@ -1301,6 +1301,13 @@ struct LayerView: View {
     @State private var tops = TopsByFile()
     @State private var nameHeight: CGFloat = 0
     @State private var holding: Task<Void, Never>?
+    @State private var touched = false
+    /// A big iPhone has a page for each way it's held, both alive and with one place between them. Only the one on
+    /// screen notes it and scrolls, and not as it's turned away from either: which way this one is, while it's shown.
+    @State private var shownNarrow: Bool?
+    /// Turned away from and back, a page took no scroll any more: it's built anew then, as the other one is.
+    @State private var turnedAway = false
+    @State private var builds = 0
 
     var body: some View {
         if let (layer, confidence, stack) = model.page {
@@ -1332,8 +1339,8 @@ struct LayerView: View {
                             architecture(layer, proxy).padding(.bottom, 28)
                             inspectHead(layer, proxy).padding(.bottom, 12)
                             diffFiles(layer, proxy)
-                            challenge(layer, stack, proxy).id("challenge").padding(.top, 28)
-                            verify(layer, confidence).padding(.top, 28)
+                            challenge(layer, stack, proxy).id("challenge").padding(.top, 28).counted(Self.underFiles, in: tops)
+                            verify(layer, confidence).padding(.top, 28).counted(Self.underFiles, in: tops)
                         } else if contextSection == .overview {
                             ReviewContextCard(stack: stack, layer: layer, entry: model.context.entry(stack: stack.id, pr: layer.pr), openLayer: { go(to: $0) }, conversation: { contextSection = .conversation }, retry: { readContext(stack, layer, force: true) })
                                 .id("context:\(layer.pr)").padding(.bottom, 28)
@@ -1346,8 +1353,8 @@ struct LayerView: View {
                         } else if contextSection == .changes {
                             inspectHead(layer, proxy).padding(.bottom, 12)
                             diffFiles(layer, proxy)
-                            challenge(layer, stack, proxy).id("challenge").padding(.top, 28)
-                            verify(layer, confidence).padding(.top, 28)
+                            challenge(layer, stack, proxy).id("challenge").padding(.top, 28).counted(Self.underFiles, in: tops)
+                            verify(layer, confidence).padding(.top, 28).counted(Self.underFiles, in: tops)
                         } else if contextSection == .conversation {
                             ReviewConversationView(entry: model.context.entry(stack: stack.id, pr: layer.pr), retry: { readContext(stack, layer, force: true) })
                                 .id("conversation:\(layer.pr)")
@@ -1365,6 +1372,18 @@ struct LayerView: View {
                     #endif
                 }
                 .coordinateSpace(.named(Self.pageSpace))
+                #if !targetEnvironment(macCatalyst)
+                // The files say so too, as long as one is built: the page can come to stand under them all.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { old, new in
+                    guard old > 0, abs(old - new) > 1, shownNarrow == scene.narrow, !touched, returning == nil, holding == nil else { return }
+                    holdPlace(proxy)
+                }
+                #endif
+                // A finger on the page, or the page still running from one, is where you want to be.
+                .onScrollPhaseChange { _, phase in
+                    touched = phase == .tracking || phase == .interacting || phase == .decelerating
+                    if touched { letGo() }
+                }
                 #if targetEnvironment(macCatalyst)
                 .safeAreaInset(edge: .top, spacing: 0) { macTabs(layer, stack, proxy) }
                 #endif
@@ -1389,10 +1408,26 @@ struct LayerView: View {
                 .onChange(of: folded) { model.keepPlace { $0.folded = folded } }
                 .onChange(of: whole) { model.keepPlace { $0.whole = whole } }
                 // Another layer opens at its top, not wherever the last one was read to; so does a newer commit.
-                .id("\(layer.pr):\(model.turned)")
+                .id("\(layer.pr):\(model.turned):\(builds)")
                 .onChange(of: returning != nil && model.diff != nil, initial: true) { _, ready in
                     if ready { goBack(proxy) }
                 }
+                #if !targetEnvironment(macCatalyst)
+                .onAppear {
+                    shownNarrow = scene.narrow
+                    guard turnedAway else { return }
+                    turnedAway = false
+                    builds += 1
+                    tops.starts = [:]
+                    takeUp(model.place, of: layer)
+                }
+                .onDisappear {
+                    turnedAway = shownNarrow != nil && shownNarrow != scene.narrow
+                    shownNarrow = nil
+                    holding?.cancel()
+                    holding = nil
+                }
+                #endif
                 .transition(.opacity)
                 // The page fades out under the buttons, so nothing reads between them. Left to itself, the
                 // system lays a blurred box with a hard top there: the bar has no glass of its own.
@@ -1437,14 +1472,7 @@ struct LayerView: View {
             // menu has been opened, so from the page the chord did nothing.
             .background { if !MacCheck.on { layerChords } }
             .onChange(of: "\(layer.pr):\(model.turned)", initial: true) {
-                let left = model.place
-                holding?.cancel()
-                holding = nil
-                selectedLines = nil
-                returning = left
-                folded = left?.folded ?? []
-                whole = left?.whole ?? []
-                contextSection = left?.section.flatMap(ContextSection.init) ?? Self.startSection(layer)
+                takeUp(model.place, of: layer)
             }
             // Back in reach: read again, and what failed while it wasn't goes (its error stayed
             // until the app was started again).
@@ -1535,16 +1563,56 @@ struct LayerView: View {
         }
     }
 
+    /// The page as it was left on this commit, here or on the page for the other way the phone is held.
+    private func takeUp(_ left: ReviewModel.Place?, of layer: Layer) {
+        letGo()
+        selectedLines = nil
+        returning = left
+        folded = left?.folded ?? []
+        whole = left?.whole ?? []
+        contextSection = left?.section.flatMap(ContextSection.init) ?? Self.startSection(layer)
+    }
+
+    /// The page stays where it is now: no way back goes on.
+    private func letGo() {
+        returning = nil
+        holding?.cancel()
+        holding = nil
+    }
+
+    #if DEBUG
+    /// `-AHWayBackPace 40`: the ways back take that many times as long, for a test's finger to come between (`ReviewTurnUITests`).
+    private static let pace = max(1, UserDefaults.standard.integer(forKey: "AHWayBackPace"))
+    #else
+    private static let pace = 1
+    #endif
+
     /// Back to where you were on this commit: its file first, which builds its lines, then as far down it.
     private func goBack(_ proxy: ScrollViewProxy) {
         guard let left = returning else { return }
         Task {
             defer { returning = nil }
             guard contextSection == .changes || !hostContext, let file = left.file, model.diffFiles.contains(where: { $0.path == file }) else { return }
-            for delay in [0, 120, 200] {
-                try? await Task.sleep(for: .milliseconds(delay))
-                if delay == 0 { proxy.scrollTo(Self.fileID(file), anchor: .top) } else { stand(at: left, in: file, proxy) }
+            guard let line = left.line, !left.folded.contains(file) else {
+                for delay in [0, 120, 200] {
+                    try? await Task.sleep(for: .milliseconds(delay * Self.pace))
+                    guard returning != nil else { return }
+                    if delay == 0 { proxy.scrollTo(Self.fileID(file), anchor: .top) } else { stand(at: left, in: file, proxy) }
+                }
+                return await settle()
             }
+            // Its lines are laid out when they are: at fixed times a busy phone was left at the top of the file.
+            var way = ReviewModel.WayBack(to: left.standsAt)
+            while returning != nil {
+                switch way.next(from: tops.stands(line, in: file)) {
+                case .file: proxy.scrollTo(Self.fileID(file), anchor: .top)
+                case .line: stand(at: left, in: file, proxy)
+                case .there: return await settle()
+                }
+                try? await Task.sleep(for: .milliseconds(50 * Self.pace))
+            }
+        }
+        func settle() async {
             // Until it stands: the way there isn't somewhere you were.
             try? await Task.sleep(for: .milliseconds(150))
         }
@@ -1563,20 +1631,31 @@ struct LayerView: View {
 
     /// The page turned, or was given more or less room, and its lines wrap anew: the first line in sight stays the
     /// first. Left to itself the page kept the points it had scrolled, which are other lines.
+    ///
+    /// Wider, a file gets shorter; either way its height is a guess at first. The page can stand past its end then, in
+    /// one further down or under them all, and its lines are taken out, none there to go to. So the file comes first,
+    /// which builds them, as on the way back above.
     private func holdPlace(_ proxy: ScrollViewProxy) {
-        guard let place = model.place, let file = place.file, place.line != nil else { return }
+        guard let place = model.place, let file = place.file, let line = place.line else { return }
         holding?.cancel()
-        let go = { stand(at: place, in: file, proxy) }
-        go()
-        // Again as it settles: a turn lays the page out more than once.
+        // Not from the page's top, where the file isn't built either.
+        let further = model.diffFiles.map(\.path).drop { $0 != file }.dropFirst() + [Self.underFiles]
+        var past = !isShut(file) && tops.isBuilt(any: further)
+        if past, tops.stands(line, in: file) == nil { proxy.scrollTo(Self.fileID(file), anchor: .top) } else { stand(at: place, in: file, proxy) }
         holding = Task {
-            for delay in [60, 120, 250] {
-                try? await Task.sleep(for: .milliseconds(delay))
+            // Half a second at least: a turn lays the page out more than once.
+            var way = ReviewModel.WayBack(to: place.standsAt, least: 10)
+            while true {
+                try? await Task.sleep(for: .milliseconds(50 * Self.pace))
+                // A finger that scrolls ends it here (`letGo`).
                 guard !Task.isCancelled else { return }
-                go()
+                past = past || !isShut(file) && tops.isBuilt(any: further)
+                switch way.next(from: tops.stands(line, in: file), past: past) {
+                case .file: proxy.scrollTo(Self.fileID(file), anchor: .top)
+                case .line: stand(at: place, in: file, proxy)
+                case .there: return holding = nil
+                }
             }
-            try? await Task.sleep(for: .milliseconds(100))
-            if !Task.isCancelled { holding = nil }
         }
     }
 
@@ -1943,6 +2022,8 @@ struct LayerView: View {
     static func fileID(_ path: String) -> String { path }
     /// A file's lines, all of them one view.
     private static func bodyID(_ path: String) -> String { "lines of \(path)" }
+    /// What stands under the files, counted as one more of them: no path is empty.
+    private static let underFiles = ""
     /// The page itself: what's in sight of it, under the bar and what stands over it.
     private static let pageSpace = "layer page"
 
@@ -1975,22 +2056,30 @@ struct LayerView: View {
                                 Haptics.selection()
                                 atLine = finding
                             },
-                            tops: MacCheck.on ? nil : tops.of(file.path)
+                            tops: MacCheck.on ? nil : tops.of(file.path),
+                            all: { whole.insert(file.path) }
                         )
                         .equatable()
                         .id(Self.bodyID(file.path))
                         .onGeometryChange(for: Down.self) { page in
-                            var down = Down(width: page.size.width, top: page.frame(in: .named(Self.pageSpace)).minY, seen: page.bounds(of: .named(Self.pageSpace))?.height ?? 0)
+                            // The page's width, not the file's own: as it changes, two files can have two for a moment.
+                            let whole = page.bounds(of: .named(Self.pageSpace))?.size ?? .zero
+                            var down = Down(width: whole.width, top: page.frame(in: .named(Self.pageSpace)).minY, seen: whole.height)
                             guard let seen = page.bounds(of: .scrollView), seen.minY < page.size.height else { return down }
                             down.above = seen.minY < 0
                             let room = page.size.height - seen.height
                             if !down.above { down.part = room > 1 ? Double(min(1, seen.minY / room)) : 0 }
                             return down
                         } action: { down in
+                            tops.starts[file.path] = down.top
                             #if !targetEnvironment(macCatalyst)
                             let last = noted?.width
                             noted = down
-                            if returning == nil, let last, abs(last - down.width) > 1 { holdPlace(proxy) }
+                            guard shownNarrow == scene.narrow else { return }
+                            if returning == nil, let last, abs(last - down.width) > 1 {
+                                // Under a finger nothing is put back: the line in front from here on is your place.
+                                if touched { model.keepPlace { $0.file = nil } } else { holdPlace(proxy) }
+                            }
                             #endif
                             guard returning == nil, holding == nil else { return }
                             if let part = down.part {
@@ -2003,6 +2092,7 @@ struct LayerView: View {
                                 model.keepPlace { $0.file = nil }
                             }
                         }
+                        .counted(file.path, in: tops)
                         // Stepping back while another scope's diff is on its way (the lines
                         // only: dimmed, the pinned header let them show through it).
                         .opacity(model.loading.contains("diff") ? 0.5 : 1)
@@ -3174,9 +3264,26 @@ private struct ReviewerQuestionField: View {
     }
 }
 
+private extension View {
+    /// Counted as built while it's there.
+    func counted(_ path: String, in tops: TopsByFile) -> some View {
+        onAppear { tops.built[path, default: 0] += 1 }.onDisappear { tops.built[path, default: 0] -= 1 }
+    }
+}
+
 /// A page's files, each with where its lines begin.
 @MainActor private final class TopsByFile {
     private var files: [String: LineTops] = [:]
+    /// Where each file's lines begin in the page, and the files that are built.
+    var starts: [String: CGFloat] = [:]
+    var built: [String: Int] = [:]
+    /// How far down the page a line stands; nil until its file is laid out.
+    func stands(_ line: Int, in path: String) -> Double? {
+        let begins = of(path).all
+        guard built[path, default: 0] > 0, let start = starts[path], begins.indices.contains(line) else { return nil }
+        return Double(start + begins[line])
+    }
+    func isBuilt(any paths: some Sequence<String>) -> Bool { paths.contains { built[$0, default: 0] > 0 } }
     func of(_ path: String) -> LineTops {
         if let kept = files[path] { return kept }
         let tops = LineTops()
@@ -3197,6 +3304,8 @@ private struct DiffFileBody: View, Equatable {
     var open: (Finding) -> Void = { _ in }
     /// Where its lines begin, noted for the page to go back to one.
     var tops: LineTops? = nil
+    /// Its lines past the first 300, asked for: the page's to remember, with your place among them.
+    let all: () -> Void
     @Environment(\.theme) private var theme
 
     nonisolated static func == (a: DiffFileBody, b: DiffFileBody) -> Bool {
@@ -3215,7 +3324,7 @@ private struct DiffFileBody: View, Equatable {
         let below = under.mapValues { list in
             AnyView(VStack(spacing: 6) { ForEach(list) { f in InlineFinding(finding: f) { open(f) } } }.padding(.horizontal, 8).padding(.vertical, 6))
         }
-        return DiffLinesView(lines: file.lines, maxLines: maxLines, onLineAt: pick, selected: selected.map { [$0] } ?? [], idPrefix: file.path, marks: marks, below: below, tops: tops)
+        return DiffLinesView(lines: file.lines, maxLines: maxLines, onLineAt: pick, selected: selected.map { [$0] } ?? [], idPrefix: file.path, marks: marks, below: below, tops: tops, all: all)
     }
 }
 

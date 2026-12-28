@@ -2170,6 +2170,15 @@ struct DemoHost {
         return uid
     }
 
+    /// The stack under review, for a link to one of its layers.
+    func stack() async throws -> String {
+        let list = try await call("GET", "/api/review/stacks") as? [[String: Any]]
+        guard let id = list?.first?["id"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "no stack under review"])
+        }
+        return id
+    }
+
     /// The sessions that finished and nobody has read since.
     func finished() async throws -> [String] {
         let state = try await call("GET", "/api/state") as? [String: Any]
