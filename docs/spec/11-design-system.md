@@ -595,11 +595,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
   width. Each but the row's heading stands after its column's name, which is quieter than it; a screen reader
-  says the same. Only a table
+  says the same. In a reply in a browser each is on a line of its own, under that name. Only a table
   of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
   long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says
-  how it turned out with a mark before its title.
+  how it turned out with a mark before its title. One exception, in a browser: a reply's table in columns lies on a
+  card's ground, 20 px round, as each of its rows is quoted by itself; stacked, it's on the page.
 - **An agent's choices** are buttons, as a request's answers are (DS-11), sent by a tap, and fold into the one
   you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.

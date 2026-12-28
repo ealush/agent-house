@@ -169,10 +169,21 @@ older pages on demand). Same live session; switching views restarts nothing.
   clients follow one list of cases for each:
   [`points-cases.json`](../../packages/protocol/points-cases.json) and
   [`pull-stands.json`](../../packages/protocol/pull-stands.json).
+- **A table's row** in an agent's answer is quoted and reacted to by itself, as a point is: the same swipe, the same two
+  buttons under a pointer (its names' row stands for the whole table). Quoted, it says what it is alone: each cell after
+  its column's name, the first without it, an empty one not at all ("GET /refunds · Before 380 · After 520"), and a tap
+  on that quote finds the row again. A row has a point's bullet and a hand's room, 48 px for a finger and 38 for a pointer; in
+  columns the table stands on a ground of its own, and a column of nothing but numbers is set to the right in figures of one
+  width. In a browser on a phone, a table that's stacked (below) and longer than five rows shows four and says how many
+  follow ("18 more"); pressed, they're there and stay. Never on a computer, nor one that fits, nor one you've
+  seen whole: while its answer was being written, or before, also after the page loaded again (kept on the device beside
+  your place in the conversation, which is where it was only among the same rows). A search, a link and a quote that go to a hidden row
+  open it first. Tables in your messages, in documents and in Review have none of this. The app quotes a table whole.
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
   full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
   it where both fit on a line, else under it. An empty cell isn't there, nor its name, and a column without a name has
-  only its values. A screen reader says each name once.
+  only its values. A screen reader says each name once. In an agent's answer in a browser there's one way for all of
+  them: each value under its column's name, all from one edge, numbers too.
 - **Quoting a reply** in the app: a brief tap on a message shows its actions,
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code
@@ -199,7 +210,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   VoiceOver has "Go to the quoted text" among the message's actions, one for each quote; reading message by message
   from the keyboard, `q` goes to the message's quotes, one after another (beside `c`, copy, and `r`, restore).
 - **Reacting to a reply**: a few common answers to one block of a reply (a
-  paragraph, a list's item, a code block, a table), each sent at once, as your
+  paragraph, a list's item, a code block, a table or, in a browser, its row), each sent at once, as your
   message: 👍 Agree, 👎 Disagree, ❓ Explain, ✅ Do it, 🚢 Ship it, in that order
   everywhere. The message is the block quoted (`> ` lines), then the reaction's
   emoji and word under it, so the agent reads what it's about and what you
@@ -226,7 +237,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   ("What should the limit be?", two questions in one paragraph) it stays words: a wrong button is worse than none.
 - **A quote goes to where it's from**: a tap (a click) on a quoted block in one
   of your messages scrolls to the paragraph, list item, code block or table it
-  quotes, a table's rows to the first of them: a little under the top edge, lit
+  quotes, a table's row or the first of its rows: a little under the top edge, lit
   as a search result is. Reduced motion: no glide. **Jump to latest** brings you
   back. It's found by its words, not its Markdown, in the messages before
   yours, so quotes sent long ago work too: a whole block, else the block the

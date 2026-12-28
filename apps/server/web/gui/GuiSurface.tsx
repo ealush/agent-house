@@ -45,6 +45,7 @@ import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
 import { useQuoteGo } from './useQuoteGo.ts';
+import { unfold } from './ReplyTable.tsx';
 import { installSwipeQuote } from './swipeQuote.ts';
 import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
@@ -822,6 +823,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const el = scroller.current;
     if (!el) return;
     stopGlide();
+    unfold(block);
     stick.current = false;
     jumpSeq.current = null;
     jumped.current = performance.now();
@@ -1062,6 +1064,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     if (el && box) {
       jumpSeq.current = null;
       if (kind === 'search') {
+        // What was found may be in a row folded away.
+        unfold(el);
         el.scrollIntoView({ block: 'center' });
         markJump(el, true);
       } else {
@@ -1283,6 +1287,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       else window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind, body } }));
     });
   }, [openReactions]);
+  // A table's folded rows open (gui/ReplyTable.tsx) under what you see: at the end too, the conversation stays where it is.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const opens = () => {
+      stopGlide();
+      stick.current = false;
+      requestAnimationFrame(() => setAway(toFeedEnd(el) >= 80));
+    };
+    el.addEventListener('beforematch', opens);
+    return () => el.removeEventListener('beforematch', opens);
+  }, []);
   // A finger dragging the conversation down into the box puts the keyboard away (the app's interactive
   // dismiss, its keyboardDismissPadding the box's height).
   useEffect(() => {
