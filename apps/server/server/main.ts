@@ -242,6 +242,10 @@ const checkouts = new CheckoutsService(getDb(), {
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
   setUp: (main, to) => setUpInto(setups, main, to),
+  told: async (setups) => {
+    core.registry.setMetaMany('ah.setup', new Map([...setups].map(([uid, setup]) => [uid, setup ?? undefined])));
+    for (const uid of setups.keys()) if (core.registry.get(uid)) await core.registry.written(uid);
+  },
 });
 // What every other context needs from sessions, written once (server/sessionGateway.ts).
 const sessions = new SessionGateway(core, config, checkouts);

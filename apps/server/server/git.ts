@@ -7,7 +7,7 @@ import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat,
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
-import { butCopied, copiedChanged, copiedHere, copiedStaged } from './copied.ts';
+import { butCopied, copiedChanged, copiedHere, copiedStaged, noteSetupDue } from './copied.ts';
 import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -200,7 +200,8 @@ async function checkoutHook(main: string): Promise<string | null> {
 /**
  * Makes a worktree at `path`, where nothing is: on `newBranch`, begun at `at`; or on the branch or commit
  * `at` itself. One that can't be made leaves no folder and no branch, and says why. `keepWhole`: when all
- * that went wrong is the project's hook, git had made it, and it's kept.
+ * that went wrong is the project's hook, git had made it, and it's kept. Its project's setup is still to come,
+ * which is noted in it before anybody can be there (copied.ts).
  */
 export async function addWorktree(main: string, path: string, o: { newBranch?: string; at?: string; detach?: boolean; keepWhole?: boolean }, limitMs = MAKING_MS): Promise<void> {
   const start = (await git(main, 'rev-parse', '--verify', '--quiet', `${o.at ?? 'HEAD'}^{commit}`).catch(() => '')).trim();
@@ -221,7 +222,10 @@ export async function addWorktree(main: string, path: string, o: { newBranch?: s
       noted = processStarted(pid).then((started) => writeMaking(Object.assign(m, { pid, started }))).catch((err) => console.error('git: the checkout being made:', err));
     });
     await noted;
-    const unlock = () => git(main, 'worktree', 'unlock', path);
+    const unlock = async () => {
+      await setupToCome(path);
+      await git(main, 'worktree', 'unlock', path);
+    };
     if (code === 0) return void (await unlock());
     const own = await ownTree(m);
     const hook = own && whole(own) ? ((await checkoutHook(main)) ?? 'post-checkout') : null;
@@ -240,6 +244,9 @@ export async function addWorktree(main: string, path: string, o: { newBranch?: s
     await forgetMaking(m).catch((err) => console.error('git: the checkout that was being made:', err));
   }
 }
+
+/** Notes it, and goes on where that can't be written: a checkout without its files is still one. */
+const setupToCome = (path: string) => noteSetupDue(path).catch((err) => console.error(`git: that the setup of ${path} is still to come:`, err));
 
 /** What the last ah left half made, until it has gone or stays. */
 const unsettled = new Map<Making, Promise<void>>();
@@ -281,6 +288,7 @@ async function settleOne(m: Making, sessionIn: (path: string) => Promise<boolean
       // Only the files that aren't there: one that is, is left as it is, and git says so by failing.
       await gitEnv(m.path, {}, ['checkout-index', '--all', '--quiet']).catch(() => {});
     }
+    await setupToCome(m.path);
     await git(m.main, 'worktree', 'unlock', m.path);
     console.warn(`git: ${m.path} was being made as ah stopped, and is in use since: it stays`);
   } else {

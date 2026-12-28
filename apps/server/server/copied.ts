@@ -5,12 +5,18 @@
 //
 // The names are kept in the worktree's own git folder, which git removes with it.
 import { execFile } from 'node:child_process';
-import { lstat, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const LIST = 'ah-copied';
+const DUE = 'ah-setup-due';
+/** What a copy is called, beside its own name, until all of it is there. One that's cut off stays under it, on the list like any. */
+const PART = /(?:^|\/)\.ah-copying-[0-9a-f]{12}$/;
+export const partName = () => `.ah-copying-${randomBytes(6).toString('hex')}`;
 
 /** The worktree's own git folder; null for a main checkout, which nothing is copied into. */
 async function ownGitDir(root: string): Promise<string | null> {
@@ -35,12 +41,41 @@ export async function copiedInto(root: string): Promise<string[]> {
 
 /** Adds to the list. Before the files are there: nothing sees one that isn't on it. */
 export async function noteCopied(root: string, names: string[]): Promise<void> {
+  await setCopied(root, [...(await copiedInto(root)), ...names]);
+}
+async function setCopied(root: string, names: string[]): Promise<void> {
   const dir = await ownGitDir(root);
   if (!dir) throw new Error('files are copied only into a checkout of its own');
-  const all = [...new Set([...(await copiedInto(root)), ...names])].sort();
   const file = join(dir, LIST);
-  await writeFile(`${file}.new`, all.map((n) => `${n}\0`).join(''), { mode: 0o600 });
+  await writeFile(`${file}.new`, [...new Set(names)].sort().map((n) => `${n}\0`).join(''), { mode: 0o600 });
   await rename(`${file}.new`, file);
+}
+
+/** What's on the list once a copying is over, or cut off: no part of one, and none of `not`, which never came to be there. */
+export async function settleCopied(root: string, not: string[] = []): Promise<string[]> {
+  const all = await copiedInto(root);
+  const gone = new Set(not);
+  for (const n of all) if (PART.test(n) && (await rm(join(root, n), { force: true }).then(() => true, () => false))) gone.add(n);
+  const kept = all.filter((n) => !gone.has(n));
+  if (kept.length < all.length) await setCopied(root, kept);
+  return kept;
+}
+
+/**
+ * A checkout whose project's setup is still to come: one that was just made, until a session that starts there has had
+ * it and its record says so. An ah that's stopped meanwhile leaves the note, and the next start goes on with it.
+ */
+export async function noteSetupDue(root: string): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (dir) await writeFile(join(dir, DUE), '', { mode: 0o600 });
+}
+export async function setupDue(root: string): Promise<boolean> {
+  const dir = await ownGitDir(root).catch(() => null);
+  return !!dir && existsSync(join(dir, DUE));
+}
+export async function setupHad(root: string): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (dir) await rm(join(dir, DUE), { force: true });
 }
 
 /** Those still ah's copies: one its branch has committed is the project's own by now, and its changes show. */
@@ -94,6 +129,7 @@ const only = (name: string) => name.replace(/^[^]|[*?[\\]/g, '\\$&');
 export async function copiedChanged(root: string, main: string): Promise<string[]> {
   const changed: string[] = [];
   for (const n of await copiedHere(root)) {
+    if (PART.test(n)) continue;
     const [mine, theirs] = await Promise.all([root, main].map((at) => readFile(join(at, n)).catch(() => null)));
     if (mine && !(theirs && mine.equals(theirs))) changed.push(n);
   }

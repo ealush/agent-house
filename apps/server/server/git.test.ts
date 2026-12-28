@@ -5,6 +5,7 @@ import { chmod, mkdir, mkdtemp, writeFile, readFile, rm, utimes } from 'node:fs/
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setupDue } from './copied.ts';
 import { addWorktree, createWorktree, endUnfinished, listWorktrees, leftoverSettled, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
 import { recreateWorktree } from './checkouts/git.ts';
 import { keepMakingIn, newMark, reasonOf, unfinished, writeMaking, type Making } from './making.ts';
@@ -308,6 +309,7 @@ test('a worktree an ah that’s gone had made and nobody answered for goes at th
   assert.deepEqual([left(dir).known, left(dir).branches.sort()], [4, [...stay.slice(0, 1), 'main', ...stay.slice(1)]]);
   for (const m of [kept, half]) assert.equal(readFileSync(join(m.path, 'mine'), 'utf8'), 'x');
   for (const m of [half, withSession]) assert.equal(readFileSync(join(m.path, 'a.txt'), 'utf8'), 'hello\n', 'made whole');
+  for (const m of [kept, half, withSession]) assert.ok(await setupDue(m.path), 'and its setup is still to come');
   assert.equal(execFileSync('git', ['-C', withSession.path, 'status', '--porcelain'], { encoding: 'utf8' }), '');
   assert.deepEqual((await listWorktrees([dir])).map((w) => w.branch).sort(), stay, 'ordinary ones from now on');
   assert.deepEqual(await unfinished(), []);

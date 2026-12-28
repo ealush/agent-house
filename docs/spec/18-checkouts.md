@@ -251,12 +251,17 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
   a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
   its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
-- **Copied** into a checkout as it's made (a new session, a fork) or made again after cleanup, with
-  their own permissions, before the agent starts. Each is looked at again then: one that's gone,
-  grew too large, became a link, looks like a secret nobody ticked, is there already, or isn't ignored on
-  that branch is left out, and the session keeps which and why (`ah.setup`). A start never fails by it. One in
-  a project whose proposal is unanswered or changed goes on without, and says so. A session in
-  the main checkout, or in one that's there, gets nothing.
+- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent) or made again after
+  cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
+  then: one that's gone, grew too large, became a link, looks like a secret nobody ticked, is there already, is being
+  written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
+  A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
+  session in the main checkout, or in one that has had its setup, gets nothing.
+- **What a session keeps of it is so.** A checkout says in its own git folder that its setup is still to come
+  (`ah-setup-due`), from before anybody can be in it until the session's record is written. An ah that's stopped
+  meanwhile leaves that, and the next start there goes on with the copying. A checkout made again is a new one: what its
+  sessions kept of the one before goes, also when there's nothing to copy by now. A file is there whole or not at all: it's
+  written under another name beside it (`.ah-copying-…`) and linked into place, never over another.
 - **They stay there and go with it.** The changes view, side chat, snapshots, overlaps, every count of
   changes, a move and kept work leave them out by name (`server/copied.ts`), also once the branch stops
   ignoring them, and staged ones too. A side chat that asks for one is refused, by any name or link. They

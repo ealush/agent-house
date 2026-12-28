@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { changedFilesSinceBase } from './checkouts/git.ts';
-import { butCopied, copiedHere, copiedInto, noteCopied } from './copied.ts';
+import { butCopied, copiedHere, copiedInto, noteCopied, partName } from './copied.ts';
 import { changes, createSnapshot, headInfo, listBranches, listWorktrees, removeWorktree, restoreSnapshot, workingPatch, workingStat, worktreeRoot } from './git.ts';
 import { packWork, sayWork } from './migrate/pack.ts';
 import { survey } from './migrate/stays.ts';
@@ -214,6 +214,10 @@ test('a copy the agent has written in, that git doesn’t ignore, keeps the chec
   await assert.rejects(removeWorktree(root, false), /uncommitted changes: \.env\.local and 1 more, copied from the project’s main checkout, aren’t the same there now$/);
   put(main, '.env.né', `KEY=${WORDS}\n`);
   put(root, NAMES[0], `KEY=${WORDS}\n`);
+  // Half a copy, of an ah that was stopped at it, is nobody's work.
+  const part = partName();
+  await noteCopied(root, [part]);
+  put(root, part, 'KEY=');
   await removeWorktree(root, false);
   assert.ok(!existsSync(root));
 });

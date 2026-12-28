@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ensureMigrated, getDb } from '../db.ts';
 import type { DomainError } from '../errors.ts';
+import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups } from './setup.ts';
@@ -279,4 +280,49 @@ test('a branch that doesn’t ignore a file isn’t given it: an agent would com
   const out = await setUpInto(b.setups, b.main, to);
   assert.deepEqual(out, { copied: [], left: [{ path: '.env.local', why: 'isn’t ignored by git on this branch' }] });
   assert.ok(!existsSync(join(to, '.env.local')));
+});
+
+test('a copying that was cut off is gone on with: whole files count, half ones go, and another’s are left alone', async () => {
+  const names = ['.env.local', 'a.log', 'b.log', 'mine.log', 'local/x.bin'];
+  const b = await bed(Object.fromEntries(names.map((n) => [n, `${n}\n`])));
+  await b.answer({ files: names, secrets: ['.env.local'] });
+  const to = checkout(b);
+  // As a kill leaves it: one through, one written in since by somebody, one with half of it under a passing name, one not begun.
+  const parts = [partName(), join('local', partName())];
+  await noteCopied(to, ['.env.local', 'a.log', 'b.log', ...parts]);
+  for (const [path, text] of [['.env.local', '.env.local\n'], ['a.log', 'edited\n'], [parts[0], 'b.l'], [parts[1], ''], ['mine.log', 'mine.log\n']]) b.put(path, text, to);
+  assert.deepEqual((await changes(to)).files, [], 'half a file is no change either');
+  assert.deepEqual(await setUpInto(b.setups, b.main, to), {
+    copied: ['.env.local', 'b.log', 'local/x.bin'],
+    left: [{ path: 'a.log', why: 'is there already' }, { path: 'mine.log', why: 'is there already' }],
+  });
+  for (const [path, text] of [['.env.local', '.env.local\n'], ['a.log', 'edited\n'], ['b.log', 'b.log\n'], ['mine.log', 'mine.log\n'], ['local/x.bin', 'local/x.bin\n']]) assert.equal(readFileSync(join(to, path), 'utf8'), text, path);
+  assert.deepEqual([...readdirSync(to), ...readdirSync(join(to, 'local'))].filter((n) => n.startsWith('.ah-')), []);
+  assert.deepEqual(await copiedInto(to), ['.env.local', 'a.log', 'b.log', 'local/x.bin'], 'one that was there by itself isn’t ah’s');
+
+  // Taken back since: nothing more is copied, and no half of one stays.
+  const other = checkout(b, 'y');
+  const part = partName();
+  await noteCopied(other, ['b.log', part]);
+  b.put(part, 'b.l', other);
+  await b.answer();
+  assert.equal(await setUpInto(b.setups, b.main, other), null);
+  assert.deepEqual([existsSync(join(other, part)), existsSync(join(other, 'b.log'))], [false, false]);
+});
+
+test('a file that’s being written over is copied whole, or left out and said', async () => {
+  const b = await bed({ 'once.log': 'before\n', 'always.log': 'x' });
+  const to = checkout(b);
+  // Emptied and then written, as a program saves over it.
+  writeFileSync(join(b.main, 'once.log'), '');
+  setTimeout(() => writeFileSync(join(b.main, 'once.log'), 'after\n'), 25);
+  let n = 0;
+  const writing = setInterval(() => writeFileSync(join(b.main, 'always.log'), 'x'.repeat(++n % 7)), 5);
+  try {
+    assert.deepEqual(await copyIn(b.main, to, ['once.log', 'always.log'], []), { copied: ['once.log'], left: [{ path: 'always.log', why: 'was being written all the while' }] });
+  } finally {
+    clearInterval(writing);
+  }
+  assert.equal(readFileSync(join(to, 'once.log'), 'utf8'), 'after\n');
+  assert.ok(!existsSync(join(to, 'always.log')));
 });
