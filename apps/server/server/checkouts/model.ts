@@ -15,7 +15,8 @@ export type CheckoutErrorCode =
   | 'checkout_main_protected'
   | 'checkout_pinned'
   | 'checkout_branch_missing'
-  | 'checkout_unborn_repo';
+  | 'checkout_unborn_repo'
+  | 'git_unanswered';
 
 export class CheckoutError extends DomainError {
   declare readonly code: CheckoutErrorCode;

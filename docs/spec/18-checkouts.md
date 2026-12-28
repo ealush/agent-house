@@ -76,6 +76,20 @@ Isolation is skipped automatically when:
   job without one runs in place (no branch per run), or
 - the caller explicitly opted out (`worktree: false`, "Use main checkout").
 
+git that doesn't answer (its time limit, a computer too busy to run it) is no reason to skip it: whether the
+folder is a repository, or has a commit, isn't known then. A session that would get its own checkout isn't started in
+the project's folder instead. `POST /api/windows` and `GET /api/dir` answer `503 git_unanswered`, nothing is started, and
+starting in the folder itself is the person's own word (`worktree: false`). So too where it falls silent only while the
+checkout is made: what there was of it is taken back. What git refuses is an answer: no
+repository there, one it won't touch, a computer without git.
+A start nobody watches is refused the same way and says so: `session_spawn` to the agent that called it, a job in its
+run, which is tried again as its `retries` say. Nothing was started, so another try never makes a second session, and one
+under the same `requestId` isn't told the old refusal: it starts it.
+A session that goes on in a checkout that's there (resumed, brought back, moved, continued in another agent) is started
+all the same; with that checkout on ah's record it keeps its ports and its place there. One whose checkout was cleaned up
+isn't started elsewhere: `503 git_unanswered`. Brought back by ah itself, it's tried that once and waits for you with the
+reason.
+
 The session starts in the folder it was asked for: one started in the project's
 `packages/app` runs in the worktree's `packages/app`, as do a fork of it and a conversation
 continued in a new worktree. When the worktree's commit hasn't that folder (nobody
@@ -214,8 +228,10 @@ checkout; any branch with work stays.
 - **New session (web & native):** Coding agents in a Git repository default to an isolated
   checkout automatically, with an explicit toggle to use the main checkout instead. On
   `409 checkout_owned`, the client surfaces who owns the checkout and lets the user launch
-  an isolated checkout instead. Against a host without the `checkouts` feature, both keep
-  the old opt-in switch, off by default.
+  an isolated checkout instead. On `503 git_unanswered` it offers both: try again, or start in
+  the folder itself. Untouched, the switch shows what the host does: `GET /api/dir` says
+  `isolates: false` where `checkouts.autoIsolate` is off. Against a host without the `checkouts`
+  feature, both keep the old opt-in switch, off by default.
 - **Checkouts & storage view (web & native):** Groups checkouts by repository,
   showing owner agent and status, branch, ahead/dirty counts, overlapping files,
   compatibility check status, pin toggle, a new session in the repository, and what they take on
@@ -272,6 +288,10 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
   A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
   session in the main checkout, or in one that has had its setup, gets nothing.
+- **Silence is no answer here either.** While git gives none, reading a project's setup or saving it is
+  `503 git_unanswered`, not "no project" and not "no files". A checkout made in that moment starts without its setup and says that
+  it couldn't be read; a file git wasn't heard about is left out, with that as the reason, and git isn't waited for again
+  with each of the others.
 - **What a session keeps of it is so.** A checkout says in its own git folder that its setup is still to come
   (`ah-setup-due`), from before anybody can be in it until the session's record is written. An ah that's stopped
   meanwhile leaves that, and the next start there goes on with the copying. A checkout made again is a new one: what its

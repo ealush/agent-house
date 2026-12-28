@@ -3723,6 +3723,12 @@ a.btn {
   font-size: var(--type-13);
 }
 
+.form-error-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .actions {
   display: flex;
   justify-content: flex-end;

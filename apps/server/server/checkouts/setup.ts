@@ -11,7 +11,7 @@ import { lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises
 import { basename, join } from 'node:path';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
-import { mainRepo } from '../git.ts';
+import { mainRepo, unanswered } from '../git.ts';
 import { folderId, projectOfFolder } from '../knownProjects.ts';
 import { badPath } from '../migrate/names.ts';
 import { SECRET_READ, secretIn, secretName } from '../migrate/secrets.ts';
@@ -91,12 +91,15 @@ async function manifestOf(main: string): Promise<{ proposal: string | null; vars
   return { proposal: proposedIn(text), vars: varsIn(text) };
 }
 
+/** No answer from git isn't a no: "no project here" would have its setup go unsaid, and "not ignored" is no reason. */
+const silent = () => new DomainError(503, 'git didn’t answer just now, so this project’s setup couldn’t be looked at: try again', 'git_unanswered');
+
 /** Those of `paths` that git ignores in `main`, and doesn't have. Each is a name as it's written, never a pattern. */
 export function ignoredOf(main: string, paths: string[]): Promise<Set<string>> {
   if (!paths.length) return Promise.resolve(new Set());
-  return new Promise((done) => {
-    // It says 1 when none is, and what it can't answer counts as not ignored: that's never copied.
-    const p = execFile('git', ['-C', main, 'check-ignore', '-z', '--stdin'], { timeout: 15_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (_, out) => done(new Set(out.split('\0').filter(Boolean).map((x) => x.slice(2)))));
+  return new Promise((done, fail) => {
+    // It says 1 when none is, and what it refuses to answer counts as not ignored: that's never copied.
+    const p = execFile('git', ['-C', main, 'check-ignore', '-z', '--stdin'], { timeout: 15_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, out) => unanswered(err) ? fail(silent()) : done(new Set(out.split('\0').filter(Boolean).map((x) => x.slice(2)))));
     p.stdin!.on('error', () => {});
     // `./`: a name that begins with `:` would be read as an instruction to git.
     p.stdin!.end(paths.map((x) => `./${x}\0`).join(''));
@@ -160,7 +163,10 @@ export class CheckoutSetups {
 
   /** The main checkout of the project `dir` is in, and what the project is known by; null without one. */
   private async projectAt(dir: string): Promise<{ main: string; project: string } | null> {
-    const main = await mainRepo(dir).catch(() => null);
+    const main = await mainRepo(dir).catch((err) => {
+      if (unanswered(err)) throw silent();
+      return null;
+    });
     if (!main || !existsSync(join(main, '.git'))) return null;
     const project = projectOfFolder(main);
     return project ? { main, project } : null;

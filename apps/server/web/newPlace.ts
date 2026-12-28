@@ -17,7 +17,7 @@ export function onMachine(client: HostApi, id: string): HostApi {
     ...client,
     base,
     projects: () => request<string[]>('GET', `${base}/projects`),
-    dir: (path) => request<{ state: DirState; root: string; git?: boolean; hasHead?: boolean }>('GET', `${base}/dir?path=${enc(path)}`),
+    dir: (path) => request<{ state: DirState; root: string; git?: boolean; hasHead?: boolean; isolates?: boolean }>('GET', `${base}/dir?path=${enc(path)}`),
     fs: {
       ...client.fs,
       list: (path, hidden) => request<FsListing>('GET', `${base}/list?path=${enc(path)}${hidden ? '&hidden=1' : ''}`),

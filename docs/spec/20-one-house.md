@@ -69,7 +69,8 @@ and is described as that.
   is refused, never ignored.
 - The hub picks the session's uid and writes down what it's about to ask before asking. The
   runner writes down that it accepted before starting. Asking again with the same `requestId`
-  answers with the first result. When the answer is lost, the launch is **uncertain**
+  answers with the first result, but for `503 git_unanswered` ([CHK-1](18-checkouts.md)): that passes, and nothing had
+  started. When the answer is lost, the launch is **uncertain**
   (`launch_uncertain`): the hub settles it from the runner's record once it's back, and never
   starts it again or elsewhere.
 - `ah new` and `session_spawn` name every start. One whose answer was lost says its id, and how to

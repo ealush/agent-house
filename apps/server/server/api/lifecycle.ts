@@ -297,11 +297,15 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const path = (url.searchParams.get('path') ?? '').trim().slice(0, 1024) || '~';
       const state = await dirStatus(path);
       const repo = state === 'dir' ? await repoIdentity(expandHome(path)) : null;
+      // "No repository" would be a guess, and a new session's checkout and its setup hang on it.
+      if (repo?.unread) throw new HttpError(503, 'Git didn’t answer for this folder just now. Try again.', 'git_unanswered');
       return send(res, 200, {
         state,
         root: shortPath(expandHome(config.projectRoots[0] ?? '~')),
         git: repo?.isGit ?? false,
         hasHead: repo?.hasHead ?? false,
+        // Whether a session starts in a checkout of its own here unless it's told otherwise: what the switch shows untouched.
+        isolates: config.checkouts.autoIsolate,
         // Which project it is, as any other machine's ah would say it (hosts/places.ts).
         project: state === 'dir' ? await projectId(expandHome(path)) : null,
       });
