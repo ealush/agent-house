@@ -1,0 +1,109 @@
+import { askConfirm, showError } from './ask.tsx';
+import { relaunching } from './relaunch.ts';
+import { bring, type Standing } from './useLaunch.ts';
+
+// What a choice of model, effort or mode does: live where the agent has a command
+// for it, else a relaunch of the same conversation, else the agent's own picker in
+// its terminal. Not in the first load: whatever lets you choose imports this file.
+
+type Change = { model?: string; effort?: string; mode?: string };
+
+/** The choices, from how the session stands when one is pressed. */
+export function changes({ client, w, onNotice, onRelaunched, preset, models, model, effort, mode, restarts, engaged, canInterrupt, openSettings }: Standing) {
+  /** A choice in words, for notices and confirms. */
+  function describe(change: Change): string {
+    if (change.model === 'default') return 'the default model';
+    if (change.model) return models.find((m) => m.id === change.model)?.name ?? change.model;
+    if (change.mode) return `${preset?.modes?.find((m) => m.id === change.mode)?.name ?? change.mode} mode`;
+    return change.effort === 'default' ? 'default effort' : `${change.effort} effort`;
+  }
+
+  async function pickLive(change: { model?: string; effort?: string }, close: () => void = () => {}) {
+    if (!w) return;
+    const switching = change.model && change.model !== model?.id ? { model: change.model } : change.effort && change.effort !== (effort ?? 'default') ? { effort: change.effort } : null;
+    close();
+    if (!switching) return;
+    try {
+      const r = await client.switchLaunch(w.uid, switching);
+      const what = describe(switching);
+      onNotice(r.outcome === 'queued' ? `Switching to ${what} when the agent is free` : `Switched to ${what}`);
+    } catch (e) {
+      showError(e, "Couldn't switch");
+    }
+  }
+
+  /** Hot swap for agents with no live-switch command: restart this idle
+   *  session with the new setting, keeping the same conversation. */
+  async function relaunchWith(change: Change, close: () => void = () => {}, confirmed = false) {
+    if (!w) return;
+    const same = change.model ? change.model === model?.id : change.mode ? change.mode === mode?.id : change.effort === (effort ?? 'default');
+    close();
+    if (same) return;
+    // Mirror the server's idle check (busy, waiting, queued) so the confirm
+    // dialog doesn't open for a relaunch the server would reject.
+    const interrupt = engaged && !!change.mode && canInterrupt;
+    if (engaged && !interrupt) {
+      onNotice('Wait until the session is idle to relaunch');
+      return;
+    }
+    const what = describe(change);
+    const danger = !!change.mode && !!preset?.modes?.find((m) => m.id === change.mode)?.dangerous;
+    const ok = confirmed || await askConfirm({
+      title: interrupt ? `Stop and relaunch with ${what}?` : `Relaunch with ${what}?`,
+      body: `${danger ? 'It will run any command and edit any file without asking. ' : ''}${interrupt ? `${preset?.name ?? 'The agent'} stops what it's doing, restarts with the new setting and carries on` : 'The session restarts with the new setting'}; the conversation, queue and snapshots carry over.`,
+      confirm: interrupt ? 'Stop and relaunch' : 'Relaunch',
+      danger,
+    });
+    if (!ok) return;
+    const asked = relaunching(w);
+    try {
+      const r = await client.relaunch(w.uid, change, interrupt);
+      asked.done(r.uid);
+      onNotice(`Relaunched with ${what}`);
+      onRelaunched?.();
+    } catch (e) {
+      asked.failed(e);
+      showError(e, "Couldn't relaunch");
+    }
+  }
+
+  /**
+   * Apply a model or effort choice the best way this agent allows. "default" is the
+   * agent's own default: its reset command live, a relaunch without the flag, or the
+   * default it reports by name; its terminal picker only when none of those exist.
+   */
+  function choose(change: { model?: string; effort?: string }, close: () => void = () => {}) {
+    const isModel = change.model !== undefined;
+    const live = isModel ? preset?.switchModel : preset?.switchEffort;
+    if ((isModel ? change.model : change.effort) === 'default' && live && !(isModel ? preset?.resetModel : preset?.resetEffort)) {
+      const named = isModel ? preset?.defaultModel : preset?.defaultEffort;
+      if (!named) return openSettings(isModel ? 'model' : 'effort', close);
+      change = isModel ? { model: named } : { effort: named };
+    }
+    return live ? pickLive(change, close) : relaunchWith(change, close);
+  }
+
+  /**
+   * Permission mode: live where the agent cycles modes (Claude's Shift+Tab), else,
+   * or for a mode outside this session's cycle, a relaunch of the conversation in it.
+   */
+  async function chooseMode(id: string, close: () => void = () => {}) {
+    close();
+    const target = preset?.modes?.find((m) => m.id === id);
+    if (!w || !target || id === mode?.id) return;
+    if (!preset?.modeCycle) return relaunchWith({ mode: id });
+    // One confirm covers both ways there: the switch, or the restart it may take.
+    const confirmed = !!target.dangerous;
+    if (confirmed && !(await askConfirm({ title: `Switch to ${target.name}?`, body: `${preset.name} will run any command and edit any file without asking. If this session can't switch to it live, it ${engaged && canInterrupt ? "stops what it's doing, restarts in it and carries on" : 'restarts in it'}; the conversation carries over.`, confirm: 'Switch', danger: true }))) return;
+    try {
+      if ((await client.switchMode(w.uid, id)).switched) return onNotice(`Switched to ${describe({ mode: id })}`);
+    } catch (e) {
+      return showError(e, "Couldn't change permissions");
+    }
+    if (!restarts) return onNotice(`It can't switch to ${target.name} as it runs`);
+    return relaunchWith({ mode: id }, undefined, confirmed);
+  }
+
+  return { choose, chooseMode };
+}
+bring(changes);

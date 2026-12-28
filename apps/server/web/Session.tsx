@@ -6,7 +6,7 @@ import { broughtByKey } from './pointer.ts';
 import { pressingWords, quiet, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lazyPage, lazyRetry, loadRetry } from './hostReach.ts';
+import { lazyPage, lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
@@ -61,7 +61,7 @@ const SnapshotsPanel = lazyRetry(() => load.snapshots().then((m) => ({ default: 
 const CaptureDialog = lazyPage(() => import('./CaptureDialog.tsx').then((m) => ({ default: m.CaptureDialog })));
 const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
 const AttachedTerminalPanel = lazyRetry(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
-if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void f().catch(() => {})), 5000);
+if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void quietly(f as () => Promise<unknown>).catch(() => {})), 5000);
 import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';

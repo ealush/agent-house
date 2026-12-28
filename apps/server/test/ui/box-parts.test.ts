@@ -38,7 +38,7 @@ before(async () => {
       idleAfter: 1,
       presets: [{
         id: 'claude', name: 'Claude', command: `exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude', interruptKeys: ['Escape'],
-        models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }], modelArgs: ['--model', '{model}'],
+        models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }], modelArgs: ['--model', '{model}'], switchModel: '/model {model}',
       }],
     });
   } finally {
@@ -109,6 +109,42 @@ async function without(part: string, way: Way, options: BrowserContextOptions, u
 }
 const picked = (box: Locator, ...names: string[]) => box.locator('input[type=file]').first().setInputFiles(names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })));
 const TEXT = 'Rename the ledger, then its tests';
+
+test("what's fetched ahead with a part of it missing doesn't load the page again; opened, it still gets the new build", T, async () => {
+  const uid = await session('Ahead');
+  const ctx = await browser.newContext(desktop);
+  const page = await ctx.newPage();
+  // From before the page's first load on.
+  let loads = 0;
+  page.on('load', () => loads++);
+  const asked: string[] = [];
+  page.on('request', (r) => void asked.push(r.url()));
+  const wants = (part: string) => until(() => asked.some((url) => url.includes(`/${part}-`)), 15_000, `${part} asked for`);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await ctx.route('**/assets/launchChange-*.js', (route) => route.fulfill({ status: 503, body: 'Not there' }));
+  // The palette comes by itself, after the rest of the first round: while anything is fetched quietly, every miss is. So the settings,
+  // which wait for it too, aren't there at all.
+  await ctx.route('**/assets/Settings-*.js', (route) => route.fulfill({ status: 503, body: 'Not there' }));
+  let go!: () => void;
+  const alone = new Promise<void>((r) => (go = r));
+  await ctx.route('**/assets/CommandPalette-*.js', async (route) => (await alone, route.continue()));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await wants('CommandPalette');
+  await page.waitForTimeout(1500);
+  const came = page.waitForResponse(/CommandPalette-/).then((r) => r.finished());
+  go();
+  await came;
+  await page.waitForTimeout(1000);
+  assert.equal(loads, 1, 'the palette (main.tsx)');
+  // A session's dialogs, five seconds in.
+  await wants('ForkDialog');
+  await wants('ContinueDialog');
+  await page.waitForTimeout(1500);
+  assert.equal(loads, 1, "a session's dialogs (Session.tsx)");
+  await page.keyboard.press('Control+Shift+P');
+  await until(() => loads === 2, 10_000, 'opened: the new build');
+  await ctx.close();
+});
 
 for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) for (const way of ['dropped', 503] as const) {
   test(`${on}, ${way}: a file's tiles don't come: each stands by its name, can be taken out, and goes with your words`, T, async () => {
@@ -234,7 +270,7 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
 
   test(`${on}: what a press opens doesn't come: it says so where you opened it, and Try again brings it`, T, async () => {
     const uid = await session(`Opened ${on}`);
-    for (const [part, name, dialog] of [['AddMenu', 'Add to message', 'menu'], ['WhenMenu', /^When it goes/, 'menu'], ['pickerPages', /^Session settings/, 'dialog']] as const) {
+    for (const [part, name, dialog] of [['AddMenu', 'Add to message', 'menu'], ['WhenMenu', /^When it goes/, 'menu'], ['pickerPages', /^Session settings/, 'dialog'], ['launchChange', /^Session settings/, 'dialog']] as const) {
       if (part === 'WhenMenu') {
         await say(uid, 'SLOW 40000');
         await until(async () => (await windowOf(uid)).status === 'busy', 20_000, 'at work');
@@ -255,6 +291,37 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
       await box.locator('[role^="menuitem"], .picker button, .composer-options-head').first().waitFor();
       assert.ok(await page.evaluate((role) => !!document.activeElement?.closest(`[role="${role}"]`), dialog) || on === 'phone', `${part}: what you opened has the keys`);
       await whole(text, part);
+      await ctx.close();
+    }
+  });
+
+  test(`${on}: what a choice of model does is late: there's nothing to choose till it's here, then a choice is done on the spot, once`, T, async () => {
+    const uid = await session(`Model ${on}`);
+    for (const from of on === 'phone' ? ['the settings'] : ['the settings', 'the palette']) {
+      const { ctx, page, box, words, press, whole } = await without('launchChange', 503, options, uid, 0);
+      const posts: unknown[] = [];
+      await ctx.route(`**/api/sessions/${uid}/switch`, (route) => (posts.push(route.request().postDataJSON()), route.fulfill({ json: { outcome: 'delivered' } })));
+      let go!: () => void;
+      const here = new Promise<void>((r) => (go = r));
+      let held = 0;
+      await ctx.route('**/assets/launchChange-*.js', async (route) => (held++, await here, route.continue()));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await words.fill(TEXT);
+      const sonnet = page.getByRole(from === 'the palette' ? 'option' : 'button', { name: /Sonnet 5\.6/ });
+      const menu = page.getByRole('dialog', { name: 'Session settings' });
+      if (from === 'the palette') await page.keyboard.press('Control+Shift+P');
+      else await press(box.getByRole('button', { name: /^Session settings/ }));
+      await until(() => held > 0, 10_000, `${from}: its code asked for`);
+      await page.waitForTimeout(600);
+      assert.equal(await page.locator('.picker button, .palette-tree [role="option"]').count(), 0, `${from}: nothing to choose yet`);
+      go();
+      if (from === 'the palette') await page.getByRole('dialog').getByRole('combobox').fill('Sonnet');
+      else await press(menu.getByRole('button', { name: /^Model/ }));
+      await press(sonnet.first());
+      await until(() => posts.length > 0, 1000, `${from}: done`);
+      await page.waitForTimeout(500);
+      assert.deepEqual(posts, [{ model: 'sonnet' }], from);
+      assert.equal(await words.inputValue(), TEXT);
       await ctx.close();
     }
   });
