@@ -2604,8 +2604,22 @@ a.side-session {
   background: var(--answer-hover);
 }
 
-:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [data-missed]):active {
+/* Held down, by a finger, a mouse or a key, an answer sinks into its card. It never shrinks or fades with it.
+   (Two rules: the build drops a scale that stands beside a transform.) */
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, :disabled):active {
+  transform: none;
+}
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, :disabled)[data-pressed] {
+  scale: none;
+  opacity: 1;
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [aria-disabled='true'], [data-missed]):is(:active, [data-pressed]) {
   background: var(--answer-press);
+}
+
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn.primary:not(:disabled, [aria-disabled='true'], [data-missed]):is(:active, [data-pressed]) {
+  background: var(--accent-press);
 }
 
 /* What an agent set in `backticks` in what it asks. */
@@ -3033,10 +3047,6 @@ a.side-session {
 
 :where(:root:not([data-touch])) .btn:hover {
   border-color: var(--faint);
-}
-
-:where(:root:not([data-touch])) .btn.primary:where(:not(:disabled)):hover {
-  filter: brightness(1.06);
 }
 
 .btn.light {
@@ -8273,7 +8283,8 @@ ul.queue-items {
   inset: -6px;
 }
 
-.message-box[data-long] textarea {
+/* (Twice, as a phone has its own padding while you write, further down.) */
+.composer.message-box[data-long][data-long] textarea {
   padding-inline-end: 40px;
 }
 
@@ -10142,7 +10153,7 @@ ul.queue-items {
 }
 
 :where(:root:not([data-touch])) .btn.danger-solid:hover {
-  filter: brightness(1.06);
+  background: color-mix(in srgb, var(--text) 10%, var(--danger));
 }
 
 .narrow .launch-row {
@@ -10517,7 +10528,8 @@ ul.queue-items {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-:root[data-touch] :is(.ask-all, .to-terminal) {
+/* Over the answers: as tall wherever a finger may come, so none of them moves as one comes down. */
+:root[data-touchable] :is(.ask-all, .to-terminal) {
   min-height: 44px;
 }
 .ask-review {
@@ -10563,7 +10575,7 @@ button.ask-cut u {
   text-underline-offset: 3px;
   white-space: nowrap;
 }
-:root[data-touch] button.ask-cut {
+:root[data-touchable] button.ask-cut {
   min-height: 44px;
 }
 .ask-command .prompt {

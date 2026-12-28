@@ -105,6 +105,32 @@ test('phone: a drag on something that scrolls sideways scrolls it, and never goe
   await ctx.close();
 });
 
+test('phone: a swipe right on a reply quotes it and the page stays, however far it goes; from the edge, over the same reply, it goes back', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors } = await h.open(PHONE, h.agentUid!);
+  await page.locator('main.main .session-head').waitFor();
+  const reply = page.locator('main.main .gui-feed .msg.agent p').filter({ hasText: 'The fix is in' }).first();
+  await reply.waitFor({ timeout: 20_000 });
+  await settled(page);
+  const { width } = page.viewportSize()!;
+  const box = (await reply.boundingBox())!, y = box.y + box.height / 2;
+  const moved = () => page.evaluate(() => [document.querySelector<HTMLElement>('main.main')!.style.transform, document.querySelectorAll('.under-snap').length]);
+  await drag(page, { x: 60, y }, { x: width * 0.95, y }, { during: async () => {
+    assert.equal(await reply.evaluate((el) => el.classList.contains('swiping')), true, 'the words go with the finger');
+    assert.deepEqual(await moved(), ['', 0], 'and nothing else');
+    await shot(page, 'back-phone-quote-mid.png');
+  } });
+  await page.locator('.composer .snippet.quote').waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => location.hash), `#${h.agentUid}`, 'still in the session');
+  // Let go, a message holds no finger any more.
+  assert.equal(await page.locator('[data-own-drag]').count(), 0);
+  const again = (await reply.boundingBox())!;
+  await drag(page, { x: 12, y: again.y + again.height / 2 }, { x: width * 0.85, y: again.y + again.height / 2 });
+  await page.waitForFunction(() => location.hash === '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("phone: a drag that starts on the box's chips moves the chip, and never goes back", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await h.open(PHONE, h.agentUid!);
   await page.locator('main.main .session-head').waitFor();
