@@ -605,6 +605,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says
   how it turned out with a mark before its title. One exception, in a browser: a reply's table in columns lies on a
   card's ground, 20 px round, as each of its rows is quoted by itself; stacked, it's on the page.
+- **A chart's words** (names, numbers, dates) are the theme's grey, 4.5:1 or better; in the app stronger with Increase Contrast.
 - **An agent's choices** are buttons, as a request's answers are (DS-11), sent by a tap, and fold into the one
   you chose.
 - **752 to read**: prose, cards and the box you write in are never wider, on any screen.

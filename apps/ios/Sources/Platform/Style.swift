@@ -553,6 +553,13 @@ struct Theme: Hashable, Sendable {
     var chart: Color {
         Color(uiColor: followsSystem ? HexColors.dynamicChart : (palette.isDark ? HexColors.chartDark : HexColors.chartLight))
     }
+    /// The words in a chart: the theme's grey, and with Increase Contrast its next ink that's stronger. Named for light or for
+    /// dark: a chart doesn't always draw them again when the device switches, unless their color is another one.
+    func chartWords(_ scheme: ColorScheme, _ contrast: ColorSchemeContrast) -> Color {
+        let next = followsSystem || HexColors.shared.cards(of: palette).text2IsStronger ? text2 : text
+        let ink = UIColor(contrast == .increased ? next : muted)
+        return Color(uiColor: ink.resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)))
+    }
     /// ah's elevation shadow: deep on the dark ground, soft and blue-grey on the light one.
     var shadow: Color {
         Color(uiColor: followsSystem ? HexColors.dynamicShadow : (palette.isDark ? HexColors.shadowDark : HexColors.shadowLight))

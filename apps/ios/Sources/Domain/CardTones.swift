@@ -57,6 +57,9 @@ struct CardTones: Hashable, Sendable {
         said = Self.step(palette.muted, toward: palette.text, from: card, Self.read) ?? palette.text
     }
 
+    /// Whether the theme's second ink is a step over its grey. In Solarized, dark and light, and in One Dark it's as good as the same.
+    var text2IsStronger: Bool { ThemePalette.contrast(text2, card) >= ThemePalette.contrast(muted, card) * 1.2 }
+
     static let dark = CardTones(.dark)
     static let light = CardTones(.light)
 
