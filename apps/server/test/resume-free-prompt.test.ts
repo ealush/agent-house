@@ -136,7 +136,7 @@ test('Resume at a free prompt stays in its window, in a fresh shell, though the 
   }
 });
 
-test('Resume stays in its window too where ah’s line ends right at the window’s edge, in the shell it came from and in the fresh one', { timeout: 90_000 }, async () => {
+test('where ah’s line ends right at the window’s edge its prompt is kept, Resume goes on in a new window, and in a fresh shell it’s entered', { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {
     // Filled up to the edge, however long this folder's name is.
@@ -144,19 +144,23 @@ test('Resume stays in its window too where ah’s line ends right at the window�
       const fill = 'x'.repeat(79 - ((`[00:00:00]  $ ${line}`.length + 79) % 80));
       for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `PS1='[\\t] ${fill} $ '\n`);
     };
-    const atEdge = (id: string) => `${option(ah, id, '@ah-prompt')} ${option(ah, id, '@ah-line')}`.length % Number(option(ah, id, 'pane_width'));
+    const atEdge = (id: string) => `${option(ah, id, '@ah-prompt')} ${option(ah, id, '@ah-line')}`.length % Number(option(ah, id, 'pane_width')) === 0;
     filled(join(ah.dir, 'bin', 'codex'));
     const s = await gone(ah);
-    for (let i = 0; i < 3; i++) {
-      if (i !== 1) assert.equal(atEdge(s.id), 0, `at the edge, ${i}`);
-      // From the first on, the line that resumes it: at the edge in the next fresh shell, and what the third finds.
-      if (i === 1) filled(option(ah, s.id, '@ah-line'));
-      const r = await resume(ah, s.uid);
-      assert.deepEqual([r.status, r.json().id, r.json().left], [201, s.id, undefined], `${i}: ${r.body}`);
-      await back(ah, s.uid);
-      await zz(500);
-      if (i < 2) await exits(ah, s);
-    }
+    assert.match(option(ah, s.id, '@ah-prompt'), /^\[[\d:]+\] x* ?\$$/);
+    assert.ok(atEdge(s.id));
+    // What tmux joins to that line could be somebody's, who fetched it back and typed on.
+    const beside = await resume(ah, s.uid);
+    assert.deepEqual([beside.status, beside.json().left], [201, s.id], beside.body);
+    const { id } = await back(ah, s.uid);
+    await zz(500);
+    await exits(ah, s);
+    assert.ok(!atEdge(id));
+    filled(option(ah, id, '@ah-line'));
+    const r = await resume(ah, s.uid);
+    assert.deepEqual([r.status, r.json().id, r.json().left], [201, id, undefined], r.body);
+    await back(ah, s.uid);
+    assert.ok(atEdge(id), 'at the edge in the fresh shell');
   } finally {
     await cleanup(ah);
   }

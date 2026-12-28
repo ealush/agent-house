@@ -84,7 +84,8 @@ const apart = (rows: string[], line: string, width: number): string[] =>
 /** Whether a shell with this prompt has it at the cursor, free. `ours`: the last line ah typed there, whole. */
 export function isFree({ rows, x, width }: Screen, prompt: string | undefined, ours: string | undefined): boolean {
   if (!prompt || !steady(prompt) || !ours || !atPrompt({ rows, x, width }, prompt)) return false;
-  const all = apart(rows, ours, width).map((r) => withoutRight(r.trimEnd(), width));
+  // Not taken `apart`: behind a line that ends at the edge, words of somebody's who fetched it back look as the agent's first do.
+  const all = rows.map((r) => withoutRight(r.trimEnd(), width));
   const at = all.length - 1;
   const was = steady(prompt);
   for (let i = at - 1; i >= 0; i--) {

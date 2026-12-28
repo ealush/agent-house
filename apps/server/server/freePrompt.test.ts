@@ -87,9 +87,15 @@ test('ah’s line that ends right at the window’s edge is told from the agent�
       const at = `${prompt} in ${width} columns, the line ends at ${whole}`;
       const ran = rows(width, [`${prompt} ${OURS}`, whole], ['READY', 5], ['Bye', 3], [prompt, cells]);
       assert.equal(promptBefore(ran, OURS, width), prompt, at);
-      assert.equal(isFree({ rows: ran, x: prompt.length, width }, prompt, OURS), true, at);
+      // Joined at the edge, the agent's first words could as well be somebody's: then a new window.
+      assert.equal(isFree({ rows: ran, x: prompt.length, width }, prompt, OURS), whole % width !== 0, at);
       const half = rows(width, [`${prompt} ${OURS}`, whole], ['READY', 5], [`${prompt} touch x &&`, 1], [prompt, cells]);
       assert.equal(isFree({ rows: half, x: prompt.length, width }, prompt, OURS), false, `${at}, and something half typed since`);
+      // Fetched back with the arrow key, typed on and entered: the shell asks for the rest with its prompt.
+      for (const more of [' && touch x &&', '; touch x &&', '&& touch x \\']) {
+        const back = [...ran, `${prompt} ${OURS}${more}`, prompt];
+        assert.equal(isFree({ rows: back, x: prompt.length, width }, prompt, OURS), false, `${at}, fetched back${more}`);
+      }
     }
   }
 });
