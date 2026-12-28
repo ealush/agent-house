@@ -1016,38 +1016,45 @@ for (const [how, mode, questions] of [
   });
 }
 
-test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboard is handed to; a click there does, and so does Enter after a pause', { skip, timeout: 60_000 }, async () => {
-  for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]);
-  const { page, answers } = await asking('zz-handed', { plain: true });
-  const inbox = page.locator('.nav-item', { hasText: 'Inbox' }).first();
-  const approve = page.locator('.card-needs', { hasText: 'zz-handed' }).getByRole('button', { name: 'Approve', exact: true });
-  /** Approve, and Enter again and again until the keyboard has been elsewhere in the list for a while. */
-  const mashed = async (n: number) => {
-    await inbox.click();
-    // What it asks after your answer rests a second.
-    await page.locator('.need-open:not([inert])', { has: approve }).waitFor({ timeout: 30_000 });
-    await page.waitForTimeout(PAUSE_MS + 200);
-    await approve.focus();
-    const from = Date.now();
-    for (let there = 0; there < n; ) {
-      await page.keyboard.press('Enter');
-      if (await page.evaluate(() => !!document.activeElement?.closest('.inbox-lists') && !document.activeElement.closest('.card-foot'))) there++;
-      assert.equal(new URL(page.url()).hash, '', 'still the Inbox');
-      assert.ok(Date.now() - from < 20_000, 'the keyboard was never handed on');
-      await page.waitForTimeout(80);
-    }
-  };
-  const opened = () => page.waitForFunction(() => location.hash !== '', null, { timeout: 5000 });
-  await mashed(6);
-  await page.locator('.inbox-lists :focus').click();
-  await opened();
-  await mashed(1);
-  await page.waitForTimeout(PAUSE_MS + 200);
-  await page.keyboard.press('Enter');
-  await opened();
-  assert.deepEqual(answers(), ['1:', '2:'], 'each prompt answered once');
-  await page.context().close();
-});
+for (const works of [false, true])
+  test(`Enter pressed on and on over Approve in the Inbox opens nothing the keyboard is handed to; a click there does, and so does Enter after a pause${works ? ', also right after the card went' : ''}`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = works ? 'zz-handed-row' : 'zz-handed';
+    // Its agent asks on at once, and the keyboard comes to that request's title; or it works for a while, and it's on its session's row.
+    const goOn = works ? join(scratch, 'zz-handed-on') : '';
+    const { page, answers } = await asking(name, { plain: true, then: goOn });
+    const inbox = page.locator('.nav-item', { hasText: 'Inbox' }).first();
+    const approve = page.locator('.card-needs', { hasText: name }).getByRole('button', { name: 'Approve', exact: true });
+    /** Approve, and Enter again and again until the keyboard has been elsewhere in the list for a while; then until it's where it stays. */
+    const mashed = async (n: number) => {
+      await inbox.click();
+      // What it asks after your answer rests a second.
+      await page.locator('.need-open:not([inert])', { has: approve }).waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(PAUSE_MS + 200);
+      await approve.focus();
+      const from = Date.now();
+      for (let there = 0; there < n; ) {
+        await page.keyboard.press('Enter');
+        if (await page.evaluate(() => !!document.activeElement?.closest('.inbox-lists') && !document.activeElement.closest('.card-foot'))) there++;
+        assert.equal(new URL(page.url()).hash, '', 'still the Inbox');
+        assert.ok(Date.now() - from < 20_000, 'the keyboard was never handed on');
+        await page.waitForTimeout(80);
+      }
+      await page.locator(works ? '.inbox-lists a.row:focus' : '.need-open:not([inert]) .card-title:focus', { hasText: name }).waitFor({ timeout: 5000 });
+    };
+    const opened = () => page.waitForFunction(() => location.hash !== '', null, { timeout: 5000 });
+    await mashed(6);
+    await page.locator('.inbox-lists :focus').click();
+    await opened();
+    if (works) writeFileSync(goOn, '');
+    await mashed(1);
+    // Short enough that the second in which a pointer's press opens nothing there isn't over yet.
+    await page.waitForTimeout(PAUSE_MS + 50);
+    await page.keyboard.press('Enter');
+    await opened();
+    assert.deepEqual(answers(), ['1:', '2:'], 'each prompt answered once');
+    await page.context().close();
+  });
 
 for (const [where, view] of [['the Inbox', 'gui'], ['Chat', 'gui'], ['the Terminal view', 'terminal']] as const) for (const phone of where === 'the Terminal view' ? [false] : [false, true])
   test(`a request seen in part keeps your yes in ${where}${phone ? ' on a phone' : ''}: it says that some may be missing, and the yes goes in`, { skip, timeout: 60_000 }, async () => {

@@ -2384,3 +2384,66 @@ for (const phone of [true, false]) for (const [where, other, first] of ASKED) fo
     assert.deepEqual(errors, []);
     await ctx.close();
   }));
+
+// The same by the keyboard, which is on no answer then: after a pause it opens the quiet row it's on again, and answers nothing that has come into view since.
+for (const key of ['Enter', 'Space']) for (const who of ['another session', 'the same session']) for (const ms of [10, 300, 590])
+  test(`desktop, the Inbox: ${key} answers, ${who} asks ${ms} ms later, and ${key} again after a pause gives that no answer for a second`, { skip, timeout: 60_000 }, () => inTime(async () => {
+    const { ctx, page, errors, go } = await open(false, false, {});
+    await touched(page, false);
+    await rest(page);
+    const given: string[] = [];
+    await page.route(/\/choose$/, async (route) => {
+      given.push(route.request().postDataJSON().prompt);
+      await route.fulfill({ json: {} }).catch(() => {});
+    });
+    const same = who === 'the same session';
+    const next: Change = same ? { asks: ' next' } : { sessions: { ...ONE, A: 'busy', D: 'waiting' } };
+    const asked = same ? 'ask-A next' : 'ask-D';
+    // In the page, by its own clock: each press, where the keyboard was then, and since when the new request was in view.
+    await page.evaluate(({ ms, next, asked }) => {
+      const t = Object.assign(window as unknown as { push: (type: string, data: unknown) => void }, { view: 0, keys: [] as Array<{ at: number; row: boolean }> });
+      addEventListener('keydown', (e) => {
+        t.keys.push({ at: e.timeStamp, row: !!document.activeElement?.matches('a.row') });
+        if (t.keys.length === 1) setTimeout(() => t.push('state', next), ms);
+      }, true);
+      const look = () => {
+        if (!document.querySelector(`.need-open[data-asks^="${asked}"]`)) return void requestAnimationFrame(look);
+        t.view = performance.now();
+      };
+      look();
+    }, { ms, next: stateOf(next), asked });
+    const seen = () => page.evaluate(() => { const { view, keys } = window as unknown as { view: number; keys: Array<{ at: number; row: boolean }> }; return { view, keys }; });
+    await page.locator('.need-open .ask-option').first().focus();
+    await page.waitForTimeout(700);
+    go(next);
+    const began = Date.now();
+    await page.keyboard.press(key);
+    await page.waitForTimeout(Math.max(0, began + 612 - Date.now()));
+    await page.keyboard.press(key);
+    await page.waitForTimeout(200);
+    const { view, keys } = await seen();
+    const [first, second] = keys as [typeof keys[0], typeof keys[0]];
+    const pause = second.at - first.at;
+    // Too soon it goes on with the first; too late the new request may be answered.
+    if (pause <= 600 || pause > 990) {
+      await ctx.close();
+      throw new Late(String(Math.round(pause)));
+    }
+    const told = `${key} again after ${Math.round(pause)} ms, the request in view for ${view ? Math.round(second.at - view) : 'no'} ms`;
+    if (process.env.AH_UI_SAYS) console.log(`TIME ${told}, on a row: ${second.row}, ${given.join()}`);
+    assert.deepEqual(given, ['ask-A'], told);
+    if (!same) assert.ok(second.row, 'the keyboard is on the row of the session you answered');
+    // Space presses no link.
+    assert.equal(new URL(page.url()).hash, second.row && key === 'Enter' ? '#bbe90020' : '', told);
+    if (!new URL(page.url()).hash) {
+      const answer = page.locator(`.need-open[data-asks^="${asked}"]:not([inert]) .ask-option`).first();
+      await answer.waitFor();
+      await answer.focus();
+      await page.waitForTimeout(700);
+      await page.keyboard.press(key);
+      await until(() => given.length === 2, 'then it takes one');
+      assert.equal(given[1], asked);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }));
