@@ -114,13 +114,15 @@ export function pinsFirst(windows: Win[]): Win[] {
   return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
-/** A block: a Space's sessions, a project's (those in no Space), or a machine's when there are several. `id` keeps its place and fold. */
-export type SideSection = { id: string; name: string; kind: 'space' | 'project' | 'host' | 'recent'; windows: Win[] };
+/** A block: what's pinned, a Space's sessions, a project's (those in no Space), or a machine's when there are several. `id` keeps its place and fold. */
+export type SideSection = { id: string; name: string; kind: 'pinned' | 'space' | 'project' | 'host' | 'recent'; windows: Win[] };
 
 /** How the sidebar groups sessions (Settings → Appearance): `project`, a block per Space (and per project outside one); `recent`, one list of every session, whatever Space it is in. */
 export type SessionSort = 'project' | 'recent';
 /** The one block of the latest-active list: it has no header. */
 export const RECENT_SECTION = '';
+/** What's pinned, whatever project it's in: over all others, and never moved. No project's name has a line break. */
+export const PINNED_SECTION = '\npinned';
 
 function openedAt(ws: Win[]): number {
   let min = Number.POSITIVE_INFINITY;
@@ -192,11 +194,25 @@ export const blockOf = (x: { project: string; space?: string | null; host: strin
   multiHost ? { kind: 'host', name: x.host } : x.space ? { kind: 'space', name: x.space } : { kind: 'project', name: x.project };
 
 /**
- * Sidebar paint order. One block per Space, then one per project for the sessions in none (the
+ * Sidebar paint order: what's pinned, each pinned Chief with its workers, then `groupedSections` with the others. A project whose sessions are all
+ * up there has no block; a Space keeps its own, the way into it.
+ */
+export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
+  const groups = groupedSections(windows, multiHost, savedGroups, sort, made, within);
+  const top = sort === 'recent' ? [] : standing(windows, within).pinned.flatMap((t) => [t.w, ...t.workers]);
+  if (!top.length) return groups;
+  const up = new Set(top.map((w) => w.key));
+  // Each block's place comes from all of its sessions: pinning one moves no block.
+  const below = groups.map((g) => ({ ...g, windows: g.windows.filter((w) => !up.has(w.key)) })).filter((g) => g.windows.length || g.kind === 'space');
+  return [{ id: PINNED_SECTION, name: 'Pinned', kind: 'pinned', windows: top }, ...below];
+}
+
+/**
+ * Every session in its block. One block per Space, then one per project for the sessions in none (the
  * Spaces `made` and still empty too), or per host when more than one machine is online. A block stays in the order its first session was opened,
  * unless `savedGroups` records a drag. Drag keys apply only inside the block.
  */
-export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
+export function groupedSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
   // The one list has no header: nothing to fold or move, and no Space to be in.
   if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, name: '', kind: 'recent', windows: sortWindows(windows, within === 'manual' ? 'yours' : within) }] : [];
   // A Space is one that was made (docs/spec/17-spaces.md); sessions in none are their project's.

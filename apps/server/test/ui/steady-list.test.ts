@@ -420,6 +420,25 @@ test('one an agent starts comes in at the end of its list; one you write to is t
   } finally { await ctx.close(); }
 });
 
+test("the sidebar has what's pinned in one group over the projects, in your order, and not a second time under its own", T, async () => {
+  const HOUSE: Many = {
+    'Release notes': { is: 'busy', you: 60, pinned: true, order: 200, project: 'orbit-web', opened: 650 },
+    'Payments lead': { is: 'idle', you: 60, pinned: true, order: 100, chief: true, project: 'orbit-pay', opened: 900 },
+    'Refund flow': { is: 'waiting', you: 60, under: 'Payments lead', project: 'orbit-api', opened: 800 },
+    'Search is slow': { is: 'idle', you: 60, project: 'orbit-api', opened: 700 },
+    'Dark theme': { is: 'idle', you: 60, project: 'orbit-web', opened: 600 },
+  };
+  const { ctx, page, errors, push } = await open(browser, dist, DESK, HOUSE);
+  try {
+    const reads = () => page.locator('.side-scroll').evaluate((el) => [...el.querySelectorAll('.side-label > .grow, .side-row .name, .side-more, .side-needs')].map((x) => x.textContent!.trim()));
+    const PINNED = ['Pinned', '1', 'Payments lead', '1 worker · 1 needs you', 'Release notes'];
+    assert.deepEqual(await reads(), [...PINNED, 'Projects', 'orbit-api', 'Search is slow', 'orbit-web', 'Dark theme'], 'orbit-pay has nothing left to show');
+    await push({ ...HOUSE, 'Dark theme': { ...HOUSE['Dark theme']!, pinned: true, order: 300 } });
+    await until(page, async () => (await reads()).join() === [...PINNED, 'Dark theme', 'Projects', 'orbit-api', 'Search is slow'].join(), 'pinned: up there');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
 test('the sidebar stands under the pointer too: who comes or ends does it once you are off the list, or by your own hand', T, async () => {
   const { ctx, page, errors, push } = await open(browser, dist, DESK, TEN, OPENED());
   try {
