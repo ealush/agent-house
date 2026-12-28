@@ -19,11 +19,11 @@ import UIKit
         window.layoutIfNeeded()
     }
 
-    private static func list(_ order: [String]) -> AnyView {
-        AnyView(List { ForEach(order, id: \.self) { Text($0).frame(height: 44) } }.animation(nil, value: order).background { RowsInPlace(order: [order]) })
+    private static func list(_ order: [String], open: Bool = false) -> AnyView {
+        AnyView(List { ForEach(order, id: \.self) { Text($0).frame(height: 44) } }.animation(nil, value: order).background { RowsInPlace(after: [order, open ? ["open"] : []]) })
     }
 
-    func show(_ order: [String]) { host.rootView = Self.list(order) }
+    func show(_ order: [String], open: Bool = false) { host.rootView = Self.list(order, open: open) }
 
     var list: UICollectionView? { Self.list(in: host.view) }
     private static func list(in view: UIView) -> UICollectionView? { (view as? UICollectionView) ?? view.subviews.lazy.compactMap(list).first }
@@ -43,30 +43,50 @@ import UIKit
     }
 }
 
+/// What a row may have stayed astray after.
+enum RowsMoved: CaseIterable { case order, opened, turned, back }
+
 @MainActor
 @Test(arguments: [false, true]) func aRowThatStayedOnAnothersPlaceIsPutRight(drawnOnly: Bool) async throws {
     let names = ["Map tiles", "Atlas import", "Release notes", "Welcome flow", "Usage page"]
     let rows = try #require(Rows(names))
     defer { rows.window.isHidden = true }
     try await Task.sleep(for: .seconds(1))
-    let right = rows.middles
+    let right = rows.middles, list = try #require(rows.list)
     #expect(right.count == 5 && Set(right).count == 5)
-    #expect(RowsInPlace.astray(in: try #require(rows.list)).isEmpty, "nothing to put right")
+    #expect(RowsInPlace.astray(in: list).isEmpty, "nothing to put right")
+    for moved in RowsMoved.allCases {
+        try rows.misplace(drawnOnly: drawnOnly)
+        try await Task.sleep(for: .seconds(0.3))
+        #expect(Set(rows.middles).count == 4, "two on one place")
+        switch moved {
+        case .order: rows.show([names[1], names[0]] + names[2...])
+        case .opened: rows.show([names[1], names[0]] + names[2...], open: true)
+        case .turned: rows.window.frame.size.width = 420
+        case .back: NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: UIApplication.shared)
+        }
+        try await Task.sleep(for: .seconds(RowsInPlace.Keeper.rest + RowsInPlace.Keeper.between + 1))
+        #expect(rows.middles == right, "after \(moved)")
+    }
+}
 
-    // The next change of order.
-    try rows.misplace(drawnOnly: drawnOnly)
-    try await Task.sleep(for: .seconds(0.3))
-    #expect(Set(rows.middles).count == 4, "two on one place")
-    rows.show([names[1], names[0]] + names[2...])
-    try await Task.sleep(for: .seconds(RowsInPlace.Keeper.after + 1))
-    #expect(rows.middles == right)
-
-    // The app comes back.
-    try rows.misplace(drawnOnly: drawnOnly)
-    try await Task.sleep(for: .seconds(0.3))
-    #expect(Set(rows.middles).count == 4, "two on one place")
+/// One on its way isn't at its place either: it's left to arrive.
+@MainActor
+@Test func aRowOnItsWayIsLeftAlone() async throws {
+    let rows = try #require(Rows(["Map tiles", "Atlas import", "Release notes", "Welcome flow", "Usage page"]))
+    defer { rows.window.isHidden = true }
+    try await Task.sleep(for: .seconds(1))
+    let right = rows.middles, list = try #require(rows.list)
+    let row = try #require(list.visibleCells.max { $0.center.y < $1.center.y })
+    let way = CABasicAnimation(keyPath: "position.y")
+    way.fromValue = row.center.y - 176
+    way.duration = 3
+    row.layer.add(way, forKey: "way")
     NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: UIApplication.shared)
-    try await Task.sleep(for: .seconds(RowsInPlace.Keeper.after + 1))
+    try await Task.sleep(for: .seconds(2))
+    #expect(RowsInPlace.astray(in: list).map(\.cell) == [row], "one look alone would take it for astray")
+    #expect(row.layer.animation(forKey: "way") != nil, "still on its way, after several looks")
+    try await Task.sleep(for: .seconds(2))
     #expect(rows.middles == right)
 }
 #endif

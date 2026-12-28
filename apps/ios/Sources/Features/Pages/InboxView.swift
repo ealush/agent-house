@@ -1528,7 +1528,8 @@ struct SessionListView: View {
         // Its rows are one line each, close together: one that slid to its new place went through the others' names, and
         // could stay on one. The order changes at once, whatever else is animated.
         .animation(nil, value: order)
-        .background { RowsInPlace(order: order) }
+        // Under all that moves its rows: order, workers and projects opened or folded, a banner over them.
+        .background { RowsInPlace(after: order + [scene.app.preferences.sidebarTeams, scene.app.preferences.collapsedGroups, [ConnectionBanner.shows(hub.phase, cached: hub.showingCached), HostBehindBanner.shows(hub)].map { $0 ? "over" : "" }]) }
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
         .refreshable { await hub.resyncAndWait() }
         .focused($listFocused)

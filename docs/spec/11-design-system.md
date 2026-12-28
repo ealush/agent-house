@@ -545,7 +545,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **No row goes through another** (the app's sidebar, one close line each): when the order changes, the rows are at their new
   places at once. Sliding there, one was read through the names it passed, and one was seen to stay on another's place for
-  minutes. A moment after each change, and as the app comes back, a row that isn't in its place is put there.
+  minutes. A moment after what moves the rows (their order, workers or a project opened or folded, a banner, turning the iPad), and as
+  the app comes back, a row that stays anywhere but in its place is put there; one on its way is left to arrive.
 - **A Chief and its workers are one card, their own**: the Chief, right under it a 44 pt line ("19 workers · 5
   working · 2 finished"; in the sidebar, where no card leads there, "19 workers · 1 needs you" in their place while one of them waits), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
   words with a smaller mark. They're closed until you open them, and stay as you leave them on this device. Opened, the line
