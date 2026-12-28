@@ -49,13 +49,15 @@ private struct StuckTransport: HTTPTransport {
 /// and Resume (`POST …/resume`) is recorded.
 private final class GoneTransport: HTTPTransport, @unchecked Sendable {
     private(set) var resumed = 0
+    let left: String
+    init(left: String = "") { self.left = left }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url!.path
         let answer = { (code: Int) in HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)! }
         if path.hasSuffix("/send-now") { return (Data(#"{"error":"its agent isn't running in its window; the message stays queued","code":"agent_gone"}"#.utf8), answer(409)) }
         if path.hasSuffix("/resume") {
             resumed += 1
-            return (Data(#"{"id":"@1","uid":"u1","resumed":true}"#.utf8), answer(201))
+            return (Data(#"{"id":"@1","uid":"u1","resumed":true\#(left)}"#.utf8), answer(201))
         }
         if path.hasSuffix("/queue"), request.httpMethod == "GET" { return (Data(#"[{"id":"a","text":"urgent","enter":true,"at":1}]"#.utf8), answer(200)) }
         return (Data(#"{"ok":true}"#.utf8), answer(200))
@@ -80,10 +82,27 @@ private final class GoneTransport: HTTPTransport, @unchecked Sendable {
     await queue.load()
     _ = await queue.steer(queue.items[0])
     #expect(queue.offersResume)
-    await queue.resumeAgent()
+    #expect(await queue.resumeAgent() == nil, "in its window: nothing to say")
     #expect(transport.resumed == 1)
     #expect(queue.offersResume == false, "asked; the queue goes in once it's back")
     #expect(queue.error == nil)
+}
+
+@MainActor
+@Test func aResumeThatWentOnInANewWindowSaysTheOldTerminalIsStillOpen() async throws {
+    let transport = GoneTransport(left: #","left":"@1""#)
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: transport, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "test"))
+    let queue = QueueModel(api: api, outbox: Outbox(), uid: "u1", key: "u1", hostResumesInPlace: { true })
+    #expect(await queue.resumeAgent() == "Resumed in a new window. Your old terminal is still open beside it.")
+
+    // Continue, with the same agent, resumes it from the session itself.
+    let session = SessionModel(key: "u1", hub: HubStore(api: api), outbox: Outbox(), surface: .gui)
+    #expect(await session.resume() == "u1")
+    #expect(session.notices.map(\.text) == ["Resumed in a new window. Your old terminal is still open beside it."])
+    let inPlace = APIClient(origin: api.origin, transport: GoneTransport(), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "test"))
+    let quiet = SessionModel(key: "u1", hub: HubStore(api: inPlace), outbox: Outbox(), surface: .gui)
+    #expect(await quiet.resume() == "u1")
+    #expect(quiet.notices.isEmpty, "in its window: nothing to say")
 }
 
 @Test func agentGoneIsItsOwnRefusalAndOther409sStayConflicts() {

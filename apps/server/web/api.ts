@@ -825,7 +825,7 @@ export function hostApi(base: string, machine = '') {
     openTerminal: (uid: string, command?: string, run?: boolean) => r<{ terminal: AttachedTerminal }>('POST', `/api/sessions/${enc(uid)}/terminal`, command === undefined ? {} : run === false ? { command, run } : { command }),
     closeTerminal: (uid: string) => r('DELETE', `/api/sessions/${enc(uid)}/terminal`),
     capture: (uid: string) => r<string>('GET', `/api/sessions/${enc(uid)}/capture?lines=3000`),
-    resume: (ref: string) => r<{ id: string; uid: string; resumed: boolean }>('POST', `/api/sessions/${enc(ref)}/resume`),
+    resume: (ref: string) => r<{ id: string; uid: string; resumed: boolean; /** The window it was in, still open as a terminal of its own. */ left?: string }>('POST', `/api/sessions/${enc(ref)}/resume`),
     forkInfo: (ref: string) => r<ForkInfo>('GET', `/api/sessions/${enc(ref)}/fork-info`),
     fork: (ref: string, body: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string; requestId?: string }) => r<ForkResult>('POST', `/api/sessions/${enc(ref)}/fork`, body),
     /** Continue in another agent (server/portable): what it would transfer, then doing it. */

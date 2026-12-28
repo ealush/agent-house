@@ -1354,6 +1354,14 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what a 
   await ctx.close();
 });
 
+test('a session at its limit is counted once on the line of quiet ones', { skip, timeout: 60_000 }, async () => {
+  for (const [rests, says] of [[['Stops'], '1 limited'], [['Rests'], '1 quiet'], [['Rests', 'Stops', 'Sleeps'], '2 quiet · 1 limited']] as const) {
+    const { ctx, page } = await open(browser, dist, { width: 1440, height: 900 }, { Works: 'busy', ...Object.fromEntries(rests.map((r) => [r, 'idle'])) }, { limits: { Stops: 'Resets at 5 pm' } });
+    assert.equal((await page.locator('.quiet-toggle:not(.finished-more)').innerText()).trim(), says);
+    await ctx.close();
+  }
+});
+
 // What needs you stands on a request's own tone, the other groups on a card's: the words there, an answer's line and fill and a command's
 // band are each measured on what they stand on, as the page has it, in every theme it can wear (ah's two, ours, and Omarchy's own).
 const themes: Array<{ id: string; mode?: 'dark' | 'light'; palette?: OmarchyPalette }> = [

@@ -705,7 +705,18 @@ restored instead: its note, saying what happened and where it stopped, takes the
 the generic continuation. Those come back by themselves whether or not recovery is on
 (CND-8, `interruptions.autoRestore`, idle ones too); recovery's own attempt for one of
 them goes through the same restore, so it's brought back once. An agent that died in a live window is restarted there with its
-own resume command, only when the pane is at a shell prompt, and continued once it's up.
+own resume command, and continued once it's up.
+ah's Enter would run whatever stands half typed there, and no row says for certain that nothing does: some shells ask
+for the rest of a command with the prompt itself. So Resume and this restart enter nothing in the shell the agent left.
+Where the window looks free, that shell is replaced by a fresh one in the same window, with what a new window gets, and
+the line goes into that, entered once it's seen there alone; what stood on the screen goes up into the history. From the look until that Enter, no key gets into the window. A wrong
+"free" then costs a half typed line, and never runs one. A window looks free when, in all that stands below the last
+line ah typed there itself, its prompt (as it stood before ah's first line) stands once, at the cursor, and nothing else
+runs under its shell: a server or a job there would lose it. Anywhere else, after a command of yours there too, the
+session goes on in a new window, and the old one stays as it stands, a plain terminal; the restart does that once per
+session, then the session needs you, and says why. Where a program is in front, that can be the agent itself, over ssh
+or in a container: nothing is typed or opened (`window_not_free`), and it says so. An ah stopped in the middle of the
+replacement gives that window its shell back at its next start.
 **It never changes model, provider or permissions.** Attempts back off exponentially with
 jitter, capped (`maxBackoffSeconds`), and at most `maxActionsPerMinute` (3) go out across
 the host. A continuation that doesn't get the agent going within ten minutes counts as a

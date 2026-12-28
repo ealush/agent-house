@@ -145,6 +145,18 @@ export function openingLine(session: string, viewer: string, windowId: string): 
 /** Whether tmux knows `destroy-unattached keep-last`, as a format of its own: from 3.4 on, 3.10 and `next-3.9` too. */
 export const keepsLast = (version = '#{version}') => `#{m/r:^(next-)?(3[.]([4-9]|[1-9][0-9])|[4-9][.]|[1-9][0-9]+[.]),${version}}`;
 
+const attached = new Map<string, Set<WebSocket>>();
+/**
+ * The session in this window went on in another, and this one stays, a terminal of its own: whoever has it open as the
+ * session's is told it's gone, and asks for the session's window again. A moment later, so they know the new one by then.
+ */
+export function leadOn(windowId: string, after = 1000): void {
+  const those = [...(attached.get(windowId) ?? [])];
+  setTimeout(() => {
+    for (const ws of those) if (ws.readyState === ws.OPEN) ws.close(4404, 'the session went on in another window');
+  }, after).unref();
+}
+
 export async function attach(ws: WebSocket, windowId: string, cols: number, rows: number, device: string, client: string | null = null): Promise<void> {
   // Held until it's listened to: keys typed while we look aren't lost.
   ws.pause();
@@ -175,6 +187,8 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   );
 
   const leave = addViewer(windowId, device, client);
+  const beside = attached.get(windowId) ?? new Set();
+  attached.set(windowId, beside.add(ws));
   let closed = false;
 
   // Coalesce output into fewer frames; full-screen TUIs emit many tiny writes.
@@ -321,6 +335,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
     if (closed) return;
     closed = true;
     leave();
+    if (beside.delete(ws) && !beside.size && attached.get(windowId) === beside) attached.delete(windowId);
     endViewer(viewer).catch(() => {});
     setTimeout(() => void giveSizeBack(windowId).catch(() => {}), SIZE_BACK_MS).unref();
   }

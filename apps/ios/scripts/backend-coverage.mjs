@@ -69,6 +69,8 @@ const PENDING = {
   'DELETE /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'GET /api/checkouts/setup': 'How a project\'s new checkouts are set up: a line in New session, once a host announces it.',
   'PUT /api/checkouts/setup': 'How a project\'s new checkouts are set up: a line in New session, once a host announces it.',
+  'GET /api/sessions/([\\w-]{1,40})/setup': 'What a failed setup said: a line in the session, with the setup\'s own.',
+  'POST /api/sessions/([\\w-]{1,40})/setup': 'Runs a failed setup again: a line in the session, with the setup\'s own.',
   'GET /api/migrations': 'Move a session to another host.',
   'GET /api/migrations/(mg-[0-9a-f]{8})': 'Move a session to another host.',
   'POST /api/migrations/preview': 'Move a session to another host.',

@@ -321,7 +321,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     host: async (a) => {
       const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
       if (!r || r.stream || typeof a.query !== 'string' || !(a.body === null || typeof a.body === 'string')) throw bad();
-      const res = await reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+      const by = decidedBy({ actor: null, mode: 'control', ...(r.who ? { person: a.person, device: a.device, open: a.open } : {}) })!;
+      const res = await reply(await ask(r.method, `${a.path}?${a.query}`, a.body, by));
       return r.leaves ? { ...res, body: r.leaves(res.body) } : res;
     },
 

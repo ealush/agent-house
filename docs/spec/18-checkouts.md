@@ -244,6 +244,21 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   you've answered. An answer names the proposal it was shown; one that has changed since is
   `409 setup_changed`. A proposal that changes later asks again, the old one beside it, and nothing
   runs meanwhile.
+- **A yes is to the line and to the variables the project sets for it** (`env` in that file, CHK-3), one of your own too: they
+  can have the same line run another program (`npm_config_script_shell`, `MAKEFLAGS`). Clients show them beside the line, each
+  as `NAME=value`, whole and marked as the line is (`env`), and an answer names the ones it was shown. Any other since, one
+  more or one less, is `changed`: nothing runs, and it's asked again with the old ones beside them (`wasEnv`). The line's
+  window gets those that were agreed to, never what the file says by then; and line and variables are compared once more, as
+  one yes, just before the line is typed. An answer from before they were part of it is asked for once more where there are
+  any, and says that they weren't shown then (`wasEnv.shown` false), never that there were none. It's the line that doesn't
+  run without a yes: the session itself gets the project's variables as ever, with a setup or without, and nobody is asked.
+- **What a variable says is for a person's eyes**: it can be a key. Anybody else gets the names (`env.names`; `lines` and `id`
+  null), the host's own token included, and so the `ah` command.
+- **Another machine's projects** are set up from here by a person too (`?host=`): this ah tells that one whether a person
+  asks, as it found itself. One too old to hear that is refused with `501 unsupported_on_host`, and nothing is set.
+  Where sign-in is off here, nobody can tell who asks. A machine with sign-in on takes that for nobody's yes (`403
+  person_only`, and names only): sign in here, or agree on that machine itself. One with sign-in off takes it from
+  whoever asks, as it does its own.
 - **The line is exactly what you saw.** Clients show it whole, with a mark for every character that
   can't be seen. One line, up to 2,000 characters; line breaks, control characters and invisible
   ones are refused (`400 setup_command`).
@@ -251,8 +266,8 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
   a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
   its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
-- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent) or made again after
-  cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
+- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent, one that moved here) or
+  made again after cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
   then: one that's gone, grew too large, became a link, looks like a secret nobody ticked, is there already, is being
   written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
   A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
@@ -309,8 +324,41 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   too, is thrown away right before the agent starts: it's neither words for the agent nor an answer to what that asks first.
   Ctrl-C as well: the one that stopped the setup is seldom the last, and the next would meet the agent's start. So that waits
   until nothing has been pressed for half a second, and some seconds at most where a key is held down.
+- **What a setup prints stands in its window, and nowhere ah tells or keeps**: it may be a key. While it runs, the session's
+  `detail` is ah's own words, and after one that failed, was stopped or was cut off they stay until that window has an agent or
+  somebody has entered a command there. Of every screen ah reads by itself it leaves out all that stands over the place where the
+  setup ended, whatever it says, with the whole of a line that began over it: so that's in no state, alert, list for another
+  session, or file. It finds the place again, in a window of any size, by the last lines there were as the setup ended: a hash of
+  each, in their order, kept with the window alone (`server/setupSaid.ts`). Whoever
+  opens the terminal has them, and so has a session that reads that terminal on purpose. What a program that the setup left
+  running prints later isn't told apart from what else is printed there. A joined machine on an older ah still sends the last
+  line its setup printed: a hub can't tell which line that is.
 - **That line works in the session's own terminal alone, and once.** In any other it runs nothing and says where it
   belongs: the agent would start where ah doesn't see it. Entered again it finds its note gone, or the agent's line.
+- **One that didn't go well says what it said.** `GET /api/sessions/:uid/setup` gives a person the end of what it printed (`said`;
+  `cut` when there was more, also when the terminal no longer has all of it). It can hold a key: it's kept by tmux with the
+  session's window and goes with it, never in ah's files, its log or its state, and an agent isn't given it by this
+  route. It does stand in the terminal, which an agent on this machine can read, as any other. One whose window went while
+  it ran is `unknown`, its words gone with it: `setup.at` says when it began.
+- **And it can be run again**: the command you agree to at that moment, a corrected one too, with the variables agreed to
+  with it. `GET` names both (`now`: `command` and `env`, or `why` there's none), a client shows them beside its button, and
+  `POST` there names them back. If they aren't exactly the ones agreed to by then (changed, taken away, the trust taken back),
+  nothing runs: 409 `setup_changed`, with the reason. **It runs in the checkout the setup was given for**, which is kept with
+  what it came to (its place, and which folder that was): never in the one the session's window stands in, that a `cd` makes
+  another session's, or the project's main checkout, where no setup runs. That one's port and variables go with it, and `now`
+  says which it is (`root`), and whose setup it is (`project`), also for a session that started without one: it can be answered from there. Gone, moved, another one at its place or another session's by now: `root` is null, `why` says it,
+  and nothing runs (409 `setup_nowhere`); looked at once more right before the line is typed. It runs from its top, in the session's own terminal (09), as its agent has the window by
+  then: `setup.again` says since when, no other command is taken there meanwhile (`terminal_busy`), a second press is
+  refused (`setup_running`), and how it ends is how the checkout is set up. Cured before its agent heard of the failure,
+  it isn't told. Its line goes into a terminal opened for that press, once its shell reads: nobody had that
+  one in front of them, so nobody typed there. In one that's open already its shell is replaced by a fresh one first, with
+  those variables and none of the old ones, what stood there kept in its history (`freshShell`). That's done only at a free prompt,
+  below the line ah typed there last: after any command of yours, behind something half typed, in one you opened
+  yourself, or with a program in front, nothing is touched and it says so (`409 window_not_free`). And should what looked like a
+  free prompt have been the rest of a half entered command, that's gone with its shell and never runs. Closing that terminal
+  always helps: a new one opens for it. Where something else takes the line all the
+  same, it hasn't run, doesn't run later, and the setup is what it was. Meanwhile the session isn't moved (`session_busy`):
+  half of what it makes would go along. For a session on another machine both are asked there, on that machine's own page.
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
 - It runs once for each checkout, with the first session that starts in it, and only that start carries it: resumed or
   restarted there, with another model or none, nothing is run again, whatever is agreed to by then. An ah that's stopped
@@ -322,9 +370,11 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   isn't written for, which a `.bashrc` may hand over to, runs none of it. So the setup runs once, however often and by
   whomever that line is entered; one left standing at a prompt does nothing once the setup is another start's, or taken
   back. While the note is there it hasn't run, and never reads `done`. `unknown` is one that nobody saw end.
+- A session that moves has the setup of the machine it moves to, after its unfinished work is in place. The setup of the
+  one it left doesn't travel.
 - A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
   `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
-(`{ cwd, command, files, secrets, proposal }`) answers it, with neither a command nor files for none.
+(`{ cwd, command, files, secrets, proposal, env }`) answers it, with neither a command nor files for none.

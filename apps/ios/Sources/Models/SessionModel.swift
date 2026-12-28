@@ -957,6 +957,8 @@ final class SessionModel: Identifiable {
             // A subagent's host is its key's too (a Codex thread going on as a session of its own).
             let host = self.host
             key = host.map { "\($0)/\(result.uid)" } ?? result.uid
+            // One whose agent is gone but not its shell comes this way too (Continue, with the same agent).
+            if let said = result.said { notify(said) }
             hub.refresh(host: host)
         }
         return key

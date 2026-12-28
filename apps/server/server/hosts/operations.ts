@@ -128,10 +128,11 @@ const HUB_KEEPS: ReadonlyArray<[string, RegExp]> = [
  * What can be asked of a joined host itself, by you: this ah's own routes, with `?host=<id>`.
  * Its own ah answers, by its own rules (files.roots and the rest of its config).
  */
-export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out'; /** Longer than a minute. */ ms?: number; /** Its answer as it leaves that machine. */ leaves?: (body: unknown) => unknown; needs: Needs };
+export type HostRoute = { method: Operation['method']; path: RegExp; audit: string | null; /** `out`: an answer as large as a file. `in`: a file to write there. */ stream?: 'in' | 'out'; /** Longer than a minute. */ ms?: number; /** Its answer as it leaves that machine. */ leaves?: (body: unknown) => unknown; /** Its answer depends on who asks, so what the hub found crosses with it, as with a session's operations. Elsewhere nobody crosses as a person. */ who?: true; needs: Needs };
 
 const LONG_MS = 10 * 60_000;
-const SETUP: Needs = { feature: 'checkoutSetup', version: 1, what: 'setting up new checkouts' };
+// 2: before, it doesn't say which variables its project sets for the line, nor take its hub's word that a person asks.
+const SETUP: Needs = { feature: 'checkoutSetup', version: 2, what: 'setting up new checkouts' };
 
 /** A machine's agents as its hub is told them: by their program, not the command line, which can hold a key. */
 function agentsAway(body: unknown): unknown {
@@ -152,8 +153,8 @@ export const HOST_ROUTES: readonly HostRoute[] = [
   // Its agents' CLIs asked their versions again: each can take a quarter of a minute.
   { method: 'POST', path: /^\/api\/harnesses\/check$/, audit: 'harnesses.check', ms: LONG_MS, leaves: agentsAway, needs: { feature: 'hostPresets', version: 2, what: 'checking its agents again' } },
   { method: 'GET', path: /^\/api\/(?:worktrees|checkouts|checkouts\/ck-[\w-]{1,32})$/, audit: null, needs: there(7, 'worktrees and checkouts') },
-  { method: 'GET', path: /^\/api\/checkouts\/setup$/, audit: null, needs: SETUP },
-  { method: 'PUT', path: /^\/api\/checkouts\/setup$/, audit: 'checkout.setup', needs: SETUP },
+  { method: 'GET', path: /^\/api\/checkouts\/setup$/, audit: null, who: true, needs: SETUP },
+  { method: 'PUT', path: /^\/api\/checkouts\/setup$/, audit: 'checkout.setup', who: true, needs: SETUP },
   { method: 'DELETE', path: /^\/api\/worktrees$/, audit: 'worktree.remove', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
   { method: 'POST', path: /^\/api\/worktrees\/remove-bulk$/, audit: 'worktree.remove-bulk', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
   { method: 'POST', path: /^\/api\/checkouts\/gc$/, audit: 'checkouts.gc', ms: LONG_MS, needs: there(7, 'worktrees and checkouts') },
