@@ -11,8 +11,8 @@ import { copyable, FILE_MAX, FILES_MAX, ignoredOf, type CheckoutSetups } from '.
 
 export type Left = { path: string; why: string };
 export type CopiedIn = { copied: string[]; left: Left[] };
-/** What a new checkout got. `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. */
-export type SetUp = CopiedIn | { without: 'ask' | 'changed' | 'untrusted' | 'error' };
+/** What a new checkout got, and the `command` to run in it before its agent starts (setupRun.ts). `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. */
+export type SetUp = (CopiedIn & { command?: string }) | { without: 'ask' | 'changed' | 'untrusted' | 'error' };
 
 class Why extends Error {}
 
@@ -141,7 +141,8 @@ export async function setUpInto(setups: Pick<CheckoutSetups, 'forStart'>, main: 
     await settleCopied(to);
     const s = await setups.forStart(main);
     if (s.state === 'none') return null;
-    return s.state === 'set' ? await copyIn(main, to, s.files, s.secrets) : { without: s.state };
+    if (s.state !== 'set') return { without: s.state };
+    return { ...(await copyIn(main, to, s.files, s.secrets)), ...(s.command === null ? {} : { command: s.command }) };
   } catch (err) {
     console.error('setting up a new checkout:', err);
     return { without: 'error' };

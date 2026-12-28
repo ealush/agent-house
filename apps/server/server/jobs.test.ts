@@ -142,6 +142,17 @@ async function bed(limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetri
 
 const launchAction = { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'Run the nightly report' };
 
+test('scheduler: a session started without its project’s setup, nobody there to answer for it, says so in the run', async () => {
+  const b = await bed();
+  const { record } = b.deps;
+  b.deps.record = (uid) => { const r = record(uid); return r && ({ ...r, meta: { 'ah.setup': { without: 'ask' } } } as never); };
+  const job = await b.sched.create({ name: 'Nightly', action: launchAction, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
+  await b.sched.runNow(job.id);
+  await b.settle();
+  const [run] = (await b.sched.get(job.id)).runs;
+  assert.deepEqual([run.state, (run.outcome as { withoutSetup?: string }).withoutSetup], ['succeeded', 'ask']);
+});
+
 test('scheduler: a one-time job launches once, finishes when the agent answers, and is done', async () => {
   const b = await bed();
   const job = await b.sched.create({ name: 'Report', action: launchAction, trigger: { kind: 'at', at: Math.floor(Date.now() / 1000) - 1 }, createdBy: 'device:Mac' });

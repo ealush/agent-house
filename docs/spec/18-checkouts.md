@@ -271,6 +271,59 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   changes`) until you remove it yourself.
 - **One that's staged is said**: the agent's next commit takes it. The changes view names it under
   *Copied files about to be committed* (`copied: true` on its file), and never shows what's in it.
+- **The command runs in the session's own window, before its agent starts** (`server/setupRun.ts`), after all of its
+  shell's own start, at the top of the checkout whichever folder of it the session is in, with the checkout's environment
+  (`AH_DEV_PORT`), so its output is on screen, what it asks can be answered and Stop is Ctrl-C. It has no time limit.
+  Meanwhile the session is `busy`, its window's `setup.state` is `running`, and what it's sent waits in its queue
+  (`starting`): nothing is typed into the setup.
+- **One line is typed for it, and nothing of the setup is in that line**: ` source …/setups/<session>-…/go`, the name of a
+  file. It goes in, Enter and all in one step, as the last thing of a start: right after the window opens, before anybody
+  can have typed there, and not at all if somebody has that window in front of them by then. Everything else goes by files, in a
+  folder in ah's own state that only you can read, made for that one start and gone after it: the command, how it ended,
+  and the line that starts the agent, for which the window's shell waits. So ah never presses Enter behind something half
+  typed, and never types a line twice.
+- **What runs is the command to the letter.** The window first prints it as you agreed to it, then a shell of its own beside
+  the window's reads exactly that (`eval '…'`, `fish -c '…'`; where the window's shell is one ah doesn't know, `sh`). So "!"
+  is no earlier command of yours, a quote left open is an error and takes nothing typed after it, and `exit` ends only that
+  shell. The cost: what the command exports (a `PATH`, an activated environment) ends with it and doesn't reach the agent.
+  What it leaves running in the background (`server &`) goes on beside the agent and ends when ah closes that window: as the
+  session ends, and also as ah restarts it (with another model, say). It's missing from then on, for the setup isn't run
+  again. A window closed by anything but ah (tmux's own `kill-window`) leaves it running, its port taken. A command that
+  ends in a backslash is refused: the rest of it is missing.
+- **However it ends, the agent starts**, in the session's own folder and the window's own shell, so quitting it leaves you at
+  your prompt. (Its line isn't in that shell's history; Resume has it.) A shell around the command's notes how it ended, also
+  after Ctrl-C (`setup`: `done`, or `failed` with its `exit`; 130 is stopped, or a command that says 130 itself; `unknown`
+  where nobody can say). An agent whose setup failed is told by ah in front of the first message it gets, never by itself:
+  that would begin a turn nobody asked for.
+- **Where that shell doesn't go on by itself, the session needs you.** Either the line didn't reach that shell, so nothing of
+  the setup has run (something it asked as it started took the line, or somebody had the window open already); or it hasn't
+  come to it after 15 seconds (it asks for a passphrase, say); or the setup was left with Ctrl-Z, so it isn't over and the
+  agent hasn't started; or it's over and that shell no longer waits (the setup moved its own checkout); or it read the
+  agent's line and no agent came of that, as a shell drops what it reads at a Ctrl-C. So that line is kept until ah has seen
+  the agent, or the line has run to its end by itself: ten seconds at the prompt without either, and it's there again. Only a setup still
+  running in front in its window is left to itself, however long. ah types nothing there. It's a request like any screen in front of an agent (`status` `waiting`,
+  `ask.gate` with `kind` `setup`): in the Inbox and as an alert, with the line to enter as its `code`, whole and there to copy.
+  No other session may answer it, and a message sent meanwhile waits behind it. `setup.why` says the same in one text. Where ah can't write
+  the agent's line (a full disk) it says that, and goes on by itself once it can.
+- **What's typed while the setup runs is the setup's**, so what it asks can be answered. What it didn't read, unfinished lines
+  too, is thrown away right before the agent starts: it's neither words for the agent nor an answer to what that asks first.
+  Ctrl-C as well: the one that stopped the setup is seldom the last, and the next would meet the agent's start. So that waits
+  until nothing has been pressed for half a second, and some seconds at most where a key is held down.
+- **That line works in the session's own terminal alone, and once.** In any other it runs nothing and says where it
+  belongs: the agent would start where ah doesn't see it. Entered again it finds its note gone, or the agent's line.
+- **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
+- It runs once for each checkout, with the first session that starts in it, and only that start carries it: resumed or
+  restarted there, with another model or none, nothing is run again, whatever is agreed to by then. An ah that's stopped
+  before the line is typed leaves it to the next start, in a window of its own; the one it had opened is closed if nobody
+  touched it, and otherwise Resume says to end that session first (`409 window_not_free`).
+- **The file takes the note that it's still to come away itself**, before the command, and the note bears the name of that
+  one start (`ah-setup-due-<session>-…`, in the worktree's own git folder, beside the checkout and not in it). Each file is
+  one chain on one line (`cd … && rm … && …`): only a shell that went to the checkout and took the note goes on, and one it
+  isn't written for, which a `.bashrc` may hand over to, runs none of it. So the setup runs once, however often and by
+  whomever that line is entered; one left standing at a prompt does nothing once the setup is another start's, or taken
+  back. While the note is there it hasn't run, and never reads `done`. `unknown` is one that nobody saw end.
+- A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
+  `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there

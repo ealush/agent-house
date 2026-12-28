@@ -1135,6 +1135,9 @@ export class Scheduler {
       const uid = (took ? null : run.sessionUid) ?? this.deps.freshUid();
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark: 0, ...(took ? { message: undefined, unsureAt: undefined } : {}) }) });
       await this.deps.launch({ preset: a.preset, cwd: a.cwd, name: asked.name, uid, prompt: a.prompt, id: run.id, model: a.model, effort: a.effort, mode: a.mode, worktree: a.worktree, hostId: a.hostId, createdBy: asked.createdBy, by, meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(asked.autoRecover ? { 'ah.recovery.auto': true } : {}) } });
+      // Nobody was there to answer for the project's setup: it started without, and the run says why.
+      const without = (this.deps.record(uid)?.meta?.['ah.setup'] as { without?: string } | undefined)?.without;
+      if (without) run = await this.setRun(run.id, { outcomeJson: JSON.stringify({ ...parse(run.outcomeJson, {}), withoutSetup: without }) });
       await this.accepted(run, { launchedAt: now(), queuedAt: now(), outcome: 'queued' });
       if (older) await this.takeOut(older);
     } else {

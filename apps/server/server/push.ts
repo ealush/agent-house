@@ -19,6 +19,7 @@ import type { PushRelay } from './pushRelay.ts';
 import { shouldMuteAlert } from './supervision.ts';
 import { Finishes } from './finishes.ts';
 import { holdWords } from './queue.ts';
+import { settingUp } from './checkouts/setupModel.ts';
 
 export type PushEvents = { waiting: boolean; done: boolean };
 /** What an alert says on this device: everything, or (private) only that a session needs you or finished, as the app's lock-screen setting. */
@@ -447,7 +448,7 @@ export class Push {
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
         title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${named(w)}`,
-        body: `${w.project} · ${holdWords(held.reason)}`,
+        body: `${w.project} · ${settingUp(w) ? 'Its checkout is still being set up' : holdWords(held.reason)}`,
         tag: `${w.uid}:queue`,
         url: `/#${w.uid}`,
       });

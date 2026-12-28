@@ -12,7 +12,7 @@ import { cardRoom } from './terminalLook.ts';
 import { inSight, steadily } from './inSight.ts';
 import { applyModifiers } from './terminalKeys.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
-import { shortcutTitle } from './shortcuts.tsx';
+import { shortcutKeys } from './shortcuts.tsx';
 import { AskPanel, AskSummary, DenyOnly, useKeyboardBack, type AskHandle } from './AskPanel.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
@@ -355,18 +355,18 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
                     <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
                   ) : (
                     <div ref={actions} {...standing}>
-                      {w.denies ? <DenyOnly w={w} key={w.askId ?? ''} may={may} onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
+                      {w.denies ? <DenyOnly w={w} key={w.askId ?? ''} may={may} keyed onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
                         {w.answerable ? (
                           <>
-                            <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
+                            <button className="btn primary" {...(rests && RESTS)} aria-keyshortcuts={shortcutKeys('approve')} onClick={() => may() && onAnswer(w, 'approve')}>
                               Approve
                             </button>
-                            <button className="btn" {...(rests && RESTS)} title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
+                            <button className="btn" {...(rests && RESTS)} aria-keyshortcuts={shortcutKeys('deny')} onClick={() => may() && onAnswer(w, 'deny')}>
                               Deny
                             </button>
                           </>
                         ) : (
-                          <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                          <button className="btn primary" data-harmless aria-keyshortcuts={shortcutKeys('reply')} onClick={onReply}>
                             Reply
                           </button>
                         )}
