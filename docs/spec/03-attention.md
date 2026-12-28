@@ -183,6 +183,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   what it's at, everywhere the same: pink while it needs you, turning in the working color while it works, none otherwise. A
   row that works says beside it only for how long, and to a screen reader that it works. Its project's name is in a color of its own, the same on
   every device ([its colors](11-design-system.md)). A bold name has something new: it waits on you, or it finished.
+  What a group's heading says isn't drawn again on each of its rows: under Finished none has the green dot (a screen reader has the word).
+  A group's number is of the rows under it; how many of a Chief's workers work, its own line says.
 - **Side by side**: in a window of 1240 px or more, with all sessions shown by status, Needs you stands on the left, always the
   widest and always in the same place, whether something waits or not. Up to 1680 px Working, Finished and Quiet stand at its
   right one under the other (3 : 2); from there Working and Finished stand beside each other, Quiet under Finished (2 : 1 : 1).
