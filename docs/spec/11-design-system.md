@@ -39,9 +39,9 @@ them for new code.
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
 
 A project's color reads at 4.5 to 1 or more on every ground a row of the Inbox has and on the page, in both of these and in every palette
-(held by its test). What's worked out from a palette, so that words and the projects' names read on it, comes on the web with a
-session's room (`rooms.ts`), loaded once one is worn and kept on the device: the next visit opens in the colors this one had. Until it's
-here a palette has its own colors, and a session no project's.
+(held by its test). What's worked out from a palette, so that words and the projects' names read on it, comes on the web in a
+part of its own (`fittedTones.ts`), loaded once one is worn and kept on the device: the next visit opens in the colors this one had. Until it's
+here a palette has its own colors.
 In the web's Inbox the group that needs you stands on a request's own tone (`--ask`, on a wide page with a thin line round it) and the others on a card's, and the greys and
 the colored words (at work, limited, a draft) on each are toned for it: words 4.5 to 1, an answer's line 3 to 1, in every theme.
 
@@ -87,16 +87,8 @@ ground, pink cursor) use the same values.
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
   surface too.
-- **Rooms** (web, `rooms.ts`; the app's come later): a session's page, header and conversation, has a little of its project's color,
-  one of seven by its name: 11% of it over the ground in dark and 3% in light, and your own bubbles up to 30% and 12%, as far as your words read there at 7:1 (or as they did).
-  A bubble then takes the project's own hue at the same lightness, as much of it for all seven (0.046 in oklch in dark,
-  0.026 in light): mixed alone, an orange or a yellow over ah's blue ground turns gray. The ground stays the plain mix, beside the sidebar's.
-  So you see where you are before you read a word. A session in no project (Home is none) stands on the plain ground, and so do the
-  Inbox, sheets and Review. From one session to another only the values that differ change, once, before the new conversation is measured:
-  each has all that's in it styled anew. Code, warnings and the agents' marks keep theirs; the
-  message box and cards are the same steps off the ground as anywhere, by the rules below, so words read there as they do without it, and a quote's
-  card in the box is of the ground itself. A palette in which the
-  color of what works or waits for its limit would fall under 4.5:1 for it gets less, down to none (`test/rooms.test.ts`: every palette, all seven colors).
+- **One look for every conversation** (web; the app's follows): the theme's own ground and one color for your messages, whatever the
+  project, in every theme, dark and light. A project's color is in its small name in lists, nowhere else.
 - **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
@@ -110,8 +102,7 @@ ground, pink cursor) use the same values.
   words are the theme's own grey, moved toward the text's colour only as far as 4.5:1 needs on the background and on the
   surface alike, and in your bubble, a card, a request and an opened step for each of them (`greyTone`): in most palettes
   that grey is a comment's, too faint for a time or a label. What an empty message box says reads at 4.5:1 on that box,
-  the caret in it or not (`--read-box-hint`); so do the Mac's, measured on the box's glass, and its search field's. In a room
-  the small buttons beside a session's name (Review) are a step off its ground, in its color. On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
+  the caret in it or not (`--read-box-hint`); so do the Mac's, measured on the box's glass, and its search field's. On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
   a light theme and lighter in a dark one only as far as 4.5:1 needs on the background, the surface and a request, so the hue
   stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised

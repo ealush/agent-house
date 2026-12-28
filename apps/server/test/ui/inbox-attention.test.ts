@@ -11,7 +11,7 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright-core
 import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
-import { fittedTones } from '../../web/rooms.ts';
+import { fittedTones } from '../../web/fittedTones.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../../web/theme.ts';
 import { withoutWorker } from './withoutWorker.ts';
