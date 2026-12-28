@@ -306,7 +306,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
       <button className={`nav-item ${page === 'inbox' && !selected ? 'on' : ''}`} title={shortcutTitle('Inbox', 'go-inbox')} onClick={() => onPage('inbox')}>
         <Icon name="inbox" />
         <span className="grow">Inbox</span>
-        {needs > 0 && <span className="count" aria-label={`${needs} need${needs === 1 ? 's' : ''} you`}>{needs}</span>}
+        {needs > 0 && <span className="count" data-rolls="" aria-label={`${needs} need${needs === 1 ? 's' : ''} you`}>{needs}</span>}
       </button>
       <button className={`nav-item ${page === 'review' && !selected ? 'on' : ''}`} title={shortcutTitle('Review', 'go-review')} onClick={() => onPage('review')}>
         <Icon name="stack" />

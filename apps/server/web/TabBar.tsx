@@ -113,7 +113,7 @@ export function TabBar({ shown, badges, onPick, onSearch, more }: { shown: Tab |
           <button key={p} ref={p === 'more' ? moreButton : undefined} className={on === p ? 'on' : ''} aria-current={shown === p ? 'page' : undefined} aria-haspopup={p === 'more' ? 'menu' : undefined} aria-expanded={p === 'more' ? moreOpen : undefined} onClick={(e) => click(e, p)}>
             <span className="tab-icon">
               <Icon name={ICON[p]} size={24} />
-              {(badges[p] ?? 0) > 0 && <span className="badge">{badges[p]}</span>}
+              {(badges[p] ?? 0) > 0 && <span className="badge" data-rolls="">{badges[p]}</span>}
             </span>
             <span className="tab-label">{p[0].toUpperCase() + p.slice(1)}</span>
           </button>
