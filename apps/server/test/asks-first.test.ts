@@ -132,6 +132,20 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
   );
 });
 
+test('Claude reports idle with its message box covered: even Send Now leaves both messages queued without typing', { timeout: 60_000 }, async () => {
+  const s = await open({ ...UNKNOWN, boxless: ['Showing detailed transcript'] }, 'Showing detailed transcript');
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  const first = await send(s.uid, 'Check the usage report');
+  const second = await send(s.uid, 'Then the tests');
+  assert.deepEqual([first.outcome, second.outcome], ['queued', 'queued']);
+  await until(async () => (await view(s.uid))?.queueHeld?.reason === 'covered', 15_000, 'waits for the box');
+  const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${second.queueId}/send-now`);
+  assert.equal(now.status, 409, now.body);
+  assert.match(now.json().error, /message stays queued/);
+  assert.deepEqual((await queue(s.uid)).map((q: any) => [q.id, !!q.unsent]), [[first.queueId, false], [second.queueId, false]]);
+  assert.deepEqual(s.keys(), []);
+});
+
 test('an answer that ends in a list asks nothing: the next message goes in, to an agent whose box ah has never seen too', { timeout: 60_000 }, async () => {
   await Promise.all(
     [['  1. orbit', '  2. atlas'], ['  [x] orbit', '  [ ] atlas']].map(async (boxless) => {

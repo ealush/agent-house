@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { messageBlock } from './sessions.ts';
+import { DEFAULT_PRESETS } from './config.ts';
 import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
 import { QueueManager, boxHolds, boxHoldsOnly, holdWords, type QueueItem, type QueueRuntime, leftStands, showsEnd } from './queue.ts';
@@ -486,6 +488,53 @@ test("that one more Enter waits for a request drawn meanwhile, and isn't spent o
   asks = false;
   await q.confirmDeliveries([win()]);
   assert.equal(pressed, 1, 'once it is answered');
+});
+
+test('an idle Claude with no prompt keeps the queue intact, even across a restart, until its box returns', async () => {
+  const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
+  const rule = '─'.repeat(48);
+  const prompt = [rule, '❯', rule, '  ? for shortcuts'].join('\n');
+  const overlay = '● The list is sorted.\nShowing detailed transcript';
+  assert.equal(messageBlock(overlay, { feed: 'claude' }), null, 'a line reader with the same transcript format');
+  assert.equal(messageBlock('', claude), 'covered', 'a failed read');
+  assert.equal(messageBlock('> orbit\n  atlas', claude), 'list', 'no prompt behind an unfamiliar picker');
+  assert.equal(messageBlock('> orbit\n  atlas', {}), 'maybe', 'a line reader can still take Send Now');
+  assert.equal(messageBlock('  ❯ 1. Yes\n    2. No\nEnter to confirm · Esc to cancel', claude), 'list');
+  let screen = overlay;
+  let presses = 0;
+  const { ready, typed, state } = watched({
+    asksFirst: async () => messageBlock(screen, claude) === 'covered' ? 'covered' : null,
+    inputBox: async () => screen === overlay ? null : '',
+    press: async () => !!++presses,
+  });
+  const { q: original, win, restart } = await ready;
+  const w = win();
+  const q = restart();
+  for (const host of [original, q]) {
+    for (let i = 0; i < 12; i++) {
+      await host.confirmDeliveries([w]);
+      await host.deliverDue([w]);
+    }
+    assert.deepEqual([typed, presses, w.status, w.queueHeld?.reason], [[], 0, 'idle', 'covered']);
+    assert.deepEqual(host.items('u1').map((i) => i.id), ['a', 'b']);
+    assert.deepEqual(host.unsent('u1'), []);
+  }
+  screen = prompt;
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a']);
+  // The box disappears between the paste and confirmation. Never press Enter into the overlay,
+  // and never risk the next message there. A late transcript entry still settles the first.
+  screen = overlay;
+  await q.confirmDeliveries([win()]);
+  await q.deliverDue([win()]);
+  assert.deepEqual([presses, q.unsent('u1').map((i) => i.id), typed], [0, ['a'], ['say a']]);
+  state.landed = true;
+  screen = prompt;
+  await q.confirmDeliveries([win()]);
+  await q.deliverDue([win()]);
+  await q.confirmDeliveries([win()]);
+  assert.deepEqual(typed, ['say a', 'say b']);
+  assert.deepEqual([q.unsent('u1'), q.items('u1')], [[], []]);
 });
 
 test("a box ah can't read gets one more Enter; still not seen, the message shows as not sent", async () => {

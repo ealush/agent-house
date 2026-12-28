@@ -933,6 +933,21 @@ export async function requestUp(windowId: string, preset?: Pick<Preset, 'waiting
   return (pickerLast(tail) && !inputBoxUp(tail)) || (!!preset && takesEnter(tail, preset));
 }
 
+/**
+ * What stands in the way of a message, from a single look at the pane. Claude Code can
+ * report idle for minutes with its prompt covered and no picker to recognise. It needs
+ * the same visible box between turns as during one. Other agents can be line readers.
+ */
+export function messageBlock(screen: string, preset: Pick<Preset, 'waitingPatterns' | 'feed' | 'midTurnInput'>): 'list' | 'maybe' | 'covered' | null {
+  const lines = screen.split('\n').map((l) => l.trimEnd());
+  const tail = lines.filter((l) => l.trim()).slice(-40);
+  if (takesEnter(tail, preset)) return 'list';
+  const covered = preset.feed === 'claude' && preset.midTurnInput && !ownBoxUp(lines);
+  // Send Now can override a possible picker only where the agent can take a message.
+  if (mayBeAsking(lines)) return covered ? 'list' : 'maybe';
+  return covered ? 'covered' : null;
+}
+
 /** Its screen may be asking something, in a way ah doesn't know (mayBeAsking). */
 export async function mayAsk(windowId: string): Promise<boolean> {
   return mayBeAsking((await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()));

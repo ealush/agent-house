@@ -19,7 +19,7 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { mayAsk, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { mayAsk, messageBlock, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -327,6 +327,11 @@ const HAND_BACK_MS = 5000;
 
 /** Nothing typed: the session's agent had exited, its shell left in the window (ah's look, or tmux's). */
 const AgentExited = t.ShellBehind;
+/** Nothing typed: the agent reports idle but there's nowhere to type a message. */
+const BOX_COVERED = "the agent's message box isn't visible in its terminal";
+class BoxCovered extends t.PromptUp {
+  override message = BOX_COVERED;
+}
 /** How long (s) a new agent session may take to come up before it's typed into regardless (sessions.ts promptUp). */
 const SLOW_START = 120;
 
@@ -605,7 +610,8 @@ export class Core {
       markSent: (uid) => this.markSent(uid),
       notSent: (uid) => void this.sentAt.delete(uid),
       asksFirst: async (w) => {
-        if (!(await this.asksFirst(w))) return null;
+        const block = await this.asksFirst(w);
+        if (!block || block === 'covered') return block;
         // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
         return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
       },
@@ -2019,8 +2025,9 @@ export class Core {
       const told = toAgent && enter && !answering && this.tellSetup(target.uid, past);
       const ready = free && !gone && !refused && !told && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
       // Looked at before it reads as working, which would be taken back.
-      if (ready && !answering && (await this.asksFirst(w))) held = 'picker';
-      else if (ready) {
+      const block = ready && !answering ? await this.asksFirst(w) : null;
+      if (block && block !== 'covered') held = 'picker';
+      if (ready && !block) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
         const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now(), ...past };
@@ -2055,7 +2062,7 @@ export class Core {
           // Its agent exited meanwhile, or asks something now: queued like one sent after it had (below).
           if (!(err instanceof AgentExited || err instanceof t.PromptUp)) throw err;
           exited = true;
-          if (err instanceof t.PromptUp) held = 'picker';
+          if (err instanceof t.PromptUp && !(err instanceof BoxCovered)) held = 'picker';
         }
         if (!exited) {
           if (mark) this.queues.delivered(target.uid, sent, mark);
@@ -2750,6 +2757,7 @@ export class Core {
   private async clearWay(w: WindowView, /** You said to: also where its screen may be asking. */ anyway = false): Promise<void> {
     if (await this.exitedSince(w)) throw new t.ShellBehind();
     const asks = await this.asksFirst(w);
+    if (asks === 'covered') throw new BoxCovered();
     if (asks === 'list' || (asks && !anyway)) throw new t.PromptUp();
     if (w.agent) await this.clearLeft(w);
   }
@@ -2758,13 +2766,13 @@ export class Core {
    * Its screen, read now, asks something its row doesn't say: a message would be typed into it, and its Enter would
    * answer it. Any agent's: Codex's hook never says that it asks (codexTurn.ts); Claude Code draws a request 6 s before
    * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
-   * no hook. `maybe`: it can't be told from its prompt.
+   * no hook. `maybe`: it can't be told from its prompt. `covered`: no message box is visible.
    */
-  private async asksFirst(w: WindowView): Promise<'list' | 'maybe' | null> {
+  private async asksFirst(w: WindowView): Promise<ReturnType<typeof messageBlock>> {
     if (!w.agent || w.status === 'waiting') return null;
-    const list = hookOnlyEnds(w.agent)
-      ? await promptUp(w.id, this.preset(w.agent), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) })
-      : await requestUp(w.id, this.preset(w.agent));
+    const preset = this.preset(w.agent);
+    if (!hookOnlyEnds(w.agent)) return messageBlock(await t.capturePane(w.id, 0).catch(() => ''), preset);
+    const list = await promptUp(w.id, preset, { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) });
     return list ? 'list' : (await mayAsk(w.id)) ? 'maybe' : null;
   }
 
@@ -4052,18 +4060,18 @@ export class Core {
       if (!this.queues.items(uid).some((q) => q.id === itemId)) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
       // One sent again stops nothing: it waits first in line for a turn that runs, or for your
       // answer to what it asks (the stop key would have been a no).
-      if (again === 'queued' && live.agent) {
-        if (live.status === 'busy' || live.status === 'waiting') {
-          this.tick().catch(() => {});
-          return { outcome: 'queued', windowId: live.id, resumed: false, queued: this.queues.items(uid).length, queueId: itemId };
-        }
-        // Still in its box from the first time: taken out, or the two would go in as one.
-        await this.emptyOf(live, next.text);
+      if (again === 'queued' && live.agent && (live.status === 'busy' || live.status === 'waiting')) {
+        this.tick().catch(() => {});
+        return { outcome: 'queued', windowId: live.id, resumed: false, queued: this.queues.items(uid).length, queueId: itemId };
       }
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
       // Nothing to stop, and it asks something: said now, before it reads as working.
       const asks = stopping ? null : await this.asksFirst(live);
+      if (asks === 'covered') throw new CoreError(409, `${BOX_COVERED}; the message stays queued`);
       if (asks === 'list' || (asks && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      // Still in its box from the first time: taken out only once the box is visible.
+      if (again === 'queued' && live.agent) await this.emptyOf(live, next.text);
+      let destination = live;
       let text = next.text;
       let cutOff: QueueItem | null = null;
       // Another message this one could still go in as one with: handed back later than anyone waited.
@@ -4089,7 +4097,11 @@ export class Core {
         for (let i = 0; i < tries; i++) {
           const cur = (await this.windowsNow()).find((x) => x.uid === uid);
           if (!cur) throw new CoreError(404, 'session is not running', 'not_running');
-          if (cur.status !== 'busy' && cur.status !== 'waiting') break;
+          if (cur.status !== 'busy' && cur.status !== 'waiting') {
+            // A message after a stop isn't an answer to the request that was on screen before it.
+            destination = cur;
+            break;
+          }
           if (i === tries - 1) throw new CoreError(409, 'the agent is working; it did not stop after the interrupt', 'did_not_stop');
           await sleep(500);
         }
@@ -4144,7 +4156,7 @@ export class Core {
       if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
       try {
         await this.queues.kept(uid);
-        await this.typeInto(live, text, next.enter, next.id, false, !!owner);
+        await this.typeInto(destination, text, next.enter, next.id, false, !!owner);
         this.queues.delivered(uid, going, mark);
         if (cutOff) {
           console.log(`send-now: ${live.id}'s stop ended a follow-up's turn before its answer; it's queued again, first`);
@@ -4164,8 +4176,8 @@ export class Core {
         if (mark) this.queues.leave(uid, going);
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
+        if (err instanceof BoxCovered || err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
         if (err instanceof t.PromptUp) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
-        if (err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
         throw err;
       } finally {
         this.queues.typed(uid);

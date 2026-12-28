@@ -100,8 +100,8 @@ export type QueueRuntime = {
   notSent?(uid: string): void;
   /** Its screen's words (sessions.ts), to tell whether it has changed. */
   words?(windowId: string): Promise<string>;
-  /** Something on its screen, no request ah knows, would or may take what's typed as its answer. */
-  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | null>;
+  /** Its screen might take the message as an answer, or has no box to write in yet. */
+  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | 'covered' | null>;
   /** Makes sure a message can go in, as `paste` does right before it types: throws what's in its way. */
   clearWay?(w: WindowView): Promise<void>;
   /** Snapshot the turn start unless one is already open (F39). */
@@ -867,7 +867,11 @@ export class QueueManager {
           // A box ah can't read (most agents but Claude Code's): an Enter lost on the way
           // (a redraw, a paste still being taken in) left it there, or it's gone. One more
           // Enter sends what's there and does nothing to an empty box.
-          if (box === null && !pending.nudged) {
+          // A box that disappeared since the paste is different: no blind Enter into what replaced it.
+          const retryEnter = box === null && !pending.nudged;
+          const block = retryEnter ? await this.rt.asksFirst?.(w) : null;
+          if (block === 'terminal' || block === 'starting') return;
+          if (retryEnter && !block) {
             if (!(await this.rt.still(w.id).catch(() => false))) return;
             // A request drawn since would take it for its yes: the next look, once it's answered.
             if (!(await this.rt.press(w, pending.item.text))) return;

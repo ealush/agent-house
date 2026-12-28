@@ -135,7 +135,9 @@ Paste and Enter are one serialized operation per session, across every caller
 taken as a newline mid-paste, a redraw, tmux's scrollback), so every message
 typed into an agent whose conversation ah reads (any with a chat view) is
 watched until that conversation shows it from the user; the next one waits
-behind it. One the agent settles without gets one more Enter; still not seen,
+behind it. One the agent settles without gets one more Enter where the agent can
+take it. If Claude Code's box has disappeared, no Enter goes to the screen that
+replaced it. If the message is still missing,
 it is shown as **not confirmed** (first in the queue, `unsent: true`, for a client
 that asks with `?unsent=1`), folded tray or not: "This may have arrived. Check the
 conversation before sending it again." (said once: in the app's tray on the line above,
@@ -188,9 +190,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   something, whatever the notice on its screen still says. In doubt nothing is held (CND-5).
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
   `starting`, `agent-gone`, `confirming`, `terminal`: something on its screen, no
-  request ah knows, asks you first or may; past `queue.maxWait`, for an agent that
-  takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
-  a screen over that box) and since when its oldest was queued;
+  request ah knows, asks you first or may; `covered`: no visible message box in Claude
+  Code, even between turns; `box`: unsent text in the box when a message is due
+  mid-turn) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. A first message sent while its
   agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
   as the agent draws itself; the ways to start stay away while it waits. Held past
@@ -198,6 +200,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   never when a question or screen already alerted "needs you", never for a usage limit
   (the wait counts from its reset), and behind a
   running turn or a covered box only after six times as long.
+- Claude Code can report idle with no message box visible. Even Send Now leaves
+  the message queued until the box returns. No message is marked unconfirmed
+  just for waiting there.
 - Never types into a list. Before anything is typed, any agent's screen is looked at, hooks
   or none: one that ah knows for a list holds the message (`terminal`), and so does one that
   may be (rows to pick from under a cursor, numbers, letters or marks, or a yes or no) with no
