@@ -2206,14 +2206,14 @@
   font-size: var(--type-13);
 }
 
-/* Under a reply it stands where its next step's line will, 8 under the words, and what the turn ends with has as much
-   room: the words over it stay where they are from the first of it to the last. */
+/* Under a reply it stands where its next step's line will and takes that line's room, 36 under the words (.turn > .steps),
+   and so does what the turn ends with: the words over it stay where they are from the first of it to the last. */
 .gui .msg.agent + .working:not(.background) {
-  margin-top: -16px;
+  margin-block: -16px -4px;
 }
 
 .gui .msg.agent:last-child .turn-footer {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .gui .working-label {

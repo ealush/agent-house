@@ -284,8 +284,8 @@ for (const [name, options] of SCREENS) {
         const last = [...document.querySelectorAll<HTMLElement>('.gui .msg.agent')].at(-1)!;
         for (const [key, words] of [['first', 'I start with the whole list'], ['last', 'All 41 pass']] as const) {
           const p = [...last.querySelectorAll('p')].find((e) => e.textContent!.includes(words));
-          // The first one until what its step printed can stand under it.
-          if (!p || (key === 'first' && last.querySelectorAll('p').length > 1)) continue;
+          // The first one until a second line comes under it.
+          if (!p || (key === 'first' && last.querySelectorAll('.tool-head').length + (document.querySelector('.gui .working') ? 1 : 0) > 1)) continue;
           const at = Math.round(p.getBoundingClientRect().top);
           const under = document.querySelector('.gui .working') ? 'Working' : last.querySelector('.turn-footer') ? 'its time' : last.querySelector('.working-time') ? 'a step' : 'nothing';
           if (seen[key]!.at(-1)?.join() !== [at, under].join()) seen[key]!.push([at, under]);
@@ -302,7 +302,8 @@ for (const [name, options] of SCREENS) {
     for (const [key, under] of [['first', ['Working', 'a step']], ['last', ['Working', 'its time']]] as const) {
       const places = seen[key]!.filter(([, what]) => (under as readonly string[]).includes(what));
       assert.deepEqual([...new Set(places.map(([, what]) => what))].sort(), [...under].sort(), `seen with both under it: ${JSON.stringify(seen[key])}`);
-      const tops = places.map(([at]) => at);
+      // From where they came to rest (they rise a little as they come) through every frame of what's next.
+      const tops = places.slice(places.findLastIndex(([, what]) => what === under[0])).map(([at]) => at);
       assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `${key}: it moved: ${JSON.stringify(seen[key])}`);
     }
     assert.deepEqual(errors, []);
