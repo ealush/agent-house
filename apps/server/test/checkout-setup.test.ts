@@ -646,6 +646,29 @@ test('a setup that fails or is stopped: the agent starts, and is told with its f
   }
 });
 
+test('an agent whose shell is long in starting it: the session says so, no longer once it’s there, and has one', { timeout: 120_000 }, async () => {
+  const { ah, project } = await bed();
+  const screen = (id: string) => ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', id);
+  try {
+    await set(ah, project, 'true');
+    // By a function of its own, as nvm has some: nothing but the shell is in front for longer than ah waits.
+    const claude = join(ah.dir, 'bin', 'claude');
+    execFileSync('mkfifo', [join(ah.dir, 'home', 'never')]);
+    startsWith(ah.dir, `PS1='$ '\nfunction ${claude} { exec 9<>"$HOME/never"; read -t 22 -u 9 x; command ${claude} "$@"; }\n`);
+    const one = await open(ah, project, 'Slowly');
+    const w = await until(async () => { const w = await one.row(); return w?.ask?.gate ? w : null; }, 30_000, 'it says so');
+    assert.equal(w.agent, null);
+    const now = await up(one.row);
+    assert.deepEqual([now.setup.state, now.agent, now.ask ?? null], ['done', 'claude', null]);
+    // The line it named does nothing any more: no second agent, whoever enters it later.
+    assert.ok(!existsSync(w.ask.gate.code.split(' ')[1]));
+    await sleep(1500);
+    assert.equal(screen(w.id).split('READY claude').length, 2, screen(w.id));
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('an agent’s line that its shell drops is there again: the session says so, and it starts one agent', { timeout: 180_000 }, async () => {
   const { ah, project } = await bed(undefined, `PS1='$ '\nPATH="$HOME/odd:$PATH"\n`);
   const screen = (id: string) => ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', id);

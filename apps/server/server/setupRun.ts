@@ -136,11 +136,14 @@ export class SetupRuns {
     await this.drop(then);
   }
 
-  /** Its agent's line was read `ago`: whether an agent came of that, however soon it ended. `busy`: how often in a row a program was in front. */
-  private async started(w: Window, then: t.AfterSetup, busy: number, ago: number): Promise<boolean> {
+  /**
+   * Its agent's line was read `ago`: whether an agent came of that, however soon it ended. `busy`: how often in a row a program was in
+   * front. Null: that line is there again, and what's in front may be anything a person started. Only an agent ah knows is one then.
+   */
+  private async started(w: Window, then: t.AfterSetup, busy: number, ago: number | null): Promise<boolean> {
     if (await isThere(join(then.dir, 'ran'))) return true;
     const runs = await this.rt.runs(w.uid);
-    return runs || (busy >= 2 && (runs === null || ago > DROPPED_MS));
+    return runs || (ago !== null && busy >= 2 && (runs === null || ago > DROPPED_MS));
   }
 
   /**
@@ -168,7 +171,9 @@ export class SetupRuns {
             await this.rt.withInput(w.uid, () => this.rt.over(w, exit));
             over = true;
           }
-          if ((over && !then.line) || (took && (await this.started(w, then, busy, Date.now() - took)))) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
+          // A shell can be long in starting it, by a function of its own say: it comes after ah has said it didn't, and that's no longer so.
+          const late = !took && handed > 0 && Date.now() - handed > STARTS_MS;
+          if ((over && !then.line) || ((took || late) && (await this.started(w, then, busy, late ? null : Date.now() - took)))) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
           // Its shell read that line and dropped it, or nobody can say what it does: it's there again, for a person to enter.
           if (took && Date.now() - took > (calm >= 2 ? DROPPED_MS : STARTS_MS)) {
             if (await isThere(got)) await rename(got, next);
