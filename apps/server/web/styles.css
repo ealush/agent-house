@@ -6399,9 +6399,10 @@ label:has(> input[type='checkbox'][switch]) small {
   display: inline-flex;
 }
 
-/* Tab brought the keyboard here (pointer.ts), or a finger tapped it. Focus a click left in the row isn't somebody at it. */
+/* Tab brought the keyboard here (pointer.ts). Focus a click or a tap left in the row isn't somebody at it; a ··· that
+   came with a tap's focus stood under the finger as it lifted, and the row didn't open. */
 :where(:root[data-tabbed]:not([data-touch])) .side-row:focus-within .row-kill,
-:where(:root:is([data-tabbed], [data-touch])) .side-row:focus-within .row-more {
+:where(:root[data-tabbed]) .side-row:focus-within .row-more {
   display: inline-flex;
 }
 
@@ -6416,23 +6417,23 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 /* Under a finger ··· stands in the row, and takes the room of these. Under a pointer: site-theme.css. */
-:where(:root[data-touch]) .side-row:is(:focus-within, :has(> .row-more[aria-expanded='true'])) :is(.side-model, .side-machine, .from-device) {
+:where(:root[data-touch]) .side-row:is(:root[data-tabbed] :focus-within, :has(> .row-more[aria-expanded='true'])) :is(.side-model, .side-machine, .from-device) {
   display: none;
 }
 
 /* Touch: a long press already drags a row (iPadOS), so grips would only be
    noise. ··· shows on the row you're on; any other row's actions are a tap
-   on it, then ···. Terminate is only in that menu: a held or tapped row
-   takes focus, and a one-tap trash beside it is too easy to hit. */
+   on it, then ···. Terminate is only in that menu: a one-tap trash beside a
+   tapped row is too easy to hit. */
+:where(:root[data-touch]) .side-row:has(> .side-session.on) .row-more {
+  display: inline-flex;
+}
+
+:where(:root[data-touch]) .side-row:has(> .side-session.on) .side-model {
+  display: none;
+}
+
 @media (pointer: coarse) {
-  :where(:root[data-touch]) .side-row:is(:focus-within, :has(> .side-session.on)) .row-more {
-    display: inline-flex;
-  }
-
-  :where(:root[data-touch]) .side-row:has(> .side-session.on) .side-model {
-    display: none;
-  }
-
   .label-add,
   .side-fold {
     opacity: 1;
