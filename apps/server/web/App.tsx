@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
-import { lazyPage, lazyRetry } from './hostReach.ts';
+import { beside, lazyPage, lazyRetry } from './hostReach.ts';
 // In the page's first load: what it says is that nothing more can be fetched.
 import { Reach } from './Reach.tsx';
 import { withGuiStyles } from './gui/styles.ts';
@@ -119,9 +119,10 @@ const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ def
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
-const CreatingReview = lazyRetry(() => import('./CreatingReview.tsx').then((m) => ({ default: m.CreatingReview })));
-const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
-const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
+const creatingReview = beside(() => import('./CreatingReview.tsx'), (m) => m.CreatingReview);
+const updateOffer = beside(() => import('./update.tsx'), (m) => m.UpdateOffer);
+// With who needs you (attention.ts) in it, one part: WebKit never gets one that failed for want of another.
+const nudges = beside(() => import('./Nudges.tsx'), (m) => m.Nudges);
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
@@ -415,7 +416,7 @@ export function App({ onLock }: { onLock: () => void }) {
   const pushActive = useRef(false);
   // Who needs you, and how you're told (attention.ts): loaded just after the page. The list it
   // first sees is its first look, which tells nothing.
-  const attention = useRef<typeof import('./attention.ts') | null>(null);
+  const attention = useRef<Pick<typeof import('./Nudges.tsx'), 'observe' | 'showing'> | null>(null);
   const lastState = useRef<State | null>(null);
 
   const { state, error, refresh, clientFor, hostState, hide } = useHosts((s: State) => {
@@ -1266,7 +1267,7 @@ export function App({ onLock }: { onLock: () => void }) {
   const openRef = useRef(open);
   openRef.current = open;
   useEffect(() => {
-    void import('./attention.ts').then((m) => {
+    void nudges.here().then((m) => {
       m.attend({ open: (key) => openRef.current(key), inbox: () => (setInboxProject(''), goRef.current({ page: 'inbox', selected: null })), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
       attention.current = m;
       m.showing(onScreenRef.current);
@@ -2356,13 +2357,9 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
 
-      <Suspense fallback={null}>
-        <CreatingReview />
-      </Suspense>
-      <Suspense fallback={null}>
-        <UpdateOffer />
-        <Nudges />
-      </Suspense>
+      {creatingReview.at}
+      {updateOffer.at}
+      {nudges.at}
       <Reach error={error} host={state?.hostname ?? null} />
     </div>
     </SessionActionsContext.Provider>

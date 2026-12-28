@@ -1,5 +1,6 @@
-import { createElement, lazy, useState, type ComponentProps, type ComponentType } from 'react';
-import { loadNewBuild } from './newBuild.ts';
+import { createElement, lazy, Suspense, useState, type ComponentProps, type ComponentType } from 'react';
+import { isMissingChunk } from './errors.ts';
+import { loadNewBuild, otherBuild } from './newBuild.ts';
 
 /** Whether the host answers at all (any build). */
 export async function hostUp(): Promise<boolean> {
@@ -28,8 +29,8 @@ async function hostAnswers(): Promise<boolean> {
 /** Asked again this often while the host is away; at once when the device or the stream is back. */
 export const AGAIN_MS = 5000;
 
-/** Resolves once the host answers again. */
-export async function hostBack(): Promise<void> {
+/** Resolves once the host answers again: asked every `each` ms. */
+export async function hostBack(each = AGAIN_MS): Promise<void> {
   for (;;) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -38,7 +39,7 @@ export async function hostBack(): Promise<void> {
         removeEventListener('ah:host-back', done);
         resolve();
       };
-      const timer = setTimeout(done, AGAIN_MS);
+      const timer = setTimeout(done, each);
       addEventListener('online', done);
       addEventListener('ah:host-back', done);
     });
@@ -82,6 +83,41 @@ export function untilHere(load: () => Promise<unknown>) {
   attempt();
 }
 const STEPS = ['focusin', 'pointerover', 'online', 'ah:host-back'];
+
+/**
+ * What stands beside the page and takes nothing from it. Missing, the new build is loaded for it as for any part, but
+ * where that was just now (newBuild.ts) or brings nothing new, its own place stays empty, never the page: it's asked
+ * for again every 30 seconds, and whenever the host has another build by then, that one is loaded. So a tab doesn't stay on an
+ * old build unsaid. An error of its own code isn't a missing part: thrown, as before. `at` is its place, `here` its code.
+ *
+ * Chromium 153 keeps a failed import for as long as the page is open and never asks the host again (159, Firefox and
+ * WebKit do): a file that was gone and answers a plain fetch again is loaded with the page, as a new build is. One that
+ * was there all along and still fails is broken, and loading the page again wouldn't mend it. (WebKit's error doesn't name a file that's gone.)
+ */
+export function beside<M>(load: () => Promise<M>, part: (m: M) => ComponentType) {
+  let coming: Promise<M> | undefined;
+  const get = async () => {
+    let gone = false;
+    for (let first = true; ; first = false) {
+      ahead++;
+      try {
+        return await load();
+      } catch (e) {
+        if (!isMissingChunk(e)) throw e;
+        const file = /http\S+js/.exec((e as Error).message)?.[0];
+        const there = file && (await fetch(file).catch(() => null))?.ok;
+        if (first || (gone && there) || (await otherBuild())) loadNewBuild(e);
+        gone ||= !there;
+      } finally {
+        ahead--;
+      }
+      if (await reloadComing.now) await new Promise(() => {});
+      await hostBack(30_000);
+    }
+  };
+  const here = () => (coming ??= get());
+  return { here, at: createElement(Suspense, { fallback: null }, createElement(lazy(() => here().then((m) => ({ default: part(m) }))))) };
+}
 
 /** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
 export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
