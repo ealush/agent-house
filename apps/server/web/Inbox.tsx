@@ -259,7 +259,6 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     const listed = new Set(topLevel.map((w) => w.key));
     return new Map(topLevel.filter((w) => w.supervision?.role === 'chief').map((w) => [w.key, { workers: workersOf(all.windows, w.uid, w.host), listed }]));
   }, [topLevel, all.windows]);
-  const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
   // Each session's place, kept while someone is choosing from the lists (inboxLayout.ts).
   const ordered = [...waiting, ...pinsFirst(topLevel.filter((w) => w.status === 'busy')), ...byRecency(topLevel.filter((w) => w.status === 'attention' || w.status === 'idle'))];
   const { layout, on: holding } = useHeldLayout(ordered.map((w) => ({ key: w.key, place: placeOf(w) })), cards > 0);
@@ -575,7 +574,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 {running.length === 0 && columns && <><SectionLabel first flip="h:running">Working</SectionLabel><p className="inbox-none">No one is at work.</p></>}
                 {running.length > 0 && (
                   <>
-                    <SectionLabel first={!asks.length && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
+                    <SectionLabel first={!asks.length && !notices} flip="h:running" count={running.length}>
                       Working
                     </SectionLabel>
                     <Rows windows={running} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
@@ -589,14 +588,14 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     <SectionLabel first={!asks.length && !notices && !running.length} flip="h:finished" count={finished.length}>
                       Finished
                     </SectionLabel>
-                    <Rows windows={finished.slice(0, cut)} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                    <Rows windows={finished.slice(0, cut)} finished teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                     {finished.length > cut && (
                       <>
                         <button type="button" className="quiet-toggle finished-more" aria-expanded={moreOpen} data-flip="h:more" data-holds={moreOpen ? undefined : finished.slice(cut).map((w) => w.key).join(' ')} onClick={() => setMoreOpen(!moreOpen)}>
                           {finished.length - cut} more
                           <Icon name={moreOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                         </button>
-                        {moreOpen && <Rows windows={finished.slice(cut)} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />}
+                        {moreOpen && <Rows windows={finished.slice(cut)} finished teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />}
                       </>
                     )}
                   </>
@@ -1041,7 +1040,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
 }
 
 /** `inProject`: the rows sit under their Space's heading, so they only show differing repo folders. */
-export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, quiet, inProject }: { windows: Win[]; teams?: Map<string, Team>; allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; quiet?: boolean; inProject?: boolean }) {
+export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, quiet, inProject, finished }: { windows: Win[]; teams?: Map<string, Team>; allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; quiet?: boolean; inProject?: boolean; /** All of them finished, as the heading over them says. */ finished?: boolean }) {
   // A finger held on a row: its menu, as iOS lists open one (PressMenu.tsx).
   const actions = useContext(SessionActionsContext);
   const { bind, menu } = usePressMenu();
@@ -1070,7 +1069,7 @@ export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, qu
     [],
   );
   return (
-    <ul className="rows">
+    <ul className={`rows${finished ? ' finished' : ''}`}>
       {menu}
       {windows.map((w) => {
         const manager = w.supervision?.managedBy ? (lookup.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null) : null;
