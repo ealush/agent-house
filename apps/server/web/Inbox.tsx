@@ -26,7 +26,7 @@ import { toggleFolded, useFoldedGroups, useSavedGroups, useSessionOrder } from '
 import { usePullRefresh } from './pull.ts';
 import { lastPress } from './pointer.ts';
 import { opensElsewhere, sessionLink } from './sessionKeys.ts';
-import { inTeam, lastActive, pinsFirst, sidebarSections, teamsOf, type Team } from './sessionOrder.ts';
+import { inTeam, lastActive, pinsFirst, groupedSections, teamsOf, type Team } from './sessionOrder.ts';
 import { SessionMark } from './SessionMark.tsx';
 import { projectColor } from './projectColor.ts';
 import { handNear, handStays, holdAgain, watchHand } from './handNear.ts';
@@ -1167,7 +1167,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
 /** The Inbox by project or host: the sidebar's blocks in its order, in each what's pinned, its Chiefs with their workers, and the rest. A phone has no sidebar, so this is its list of every session too. */
 function Grouped({ windows, by, ...rows }: RowsProps & { windows: Win[]; by: 'host' | 'project' }) {
   const rule = useSessionOrder();
-  const sections = sidebarSections(windows, by === 'host', useSavedGroups(by === 'host'), 'project', [], rule);
+  const sections = groupedSections(windows, by === 'host', useSavedGroups(by === 'host'), 'project', [], rule);
   return (
     <>
       {sections.map((section, i) => (

@@ -132,7 +132,9 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 - **Group by** None | Host | Space: at the end of the title's menu, per device
   (Host only with several hosts), offered while all sessions show. None is the
   default. **Needs you** leads in every grouping. By Space or host the rest of the
-  page is the sidebar's blocks in the sidebar's order, each in the order above; a block that would be empty is not drawn.
+  page is the sidebar's blocks in the sidebar's order, each with all of its sessions in the order above; a block that would be empty is not drawn.
+- **In the sidebar** what's pinned is one group, **Pinned**, over all Spaces, projects and hosts, each pinned Chief with its workers, and not a second time below. Its rows have no
+  star: the heading says it. A project whose sessions are all up there has no block; a Space keeps its own. Pinning moves no other block (`sidebarSections`).
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
   the first two are open, each as tall as what it asks;

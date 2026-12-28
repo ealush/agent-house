@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Win } from '../web/api.ts';
-import { applyGroupOrder, besides, lastActive, movedSessionOrders, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows, spokeAt, standing, startedHere, yoursAt } from '../web/sessionOrder.ts';
+import { applyGroupOrder, besides, groupedSections, lastActive, movedSessionOrders, PINNED_SECTION, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows, spokeAt, standing, startedHere, yoursAt } from '../web/sessionOrder.ts';
 
 function win(partial: Pick<Win, 'key' | 'project' | 'host' | 'status' | 'activity'> & Partial<Win>): Win {
   return { pinned: false, order: null, createdAt: 0, uid: partial.key, ...partial } as Win;
@@ -20,14 +20,28 @@ test('sidebar order keeps each project together in opening order', () => {
   assert.deepEqual(keys(sidebarOrder(windows, false)), ['ah-old', 'ah-new', 'code']);
 });
 
-test('a pin stays inside its project and does not float the block', () => {
+test('in the sidebar a pin stands over every project, and moves no block', () => {
   const windows = [
     win({ key: 'ah-pin', project: 'ah', host: 'local', status: 'idle', activity: 1, createdAt: 20, pinned: true }),
     win({ key: 'ah-old', project: 'ah', host: 'local', status: 'idle', activity: 2, createdAt: 10 }),
     win({ key: 'code-wait', project: 'code', host: 'local', status: 'waiting', activity: 9, createdAt: 5 }),
   ];
   assert.deepEqual(keys(sortWindows(windows)), ['ah-pin', 'code-wait', 'ah-old']);
-  assert.deepEqual(keys(sidebarOrder(windows, false)), ['code-wait', 'ah-pin', 'ah-old']);
+  assert.deepEqual(keys(sidebarOrder(windows, false)), ['ah-pin', 'code-wait', 'ah-old']);
+  assert.deepEqual(sidebarSections(windows, false).map((s) => s.id), [PINNED_SECTION, 'code', 'ah']);
+  // Grouped in the Inbox, it's in its project's block, on top.
+  assert.deepEqual(groupedSections(windows, false).map((s) => [s.id, keys(s.windows)]), [['code', ['code-wait']], ['ah', ['ah-pin', 'ah-old']]]);
+});
+
+test('pinned in the sidebar: in your order across projects, a Chief with all its workers; a project left empty goes, a Space stays, the blocks keep their places', () => {
+  const one = (key: string, project: string, createdAt: number, more: Partial<Win> = {}) => win({ key, project, host: 'pins', status: 'idle', activity: 1, createdAt, ...more });
+  const chief = one('chief', 'ah', 1, { pinned: true, order: 200, supervision: { role: 'chief', space: null, tags: [] } as unknown as Win['supervision'] });
+  const under = { supervision: { role: 'worker', managedBy: 'chief', space: null, tags: [] } as unknown as Win['supervision'] };
+  const windows = [chief, one('w-code', 'code', 3, under), one('w-ah', 'ah', 2, under), one('solo', 'solo', 4, { pinned: true, order: 100 }), one('port', 'x', 5, { pinned: true, order: 300, space: 'Harbour' }), one('code', 'code', 6), one('ah', 'ah', 7)];
+  const blocks = (ws: Win[]) => sidebarSections(ws, false, [], 'project', ['Harbour']).map((s) => [s.id, keys(s.windows)]);
+  assert.deepEqual(blocks(windows), [[PINNED_SECTION, ['solo', 'chief', 'w-ah', 'w-code', 'port']], ['Harbour', []], ['ah', ['ah']], ['code', ['code']]]);
+  assert.deepEqual(blocks(windows.map((w) => ({ ...w, pinned: false }))).map(([id]) => id), ['Harbour', 'ah', 'code', 'solo'], 'none pinned: no such heading, and the same order');
+  assert.deepEqual(sidebarSections(windows, false, [], 'recent').map((s) => s.id), [RECENT_SECTION], 'the one list has them on top as it is');
 });
 
 test('drag order stays inside the project block', () => {
