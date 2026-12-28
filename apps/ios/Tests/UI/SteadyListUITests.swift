@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Inbox stands still while its sessions work, on a phone against a stand-in host that gives them a new state
-/// every two seconds (`POST /stand/run?seconds=&every=`, `POST /stand/reset`):
+/// every two seconds (`POST /stand/run?seconds=&every=`, `POST /stand/reset`), or a request (`POST /stand/ask?after=`):
 ///
 ///     TEST_RUNNER_AH_STEADY=http://127.0.0.1:47931 xcodebuild test … -only-testing:AgentHubNativeUITests/SteadyListUITests
 @MainActor
@@ -74,6 +74,63 @@ final class SteadyListUITests: XCTestCase {
         keep("after a minute")
         print("STEADY moved \(moved) rows in \(stirred) of \(looks) looks")
         XCTAssertEqual(moved, 0, "rows moved in \(stirred) of \(looks) looks")
+    }
+
+    private struct Answered: Decodable { var asked, answered: Double?; var key: String? }
+
+    private func log() async throws -> Answered {
+        try JSONDecoder().decode(Answered.self, from: try await URLSession.shared.data(from: try XCTUnwrap(URL(string: "\(host)/stand/log"))).0)
+    }
+
+    /// A finger goes for the row that stands where the "Yes" of a request comes to stand. Down 0.45 or 0.6 s after the
+    /// request it answers nothing, nobody can have read it; a second after, it does. (Host: `press`, `POST /stand/ask?after=`.)
+    func testAnAnswerThatHasJustComeOverTheListTakesNoTap() async throws {
+        try await launch()
+        let yes = app.buttons["Yes"].firstMatch
+        try await tell("ask")
+        XCTAssertTrue(yes.waitForExistence(timeout: 10), "the request")
+        try await Task.sleep(for: .seconds(2))
+        keep("the request")
+        let point = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: yes.frame.midX, dy: yes.frame.midY))
+        // How long before `tap()` is over the finger came down: known from one that's answered.
+        point.tap()
+        var over = Date().timeIntervalSince1970 * 1000
+        try await Task.sleep(for: .seconds(1))
+        let answered = try await log().answered
+        let late = over - (try XCTUnwrap(answered, "a request that has stood takes a tap"))
+
+        /// A tap that begins `wait` ms after the request is on its way out: when it came down after that, and what it did.
+        func tap(_ wait: Double) async throws -> (after: Double, key: String?) {
+            try await tell("reset")
+            XCTAssertTrue(yes.waitForNonExistence(timeout: 10))
+            try await Task.sleep(for: .seconds(1.5))
+            try await tell("ask?after=\(Int(max(0, 700 - wait)))")
+            try await Task.sleep(for: .milliseconds(Int(max(700, wait))))
+            point.tap()
+            over = Date().timeIntervalSince1970 * 1000
+            try await Task.sleep(for: .seconds(1))
+            let said = try await log()
+            // What it opened, if it was a row's.
+            if app.navigationBars.buttons["BackButton"].exists || !app.buttons["inbox-count:working"].exists { app.navigationBars.buttons.firstMatch.tap() }
+            return (over - late - (try XCTUnwrap(said.asked)), said.key)
+        }
+        for (least, most, first, key) in [(410.0, 520.0, 250.0, nil), (540, 690, 400, nil), (1000, 1400, 900, "1")] as [(Double, Double, Double, String?)] {
+            var wait = first, seen: [Double] = []
+            // How late a tap comes is the machine's: as often as it takes for one in that time.
+            while true {
+                let (after, got) = try await tap(wait)
+                seen.append(after.rounded())
+                print("STEADY tap \(Int(after)) ms after the request: \(got ?? "nothing")")
+                if after > 100, after < 690 { XCTAssertNil(got, "a tap \(Int(after)) ms after the request answered it") }
+                if (least...most).contains(after) {
+                    XCTAssertEqual(got, key, "a tap \(Int(after)) ms after the request")
+                    break
+                }
+                guard seen.count < 12 else { return XCTFail("no tap between \(least) and \(most) ms: \(seen)") }
+                wait = max(-600, wait + ((least + most) / 2 - after) * 0.7)
+            }
+        }
+        keep("answered")
     }
 
     /// For a film: a still second, then twenty of changes, nobody asking the app anything.

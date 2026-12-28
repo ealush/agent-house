@@ -205,6 +205,8 @@ struct ListTouches: UIGestureRecognizerRepresentable {
 extension EnvironmentValues {
     /// Whether what stands over the list has just moved its rows.
     @Entry var rowMoves: RowMoves? = nil
+    /// Which of the things over the list this is in, by the name `standsStill` has it under.
+    @Entry var overList: String? = nil
 }
 
 extension RowMoves? {
