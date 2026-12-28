@@ -9,6 +9,9 @@ const DESKTOP = { code: PLAIN, hint: (vars: Record<string, string>) => vars['--f
 /** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge. */
 const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
+/** How much of the text's color fills an answer, at rest and with the mouse over it, and is in what says more under one (styles.css, `--answer-*`). */
+const ANSWER = { fills: [0.1, 0.15], more: 0.3 };
+
 /** What waits, on the box you type in: so much of the text's colour over it, as in styles.css (`.queue-fold`, `.queue-row`), pointed at too. */
 const QUEUE = [0.08, 0.13];
 
@@ -108,6 +111,22 @@ type Over = readonly [string, number, ((tone: string) => string)?];
 const boxed = (vars: Record<string, string>, ground: string, before: string[], [colour, part, end]: Over, floor: number) =>
   held(vars, before, mix(ground, colour, part), ground, (under) => [mix(under, colour, part), under], floor, end);
 
+/**
+ * `tone` where the words on it read (4.5), or as they do on `was`, the same tone without a room, where that's less. In a room it may
+ * go on toward the words' own color to stay as far off what it lies `on`. Then it's `was`, where that stands off by `least`; else
+ * itself, taken back toward `on` as far as the words need, and where the room is too near them itself, on toward `was`.
+ */
+function legible(tone: string, on: string, was: string | undefined, words: (tone: string) => number[], least = Infinity): string {
+  if (!was) return tone;
+  const need = words(was).map((had) => Math.min(LINK, had));
+  const read = (tone: string) => words(tone).every((here, i) => here >= need[i]!);
+  if (read(tone)) return tone;
+  if (contrast(was, on) >= least) return was;
+  let out = tone;
+  for (const [from, to] of [[tone, on], [on, was]] as const) for (let i = 1; !read(out) && i <= 100; i++) out = mix(from, to, i / 100);
+  return out;
+}
+
 /** What a conversation stands on, and what it stood on before. */
 type Stands = [ground: string, before: string[]];
 /** The grounds a conversation stands on, a wide page's and a phone's. */
@@ -128,13 +147,14 @@ export function bubbles(vars: Record<string, string>, mine?: Over): [string, str
 }
 
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
-function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean, mine?: Over) {
+function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean, mine?: Over, plain?: (name: string) => string) {
   const { '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
+  const reads = (name: string, tone: string, on: string, off = PLAIN) => legible(tone, on, plain?.(name), (tone) => [contrast(ink, tone)], off);
   const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number) => held(vars, before, own, on, was, floor);
   const inked = (part: number) => hold(mix(ground, ink, part), ground, (under) => [mix(under, ink, part), under], PLAIN);
   const out: Record<string, string> = {
-    raised: hold(raised, ground, (under) => [raised, under], least.code),
-    sunken: hold(sunken, ground, (under) => [sunken, under], PLAIN),
+    raised: reads('raised', hold(raised, ground, (under) => [raised, under], least.code), ground, least.code),
+    sunken: reads('sunken', hold(sunken, ground, (under) => [sunken, under], PLAIN), ground),
     box: inked(0.07),
     'box-focus': inked(0.09),
     link: linkTone(vars, ground),
@@ -149,8 +169,8 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
     const was = (under: string) => mix(under, so[0], so[1]);
     const box = boxed(vars, ground, before, so, floors[name]);
     out[name] = box;
-    out[`${name}-raised`] = hold(raised, box, (under) => [raised, was(under)], least.code);
-    out[`${name}-sunken`] = hold(sunken, box, (under) => [sunken, was(under)], PLAIN);
+    out[`${name}-raised`] = reads(`${name}-raised`, hold(raised, box, (under) => [raised, was(under)], least.code), box, least.code);
+    out[`${name}-sunken`] = reads(`${name}-sunken`, hold(sunken, box, (under) => [sunken, was(under)], PLAIN), box);
     out[`${name}-link`] = linkTone(vars, box);
     out[`${name}-muted`] = greyTone(vars, '--muted', [box]);
     out[`${name}-faint`] = greyTone(vars, '--faint', [box]);
@@ -165,11 +185,14 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
  * white in light. Its command's band (`-sunken`) is seen on it, an answer's edge (`-edge`) is 3:1, and its grey
  * words, links and chips read on it, the greys on the band too.
  */
-function request(vars: Record<string, string>, dark: boolean): Record<string, string> {
+function request(vars: Record<string, string>, dark: boolean, plain?: Record<string, string>): Record<string, string> {
   const { '--bg': bg, '--surface': surface, '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
   const under = contrast(bg, '#000000') > contrast(surface, '#000000') ? bg : surface;
-  const card = reach(under, under, dark ? ink : '#ffffff', ASK[dark ? 'dark' : 'light']);
-  const band = reach(sunken, card, ink, ASK.band);
+  const bandOn = (card: string) => reach(sunken, card, ink, ASK.band);
+  // Its answers are filled with some of the text's color: their words, and what says more under them, read with the mouse over them too.
+  const answers = (card: string) => ANSWER.fills.flatMap((part) => [ink, mix(greyTone(vars, '--text-2', [card, bandOn(card)]), ink, ANSWER.more)].map((words) => contrast(words, mix(card, ink, part))));
+  const card = legible(reach(under, under, dark ? ink : '#ffffff', ASK[dark ? 'dark' : 'light']), under, plain?.['--ask'], answers);
+  const band = bandOn(card);
   return {
     '--ask': card,
     '--ask-raised': reach(raised, card, ink, PLAIN),
@@ -211,13 +234,14 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * words an empty box shows on that box (`-box-hint`), and a green and a red (`--done`, `--danger`) on the page and on a tint of their own (`-tinted`):
  * most palettes' own grey is a comment's, too faint for a time or a label. Worked out once a theme, as the status
  * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts). `mine`: what your bubble has over its ground,
- * where that isn't the text's colour (rooms.ts).
+ * where that isn't the text's colour (rooms.ts); `plain`: this theme's tones without a room, whose words these keep readable.
  */
-export function readingTones(vars: Record<string, string>, mine?: Over): Record<string, string> {
+export function readingTones(vars: Record<string, string>, mine?: Over, plain?: Record<string, string>): Record<string, string> {
   const { '--bg': bg } = vars;
   const { dark, reading, desk: wide, phone: narrow } = grounds(vars);
-  const asks = request(vars, dark);
-  const [desk, phone] = [tones(vars, ...wide, DESKTOP, dark, mine), tones(vars, ...narrow, PHONE, dark, mine)];
+  const asks = request(vars, dark, plain);
+  const of = (prefix: string) => plain && ((name: string) => plain[`--${prefix}-${name}`]!);
+  const [desk, phone] = [tones(vars, ...wide, DESKTOP, dark, mine, of('read')), tones(vars, ...narrow, PHONE, dark, mine, of('phone'))];
   return {
     '--reading': reading,
     '--text-2': greyTone(vars, '--text-2'),

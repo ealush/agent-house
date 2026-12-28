@@ -33,7 +33,7 @@ export function roomTones(vars: Record<string, string>, hue: number): Record<str
   const words = (tones: string[]) => tones.map((tone) => contrast(vars['--text'], tone));
   const least = words(bubbles(vars)).map((was) => Math.max(WORDS, Math.min(YOURS, was)));
   while (bubble > ground && words(bubbles(tinted, yours())).some((here, i) => here < least[i])) bubble--;
-  return { ...readingTones(tinted, yours()), '--room': tinted['--surface'] };
+  return { ...readingTones(tinted, yours(), readingTones(vars)), '--room': tinted['--surface'] };
 }
 
 /** A color as the build may have shortened it (#fff), whole. */

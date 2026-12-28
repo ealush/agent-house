@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { roomTones, whole } from '../web/rooms.ts';
 import { readingTones } from '../web/readingTones.ts';
-import { contrast } from '../web/statusColors.ts';
+import { contrast, mix } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -38,6 +38,49 @@ test('words read at 4.5:1 on the ground and in your bubble, and grey ones, links
         [vars['--text'], room[`${prefix}bubble`]], [room[`${prefix}bubble-muted`], room[`${prefix}bubble`]], [room[`${prefix}bubble-link`], room[`${prefix}bubble`]],
         [room[`${prefix}box-hint`], room[`${prefix}box`]],
       ]) assert.ok(contrast(words, on) >= 4.5, `${id}: ${words} on ${on} is ${contrast(words, on).toFixed(2)}`);
+});
+
+// What Omarchy's own themes give the page (theme.ts), beside ours: a palette of any kind can be worn.
+const desktop = JSON.parse(read('./fixtures/desktop-themes.json')) as Record<string, Record<string, string>>;
+const every = [...themes, ...Object.entries(desktop).map(([id, colors]) => ({ id: `the desktop's ${id}`, vars: omarchyVars({ colors } as unknown as OmarchyPalette) }))];
+
+test('a room fades no words on what lies in it: code, a code block and a request’s answers read at 4.5:1 in every theme, or as they do without one', () => {
+  assert.equal(every.length, 41);
+  const css = read('../web/styles.css');
+  const percent = (name: string) => Number(new RegExp(`${name}: color-mix\\(in srgb, var\\(--text\\) (\\d+)%`).exec(css)![1]) / 100;
+  const [rest, over, more] = ['--answer-ground', '--answer-hover', '--answer-quiet'].map(percent) as [number, number, number];
+  const faint = new Set<string>();
+  for (const { id, vars } of every) {
+    const text = vars['--text']!;
+    /** Words and what they lie on, with these tones. */
+    const pairs = (tones: Record<string, string>): Array<[string, string, string]> => [
+      ...['read', 'phone'].flatMap((on) => ['', '-bubble', '-card'].flatMap((box) => [
+        [`code${box}, ${on}`, text, tones[`--${on}${box}-raised`]!],
+        [`a code block${box}, ${on}`, text, tones[`--${on}${box}-sunken`]!],
+      ] as Array<[string, string, string]>)),
+      ...([['an answer', rest], ['an answer, the mouse over it', over]] as const).flatMap(([what, part]) => {
+        const ground = mix(tones['--ask']!, text, part);
+        return [[what, text, ground], [`${what}, what says more under it`, mix(tones['--ask-text-2']!, text, more), ground]] as Array<[string, string, string]>;
+      }),
+    ];
+    const plain = pairs(readingTones(vars)).map(([, words, on]) => contrast(words, on));
+    for (const hue of HUES)
+      pairs(roomTones(vars, hue)).forEach(([what, words, on], i) => {
+        const here = contrast(words, on);
+        if (here < Math.min(4.5, plain[i]!) - 0.005) faint.add(`${id}: ${what} ${here.toFixed(2)}, was ${plain[i]!.toFixed(2)}`);
+      });
+  }
+  assert.deepEqual([...faint], []);
+});
+
+test('code and code blocks still stand off what they lie on in a room, in every theme', () => {
+  for (const { id, vars } of every)
+    for (const hue of HUES) {
+      const room = roomTones(vars, hue);
+      for (const [on, ground] of [['read', '--room'], ['phone', '--reading']] as const)
+        for (const [box, under] of [['', ground], ['-bubble', `--${on}-bubble`], ['-card', `--${on}-card`]] as const)
+          for (const tone of ['raised', 'sunken']) assert.ok(contrast(room[`--${on}${box}-${tone}`]!, room[under]!) >= 1.055, `${id}, color ${hue}: ${on}${box}-${tone} ${contrast(room[`--${on}${box}-${tone}`]!, room[under]!).toFixed(3)}`);
+    }
 });
 
 test('your own words read at 7:1 on your bubble wherever they do without a room', () => {
