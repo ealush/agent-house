@@ -65,7 +65,7 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange }: {
       await client.sendNow(uid, item.id);
       await refresh();
     } catch (e) {
-      if (!(canResume && (await offerResume(e, () => client.resume(uid).then(refresh))))) setError(errorText(e));
+      if (!(canResume && (await offerResume(e, () => client.resume(uid).finally(refresh))))) setError(errorText(e));
     } finally { setBusy(false); }
   }
 

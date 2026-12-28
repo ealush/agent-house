@@ -507,7 +507,29 @@ export async function hasSession(name: string): Promise<boolean> {
   return (await listSessions()).includes(name);
 }
 
-type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string> };
+type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string>; /** Commands for the same step it's opened in, once it is. */ leaves?: string[][] };
+
+/** A window's prompt as it stood before ah's first line, and the last line ah typed in it (freePrompt.ts): on the window, so an ah that starts later has them too. */
+export const PROMPT = '@ah-prompt';
+export const OURS = '@ah-line';
+/** On a window whose shell is being replaced (freePrompt.ts, `freshShell`): its remain-on-exit from before. */
+export const RENEWING = '@ah-renewing';
+
+/** Makes a window a plain terminal of its own, under an id and a name of its own. */
+export const asTerminal = (windowId: string, uid: string, name: string): string[][] => [
+  ['set-option', '-w', '-t', windowId, '@ah-uid', uid],
+  ['set-option', '-w', '-t', windowId, '@ah-agent', 'shell'],
+  ...AGENTS.map((o) => ['set-option', '-w', '-q', '-u', '-t', windowId, o]),
+  ['rename-window', '-t', windowId, '--', name],
+];
+
+/** What undoes `asTerminal`, read before it. */
+export async function asItStands(windowId: string): Promise<string[][]> {
+  const names = ['@ah-uid', '@ah-agent', ...AGENTS];
+  const [name, ...values] = (await tmux('display-message', '-p', '-t', windowId, ['window_name', ...names].map((o) => `#{${o}}`).join('\n'))).split('\n');
+  return [...names.flatMap((o, i) => (values[i] ? [['set-option', '-w', '-t', windowId, o, values[i]]] : [])), ['rename-window', '-t', windowId, '--', name]];
+}
+export const together = (commands: string[][]) => tmux(...commands.flatMap((c, i) => (i ? [';', ...c] : c)));
 
 /** On a window whose agent's line hasn't gone in yet: the start isn't finished (startsCutShort). */
 export const STARTING = '@ah-starting';
@@ -517,6 +539,9 @@ export const SETTING_UP = '@ah-setup';
 const SET_UP = '@ah-set-up';
 /** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
+
+/** What makes a window its agent's: all of it goes when the session goes on in another window. */
+const AGENTS = ['@ah-harness', '@ah-harness-id', '@ah-model', '@ah-detail', '@ah-ask', '@ah-done-at', '@ah-state', '@ah-state-at', '@ah-told', '@ah-wants', PROMPT, OURS, AFTER_SETUP];
 
 /**
  * The line that starts the agent ('' in a shell's session), the folder it starts in, and the checkout that's set up.
@@ -583,7 +608,7 @@ async function createWindowNow(opts: NewWindow): Promise<string> {
   const options = Object.entries(opts.options ?? {});
   const first = options.length ? `ah-${randomUUID()}` : opts.name;
   const made = `=${opts.session}:=${first}`;
-  const named = options.length ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name] : [];
+  const named = options.length || opts.leaves ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name, ...(opts.leaves ?? []).flatMap((c) => [';', ...c])] : [];
   const newWindow = async () => (await run('new-window', '-d', '-t', `=${opts.session}:`, '-n', first, '-c', opts.cwd, ...fmt, ...named)).trim();
   if (await hasSession(opts.session)) {
     try {
@@ -668,18 +693,11 @@ export async function readyForLine(target: string, text: string): Promise<void> 
   }
 }
 
-export async function sendLine(target: string, text: string): Promise<void> {
-  await readyForLine(target, text);
-  await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter');
-}
-
 const unset = (target: string, option: string) => [';', 'set-option', '-w', '-q', '-u', '-t', target, option];
 
-/** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
+/** The line that starts a window's agent, its shell ready for it (`readyForLine`). The line, its Enter and the end of STARTING are one command: between them a shell that comes up late would put its prompt behind the line, and nobody could tell the two apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
-  await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter', ...unset(target, STARTING));
+  await sendKeys(target, '-l', text, ';', 'send-keys', '-t', target, 'Enter', ...unset(target, STARTING));
 }
 
 /**
@@ -720,6 +738,20 @@ export async function newShell(): Promise<string> {
   const [shell, command = ''] = said.split('\n');
   const named = (command || shell).split(/\s+/).map((w) => basename(w)).filter((n) => /^(\w{0,3}sh|nu|elvish)$/.test(n));
   return named.at(-1) ?? '';
+}
+
+/**
+ * Ends the replacing of a shell, in one window or in all: keys get in again, and its remain-on-exit is as it was. Left in the
+ * middle, as ah was stopped or tmux failed at it, it may stand there dead: it gets its shell, and nothing is typed.
+ */
+export async function renewCutShort(only?: string): Promise<void> {
+  const out = await tmux('list-windows', '-a', '-F', `#{window_id} #{pane_dead} #{${RENEWING}}`).catch(() => '');
+  for (const [id, dead, was] of out.split('\n').map((l) => l.split(' '))) {
+    if (!was?.startsWith('was:') || (only && id !== only)) continue;
+    const stays = was.slice(4);
+    if (dead === '1') await tmux('respawn-pane', '-t', id);
+    await tmux('select-pane', '-e', '-t', id, ';', 'set-option', '-w', ...(stays ? ['-t', id, 'remain-on-exit', stays] : ['-q', '-u', '-t', id, 'remain-on-exit']), ...unset(id, RENEWING));
+  }
 }
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };

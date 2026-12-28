@@ -278,7 +278,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
  * message stays queued. Offers to start the agent again on its conversation (the host's
  * `resumeInPlace`); what's queued goes in once it's back. True when it was that refusal.
  */
-export async function offerResume(error: unknown, resume: () => Promise<unknown>): Promise<boolean> {
+export async function offerResume(error: unknown, resume: () => Promise<{ left?: string }>): Promise<boolean> {
   if ((error as { code?: string | null })?.code !== 'agent_gone') return false;
   const ok = await askConfirm({
     title: "Its agent isn't running",
@@ -286,6 +286,12 @@ export async function offerResume(error: unknown, resume: () => Promise<unknown>
     confirm: 'Resume',
     cancel: 'Not now',
   });
-  if (ok) await resume().catch((e) => showError(e, "Couldn't resume it"));
+  if (ok) {
+    await resume().then(
+      // Its terminal wasn't free for it: that's yours still, with what you typed and what runs there.
+      (out) => void (out.left && toast({ text: 'Resumed in a new window', detail: 'Your old terminal is still open beside it.' })),
+      (e) => showError(e, "Couldn't resume it"),
+    );
+  }
   return true;
 }

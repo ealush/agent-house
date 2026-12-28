@@ -251,6 +251,38 @@ test('a project’s setup runs in the session’s window before its agent, and w
   }
 });
 
+test('Resume where a setup ran first: nothing while it runs, in the window after it, and beside it with something half typed there', { timeout: 120_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    await set(ah, project, WAITS);
+    const { uid, row, root } = await open(ah, project, 'Sets up, then exits');
+    const id = (await setting(row)).id;
+    const resume = async () => (await http(ah, 'POST', `/api/sessions/${uid}/resume`)).json();
+    assert.deepEqual([(await resume()).resumed, (await row()).id], [false, id], 'its setup still runs');
+    writeFileSync(join(root, 'sub', 'go'), '');
+    const { harnessId } = await up(row);
+    const exits = async () => {
+      await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'CRASH' } });
+      await until(async () => { const w = await row(); return w && !w.agent && w.status !== 'busy'; }, 15_000, 'its agent gone');
+      await sleep(1500);
+    };
+    await exits();
+    const out = await resume();
+    assert.deepEqual([out.resumed, out.id, out.left], [true, id, undefined], ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', id));
+    assert.equal((await up(row)).harnessId, harnessId);
+    await exits();
+    ah.tmux('send-keys', '-t', id, '-l', 'touch half-');
+    const beside = await resume();
+    assert.equal(beside.left, id);
+    const w = await up(row);
+    assert.deepEqual([w.id === id, w.harnessId], [false, harnessId]);
+    assert.equal(readFileSync(join(root, 'sub', 'made'), 'utf8').split('\n').length, 2, 'the setup ran once');
+    assert.equal(ah.tmux('show-options', '-w', '-t', id).includes('@ah-setup-then'), false, 'the old terminal has nothing of the start');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a project without a setup starts as it did before there were any', { timeout: 60_000 }, async () => {
   const { ah, project } = await bed();
   try {

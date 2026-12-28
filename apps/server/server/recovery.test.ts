@@ -150,7 +150,7 @@ test('an attempt that comes due while ah is down gets the same half minute, from
 });
 
 /** An engine with automatic recovery on, whose agent's conversation is what the test says it is. */
-async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[]; path?: string; blind?: () => boolean }) {
+async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[]; path?: string; blind?: () => boolean; held?: string }) {
   const path = o.path ?? (await migrated());
   const did: string[] = [];
   let looks = 0;
@@ -165,7 +165,7 @@ async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[
     fresh: async () => true,
     send: async () => (did.push('Go on'), { outcome: 'sent' }),
     resume: async () => {},
-    restartInPlace: async () => (did.push('restart'), true),
+    restartInPlace: async () => (did.push('restart'), o.held ?? true),
     queueIds: () => [],
     alert: () => {},
     changed: () => {},
@@ -175,6 +175,21 @@ async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[
   return { did, tick, until, engine, path, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
 }
 const muse = (event: object) => JSON.stringify({ payload_type: 'runtime.session', payload: { kind: 'run', event } });
+
+test("a crashed agent whose window isn't free for its line needs you, with the reason, and isn't tried again", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const lines = [muse({ kind: 'started', prompt: 'Fix it' }), muse({ kind: 'assistant_message_committed', text: 'On it' })];
+  const { did, tick, engine } = await engineOn('muse', { lines, held: 'Something may be half typed in its terminal.' });
+  await tick('muse', 'busy');
+  for (let i = 0; i < 30; i++) {
+    await tick(null, 'idle');
+    t.mock.timers.setTime(Date.now() + 600_000);
+  }
+  assert.deepEqual(did, ['restart'], 'asked once, and nothing sent');
+  const row = engine.view('muse:c1');
+  assert.equal(row?.state, 'needs_user');
+  assert.match(row!.evidence, /\S\. Something may be half typed in its terminal\.$/);
+});
 
 test('an agent ah reads line by line is told to go on once, and left alone when it has: any of them, not only Claude Code and Codex', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });

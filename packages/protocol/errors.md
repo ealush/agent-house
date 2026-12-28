@@ -31,6 +31,7 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `busy` | 409 | It's working; this needs it idle (relaunch, fork, restore without interrupt). | Offer to wait or stop. |
 | `did_not_stop` | 409 | It was told to stop and didn't. | Offer Stop again. |
 | `agent_gone` | 409 | Its agent isn't running in its window (it exited, its shell is left); the message stays queued. | Offer Resume: `POST /api/sessions/:uid/resume` starts it again in its window, on its conversation, where the host has `resumeInPlace`; the queued message goes in once it's back. |
+| `window_not_free` | 409 | Resume of a session whose agent exited: a program is in front in its window, or somebody typed there in the same instant. No second agent was started. (Where something is half typed there, it goes on in a new window instead: the answer's `left` names the old one.) | Show the message: it says what to do in the window. |
 | `shell_not_ready` | 409 | The line that starts its agent is longer than a terminal keeps for a shell that isn't reading yet, and the shell wasn't ready after 10 seconds. Nothing was typed or started; a relaunch leaves the running agent as it was. | Show the message; offer to try again. |
 | `window_not_free` | 409 | Resume of a session whose start was cut off before its project's setup ran, with something typed in its window since. Nothing was typed there. | Show the message: it says what to do. |
 | `running` | 409 | It's running; this needs it ended. | — |
