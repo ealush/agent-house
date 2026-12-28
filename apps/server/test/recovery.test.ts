@@ -104,7 +104,7 @@ test('a session whose agent crashed and is not back says so itself, with nothing
     await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH 3000' } });
     const w = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid && w.recovery), 20_000, 'why it stands still');
     assert.equal(w.agent, null);
-    assert.equal(w.recovery.state, 'needs_user');
+    assert.equal(w.recovery.state, 'recoverable');
     assert.match(w.recovery.evidence, /process ended while it was working/);
   } finally {
     await cleanup(ah);

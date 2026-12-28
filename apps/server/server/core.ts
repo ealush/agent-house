@@ -830,10 +830,10 @@ export class Core {
       for (const w of windows) {
         if (w.agent) w.recovery = this.views.recoveryOf(w);
         else if (this.agentGone(w)) {
-          // Its agent crashed and couldn't be started again: what's in the way is yours to clear, so the session says it.
+          // Its agent crashed, and it waits for you: it couldn't be started again, or isn't to be by itself. So the session says why.
           const { harness, harnessId } = this.registry.get(w.uid)!;
           const held = this.views.recoveryOf({ uid: w.uid, harness, harnessId: harnessId ?? null });
-          if (held?.state === 'needs_user') w.recovery = held;
+          if (held?.reason === 'process_exit' && ['needs_user', 'failed', 'recoverable'].includes(held.state)) w.recovery = held;
         }
       }
       for (const w of windows) {
