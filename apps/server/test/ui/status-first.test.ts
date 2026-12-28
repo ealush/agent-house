@@ -104,7 +104,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     assert.match(await row.locator('.working-time').innerText(), /^8m$/, 'no seconds in a list');
     // One question and the fixture's two job decisions need you; the line over the lists counts who works, and its own line says who works under it; the two marks differ in colour.
     assert.match(await page.locator('.section-label', { hasText: 'Needs you' }).innerText(), /^Needs you\s*3$/);
-    assert.deepEqual(await page.locator('.inbox-counts button').allInnerTexts(), ['2 working', '0 finished', '0 held up']);
+    assert.deepEqual(await page.locator('.inbox-counts button').allInnerTexts(), ['All', 'Working 2', 'Finished', 'Held up']);
     const badge = page.locator(width > 500 ? '.nav-item .count' : '.tabbar .badge').first();
     assert.notEqual(await page.locator('main .working-time').first().evaluate((e) => getComputedStyle(e).color), await page.locator(width > 500 ? '.side-session .need-label' : '.tabbar .badge').first().evaluate((e) => getComputedStyle(e).backgroundColor), 'working and needs you are not the same colour');
     assert.equal(await badge.innerText(), '3', 'the badge is the same count');

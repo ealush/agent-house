@@ -257,9 +257,10 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // The line over the lists says how many work, finished or are held up; a press on one shows those. One stays there, whatever it does next, until you press again.
   const [only, setOnly] = useState<Doing | null>(null);
   const kept = useRef(new Set<string>());
-  const pick = (what: Doing) => {
+  const pick = (what: Doing | null) => {
+    if (what === only) return;
     kept.current.clear();
-    setOnly(only === what ? null : what);
+    setOnly(what);
   };
   // A Chief's block has all of its workers, also one from another Space.
   const listed = chosen ? [...state.windows, ...all.windows.filter((w) => !state.windows.includes(w) && inTeam(w, state.windows))] : state.windows;
@@ -581,7 +582,6 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               <>
                 {top && (
                   <div className="inbox-col">
-                    {pinned.length > 0 && <SectionLabel first flip="h:pinned">Pinned</SectionLabel>}
                     <Cards teams={pinned} {...rows} />
                     {chiefs.length > 0 && <SectionLabel first={!pinned.length} flip="h:chiefs">{chiefs.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>}
                     <Cards teams={chiefs} {...rows} />
@@ -1035,18 +1035,24 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
-/** The one line over the lists: how many work, finished or are held up. A press shows only those, another all again. Three parts, always there and always as wide, whatever they do: nothing moves for a count. */
-function Counts({ windows, only, onPick }: { windows: Win[]; only: Doing | null; onPick: (d: Doing) => void }) {
+/** The chips over the lists: every session, or only those that work, finished or are held up, and how many. All four are always there, each as wide picked as not and for one as for ninety-nine, and faint at nought: nothing moves for a count or a press. */
+function Counts({ windows, only, onPick }: { windows: Win[]; only: Doing | null; onPick: (d: Doing | null) => void }) {
   return (
     <div className="inbox-counts" role="group" aria-label="Show only">
-      {counts(windows).map(([d, n]) => (
-        <button key={d} type="button" aria-pressed={d === only} data-doing={d} disabled={!n && d !== only} onClick={() => onPick(d)}>
-          <span>
-            <span>{n}</span> <span>{d}</span>
-          </span>
-          {d === only && <Icon name="close" size={12} />}
-        </button>
-      ))}
+      <button type="button" aria-pressed={!only} data-room="All" onClick={() => onPick(null)}>
+        All
+      </button>
+      {counts(windows).map(([d, n]) => {
+        const word = d[0].toUpperCase() + d.slice(1);
+        return (
+          <button key={d} type="button" aria-pressed={d === only} data-doing={d} data-room={`${word} 00`} disabled={!n && d !== only} onClick={() => onPick(d)}>
+            <span>
+              {word}
+              {n > 0 && <> <span>{n}</span></>}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1119,7 +1125,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
   // Said by class: a :has() in the stylesheet would have a whole conversation styled again at its first letter.
   const signs = w.queued > 0 || !!shownPull(w.scm);
   const worker = (x: Win) => <SessionRow key={x.key} w={x} workers={NONE} under asked={asked} manager={w} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={acts} api={api} />;
-  const bare = !signs && (!!since || !mark || word === 'idle');
+  const bare = !signs && !w.pinned && (!!since || !mark || word === 'idle');
   return (
     <li className="session-entry" data-flip={`row:${w.key}`}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
@@ -1155,6 +1161,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
               <QueueCount count={w.queued} />
               <ScmMark scm={w.scm} />
               {!since && mark}
+              {w.pinned && <span className="pin-mark" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={12} /></span>}
             </span>
             {since ? mark : time && <span className="age">{time}</span>}
           </span>
