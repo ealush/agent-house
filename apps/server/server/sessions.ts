@@ -23,8 +23,8 @@ import { forgetSetupSaid, setupSaid, setupSaidNow, underSetup, withOver, type Le
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
-import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -632,6 +632,8 @@ const screenWaits = (tail: string[], rules: RegExp[]) => ({
   drawn: rules.length > 0 && promptDrawn(tail, rules),
   asks: (rules.length > 0 && screenAsks(tail, rules)) || (pickerAtBottom(tail) && !ownBoxUp(tail)),
 });
+/** A request no hook speaks of is on the screen: read from there, whatever its hook said last. */
+const asksUntold = (preset: Pick<Preset, 'id' | 'feed'> | undefined, tail: string[]) => (preset?.feed ?? preset?.id) === 'claude' && asksHowToResume(tail) && !ownBoxUp(tail) && !isQuestionDialog(tail);
 /** A question its hook reported has gone from the screen: cancelling it with Esc sends no hook. */
 const questionGone = (asked: Ask | null, tail: string[]) => asked?.kind === 'choice' && !asksOverBox(tail) && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2';
 const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail));
@@ -843,14 +845,15 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const shown = underSetup(withOver(screenLines(screen, Infinity, width), over), its);
   const lines = shown.lines.slice(-TAIL);
   const begins = beginsOn(preset, shown);
-  const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
+  const untold = asksUntold(preset, lines);
+  const hook = !untold && said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const told = toldBy(config, w.agent, said.told);
   const stands = hook && said.state !== 'waiting' ? standing({ screen: shown, agent: w.agent, begins, wants: said.wants, told }) : null;
   if (hook && stands) Object.assign(hook, stands);
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
   const rules = (preset?.waitingPatterns ?? []).map((p) => new RegExp(p, 'm'));
   const shows = hook ? null : screenWaits(lines, rules);
-  const waits = gate || (hook ? !!stands || (said.state === 'waiting' && !questionGone(hook.ask, lines)) : shows!.drawn || shows!.asks);
+  const waits = gate || untold || (hook ? !!stands || (said.state === 'waiting' && !questionGone(hook.ask, lines)) : shows!.drawn || shows!.asks);
   const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told, asked }) : null;
   return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
 }
@@ -924,10 +927,20 @@ export function typedRows(before: string[], now: string[], text: string): string
   return null;
 }
 
-/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. */
-export async function requestUp(windowId: string): Promise<boolean> {
+/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. `preset`: also one that only a message's Enter would be held for (takesEnter). */
+export async function requestUp(windowId: string, preset?: Pick<Preset, 'waitingPatterns'>): Promise<boolean> {
   const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-  return pickerLast(tail) && !inputBoxUp(tail);
+  return (pickerLast(tail) && !inputBoxUp(tail)) || (!!preset && takesEnter(tail, preset));
+}
+
+/** Its screen may be asking something, in a way ah doesn't know (mayBeAsking). */
+export async function mayAsk(windowId: string): Promise<boolean> {
+  return mayBeAsking((await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()));
+}
+
+/** A window's screen, to tell whether it's still the same: its words. Not its numbers, nor what turns by itself (a clock, a spinner). */
+export async function screenWords(windowId: string): Promise<string> {
+  return steady((await capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter(Boolean).join('\n')).replace(/\d+/g, '0');
 }
 
 /**
@@ -1228,7 +1241,6 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // One that says only when a turn ended (Codex's) says nothing of the turn after it, nor that
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
-      const hooked = reported && !onlyEnds;
       const drawn = await screenTail(w.windowId, w.activity, w.width);
       // Without what a setup printed there: that's nobody's to have but who opens the window.
       let said = await setupSaid(w);
@@ -1237,6 +1249,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       if (meanwhile(screenTail)) said = null;
       const shown = said ? underSetup(screenTail.kept.get(w.windowId) ?? { lines: drawn, at: [], width: 0 }, said) : { lines: [], at: [], width: 0 };
       const tail = said && !said.length ? drawn : shown.lines.slice(-TAIL);
+      const untold = asksUntold(config.presets.find((p) => p.id === agent), tail);
+      const hooked = reported && !onlyEnds && !untold;
       // A repaint without a visible change is not work: the clock advances only
       // when the text does, so an idle TUI's timer repaints go quiet on time.
       const content = trackContent(contentClock.get(w.windowId), drawn.join('\n'), w.activity, now);
@@ -1294,7 +1308,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A drawn picker is unambiguous, so it needs no quiet period (Claude redraws
       // a permission prompt every second, which would otherwise read as working):
       // the question dialog, its review step, or a prompt rule over a numbered picker.
-      const dialog = !!gate || !!waits?.drawn;
+      const dialog = !!gate || untold || !!waits?.drawn;
       const inTurn = onlyEnds && turnRowShows(tail, now - content.at);
       // Started and still loading: working, as the start of a turn is. Its hooks, once they speak, know better.
       const line = agent && !reported && now - w.createdAt < DRAW_WAIT ? launchLine.get(w.windowId) : undefined;
@@ -1306,7 +1320,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         viewers,
         idleAfter: config.idleAfter,
         quiet,
-        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: hookAt, doneAt: w.doneAt } : null,
+        hook: reported && !gate && !untold && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: hookAt, doneAt: w.doneAt } : null,
         screenWaiting: asks,
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
