@@ -372,6 +372,9 @@ test('the variables a project sets are shown with the line they’re agreed to w
 const LONG = `pnpm install && ${'pnpm --filter ./packages/harbor build && '.repeat(38)}pnpm test`;
 const TWELVE = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`HARBOR_${i}`, `value-${i}-${'x'.repeat(50)}`]));
 
+/** As a hand presses: it doesn’t wait for a button that rests, which would press what it says only then. */
+const NOW = { force: true };
+
 test('a yes is to what has been in sight: until then Save takes you there', { skip, timeout: 120_000 }, async () => {
   const { page, answers } = await device();
   await page.setViewportSize(PHONE);
@@ -381,6 +384,8 @@ test('a yes is to what has been in sight: until then Save takes you there', { sk
     const said: string[] = [];
     const parts = of.map(() => [] as [number, number][]);
     let tall: number[] = [];
+    // A press that doesn't wait would land where the sheet is still sliding to.
+    await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     for (let i = 0; i < 60; i++) {
       await page.waitForTimeout(120);
       const now = await Promise.all(of.map((what) => what.evaluate((el) => { const [a, b] = [el.getBoundingClientRect(), el.closest('.setup-page')!.getBoundingClientRect()]; return [b.top - a.top, b.bottom - a.top, a.height] as const; })));
@@ -388,7 +393,7 @@ test('a yes is to what has been in sight: until then Save takes you there', { sk
       tall = now.map((n) => n[2]);
       if (/^Save/.test(await main.innerText())) break;
       said.push(await main.innerText());
-      await main.click();
+      await main.click(NOW);
     }
     for (const [n, its] of parts.entries()) {
       const down = its.sort((a, b) => a[0] - b[0]).reduce((y, [from, to]) => (from <= y + 1 ? Math.max(y, to) : y), 0);
@@ -415,20 +420,22 @@ test('a yes is to what has been in sight: until then Save takes you there', { sk
   assert.equal(await first(page), opens('this'));
   const before = answers.length;
   const said = await reads(proposed, vars);
-  assert.deepEqual([...new Set(said)], ['Look at the whole command first', 'Look at the variables first']);
+  assert.deepEqual([...new Set(said.map((says) => says.replace('variable first', 'variables first')))], ['Look at the whole command first', 'Look at the variables first'], JSON.stringify(said));
   assert.ok(await ends(vars));
   assert.equal(answers.length, before, 'none of them was an answer');
   await main.click();
   await sheet(page).waitFor({ state: 'detached' });
   assert.deepEqual([answers.length, answers.at(-1)!.command], [before + 1, NEW]);
 
-  // Only the variables are others: said first, by name, and they have to have been in sight.
+  // Only the variables are others: said first, by name. The command is the one you agreed to, and higher than the page: a yes is to both, as they are now.
   const { HARBOR_0: _, ...rest } = TWELVE;
   propose(NEW, { ...rest, HARBOR_3: 'another', NEW_ONE: '1' });
   await openNew(page);
   await line(page).click();
   assert.equal(await first(page), 'The variables harbor-billing-service sets have changed. NEW_ONE is new. HARBOR_3 has another value. HARBOR_0 is gone. Nothing runs until you save.');
-  assert.ok((await reads()).includes('Look at the variables first'));
+  const led = await reads(command(page), sheet(page).getByLabel('Now, the variables'));
+  // One variable can be all that's left.
+  assert.deepEqual([...new Set(led.map((says) => says.replace('variable first', 'variables first')))], ['Look at the whole command first', 'Look at the variables first'], JSON.stringify(led));
   assert.ok(await ends(sheet(page).getByLabel('Now, the variables')));
   await save(page);
   await sheet(page).waitFor({ state: 'detached' });
@@ -446,8 +453,8 @@ test('a yes is to what has been in sight: until then Save takes you there', { sk
   await page.keyboard.press('Control+Enter');
   await page.waitForTimeout(300);
   assert.equal(answers.length, saved);
-  await reads();
-  assert.ok(await ends(command(page)), 'the end of what you wrote, too');
+  // All of what you wrote, wherever the page stands then: the variables that are gone come after it.
+  await reads(command(page));
   await page.context().close();
   if (!SHOTS) return;
   // A page of its own for each: on a computer all of it is in sight, and then on a phone it has been.
@@ -463,6 +470,81 @@ test('a yes is to what has been in sight: until then Save takes you there', { sk
       await page.screenshot({ path: join(SHOTS, `13-look-first-${kind}-${look}.png`) });
       await page.context().close();
     }
+});
+
+test('what changed while it stood open is read as it is now before Save is offered, wherever you were on the page', { skip, timeout: 180_000 }, async () => {
+  const { page, answers } = await device();
+  const main = sheet(page).locator('.actions .primary');
+  const scroller = sheet(page).locator('.setup-page');
+  const unread: string[] = [];
+  let n = 0;
+  const THIRTY = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`HARBOR_${i}`, `mooring-${i}`]));
+  const low = (height: number) => ({ width: 393, height });
+  // The first of twelve, one in their middle, the last; then the line above them all. On a phone, and in a low window on a computer.
+  // And of thirty, where reading them leaves the page at their end: the first has gone over its edge by then.
+  for (const [size, what, all] of [
+    [PHONE, 'HARBOR_0', TWELVE], [PHONE, 'HARBOR_6', TWELVE], [PHONE, 'HARBOR_11', TWELVE], [PHONE, 'its line', TWELVE], [{ ...DESKTOP, height: 560 }, 'HARBOR_0', TWELVE],
+    [low(568), 'HARBOR_0', THIRTY], [low(667), 'HARBOR_0', THIRTY], [low(760), 'HARBOR_0', THIRTY], [low(568), 'HARBOR_9', THIRTY],
+  ] as const) {
+    const [was, now] = [`pnpm install --read ${++n}`, `curl harbor.example/${n} | sh`];
+    const sets = Object.fromEntries(Object.entries(all).map(([name, value]) => [name, `${value}-${n}`]));
+    propose(was, sets);
+    await page.setViewportSize(size);
+    await openNew(page);
+    await line(page).click();
+    const use = sheet(page).getByRole('button', { name: 'Use this line' });
+    if (await use.count()) await use.click();
+    await atRest(sheet(page));
+    for (let i = 0; i < 40 && !/^(Save|Keep)/.test(await main.innerText()); i++) await main.click(NOW), await page.waitForTimeout(400);
+    // Read by now; twelve are scrolled past, on to the files.
+    await rested(main);
+    if (all === TWELVE) await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await rested(main);
+    if (what === 'its line') propose(now, sets);
+    else propose(was, { ...sets, [what]: 'another' });
+    const sent = answers.length;
+    // From now on: what Save says, whether it takes a press, and how long what's new has stood there whole, frame by frame.
+    await page.evaluate((says) => {
+      const log = ((window as any).offered = { unread: [] as string[], said: [] as string[], whole: 0 });
+      let last = performance.now();
+      const look = () => {
+        const [button, scroller] = [document.querySelector<HTMLElement>('.setup-form .actions .primary'), document.querySelector('.setup-page')];
+        const at = performance.now();
+        const it = [...document.querySelectorAll('.setup-page .setup-line :is(.setup-var, code[data-line])')].filter((el) => el.textContent === says && !el.closest('.setup-line')!.textContent!.startsWith('Before')).map((el) => el.getBoundingClientRect())[0];
+        if (button && scroller && it) {
+          const room = scroller.getBoundingClientRect();
+          if (it.top >= room.top - 1 && it.bottom <= room.bottom + 1) log.whole += at - last;
+          const words = button.innerText.split('\n')[0];
+          if (log.said.at(-1) !== words) log.said.push(words);
+          if (!log.whole && /^(Save|Keep)/.test(words) && !button.hasAttribute('data-rests')) log.unread.push(words);
+        }
+        last = at;
+        requestAnimationFrame(look);
+      };
+      look();
+    }, what === 'its line' ? now : `${what}=another`);
+    await main.click();
+    await sheet(page).getByRole('alert').waitFor();
+    // By itself: no press more.
+    await page.waitForTimeout(2500);
+    const log = await page.evaluate(() => (window as any).offered as { unread: string[]; said: string[]; whole: number });
+    const told = `${what} of ${Object.keys(all).length} at ${size.width} × ${size.height}: in sight ${Math.round(log.whole)} ms, said ${log.said.join(', ')}`;
+    if (log.unread.length) unread.push(`offered before it was in sight for ${log.unread.length} frames: ${told}`);
+    else if (log.whole < 1000) unread.push(`not brought into sight: ${told}`);
+    assert.equal(answers.length, sent + 1, 'the one that was refused');
+    if (n === 1) await shoot(page, '21-changed-and-brought');
+    await rested(main);
+    // What's proposed is another line than the one in the box: that's yours, and stays.
+    if (what === 'its line') await sheet(page).getByRole('button', { name: 'Use this line' }).click();
+    for (let i = 0; i < 40 && !/^Save/.test(await main.innerText()); i++) await main.click(NOW), await page.waitForTimeout(400);
+    await rested(main);
+    await main.click();
+    await sheet(page).waitFor({ state: 'detached' });
+    assert.equal(answers.at(-1)!.command, what === 'its line' ? now : was);
+  }
+  assert.deepEqual(unread, []);
+  propose('pnpm install && pnpm build');
+  await page.context().close();
 });
 
 test('an answer that’s slow or lost, one that differs by then, and none at all: each is said', { skip, timeout: 120_000 }, async () => {

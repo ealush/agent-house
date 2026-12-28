@@ -405,9 +405,10 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   in the project could read it. Under it stand the variables the project sets for it, each whole, and those agreed to before when they
   have changed; with no line there are none. The files are listed with their size; one that looks like a secret says so and is never ticked for you,
   nor one you ticked before it held one ("Looks like a secret now"), also when that shows only as Save is refused: the next Save
-  isn't a yes to it. **A press is a yes only to what stood there to be read before it**: the line, the variables and what's proposed have
-  been in sight to their end (until then the button takes you there), and nothing of it was new for a second before the
-  press began. So the second of two quick presses, or Enter again and again, answers nothing that the first brought up. The same
+  isn't a yes to it. **A press is a yes only to what stood there to be read before it**: the line, each variable and what's proposed have
+  been in sight since they last changed, all of each, clear of the bars and the keyboard, for a moment at rest. Until then the button takes
+  you there ("Look at the variable first"), and after a refused Save the page goes to the first that changed by itself. Nothing of it was
+  new for a second before the press began. So the second of two quick presses, or Enter again and again, answers nothing that the first brought up. The same
   goes for Start under the page as it closes, and in a session for running the line again, for putting away what it says, and for
   the chat's Send and Stop and the terminal's keys as the page goes from over them.
   As the words on a button change, no other answer comes to stand where it was. What was new since this page opened stands

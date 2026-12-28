@@ -6,7 +6,8 @@ import { errorText } from './errors.ts';
 import { ANOTHER_COPY } from './GateView.tsx';
 import { setupCalls } from './setupCalls.ts';
 import { firstLine, holds, onlyVariables, savedMeanwhile, seen, setupOpens, sinceShown, ticksOf, variablesIn } from './setupWords.ts';
-import { lookAt, useAfter, useSighted, useStood, type Sighted } from './sighted.tsx';
+import { STANDS_MS } from './readSoFar.ts';
+import { useAfter, useSighted, useStood, type Sighted } from './sighted.tsx';
 import './setup.css';
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
@@ -19,14 +20,22 @@ type Shown = NonNullable<SetupView['command']>;
 const letters = (line: Shown) => line.drawn.map((p, i) => ('mark' in p ? <mark key={i} title="A character that can’t be seen">{p.mark}</mark> : <span key={i}>{p.text}</span>));
 
 /** What a line runs with, each variable from the edge on and the rest of a long one set in, so that none passes for the next. */
-export const variables = (lines: readonly Shown[]) => lines.map((l) => (
-  <span key={l.line} className="setup-var">{letters(l)}{l.secret && <span className="setup-secret"> Looks like it holds a key</span>}</span>
+export const variables = (lines: readonly Shown[], end?: (line: string) => ReactNode) => lines.map((l) => (
+  <span key={l.line} className="setup-var">{letters(l)}{l.secret && <span className="setup-secret"> Looks like it holds a key</span>}{end?.(l.line)}</span>
 ));
 
 const ofLine = (line: string) => `line ${line}`;
-const ofVars = (v: Pick<SetupView, 'env' | 'wasEnv'>) => (v.env || v.wasEnv ? `vars ${v.env?.id ?? variablesIn(v.env ?? { names: [], lines: null }).map((l) => l.line).join(' ')}` : null);
+const ofVar = (line: string) => `var ${line}`;
+const ofGone = (line: string) => `gone ${line}`;
+const NO_VARS = 'no vars';
+/** What of its variables has to be read, each by itself, so that one that changes is the one to look at: those it has now, and those that are gone since. */
+const ofVars = ({ env, wasEnv }: Pick<SetupView, 'env' | 'wasEnv'>): string[] => {
+  const gone = wasEnv?.shown ? variablesIn(wasEnv).filter((_, i) => !env?.names.includes(wasEnv.names[i])).map((l) => ofGone(l.line)) : [];
+  const all = [...gone, ...(env ? variablesIn(env).map((l) => ofVar(l.line)) : [])];
+  return all.length || (!env && !wasEnv) ? all : [NO_VARS];
+};
 
-/** A line all of it, however long. `sight`: whether it has been read to its end counts. */
+/** A line all of it, however long. `sight`: whether it has been read, all of it, counts. */
 function Line({ line, label, sight, children }: { line: Shown; label: string; sight?: Sighted; children?: ReactNode }) {
   return (
     <div className="setup-line">
@@ -42,23 +51,24 @@ function Variables({ name, v, sight }: { name: string; v: SetupView; sight: Sigh
   const [now, was] = [v.env ? variablesIn(v.env) : [], v.wasEnv];
   const beside = was?.shown === true;
   const [these, them] = now.length > 1 ? ['these variables', 'them'] : ['this variable', 'it'];
-  const list = (label: string, lines: readonly Shown[], end?: ReactNode) => (
+  const has = ofVars(v);
+  const end = (key: string) => has.includes(key) && sight.end(key);
+  const list = (label: string, lines: readonly Shown[], of: (line: string) => string) => (
     <div className="setup-line">
       {beside && <span className="setup-line-name">{label}</span>}
-      {lines.length ? <code aria-label={beside ? `${label}, the variables` : 'The variables'}>{variables(lines)}{end}</code> : <span className="dim">None{end}</span>}
+      {lines.length ? <code aria-label={beside ? `${label}, the variables` : 'The variables'}>{variables(lines, (line) => end(of(line)))}</code> : <span className="dim">None{of === ofVar && end(NO_VARS)}</span>}
     </div>
   );
-  const end = sight.end(ofVars(v)!);
   return (
     <div className="setup-proposed setup-vars" tabIndex={-1} role="group" aria-label="Its variables">
       <p>
         {now.length ? `It runs with ${these}, set in the .ah/workspace.json of ${name}.` : `${name} sets no variables for it now.`}
         {was && !beside && !now.length && ' It isn’t known which it had when you agreed to the command.'}
         {now.length > 0 && ` New sessions have ${them} with or without a setup.`}
-        {!beside && !now.length && end}
+        {!beside && !now.length && end(NO_VARS)}
       </p>
-      {beside && list('Before', variablesIn(was))}
-      {(beside || now.length > 0) && list('Now', now, end)}
+      {beside && list('Before', variablesIn(was), ofGone)}
+      {(beside || now.length > 0) && list('Now', now, ofVar)}
     </div>
   );
 }
@@ -83,6 +93,8 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
   const saving = useRef(false);
   /** Save as this is drawn now, for a press that had to wait. */
   const latest = useRef<(of: string) => void>(() => {});
+  /** Takes you to what hasn't been read, of what stands here then. */
+  const toUnread = useRef<() => void>(() => {});
   /** What stands here by now, and whether this page is still there, for an answer that comes late. */
   const here = useRef<object | null>(null);
   const written = useRef({ line, ticked });
@@ -131,13 +143,16 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
     return () => watch.disconnect();
   });
   const none = !line.trim();
-  const vars = none ? null : ofVars(v);
+  const vars = none ? [] : ofVars(v);
   // What's proposed, unless it has been taken as it is: then it's the command.
   const proposed = (v.state === 'set' || onlyVariables(v)) && v.command?.line === v.proposal?.line ? null : v.proposal;
   const hidden = proposed && !seen(proposed);
-  // Your yes is to all of it, and yours instead of what's proposed answers that too: what hasn't been in sight to its end yet, first.
+  // Your yes is to all of it, and yours instead of what's proposed answers that too: what hasn't been read as it is now, first.
   const unseen = (l: string | undefined) => l !== undefined && sight.has(ofLine(l)) === false;
-  const first = none ? null : unseen(line) ? 'line' : proposed && !hidden && unseen(proposed.line) ? 'proposed' : vars && sight.has(vars) === false ? 'vars' : null;
+  const unread = vars.filter((key) => sight.has(key) === false);
+  const first = none ? null : unseen(line) ? 'line' : proposed && !hidden && unseen(proposed.line) ? 'proposed' : unread.length ? 'vars' : null;
+  const bring = () => sight.bring(first === 'vars' ? vars : first ? [ofLine(first === 'line' ? line : proposed!.line)] : []);
+  toUnread.current = bring;
   // What an answer here is to, but for the line in the box: that one changes by your own hand alone.
   const yes = useStood(JSON.stringify([v, newer, error, first]));
   if (!v.project) return null;
@@ -189,6 +204,8 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
         setTicked((t) => (since.some((p) => t.has(p)) ? new Set([...t].filter((p) => !since.includes(p))) : t));
         setV(sinceShown(v, now));
         onAnswered(now);
+        // Once all of it stands where it will.
+        setTimeout(() => here.current && toUnread.current(), STANDS_MS + 100);
       }
     } finally {
       saving.current = false;
@@ -201,12 +218,14 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
   function save(of = line) {
     if (of !== line) return;
     const page = form.current!.querySelector<HTMLElement>('.setup-page')!;
-    // With little room all of it scrolls, the buttons too (setup.css).
-    const scroller = getComputedStyle(page).overflowY === 'auto' ? page : form.current!;
     const at = (l: string) => [...page.querySelectorAll<HTMLElement>('code[data-line]')].find((el) => el.dataset.line === l);
     // Nobody could tell yet, for a frame after it's drawn or written on: asked again once somebody can.
-    if (!none && [ofLine(line), vars].some((key) => key && sight.has(key) === undefined)) return void requestAnimationFrame(() => requestAnimationFrame(() => form.current && latest.current(of)));
-    if (first) return lookAt((first === 'vars' ? page.querySelector<HTMLElement>('.setup-vars') : at(first === 'line' ? line : proposed!.line)) ?? area.current!, scroller, first === 'vars' ? vars! : first === 'line' ? line : proposed!.line);
+    if (!none && [ofLine(line), ...vars].some((key) => sight.has(key) === undefined)) return void requestAnimationFrame(() => requestAnimationFrame(() => form.current && latest.current(of)));
+    if (first) {
+      // The keyboard goes along, and a screen reader.
+      ((first === 'vars' ? page.querySelector<HTMLElement>('.setup-vars') : at(first === 'line' ? line : proposed!.line)) ?? area.current!).focus({ preventScroll: true });
+      return bring();
+    }
     if (!yes.takes()) return;
     if (!none || paths.length) return void answer(none ? null : line, paths);
     setError(v.state === 'none' ? 'Write a command, or tick a file to copy. There’s no setup now.' : `Write a command, or tick a file to copy. For neither, choose “${without}”.`);
@@ -220,7 +239,7 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
   const asked = v.state === 'ask' || v.state === 'changed';
   const without = v.state === 'set' ? 'Remove setup' : 'No setup for this project';
   const opens = setupOpens(v, { line, newer: other, on: machine });
-  const lists = !!vars || (!!proposed && !hidden && !!ofVars(v));
+  const lists = ofVars(v).length > 0 && (!none || (!!proposed && !hidden));
   const shownVars = lists && <Variables name={name} v={v} sight={sight} />;
   return (
     <form
@@ -317,7 +336,7 @@ export function SetupPage({ client, cwd, view, machine, onAnswered, onDone, onCl
         {/* An answer too, kept as one, and what's written above goes. */}
         {v.state !== 'none' && <button type="button" className="btn" disabled={busy} {...yes.rest} onClick={() => yes.takes() && void answer(null, [])}>{without}</button>}
         <ConfirmButton type="submit" className="btn primary" disabled={busy} {...(!first && yes.rest)}>
-          {slow ? 'Saving…' : first === 'line' || first === 'proposed' ? 'Look at the whole command first' : first === 'vars' ? `Look at the variable${v.env?.names.length === 1 ? '' : 's'} first` : none && paths.length ? 'Save the files only' : mine && !none ? 'Keep mine' : 'Save'}
+          {slow ? 'Saving…' : first === 'line' || first === 'proposed' ? 'Look at the whole command first' : first === 'vars' ? `Look at the variable${unread.length === 1 ? '' : 's'} first` : none && paths.length ? 'Save the files only' : mine && !none ? 'Keep mine' : 'Save'}
         </ConfirmButton>
       </div>
     </form>
