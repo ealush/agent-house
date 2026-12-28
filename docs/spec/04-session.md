@@ -588,9 +588,9 @@ still: the header's ring and the conversation's "Working" line say so.
   a press outside, writing on, or anything else opened from the box closes it. One that may not have arrived stays in sight above the line. The app has a card of its own over the box,
   warmed with the accent, with **Send now** in its head for the next one. What you just added is named there for a moment, also folded or with no room for the
   queue (a phone on its side, the keyboard up): a message is never in neither place.
-  On the web a message moved by keys keeps the keyboard, and the rows stay as you put them until the host has answered. As
-  one comes or goes the others move: for 0.4 s a finger or a mouse presses nothing where another message stood, and the line says "Not
-  changed: the page had just moved." The handle, which only moves, is never held.
+  On the web a message moved by keys keeps the keyboard, and the rows stay in the order you gave them until the host has
+  answered; which are there is always as it is now. As one comes or goes the others move: for 0.4 s a finger or a mouse presses nothing where another message stood, and the line (beside the
+  chat, the row you pressed) says "Not changed: the page had just moved." The handle, which only moves, is never held.
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet card in the box, over your words, says so, and
   that the agent can answer, not read or change files. You can still write to it. (In the app a line over the box.)
 - **A message that couldn't go** stands in the conversation as an outline, where it would have been (web, `gui/NotSent.tsx`): **Send again**,

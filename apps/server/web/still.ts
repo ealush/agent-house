@@ -106,13 +106,14 @@ const SAID_MS = 4000;
 let hush: (whose?: HTMLElement) => void = () => {};
 /** Where it's said: over the first of these the card shows, none of them a question, a command or an answer (what the
  *  command is for, how far the questions are, what kind of request it is, who asks) … */
-const OVER_LINES = ['.ask-summary > .ask-desc', '.ask-progress', '.ask-summary > .card-kind', '.card-interrupted .decision-body', '.narrow .card-decision .card-from', '.ns-trust-once', '.queue-line', '.card-needs:not(.card-decision) > .card-head', '.ask-more'];
+const OVER_LINES = ['.ask-summary > .ask-desc', '.ask-progress', '.ask-summary > .card-kind', '.card-interrupted .decision-body', '.narrow .card-decision .card-from', '.ns-trust-once', '.queue-line', '.queue-text', '.card-needs:not(.card-decision) > .card-head', '.ask-more'];
 /** … or after the last button of these; in the gap under Review's next step; or else in the card's own upper edge. */
 const BESIDE = ['.card-decision .card-foot', '.section-label'];
 /** Says it, by an attribute (styles.css): nothing moves for it. */
 const say = (box: HTMLElement) => {
   hush();
-  const card = box.closest<HTMLElement>('.ask-banner, .approval, .queue-tray') ?? box;
+  // Beside the chat what waits has no line of its own: over the words of the very one you pressed.
+  const card = press?.at.closest<HTMLElement>('.queue-dock .queue-row') ?? box.closest<HTMLElement>('.ask-banner, .approval, .queue-tray') ?? box;
   const first = (all: string[]) => {
     for (const s of all) for (const el of [card, ...card.querySelectorAll<HTMLElement>('*')]) if (el.matches(s) && el.offsetHeight > 8 && el.offsetWidth > 8 && el.checkVisibility()) return el;
     return null;
@@ -120,11 +121,11 @@ const say = (box: HTMLElement) => {
   const line = first(OVER_LINES);
   const beside = line ? null : first(BESIDE);
   const at = line ?? beside ?? card;
-  const says = card.matches('label, .queue-tray') ? NOT_CHANGED : NOT_SENT;
+  const says = card.matches('label, .queue-tray, .queue-row') ? NOT_CHANGED : NOT_SENT;
   at.style.setProperty('--not-sent', `'${says}'`);
   at.setAttribute('data-not-sent', line ? 'over' : beside ? 'beside' : card.matches('.up-next') ? 'under' : 'edge');
   // Where its words begin (beside the agent's mark), and how far they may go.
-  const [own, words, all] = [at, at.querySelector('.card-title') ?? at, card.matches('label') ? card.parentElement! : card].map((e) => e.getBoundingClientRect());
+  const [own, words, all] = [at, at.querySelector('.card-title') ?? at, card.matches('label') ? card.parentElement! : card.matches('.queue-row') ? at : card].map((e) => e.getBoundingClientRect());
   at.style.setProperty('--not-sent-from', `${words.left - own.left}px`);
   at.style.setProperty('--not-sent-room', `${all.right - words.left - 8}px`);
   // Beside a modal nothing is read aloud.

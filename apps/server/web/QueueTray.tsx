@@ -49,6 +49,12 @@ const GAP = 4;
 /** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
 const OPENING_MS = 300;
 
+/** What's in `list`, in the order of `mine`: those not sent first, as ever, and what's new at the end. */
+const inOrderOf = (mine: QueueItem[], list: QueueItem[]): QueueItem[] => {
+  const place = (q: QueueItem) => (q.unsent ? -1 : ((i) => (i < 0 ? mine.length : i))(mine.findIndex((m) => m.id === q.id && !m.unsent)));
+  return [...list].sort((a, b) => place(a) - place(b));
+};
+
 /** Each session's queue as it was when you left it, while this page is open: there at once when you come back. */
 const left = new Map<string, QueueItem[]>();
 
@@ -86,7 +92,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   dragging.current = !!drag;
 
   const revision = useRef(0);
-  /** Moves the host hasn't answered: a list read meanwhile may say the order from before, and would put the rows back under a key or a finger. */
+  /** Moves the host hasn't answered: a list read meanwhile may say the order from before. It says who is there; the order stays yours, or the rows would go back under a key or a finger. */
   const moving = useRef(0);
   const listedNow = useRef(listed);
   listedNow.current = listed;
@@ -99,9 +105,10 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const request = ++revision.current;
     const started = Date.now();
     try {
-      const list = await client.queueAndUnsent(uid);
+      let list = await client.queueAndUnsent(uid);
       // Move both copies together. An old poll or a drag cannot retire an optimistic row.
-      if (!live.current || revision.current !== request || dragging.current || moving.current) return;
+      if (!live.current || revision.current !== request || dragging.current) return;
+      if (moving.current) list = inOrderOf(listedNow.current, list);
       // One that has left the queue before the session list says so stays till it does: the conversation has its words from then on.
       const here = list.filter((q) => !q.unsent).length;
       const leaving = listedNow.current.filter((q) => !q.unsent && !takenOut.current.has(q.id) && !list.some((x) => x.id === q.id)).slice(0, Math.max(0, waitingNow.current - here));
