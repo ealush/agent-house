@@ -357,11 +357,13 @@ chips and the composer (`ComposerView`); `/rtl` in the demo agent draws them all
 iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowView` and
 `StatusMark` (`apps/ios/Sources/Platform/Style.swift`):
 
-- **One mark a row, at its end.** Needs you: the filled pink label. Working: a small turning
-  cyan ring and how long. Finished and not yet seen: a green dot and a bolder name. Stopped on a
-  limit: the word on its tint. Idle: no mark. **What the heading over a row says, its mark doesn't**: under Working a row has
-  its time alone, in grey, and under Finished no dot (`StatusWord.isSaid`); a row that differs from its group keeps its mark,
-  and VoiceOver says every row's. The ring becomes the dot in
+- **One mark a row, at its end, and never a place.** How a session stands moves no row and changes no row's height. Needs you:
+  the words, in pink, first on the row's second line, where its question would be: its card over the list asks that (a search,
+  which has no card, says the question and has the words at the row's end, as the sidebar does). Working: a small turning cyan
+  ring and how long, in minutes: no list has running seconds. Finished and not yet seen: a green dot and a bolder name.
+  Stopped on a limit: the limit's own words, once, in the limit's color. Idle: no mark. **What the heading over a row says, its
+  mark doesn't**: with the count of the working ones pressed, their rows have their time alone, in grey, and the finished ones
+  no dot (`StatusWord.isSaid`); one that differs keeps its mark, and VoiceOver says every row's. The ring becomes the dot in
   140 ms where it stood; Reduce Motion fades it.
 - **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
   only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
@@ -523,24 +525,26 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
-- **A Chief and its workers are one card**: the Chief, right under it a 44 pt line ("7 workers · 1
-  working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
-  at work come first, then those with news, then the ones at rest. The line counts and opens to all of
-  them, as the Space's page and the Chief's own bar count them; one with a row of its own (it needs you, is
-  held up or pinned, or works while its Chief rests) keeps it. One whose machine can't be reached is counted,
-  not as working. Closed, the line has the green dot while a
-  worker with no row of its own has news. A worker's second line leaves out the
-  Space and project its Chief's row says.
+- **A Chief and its workers are one card, their own**: the Chief, right under it a 44 pt line ("19 workers · 5
+  working · 2 finished"; in the sidebar, where no card leads there, "19 workers · 1 needs you" in their place while one of them waits), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
+  words with a smaller mark. They're closed until you open them, and stay as you leave them on this device. Opened, the line
+  says only how many: the rows say the rest. A Chief has its card without workers too, so none splits off as
+  its first one starts; the sessions between two such cards share one, 8 pt from each. One you pinned
+  stands with the pinned ones. A worker's second line leaves out the Space and project its Chief's row says; elsewhere it says
+  "Under" and its Chief's name.
+- **How many work, finished and are held up** (`StandingBar`) is one bar over the lists: three equal parts, 44 pt high (36 on
+  the Mac), on the card's tone with its 3:1 edge. None comes or goes: a nought is faint in its place and can't be pressed.
+  Pressed, a part is filled in the text's color (pink is for what needs you), with an ✕, and the page shows only those; pressed again, everything.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
-- Finished shows its three newest, then "4 more". An agent's mark has no tile behind it.
+- An agent's mark has no tile behind it.
 - **One window** (iPad): the sidebar is the system's bar and list, on the ground, with the page
   on the surface beside it and one hairline between them; the page runs edge to edge beside it. No panel is framed
   inside another (split panes keep their frames: several are on screen). New Note, New Session and
   More are plain bar buttons. Rows are 44 pt, one line; the one that's open has a tint of ink and
   touch's row corner, so pink there still means "needs you".
 - **A name isn't cut for a label**: where "Needs you" and the whole name don't both fit in a
-  sidebar row, the label is a round "?" in the same pink, with the same words for VoiceOver.
+  sidebar row, a round "?" stands for it in the same pink, with the same words for VoiceOver.
 - **A session on another machine** says which, quietly, where the time stands. One whose machine
   can't be reached is dimmed and says "Offline" in place of what it's doing.
 - **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page

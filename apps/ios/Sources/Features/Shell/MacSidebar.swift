@@ -137,6 +137,8 @@ struct MacSessionRow: View {
     let isOpen: Bool
     /// When it last moved, on a page (the Inbox's quiet ones).
     var when = false
+    /// Under its Chief: moved in a little.
+    var led = false
     /// The device that's at it now: opening it here carries on from there.
     var from: String? = nil
     @Environment(\.theme) private var theme
@@ -152,6 +154,7 @@ struct MacSessionRow: View {
             }
             if when { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
         }
+        .padding(.leading, led ? 16 : 0)
         .lineLimit(1)
         .frame(height: MacSidebar.row)
         .opacity(row.unavailable ? 0.55 : 1)
@@ -183,7 +186,7 @@ struct MacSessionRow: View {
                 Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
             }
         }
-        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight) }
+        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight, list: true) }
     }
 
     private func glyph(_ symbol: String) -> some View {

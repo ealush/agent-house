@@ -119,6 +119,7 @@ final class HubStore {
         var inboxMenu: (lists: [String: SpacesListDTO], menu: InboxMenu)?
     }
     @ObservationIgnored private var derived = Derived()
+    @ObservationIgnored private var yourTimes = YourTimes()
 
     private func invalidateDerived(historyChanged: Bool) {
         derived.all = nil
@@ -720,6 +721,7 @@ final class HubStore {
             let places = Self.placesSpaces(state), sends = Self.sendsUserAt(state)
             rows += state.windows.map { SessionRow(key: "\(host.name)/\($0.uid)", host: host.name, isLocal: false, dto: $0, hostPlacesSpaces: places, hostSendsUserAt: sends) }
         }
+        rows = yourTimes.keep(rows)
         derived.all = rows
         return rows
     }
@@ -858,8 +860,14 @@ final class HubStore {
 
     /// Narrowed to one project, the sections and their summary are that project's; the badge
     /// stays everyone's (it asks `inbox(narrow:)`).
-    func inbox(narrow: Bool, project: InboxProject? = nil) -> InboxSections {
-        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+    func inbox(narrow: Bool, project: InboxProject? = nil, order: DevicePreferences.SessionOrder = .yours, older: OlderFold = OlderFold()) -> InboxSections {
+        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+    }
+
+    /// You started this session here: it's yours before you've written a word in it (`YourTimes`).
+    func startedHere(_ key: String, at now: Double = Date().timeIntervalSince1970) {
+        yourTimes.start(key, at: now)
+        (derived.all, derived.rows, derived.index) = (nil, nil, nil)
     }
 
     func hide(_ key: String, _ on: Bool) {

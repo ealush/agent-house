@@ -1617,9 +1617,9 @@ final class ConversationLayoutUITests: XCTestCase {
         }
     }
 
-    /// 47. A session that finished before the newest three, behind the Inbox's "4 more", is found and opened as a
-    /// person would. The tests share a host, and leave more finished sessions the longer they run.
-    func test47ASessionBehindTheNewestFinishedOpens() async throws {
+    /// 47. A session that finished before six others is found and opened as a person would: none is folded away for
+    /// having finished. The tests share a host, and leave more finished sessions the longer they run.
+    func test47ASessionThatFinishedBeforeOthersOpens() async throws {
         guard isPhone else { throw XCTSkip("A phone's: an iPad opens a session from its sidebar.") }
         // Finished already on a new host; read by an earlier test, it finishes again, before the others do.
         if try await !host.finished().contains(Self.other) { try await host.send(Self.other, ["Note this first"]) }
@@ -1633,11 +1633,8 @@ final class ConversationLayoutUITests: XCTestCase {
         try await finishes(titles)
         let all = try await host.finished()
         XCTAssertGreaterThanOrEqual(all.count, 7, "finished: \(all)")
-        let more = app.buttons["inbox-more-finished"].firstMatch
-        app.reach(more)
-        XCTAssertTrue(more.waitForExistence(timeout: 5), "nothing is folded away with \(all.count) finished")
-        XCTAssertFalse(app.descendants(matching: .any)["session:\(Self.other)"].firstMatch.exists, "\(Self.other) isn't folded away: this says nothing")
-        keep("the older finished sessions folded away")
+        app.reach(app.descendants(matching: .any)["session:\(Self.other)"].firstMatch)
+        keep("seven finished sessions")
         open(Self.other)
         XCTAssertTrue(app.staticTexts[Self.other].firstMatch.exists, "the session opened isn't \(Self.other)")
     }

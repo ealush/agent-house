@@ -23,6 +23,13 @@ enum SessionSnippet {
         return !(dto.status == .waiting && !AskParts.line(dto.ask, detail: dto.detail).isEmpty)
     }
 
+    /// The line is its plan's limit ("Session limit · resets at 14:00"): a row draws it in the limit's color, and
+    /// needs no other word for it.
+    static func showsLimit(_ dto: SessionDTO, open: Bool = false) -> Bool {
+        guard dto.status != .busy, dto.status != .waiting, let limit = dto.limit, !limit.isEmpty else { return false }
+        return said(dto, open: open) == limit
+    }
+
     /// A line that stops on a colon ("Two findings worth fixing first:") goes on in the
     /// message, below: in a list it trails off, as a cut line does, instead of pointing at
     /// nothing.
