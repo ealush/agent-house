@@ -145,7 +145,7 @@ test("a page newer than the server running it (rebuilt, not restarted) says so w
   const page = await ctx.newPage();
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   // Its one session is quiet, so the Inbox says that nothing needs you.
-  await page.locator('.rows, .empty-state, .inbox-clear').first().waitFor();
+  await page.getByText('Nothing needs you.', { exact: true }).waitFor();
   assert.equal(await page.locator('.stale-banner').count(), 0, 'the same build as the server: nothing to say');
   await ctx.close();
 

@@ -1104,8 +1104,11 @@ test("text at twice the size: no line lies on the next, every box holds its word
     const cdp = await ctx.newCDPSession(page);
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
     await page.reload({ waitUntil: 'networkidle' });
-    const command = page.locator('.card-needs .ask-command', { hasText: 'rm -rf build' });
-    await command.waitFor();
+    // Its own card: the rows before left others that ask, and the first of all stand open.
+    const [line, card] = [page.locator('.need-line', { hasText: 'ask-large' }), page.locator('.card-needs', { hasText: 'ask-large' })];
+    await line.or(card).first().waitFor();
+    if (await line.count()) await line.click();
+    await card.locator('.ask-command', { hasText: 'rm -rf build' }).waitFor();
     await still(page);
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '28px', 'the text is at twice its size');
     assert.deepEqual(await wrong(page), [], `${name}, Inbox`);

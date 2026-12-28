@@ -39,6 +39,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     for (const a of ANSWERS) {
       now = a;
       await page.goto(`http://localhost:${host.ah.port}/#inbox`);
+      // Gone, not only asked to go: back before the Inbox is drawn, the panel never closed and still shows the answer before.
+      await page.locator('.panel-foot').waitFor({ state: 'detached' });
       await page.goto(`http://localhost:${host.ah.port}/#${host.agentUid}?panel=diff`);
       const foot = page.locator('.panel-foot').filter({ hasText: '⎇' });
       await foot.waitFor();

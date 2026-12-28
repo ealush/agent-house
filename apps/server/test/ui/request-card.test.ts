@@ -109,7 +109,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
     return route.fulfill({ json });
   });
   await page.goto(`https://ah.test/${where === 'inbox' ? '' : `#${session.uid}`}`);
-  const card = page.locator({ inbox: '.card-needs', gui: '.gui .approval', terminal: '.ask-banner' }[where]);
+  const card = page.locator({ inbox: REQUEST, gui: '.gui .approval', terminal: '.ask-banner' }[where]);
   await card.waitFor();
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity), null, { timeout: 5000 });
   // In a conversation the card is drawn at once, under the line that says it's loading, and goes under the messages as they come.
@@ -120,6 +120,8 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   return { ctx, page, card, becomes };
 }
 
+/** In the Inbox, where a decision stands open as well. */
+const REQUEST = '.card-needs:not(.card-decision)';
 const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 const inkOf = (at: Locator) => at.evaluate((el) => getComputedStyle(el).color.match(/\d+/g)!.slice(0, 3).map(Number)).then(hex);
 /** The tone a card has where it stands, however the build wrote it (#fff): the theme's own `--ask` in the Inbox, and on a session's page
@@ -140,11 +142,14 @@ for (const theme of themes) {
       const { ctx, page, card } = await open(theme, desktop, where, 'approve');
       const tone = await cardTone(page, where);
       const [box, band, deny] = [await size(card), await size(card.locator('.ask-band')), await size(card.getByRole('button', { name: 'Deny', exact: true }))];
-      const approve = await size(card.getByRole('button', { name: 'Approve', exact: true }));
+      const yes = card.getByRole('button', { name: 'Approve', exact: true });
+      const approve = await size(yes);
+      // In the Inbox the line is round its group, which has 6 px over its first row.
+      const around = where === 'inbox' ? await size(page.locator('.mission-inbox .requests')) : box;
       const [ground, code, edge, fill, under, line] = (await readPixels(page, [
         { x: box.x + box.width / 2, y: box.y + 5 }, { x: band.x + band.width - 5, y: band.y + 5 }, { x: deny.x + deny.width / 2, y: deny.y + 0.25 },
         { x: deny.x + 8, y: deny.y + deny.height / 2 },
-        { x: box.x - 4, y: box.y + box.height / 2 }, { x: box.x + box.width / 2, y: box.y + (where === 'inbox' ? -0.5 : 0.25) },
+        { x: box.x - 4, y: box.y + box.height / 2 }, { x: box.x + box.width / 2, y: around.y + (where === 'inbox' ? -0.5 : 0.25) },
       ])).map(hex);
       assert.equal(ground, tone, `${at}: the card's own ground`);
       assert.ok(contrast(code, ground) >= 1.14, `${at}: the band is ${contrast(code, ground).toFixed(2)}:1`);
@@ -153,14 +158,16 @@ for (const theme of themes) {
       // Off the page by its tone, or by a line where a conversation or a wide page is as light as it is.
       if (where === 'inbox' && !desktop) assert.ok(contrast(ground, under) >= 1.07, `${at}: the card is ${contrast(ground, under).toFixed(2)}:1`);
       else assert.ok(contrast(line, ground) >= 1.2 || contrast(line, under) >= 1.2, `${at}: its line is ${line} between ${under} and ${ground}`);
-      assert.ok(Math.abs(band.x - box.x) <= 1 && Math.abs(band.x + band.width - box.x - box.width) <= 1, `${at}: the band goes from edge to edge (${band.x}+${band.width} in ${box.x}+${box.width})`);
+      // In the Inbox it's a block of its own: on the title's edge, and on a phone as wide as the answers.
+      const [from, to] = [where !== 'inbox' ? box.x : (await size(desktop ? card.locator('.card-title') : yes)).x, box.x + box.width - (where !== 'inbox' ? 0 : desktop ? 16 : 12)];
+      assert.ok(Math.abs(band.x - from) <= 1 && Math.abs(band.x + band.width - to) <= 1, `${at}: the band goes from edge to edge (${band.x}+${band.width} in ${box.x}+${box.width})`);
       for (const [what, words, on] of [['heading', '.card-kind', ground], ['description', '.ask-desc', ground], ['command', '.ask-command', code], ['its $', '.ask-command .prompt', code], ['Deny', '.btn:not(.primary)', fill], ...(where === 'gui' ? [['More ways', '.ask-way-out', ground]] : []), ...(where === 'inbox' ? [['its place', '.card-from', ground], ['its time', '.card-age', ground]] : [])]) {
         const reads = contrast(await inkOf(card.locator(words).first()), on);
         assert.ok(reads >= 4.5, `${at}: ${what} is ${reads.toFixed(2)}:1`);
       }
-      // One text edge: the command starts where the description does.
+      // One text edge: the command starts where the description does, and in the Inbox the description where the title does.
       const start = (s: string) => card.locator(s).first().evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().x; });
-      assert.ok(Math.abs((await start('.ask-command')) - (await start('.ask-desc'))) <= 1, `${at}: one text edge`);
+      assert.ok(Math.abs((await start(where === 'inbox' ? '.card-title' : '.ask-command')) - (await start('.ask-desc'))) <= 1, `${at}: one text edge`);
       assert.ok(Math.abs(approve.width - deny.width) <= 1 && Math.abs(deny.x - approve.x - approve.width - 8) <= 1, `${at}: equally wide, beside each other (${approve.width}, ${deny.width})`);
       const both = deny.x + deny.width - approve.x;
       assert.ok(desktop ? Math.abs(both - 480) <= 1 : both >= box.width - 48, `${at}: ${both} px for the two, in ${box.width}`);
@@ -193,7 +200,8 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
         const all = await size(card.getByRole('button', { name: /^Show all/ }));
         assert.ok(all.y + all.height <= band.y + band.height, `${at}: "Show all" is on the band`);
       }
-      assert.deepEqual(marks, [kind === 'question' ? 'Where should sessions live?' : 'Wants to run a command'], at);
+      // In the Inbox the agent's own sign stands there.
+      assert.deepEqual(marks, where === 'inbox' ? [] : [kind === 'question' ? 'Where should sessions live?' : 'Wants to run a command'], at);
       await ctx.close();
     }
   });
@@ -265,7 +273,7 @@ for (const desktop of [false, true]) for (const talk of ['long', 'short', 'none'
 for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a command with a row that begins with "$ " stands whole in its band`, { skip, timeout: 60_000 }, async () => {
   for (const kind of ['marked', 'markedPart'] as const) for (const where of ['inbox', 'gui'] as const) {
     const { ctx, page } = await open('light', desktop, where, kind);
-    const card = page.locator(where === 'inbox' ? '.card-needs' : '.gui .approval');
+    const card = page.locator(where === 'inbox' ? REQUEST : '.gui .approval');
     assert.match((await card.locator('.ask-command').first().innerText()).trim(), /^\$ rm -rf ~\/work\n\$ ls$/, `${kind}, ${where}`);
     assert.equal(await card.locator('.ask-desc', { hasText: 'rm -rf' }).count(), 0, `${kind}, ${where}: no part of it is words about it`);
     await ctx.close();
@@ -275,7 +283,7 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a c
 for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a command said whole says nothing is missing, and all its answers are there; one seen in part says so`, { skip, timeout: 60_000 }, async () => {
   for (const [kind, notes] of [['part', 1], ['whole', 0]] as const) for (const where of ['inbox', 'gui'] as const) {
     const { ctx, page } = await open('light', desktop, where, kind);
-    const card = page.locator(where === 'inbox' ? '.card-needs' : '.gui .approval');
+    const card = page.locator(where === 'inbox' ? REQUEST : '.gui .approval');
     await card.locator('.ask-option').nth(2).waitFor();
     assert.equal(await card.locator('.ask-cut').count(), notes, `${kind}, ${where}`);
     assert.match(await card.locator('.ask-command').first().innerText(), kind === 'whole' ? /--step 1\n/ : /--step 12/);

@@ -11,6 +11,9 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright-core
 import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
+import { fittedTones } from '../../web/rooms.ts';
+import { contrast } from '../../web/statusColors.ts';
+import { omarchyVars, type OmarchyPalette } from '../../web/theme.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { stood } from './stood.ts';
 import { overHttp } from './overHttp.ts';
@@ -21,7 +24,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** What was left in a session's box. */ drafts?: Record<string, string>; /** Its plan's limit. */ limits?: Record<string, string>; /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** What waits in a session, and its pull request. */ marks?: Record<string, { queued: number; checks: string }>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -34,7 +37,8 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const askId = (title: string) => (more.askId !== undefined ? more.askId : JSON.stringify([more.dialog?.[title]?.question, more.dialog?.[title]?.answered, more.asks?.[title]]));
   state.windows = Object.entries(sessions).map(([title, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
-    status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    status, limit: more.limits?.[title] ?? null, queued: more.marks?.[title]?.queued ?? 0, draft: more.drafts?.[title] ? { text: more.drafts[title], at: now } : null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    ...(more.marks?.[title] ? { scm: { branch: 'b', dirty: 0, pull: { number: 10422, title: 'It', url: 'https://github.com/a/b/pull/10422', state: 'open', checks: more.marks[title].checks } } } : {}),
     activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
     ...(status === 'waiting' && more.since ? { waitingSince: more.since } : {}),
@@ -127,7 +131,10 @@ const until = async (is: () => boolean, why: string) => {
 const named = (p: Page, rows: string, name: string) => p.locator(rows).filter({ has: p.getByText(name, { exact: true }) });
 
 const skip = !executablePath && 'no Chromium';
-const desktop = { width: 1440, height: 900 };
+/** One column; from 1240 px beside the sidebar what needs you has a side of its own, from 1680 every group has (their own tests, below). */
+const desktop = { width: 1180, height: 900 };
+const wide = { width: 1440, height: 900 };
+const wider = { width: 1920, height: 1080 };
 const all: Record<string, Status> = { Asks: 'waiting', Works: 'busy', Done: 'attention', Rests: 'idle', Sleeps: 'idle' };
 let dist: string;
 let browser: Browser;
@@ -229,17 +236,16 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   assert.deepEqual(whole.errors, []);
   await whole.ctx.close();
 
-  // A closed one between two open ones: as far from the card over it as from the one under it, and no hairline along a card.
-  const rows = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting', D: 'waiting' });
-  await named(rows.page, '.need-line', 'C').click();
-  await rows.page.waitForFunction(() => document.querySelectorAll('.need-open').length === 2);
+  // A closed one between two open ones: as far from the card over it as from the one under it, and no hairline anywhere in the group.
+  const rows = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting', D: 'waiting', E: 'waiting' });
+  await named(rows.page, '.need-line', 'D').click();
+  await rows.page.waitForFunction(() => document.querySelectorAll('.need-open').length === 3);
   await rows.page.waitForTimeout(500);
-  const [over, row, under] = await Promise.all([rows.page.locator('.need-open').first(), rows.page.locator('.need-line').first(), rows.page.locator('.need-open').last()].map(async (l) => (await l.boundingBox())!));
+  const [over, row, under] = await Promise.all([rows.page.locator('.need-open').nth(1), rows.page.locator('.need-line').first(), rows.page.locator('.need-open').last()].map(async (l) => (await l.boundingBox())!));
   const [air, below] = [row.y - over.y - over.height, under.y - row.y - row.height];
-  assert.ok(air >= 4 && Math.abs(air - below) < 1, `${air} over it, ${below} under it`);
-  const hairline = (l: Locator) => l.evaluate((el, phone) => { const s = getComputedStyle(el, phone ? undefined : '::after'); return s.content !== 'none' && s.borderBottomColor !== 'rgba(0, 0, 0, 0)'; }, phone);
-  assert.equal(await hairline(rows.page.locator('.need-line').first()), false, 'none along the card');
-  assert.equal(await hairline(rows.page.locator('.need-line').last()), true, 'one under a row that ends the list');
+  assert.ok(air >= 0 && Math.abs(air - below) < 1, `${air} over it, ${below} under it`);
+  const hairline = (l: Locator) => l.evaluate((el, phone) => { const s = getComputedStyle(el, phone ? undefined : '::after'); return s.content !== 'none' && parseFloat(s.borderBottomWidth) > 0 && s.borderBottomColor !== 'rgba(0, 0, 0, 0)'; }, phone);
+  for (const line of await rows.page.locator('.need-line').all()) assert.equal(await hairline(line), false, 'the card holds them together, no lines between them');
   await rows.ctx.close();
 
   const wants = await open(browser, dist, size, { A: 'waiting' }, { choices: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always', description: 'For this folder' }, { key: '3', label: 'No' }] });
@@ -289,13 +295,17 @@ test('one text edge: headings, titles, questions and answers start on it; a phon
     r.selectNodeContents(e);
     return Math.round(r.getBoundingClientRect().left);
   });
-  for (const width of [1440, 1000]) {
-    const { ctx, page, errors } = await open(browser, dist, { width, height: 900 }, { A: 'waiting', B: 'waiting', C: 'attention' });
+  for (const width of [1440, 1180, 1000]) {
+    const { ctx, page, errors } = await open(browser, dist, { width, height: 900 }, { A: 'waiting', B: 'waiting', C: 'waiting', D: 'attention' });
     await page.locator('.need-line').waitFor();
-    const at = await edge(page, 'h1 .title-name');
-    for (const sel of ['.section-name', '.card-title', '.need-title', '.rows .name', '.need-open .ask-panel']) assert.ok(Math.abs((await edge(page, sel)) - at) <= 1, `${width}: ${sel} at ${await edge(page, sel)}, the title at ${at}`);
+    // Beside the marks: titles, what's asked, what's said. In a column each group has that edge of its own.
+    const at = await edge(page, '.card-title');
+    for (const sel of ['.need-title', '.need-ask', '.need-open .ask-panel', ...(width === 1440 ? [] : ['.rows .name', '.rows .sub'])]) assert.ok(Math.abs((await edge(page, sel)) - at) <= 1, `${width}: ${sel} at ${await edge(page, sel)}, the card's title at ${at}`);
+    // A group's heading stands over its marks.
+    const mark = await page.locator('.need-line .session-disc').evaluate((e) => e.getBoundingClientRect().left);
+    assert.ok(Math.abs((await edge(page, '.section-name')) - mark) <= 1, `${width}: the heading at ${await edge(page, '.section-name')}, the marks at ${mark}`);
     const list = await page.locator('.inbox-lists').evaluate((e) => e.getBoundingClientRect().width);
-    assert.ok(list <= 920, `${list} wide`);
+    assert.ok(list <= (width === 1440 ? 1280 : 920), `${list} wide`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -304,13 +314,13 @@ test('one text edge: headings, titles, questions and answers start on it; a phon
   await page.locator('.card-needs').waitFor();
   const card = (await page.locator('.card-needs').boundingBox())!;
   assert.deepEqual([card.x, card.width], [16, 361], '16 px on each side');
-  assert.equal(await edge(page, '.need-open .ask-panel'), 32, 'the question starts on the padding, not after the mark');
+  assert.equal(await edge(page, '.need-open .ask-panel'), 28, 'the question starts on the padding, not after the mark');
   // The mark stands for the agent's name: it's in its tooltip and read aloud, not written beside the title again.
   const mark = page.locator('.card-needs .card-head .glow');
   assert.match((await mark.getAttribute('title')) ?? '', /^Claude Code/);
   assert.match((await mark.locator('.sr-only').textContent()) ?? '', /^Claude Code/);
   assert.doesNotMatch(await page.locator('.card-needs .card-from').innerText(), /Claude/);
-  for (const m of ['.card-head .chip img', '.rows .row .chip img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
+  for (const m of ['.card-head .session-disc img', '.rows .row .session-disc img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
   await ctx.close();
 });
 
@@ -321,8 +331,8 @@ test("a request's line says what waits, not the question every request ends in; 
     Long: { kind: 'tool', cut: true, text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  psql --file verify.sql\n  rm -rf ./dist\nDo you want to proceed?' },
   };
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
-    await reads(page, ['Needs you', 'First', 'Tool', 'Command', 'Long'], 'four');
+    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Second: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
+    await reads(page, ['Needs you', 'First', 'Second', 'Tool', 'Command', 'Long'], 'five');
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-lines-${size.width}.png`) });
     const line = (name: string) => named(page, '.need-line', name).locator('.need-ask').innerText();
     assert.equal(await line('Tool'), 'github - create_issue(title: "Rounding")');
@@ -343,23 +353,23 @@ test('phone: the last row scrolls clear of the tab bar', { skip, timeout: 120_00
   await ctx.close();
 });
 
-test('the first that needs you is open, the next a line each; the count is one, everywhere', { skip, timeout: 120_000 }, async () => {
+test('the first two that need you are open, the next a line each; the count is one, everywhere', { skip, timeout: 120_000 }, async () => {
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting' });
-    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
-    assert.equal(await page.locator('.card-needs').count(), 1, 'one card');
+    const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', Z: 'waiting', B: 'waiting', C: 'waiting' });
+    await reads(page, ['Needs you', 'A', 'Z', 'B', 'C'], 'four');
+    assert.equal(await page.locator('.card-needs').count(), 2, 'two cards');
     const lines = page.locator('.need-line');
     assert.match(await lines.first().innerText(), /B[\s\S]*Where should sessions live\?/, 'its question on the line');
-    assert.match(await page.locator('.section-label').first().innerText(), /3$/);
-    assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '3');
-    assert.match(await page.title(), /^\(3\) /);
-    // Opened in place, with the keyboard in it; the first stays open.
+    assert.match(await page.locator('.section-label').first().innerText(), /4$/);
+    assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '4');
+    assert.match(await page.title(), /^\(4\) /);
+    // Opened in place, with the keyboard in it; the first two stay open.
     await named(page, '.need-line', 'C').focus();
     await page.keyboard.press('Enter');
     await page.locator('.card-needs').filter({ has: page.locator('.card-title', { hasText: /^C$/ }) }).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.closest('.card-needs')?.querySelector('.card-title')?.textContent), 'C');
-    assert.equal(await page.locator('.card-needs').count(), 2);
-    // Both answered: the one left opens by itself, and lets a press meant for the last one pass.
+    assert.equal(await page.locator('.card-needs').count(), 3);
+    // All three answered: the one left opens by itself, and lets a press meant for the last one pass.
     await page.evaluate(() => {
       const w = window as unknown as { settled: boolean[] };
       w.settled = [];
@@ -368,7 +378,7 @@ test('the first that needs you is open, the next a line each; the count is one, 
         if (b) w.settled.push(b.hasAttribute('inert'));
       }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['inert'] });
     });
-    await push({ A: 'idle', B: 'waiting', C: 'idle' });
+    await push({ A: 'idle', Z: 'idle', B: 'waiting', C: 'idle' });
     await page.locator('.need-open:not([inert]) .card-title', { hasText: 'B' }).waitFor();
     assert.equal(await page.evaluate(() => (window as unknown as { settled: boolean[] }).settled[0]), true, 'inert at first');
     assert.deepEqual(errors, []);
@@ -377,10 +387,10 @@ test('the first that needs you is open, the next a line each; the count is one, 
 });
 
 test('the keyboard stays on its session when the row becomes a waiting line', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', One: 'busy', Two: 'busy' });
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', Also: 'waiting', One: 'busy', Two: 'busy' });
   await page.locator('main .rows .row', { hasText: 'Two' }).focus();
   // No pointer or key on the lists holds them, so its row moves at once.
-  await push({ Asks: 'waiting', One: 'busy', Two: 'waiting' });
+  await push({ Asks: 'waiting', Also: 'waiting', One: 'busy', Two: 'waiting' });
   await page.locator('.need-line', { hasText: 'Two' }).waitFor();
   assert.match(await page.evaluate(() => document.activeElement?.className + ' ' + document.activeElement?.textContent), /^need-line .*Two/);
   // Enter opens it, and lands on its title: a second Enter gives no answer.
@@ -623,7 +633,7 @@ test('a question open on the page is begun in the terminal: what was ticked ther
     const row = page.locator('.need-open .ask-option').first();
     const was = await row.boundingBox();
     await push(page, stateOf(of('waiting')));
-    await page.locator('.need-line', { hasText: then }).waitFor();
+    await page.locator('.need-open .card-title, .need-line .need-title', { hasText: new RegExp(`^${then}$`) }).waitFor();
     // At rest. Not counted: what never ends, the ring of one that works and the header's fade, which follows the scroll.
     await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.timeline !== document.timeline || x.effect?.getComputedTiming().endTime === Infinity));
     assert.deepEqual(await row.boundingBox(), was, 'the answers stay where they were');
@@ -734,7 +744,7 @@ test('an answer is never given by a key meant for something else', { skip, timeo
   };
 
   // A decision opened with Enter, pressed twice: the second finds its title, not Go ahead.
-  let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { decision: 'Ship it' });
+  let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting', Also: 'waiting' }, { decision: 'Ship it' });
   await page.locator('.need-line', { hasText: 'Ship it' }).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
@@ -913,13 +923,19 @@ test('on a card too, in line with where it is from', { skip, timeout: 120_000 },
 
 test('a long title takes two lines at most, and pushes nothing off the page', { skip, timeout: 120_000 }, async () => {
   const long = 'Rewrite the billing importer so a retried webhook never creates a second invoice for the same customer';
-  const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });
+  const { ctx, page, errors, push } = await open(browser, dist, { width: 393, height: 852 }, { [long]: 'waiting', Also: 'waiting', [`${long} again`]: 'waiting', [`${long} later`]: 'attention' });
   await page.locator('.need-line').waitFor();
   for (const sel of ['a.card-title', '.need-title', '.rows .name']) {
     const { lines, right } = await page.locator(sel).first().evaluate((e) => ({ lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), right: e.getBoundingClientRect().right }));
     assert.ok(lines < 2.3, `${sel} takes ${lines} lines`);
     assert.ok(right <= 393, `${sel} stays on the page`);
   }
+  // A job's question is what you're asked: it stands whole.
+  await push({ Also: 'waiting' }, { decision: `${long}, or leave it as it is until the next version goes out to everyone?` });
+  const asked = page.locator('.card-decision .card-title');
+  await asked.waitFor();
+  const { lines, whole } = await asked.evaluate((e) => ({ lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), whole: e.scrollHeight <= e.clientHeight + 1 }));
+  assert.ok(whole && lines > 2.7, `the question has all its ${lines} lines`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 393);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1009,6 +1025,364 @@ test('the highlight stays on the session on screen when the sidebar puts it in a
   await push({ A: 'attention', B: 'busy', C: 'idle' }, { used: 'B' });
   await page.waitForFunction((y) => document.querySelector('.side-session.on')!.getBoundingClientRect().top < y - 20, was);
   assert.ok((await off()) <= 1, 'the highlight went with it');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const tops = (page: Page) => page.locator('.need-open').evaluateAll((all) => Object.fromEntries(all.map((e) => [e.querySelector('.card-title')!.textContent!.trim(), Math.round(e.getBoundingClientRect().top)])));
+const cards = async (page: Page) => Object.keys(await tops(page)).join(' ');
+/** When a card of that name comes up, ms from now by the page's own clock, and whether it takes a press then. */
+const comes = (page: Page, name: string, most = 9000) => page.evaluate(({ name, most }) => new Promise<{ ms: number; inert: boolean } | null>((done) => {
+  const from = performance.now();
+  const look = () => {
+    const card = [...document.querySelectorAll('.need-open')].find((e) => e.querySelector('.card-title')?.textContent?.trim() === name);
+    if (card) return done({ ms: performance.now() - from, inert: card.hasAttribute('inert') });
+    if (performance.now() - from > most) return done(null);
+    requestAnimationFrame(look);
+  };
+  look();
+}), { name, most });
+
+test('the second one that goes by itself leaves a line under the open card, and that opens only once no hand is near: nothing open moves', { skip, timeout: 120_000 }, async () => {
+  const three = { A: 'waiting', B: 'waiting', C: 'waiting' } as Record<string, Status>;
+  // A mouse that rests on the lists: for as long as it does, and then a second.
+  {
+    const { ctx, page, errors, push } = await open(browser, dist, desktop, three);
+    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+    assert.equal(await cards(page), 'A B');
+    const was = await tops(page);
+    const lists = (await page.locator('.inbox-lists').boundingBox())!;
+    await page.mouse.move(lists.x + lists.width - 20, lists.y + 60, { steps: 3 });
+    await push({ A: 'waiting', B: 'idle', C: 'waiting' });
+    assert.equal(await comes(page, 'C', 6500), null, 'not under the mouse');
+    await page.mouse.move(60, 500);
+    const at = await comes(page, 'C');
+    assert.ok(at && at.ms >= 900 && at.ms < 2500, `a second after it left: ${at?.ms}`);
+    assert.equal(at!.inert, true, 'and it takes no press at first');
+    assert.equal((await tops(page)).A, was.A, 'the open one stays');
+    await page.locator('.need-open:not([inert])', { hasText: 'C' }).waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  // Nobody near: 5 s after it went, since a finger may have been on its way there.
+  for (const size of [desktop, { width: 393, height: 852 }]) {
+    const { ctx, page, push } = await open(browser, dist, size, three);
+    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+    const was = await tops(page);
+    await push({ A: 'waiting', B: 'idle', C: 'waiting' });
+    const at = await comes(page, 'C');
+    assert.ok(at && at.ms > 4500 && at.ms < 6500, `${size.width}: ${at?.ms}`);
+    assert.equal((await tops(page)).A, was.A);
+    await ctx.close();
+  }
+  // Keys pressed, or a finger scrolling: each holds it off for a second.
+  for (const [what, act] of [
+    ['keys', (page: Page) => page.keyboard.press('Shift')],
+    ['a scroll', (page: Page) => page.evaluate(() => void document.querySelector('main .page')!.dispatchEvent(new Event('scroll')))],
+  ] as Array<[string, (page: Page) => Promise<unknown>]>) {
+    const { ctx, page, push } = await open(browser, dist, { width: 393, height: 852 }, three);
+    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+    await push({ A: 'waiting', B: 'idle', C: 'waiting' });
+    for (const end = Date.now() + 7000; Date.now() < end; await page.waitForTimeout(300)) await act(page);
+    assert.equal(await cards(page), 'A', `${what}: a hand is there`);
+    const at = await comes(page, 'C');
+    assert.ok(at && at.ms > 300 && at.ms < 2500, `${what}: ${at?.ms}`);
+    await ctx.close();
+  }
+});
+
+test('your answer sends the first away: the next stays, and the line under it opens a second later at the soonest', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors, push, sent } = await open(browser, dist, { width: 393, height: 852 }, { A: 'waiting', B: 'waiting', C: 'waiting' });
+  const card = (name: string) => page.locator('.need-open:not([inert])').filter({ has: page.locator('.card-title', { hasText: new RegExp(`^${name}$`) }) });
+  await stood(card('A').locator('.ask-option').first());
+  await card('A').locator('.ask-option').first().click();
+  await until(() => sent.length === 1, 'answered');
+  await push({ A: 'busy', B: 'waiting', C: 'waiting' });
+  await reads(page, ['Needs you', 'B', 'C', 'Working', 'A'], 'A is off');
+  assert.equal(await cards(page), 'B');
+  // (The mouse that pressed it goes; a finger would have.)
+  await page.mouse.move(0, 0);
+  const at = await comes(page, 'C');
+  assert.ok(at && at.ms > 600 && at.ms < 3500, `${at?.ms}`);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('one that comes over the open ones is a line, and stays one: it would push them down', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, push } = await open(browser, dist, desktop, { A: 'waiting' }, { decision: 'Ship it' });
+  await page.locator('.card-decision').waitFor();
+  assert.equal(await page.locator('.need-open').count(), 2, 'a request and a decision');
+  const was = (await page.locator('.card-decision').boundingBox())!;
+  await push({ A: 'waiting', B: 'waiting' }, { decision: 'Ship it' });
+  await page.locator('.need-line', { hasText: 'B' }).waitFor();
+  await page.waitForTimeout(7000);
+  assert.equal(await page.locator('.need-open').count(), 2);
+  assert.deepEqual(await page.locator('.card-decision').boundingBox(), was);
+  await ctx.close();
+});
+
+for (const size of [{ width: 1240, height: 900 }, wide, { width: 1679, height: 900 }, { width: 1680, height: 900 }, wider]) {
+  const three = size.width >= 1680;
+  test(`${size.width} wide: what needs you is the widest and always in one place, the rest ${three ? 'beside it' : 'at its side, one under the other'}; keys and a screen reader go in that order`, { skip, timeout: 120_000 }, async () => {
+    // 37 letters: as long as a push of a branch, and on one line.
+    const push37 = 'git push origin fix/checkout-refunds2';
+    assert.equal(push37.length, 37);
+    const asks: Ask = { kind: 'command', cut: false, text: `Bash command\n  ${push37}\n  Push the branch\nDo you want to proceed?`, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
+    const more = { requests: { Asks: asks }, told: { Asks: push37 } };
+    const { ctx, page, errors, push } = await open(browser, dist, size, all, more);
+    const cols = () => page.locator('.inbox-lists.columns > .inbox-col').evaluateAll((all) => all.map((c) => { const r = c.getBoundingClientRect(); return { head: c.querySelector('.section-name')?.textContent, x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), b: Math.round(r.bottom) }; }));
+    const command = page.locator('.need-open .ask-command');
+    await command.waitFor();
+    const [needs, working, finished] = await cols();
+    assert.deepEqual([needs!.head, working!.head, finished!.head], ['Needs you', 'Working', 'Finished']);
+    const seen = JSON.stringify([needs, working, finished]);
+    assert.ok(Math.abs(needs!.width / working!.width - (three ? 2 : 1.5)) < 0.02 && finished!.width === working!.width, `their widths: ${seen}`);
+    assert.ok(working!.x > needs!.x + needs!.width && working!.y === needs!.y, `at its side: ${seen}`);
+    if (three) assert.ok(finished!.x > working!.x + working!.width && finished!.y === needs!.y, `and the third beside that: ${seen}`);
+    else assert.deepEqual([finished!.x, finished!.y], [working!.x, working!.b + 24], `a list's gap under the other: ${seen}`);
+    const lines = await command.evaluate((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+    assert.equal(lines, 1, 'the command is on one line');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), size.width, 'nothing goes over the side');
+    // More that wait make it taller than the side: nothing beside it moves.
+    await push({ ...all, Another: 'waiting', Third: 'waiting' }, more);
+    await page.locator('.need-line', { hasText: 'Third' }).waitFor();
+    const tall = await cols();
+    assert.ok(tall[0]!.b > needs!.b + 100, 'it is taller');
+    assert.deepEqual(tall.slice(1), [working, finished], 'and the others stand still');
+    // Nothing waits: its place is kept, as wide.
+    await push({ ...all, Asks: 'idle' });
+    await page.locator('.inbox-none', { hasText: 'Nothing needs you.' }).waitFor();
+    const none = await cols();
+    assert.deepEqual([none[0]!.x, none[0]!.y, none[0]!.width], [needs!.x, needs!.y, needs!.width], 'nothing needs you: its place stays');
+    assert.deepEqual(none.slice(1), [working, finished]);
+    // Nobody works either: only what's under that comes up.
+    await push({ ...all, Asks: 'idle', Works: 'idle' });
+    await page.locator('.inbox-none', { hasText: 'No one is at work.' }).waitFor();
+    const quiet = await cols();
+    assert.deepEqual(quiet.map((c) => [c.x, c.width]), none.map((c) => [c.x, c.width]));
+    assert.deepEqual(quiet.slice(0, 2).map((c) => c.y), none.slice(0, 2).map((c) => c.y));
+    if (process.env.AH_UI_SHOTS) {
+      await push({ ...all, Another: 'waiting', Third: 'waiting' }, more);
+      await command.waitFor();
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-columns-${size.width}.png`) });
+    }
+    // (Last: a list the keyboard is in keeps its places.)
+    // Down from the top, as the eye goes: what needs you, who works, what's finished, and what's quiet.
+    await push(all, more);
+    // (A card that has just come takes nothing yet.)
+    await page.locator('.need-open:not([inert]) .ask-command').waitFor();
+    await page.locator('.need-open .card-title').first().focus();
+    const went: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      went.push(await page.evaluate(() => { const e = document.activeElement as HTMLElement; return (e.querySelector('.name') ?? e).textContent!.trim(); }));
+      await page.keyboard.press('ArrowDown');
+    }
+    assert.deepEqual(went, ['Asks', 'Works', 'Done', '2 quiet']);
+    const said = await page.locator('.inbox-lists').ariaSnapshot();
+    const order = ['Needs you', 'Working', 'Finished', '2 quiet'].map((w) => said.indexOf(w));
+    assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `read out in that order: ${order}`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test('wider: the groups stand side by side, each in a place of its own also while it is empty, and words run under the time', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, wider, all);
+  const heads = () => page.locator('.inbox-col').evaluateAll((cols) => cols.map((c) => [c.querySelector('.section-name')?.textContent, Math.round(c.getBoundingClientRect().left), Math.round(c.getBoundingClientRect().top)]));
+  const three = await heads();
+  assert.deepEqual(three.map((h) => h[0]), ['Needs you', 'Working', 'Finished']);
+  assert.equal(new Set(three.map((h) => h[2])).size, 1, 'on one line');
+  assert.ok((three[0]![1] as number) < (three[1]![1] as number) && (three[1]![1] as number) < (three[2]![1] as number));
+  await push({ Asks: 'waiting', Rests: 'idle' });
+  await page.locator('.inbox-none').first().waitFor();
+  assert.deepEqual(await heads(), three, 'nobody works, nothing is finished: the places stay');
+  assert.equal(await page.locator('.inbox-none').count(), 2, 'and each says so');
+  await push({ Works: 'busy', Done: 'attention' });
+  await page.locator('.inbox-none', { hasText: 'Nothing needs you.' }).waitFor();
+  const line = (sel: string) => page.locator(sel).first().evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+  assert.ok(Math.abs((await line('.inbox-none')) - (await line('main .rows .name'))) <= 1.5, `its words are on the line of the names beside it: ${await line('.inbox-none')}, ${await line('main .rows .name')}`);
+  await push(all);
+  const row = page.locator('main .rows .row', { hasText: 'Done' });
+  const [sub, when] = [(await row.locator('.sub').boundingBox())!, (await row.locator('.when').boundingBox())!];
+  assert.ok(sub.x + sub.width >= when.x + when.width - 1 && sub.y >= when.y + when.height - 2, `under it: ${JSON.stringify({ sub, when })}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), wider.width);
+  // All quiet: each group says so in its own place, and nothing twice.
+  await push({ Rests: 'idle', Sleeps: 'idle' });
+  await page.locator('.quiet-toggle', { hasText: '2 quiet' }).waitFor();
+  assert.deepEqual(await page.locator('main .inbox-lists p').allInnerTexts(), ['Nothing needs you.', 'No one is at work.', 'Nothing new.']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const size of [wide, { width: 1680, height: 900 }]) test(`${size.width} wide: a title has its words before a queue and a pull request have their marks, and larger text gives up the columns`, { skip, timeout: 120_000 }, async () => {
+  const [works, done] = ['Rework the checkout page', 'Rework the settings page'];
+  const long = { [works]: 'busy', [done]: 'attention', Asks: 'waiting' } as const;
+  const marks = { [works]: { queued: 128, checks: 'fail' }, [done]: { queued: 128, checks: 'pass' } };
+  const { ctx, page, errors } = await open(browser, dist, size, long, { marks });
+  const seen = () => page.locator('main .rows .row').evaluateAll((rows) => rows.map((row) => {
+    const box = (s: string) => { const r = row.querySelector(s)!.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom }; };
+    const name = row.querySelector('.name')!;
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    return { whole: name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight + 1, lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, width: name.clientWidth, name: box('.name'), sub: box('.sub'), marks: box('.marks'), time: box('.when > :not(.marks)'), row: { x: row.getBoundingClientRect().x, r: row.getBoundingClientRect().right } };
+  }));
+  await page.locator('.inbox-lists.columns .queue-count').first().waitFor();
+  const wideRows = await seen();
+  assert.equal(wideRows.length, 2);
+  for (const r of wideRows) {
+    assert.ok(r.whole && r.lines <= (size === wide ? 1 : 2), `the title has all its words: ${JSON.stringify(r)}`);
+    assert.ok(r.marks.y >= r.name.b - 2 && r.marks.x >= r.sub.r - 1 && r.marks.r <= r.row.r, `its marks are beside what it says: ${JSON.stringify(r)}`);
+    assert.ok(r.time.y < r.name.b && r.time.x >= r.name.r - 1, `the time stays beside the title: ${JSON.stringify(r)}`);
+  }
+  const cdp = await ctx.newCDPSession(page);
+  // Text at 20 px takes the groups apart under 1550 px, and the third's own place under 2100: there each has as much room for its larger words.
+  if (size.width === 1680) {
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20 } });
+    for (const [width, share] of [[1680, 1.5], [2100, 2]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+      await page.locator('.inbox-lists.columns .queue-count').first().waitFor();
+      const [needs, side] = await page.locator('.inbox-col').evaluateAll((all) => all.map((c) => c.getBoundingClientRect().width));
+      assert.ok(Math.abs(needs! / side! - share) < 0.02, `${width}: ${needs} and ${side}`);
+      for (const r of await seen()) assert.ok(r.whole, `text at 20, ${width} wide: ${JSON.stringify(r)}`);
+    }
+    await page.setViewportSize(size);
+  }
+  for (const standard of size === wide ? [20, 24, 32] : [24, 32]) {
+    // The page isn't told that it changed: it's seen as the Inbox draws next, or as the page loads.
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard } });
+    await page.reload();
+    await page.locator('.inbox-lists:not(.columns) .queue-count').first().waitFor();
+    for (const r of await seen()) assert.ok(r.width >= 280, `text at ${standard}: the title has ${r.width} px`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a computer: the title stands still whatever the page holds; only what is under it is narrower', { skip, timeout: 120_000 }, async () => {
+  for (const size of [wide, { width: 1920, height: 1080 }]) {
+    const { ctx, page, errors, push } = await open(browser, dist, size, all);
+    const title = () => page.locator('h1.page-title').evaluate((e) => { const { left, top } = e.getBoundingClientRect(); return [Math.round(left), Math.round(top)]; });
+    const under = () => page.locator('.inbox-lists').evaluate((e) => Math.max(...[...e.children].map((c) => Math.round(c.getBoundingClientRect().width))));
+    const at = await title();
+    await push({ Works: 'busy' });
+    await page.locator('.inbox-none').first().waitFor();
+    assert.deepEqual(await title(), at, `${size.width}: nothing needs you`);
+    await push({});
+    const none = page.locator('.empty-state');
+    await none.waitFor();
+    assert.deepEqual(await title(), at, `${size.width}: nothing runs`);
+    const [box, main] = [(await none.locator('.empty-title').boundingBox())!, (await page.locator('.page.mission-inbox').boundingBox())!];
+    assert.ok(Math.abs(box.x + box.width / 2 - main.x - main.width / 2) <= 8, 'and that stands in the middle');
+    await push(all);
+    await page.locator('.inbox-lists.columns').waitFor();
+    await page.locator('h1.page-title button').first().click();
+    await page.getByRole('menuitemradio', { name: 'Space', exact: true }).click();
+    await page.locator('.inbox-lists:not(.columns)').waitFor();
+    assert.deepEqual(await title(), at, `${size.width}: by project`);
+    assert.ok((await under()) <= 920, `${await under()} wide`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test("a row's ground answers the mouse, on the group's card too", { skip, timeout: 120_000 }, async () => {
+  const { ctx, page } = await open(browser, dist, desktop, all);
+  const row = page.locator('main .rows .session-entry-link', { hasText: 'Done' });
+  await row.waitFor();
+  const seen = () => row.evaluate((e) => getComputedStyle(e).backgroundColor);
+  const rest = await seen();
+  await row.hover();
+  await page.waitForTimeout(300);
+  assert.notEqual(await seen(), rest);
+  assert.notEqual(await seen(), await page.locator('main .rows').first().evaluate((e) => getComputedStyle(e).backgroundColor), 'not the card it is on');
+  await ctx.close();
+});
+
+// Two lines of one size read as one title: on a computer what's asked is the bigger and the bolder one. (On a phone, with less room beside them, both are bold.)
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what a session asks leads its card, and its name doesn't`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open(browser, dist, phone ? { width: 393, height: 852 } : wide, { Asks: 'waiting', Waits: 'waiting' }, {
+    requests: { Asks: { kind: 'command', text: 'Bash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: false } as Ask }, told: { Asks: './keys/rotate.sh' },
+  });
+  for (const [name, asks] of [['Asks', 'Wants to run a command'], ['Waits', 'Where should sessions live?']] as const) {
+    const card = named(page, '.need-open', name);
+    const look = (at: Locator) => at.evaluate((el) => { const s = getComputedStyle(el); return { size: parseFloat(s.fontSize), weight: Number(s.fontWeight) }; });
+    const [title, question] = [await look(card.locator('.card-title')), await look(card.getByText(asks, { exact: true }))];
+    assert.deepEqual([title, question], phone ? [{ size: 16, weight: 600 }, { size: 15, weight: 600 }] : [{ size: 14, weight: 400 }, { size: 17, weight: 600 }], name);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// What needs you stands on a request's own tone, the other groups on a card's: the words there, an answer's line and fill and a command's
+// band are each measured on what they stand on, as the page has it, in every theme it can wear (ah's two, ours, and Omarchy's own).
+const themes: Array<{ id: string; mode?: 'dark' | 'light'; palette?: OmarchyPalette }> = [
+  { id: 'dark', mode: 'dark' }, { id: 'light', mode: 'light' },
+  ...JSON.parse(readFileSync(join(root, '../../packages/design/palettes.json'), 'utf8')).palettes.map((p: OmarchyPalette & { id: string }) => ({ id: p.id, palette: p })),
+  ...Object.entries(JSON.parse(readFileSync(join(root, 'test/fixtures/desktop-themes.json'), 'utf8')) as Record<string, Record<string, string>>).map(([id, colors]) => ({
+    id: `the desktop's ${id}`, palette: { id, name: id, mode: contrast(colors.background!, '#000000') < contrast(colors.background!, '#ffffff') ? 'dark' : 'light', colors } as OmarchyPalette,
+  })),
+];
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in every theme the Inbox's words read, and an answer has its line and its fill, on what they stand on`, { skip, timeout: 120_000 }, async () => {
+  assert.equal(themes.length, 41);
+  const yes = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
+  const { ctx, page, errors } = await open(browser, dist, phone ? { width: 393, height: 852 } : wide, { Asks: 'waiting', Waits: 'waiting', Third: 'waiting', Works: 'busy', Done: 'attention', Writes: 'attention', Stops: 'attention' }, {
+    drafts: { Writes: 'Then tag it' }, limits: { Stops: 'Resets at 5 pm' },
+    requests: { Asks: { kind: 'command', text: 'Bash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: false, options: yes } as Ask }, told: { Asks: './keys/rotate.sh', Works: './keys/check.sh' },
+  });
+  const faults: string[] = [];
+  for (const { id, mode, palette } of themes) {
+    await page.evaluate(({ mode, palette }) => {
+      localStorage.setItem('ah.theme', mode ?? 'palette');
+      if (palette) localStorage.setItem('ah.palette', JSON.stringify(palette));
+      // The quiet ones too, one at its limit among them: beside a sidebar they're closed.
+      localStorage.setItem('ah.inbox.quiet', 'open');
+    }, { mode, palette });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.addStyleTag({ content: '*, ::before, ::after { transition: none !important; }' });
+    await page.locator('.need-open .ask-option').first().waitFor();
+    // A palette's own tones come with a part of the page.
+    const ask = palette && fittedTones(omarchyVars(palette))['--ask'];
+    await page.waitForFunction(({ mode, ask }) => (mode ? document.documentElement.dataset.theme === mode && !document.documentElement.style.getPropertyValue('--ask') : document.documentElement.style.getPropertyValue('--ask') === ask), { mode, ask });
+    if (process.env.AH_UI_SHOTS && mode) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `ground-${phone ? 'phone' : 'desktop'}-${id}.png`) });
+    const found = await page.evaluate(() => {
+      const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!;
+      /** These colors, laid one over the other. */
+      const laid = (colors: string[]) => {
+        for (const c of colors) ((pen.fillStyle = c), pen.fillRect(0, 0, 1, 1));
+        return '#' + [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+      };
+      const under = (el: Element | null): string[] => (el ? [...under(el.parentElement), getComputedStyle(el).backgroundColor] : []);
+      const out: Array<{ what: string; of: string; on: string; least: number }> = [];
+      const put = (what: string, el: Element, color: string, on: Element, least: number) => out.push({ what, of: laid([...under(on), color]), on: laid(under(on)), least });
+      const lists = document.querySelector('.inbox-lists')!;
+      for (const el of lists.querySelectorAll('*')) {
+        const says = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(' ').trim();
+        const box = el.getBoundingClientRect();
+        // The words on the first answer's own fill, and those behind a row until it's swiped, stand on neither ground.
+        if (el.closest('.lead, .swipe-act')) continue;
+        if (!says || box.width < 2 || box.height < 2 || !el.checkVisibility({ opacityProperty: true })) continue;
+        put(`"${says.slice(0, 24)}" (${el.className || el.tagName})`, el, getComputedStyle(el).color, el, 4.5);
+      }
+      for (const el of lists.querySelectorAll('.ask-option:not(.lead)')) {
+        put('an answer\'s line', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
+        put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
+      }
+      for (const el of lists.querySelectorAll('.ask-band')) put('the command\'s band', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.14);
+      return out;
+    });
+    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .status-word']) assert.ok(await page.locator(part).count(), part);
+    assert.ok(found.filter((f) => f.what.startsWith('an answer')).length >= 6 && found.some((f) => f.what.startsWith('the command')), `${found.map((f) => f.what)}`);
+    // (Painted in whole steps of color: a hundredth is nobody's.)
+    for (const { what, of, on, least } of found) if (contrast(of, on) < least - 0.01) faults.push(`${id}: ${what} is ${contrast(of, on).toFixed(2)}:1, ${of} on ${on}`);
+  }
+  assert.deepEqual(faults, []);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

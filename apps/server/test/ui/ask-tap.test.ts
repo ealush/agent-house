@@ -374,7 +374,7 @@ for (const asks of ['rows', 'questions'])
     const { page } = await asking(name, { asks, phone: true });
     await page.evaluate(() => { location.hash = ''; });
     const card = page.locator('.card-needs', { has: page.locator('a.card-title', { hasText: name }) });
-    // One request is open at a time.
+    // The first two are open.
     const line = page.locator('.need-line', { hasText: name });
     await card.or(line).first().waitFor({ timeout: 20_000 });
     if (await line.count()) await line.tap();

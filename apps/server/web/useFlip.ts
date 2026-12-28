@@ -16,6 +16,32 @@ function measure(box: HTMLElement): Spots {
   return out;
 }
 
+/** What stands elsewhere than in `from` comes from there. */
+function play(box: HTMLElement, from: Spots): void {
+  const now = measure(box);
+  // A wholly new list (another page, a new filter) is not a move.
+  if (![...now.keys()].some((k) => from.has(k))) return;
+  for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) {
+    const to = now.get(el.dataset.flip!);
+    if (!to) continue;
+    const was = from.get(el.dataset.flip!);
+    if (!was) {
+      el.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { id: 'flip', duration: DUR.move, easing: EASE, delay: 60, fill: 'backwards' });
+      continue;
+    }
+    const dx = was.x - to.x;
+    const dy = was.y - to.y;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { id: 'flip', duration: DUR.tile, easing: EASE });
+  }
+}
+/** Does `change`, which moves something in `box` with the list's order as it is, and has it glide. */
+export function glides(box: HTMLElement, change: () => void): void {
+  const from = calm() || document.hidden ? null : measure(box);
+  change();
+  if (from) play(box, from);
+}
+
 /**
  * Lists that move instead of jump: when `order` (the list's keys, in order)
  * changes, every `[data-flip]` item inside `ref` that changed place plays from
@@ -50,22 +76,7 @@ export function useFlip<T extends HTMLElement>(order: string, whole = true) {
     if (!box || !from) return;
     for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
     holdStay(box);
-    const now = measure(box);
-    // A wholly new list (another page, a new filter) is not a move.
-    if (![...now.keys()].some((k) => from.has(k))) return;
-    for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) {
-      const to = now.get(el.dataset.flip!);
-      if (!to) continue;
-      const was = from.get(el.dataset.flip!);
-      if (!was) {
-        el.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { id: 'flip', duration: DUR.move, easing: EASE, delay: 60, fill: 'backwards' });
-        continue;
-      }
-      const dx = was.x - to.x;
-      const dy = was.y - to.y;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { id: 'flip', duration: DUR.tile, easing: EASE });
-    }
+    play(box, from);
   }, [order, whole]);
   return ref;
 }

@@ -46,7 +46,7 @@ const boxes = (vars: Record<string, string>) => ({
 export const linkTone = (vars: Record<string, string>, ground: string, most?: number) => reach(vars['--accent'], ground, vars['--text'], LINK, vars['--accent'], most);
 
 /** A grey for words, on the lists' background and on the surface alike: the theme's own, moved toward the text's colour only as far as the harder of the two needs. */
-export function greyTone(vars: Record<string, string>, name: '--text-2' | '--muted' | '--faint', on = [vars['--bg'], vars['--surface']]): string {
+export function greyTone(vars: Record<string, string>, name: '--text-2' | '--muted' | '--faint' | '--run' | '--limited' | '--accent', on = [vars['--bg'], vars['--surface']]): string {
   const ink = vars['--text'];
   const harder = on.reduce((a, b) => (contrast(ink, b) < contrast(ink, a) ? b : a));
   return reach(vars[name], harder, ink, LINK, vars[name]);
@@ -206,6 +206,10 @@ function request(vars: Record<string, string>, dark: boolean, plain?: Record<str
     ...named('ask', chip(vars, card)),
   };
 }
+
+/** The Inbox's rows stand on a card, on a phone's light page on the surface: their greys, what one is doing, a plan's limit and the word before a draft read on either. */
+export const groupTones = (vars: Record<string, string>): Record<string, string> =>
+  Object.fromEntries((['--muted', '--faint', '--run', '--limited', '--accent'] as const).map((name) => [name.replace('--', '--group-'), greyTone(vars, name, [vars['--raised'], vars['--surface']])]));
 
 /** What waits, in the box you type in: its grey words and its red ones read there, on a phone and a desktop, with the caret in the box and without. */
 function queue(vars: Record<string, string>, boxes: string[], dark: boolean): Record<string, string> {

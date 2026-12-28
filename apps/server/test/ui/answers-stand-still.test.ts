@@ -39,7 +39,7 @@ type Change = {
   sessions?: Record<string, Status>;
   /** The machines there are, and whether each is reached. */
   hosts?: Record<string, boolean>;
-  command?: string; title?: string; decision?: string; review?: string; notices?: string[]; pinned?: string;
+  command?: string; title?: string; decision?: string; review?: string; /** That review: of a layer you never reviewed, or one that changed since. */ never?: boolean; notices?: string[]; pinned?: string;
   /** Messages waiting in the first session's queue; its box's words, written on another device. */
   queue?: string[]; draft?: string;
   /** The first session's request, by name; or which part of one question it's at, of three. */
@@ -50,6 +50,8 @@ type Change = {
   ask?: { kind: string; text: string; options?: typeof ANSWERS };
   /** Two sessions were cut off. */
   interrupted?: boolean;
+  /** The page's file by this name is still on its way. */
+  late?: string;
   /** Sessions cut off together, each a row of its own. */
   cut?: string[];
   /** The page is newer than the server. */
@@ -66,7 +68,7 @@ function stateOf(c: Change) {
   const state = fixture('state');
   const one = state.windows[0];
   Object.assign(state, { review: null, interruptions: c.interrupted ? { count: 2, midTurn: 1, incidents: [{ id: 'i', cause: 'reboot', at: now, count: 2, midTurn: 1 }] } : null, history: [] });
-  if (c.review) state.review = { fixing: [], branches: [], sessions: [], alerts: [{ kind: 'ready', stackId: 's', stackTitle: c.review, pr: 1, role: '', title: c.review, at: now }] };
+  if (c.review) state.review = { fixing: [], branches: [], sessions: [], alerts: [{ kind: c.never === undefined ? 'ready' : 'rereview', firstReview: c.never, stackId: 's', stackTitle: c.review, pr: 1, role: '', title: c.review, at: now }] };
   if (c.cut) {
     state.interruptions = { count: c.cut.length, midTurn: 0, incidents: [{ id: 'i', cause: 'tmux_server', at: now, count: c.cut.length, midTurn: 0 }] };
     state.history = c.cut.map((title, i) => ({ ref: title, host: state.hostname, runsOn: null, kind: 'saved', harness: 'claude', harnessId: null, title, cwd: '/w/atlas', project: 'atlas', space: null, model: null, at: now - i, pinned: false, worktree: null, fork: null, interrupted: { cause: 'tmux_server', at: now, lastSeenAt: now, incident: 'i', lastStatus: 'idle', midTurn: false } }));
@@ -135,6 +137,7 @@ async function open(phone: boolean, inSession: boolean, first: Change, other?: {
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
     const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    while (at.late && url.pathname.includes(at.late)) await new Promise((r) => setTimeout(r, 20));
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
     if (route.request().method() === 'POST' && /\/(choose|answer|decide|questions)$/.test(api)) sent.push(`${api.split('/').at(-2)} ${route.request().postDataJSON()?.key ?? ''}`);
@@ -208,6 +211,12 @@ const sees = (page: Page, there: string) => page.evaluate((there) => {
  */
 const pressedAfter = (page: Page) => page.evaluate(() => { const t = window as unknown as Times; return Math.round(t.came - t.last); });
 const TRIES = 6;
+/** Its card is open: one of the first two, or by a press on its line. */
+const opened = async (page: Page, name: string) => {
+  const line = page.locator('.need-line', { hasText: name });
+  if (await line.count()) await line.click();
+  await page.locator('.need-open', { hasText: name }).first().waitFor();
+};
 /** What a body throws to be done again: its press came too late to say anything. */
 class Late extends Error {}
 /** `once` on a page of its own, again as long as it says it came too late. Red if none ever came in time. */
@@ -314,7 +323,7 @@ for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', 
   for (const [what, from, to, line] of movers) test(`${phone ? 'phone' : 'desktop'}, ${where}, ${what}: a press gives the answer that stood there, or none`, { skip, timeout: 90_000 }, async () => {
     const start = async () => {
       const on = await open(phone, where === 'a session', from);
-      if (line) await on.page.locator('.need-line', { hasText: line }).click();
+      if (line) await opened(on.page, line);
       // Somewhere else on the page, once: it's a page you've used.
       await touched(on.page, phone);
       await rest(on.page);
@@ -382,7 +391,7 @@ for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', 
 for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', INBOX], ['a session', SESSION]] as const) {
   for (const [what, from, to, line] of movers) test(`${phone ? 'phone' : 'desktop'}, ${where}, ${what}: the answers stay put, in every frame`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, errors, go } = await open(phone, where === 'a session', from);
-    if (line) await page.locator('.need-line', { hasText: line }).click();
+    if (line) await opened(page, line);
     await touched(page, phone);
     await rest(page);
     const before = await answers(page);
@@ -574,10 +583,11 @@ const watchFar = (page: Page) => page.evaluate(() => {
 const far = (page: Page) => page.evaluate(() => (window as unknown as { far: number }).far);
 const roomSays = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.need-gone')].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
 
-// The most common of all: two are open, you answer the upper one, and its host takes a while to end it.
-for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phone ? 'phone' : 'desktop'}: the upper of two answered, and over ${after} ms later: the lower one stays put, and its answer is taken there`, { skip, timeout: 60_000 }, async () => {
+// Two are open, you answer the upper one and go on to the lower one, and only then is the upper one over. (With your hand still
+// where it answered, the lower one comes up into its place: answer-taken.test.ts.)
+for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phone ? 'phone' : 'desktop'}: the upper of two answered, your hand on the lower one, and over ${after} ms later: that one stays put, and its answer is taken there`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, sent, go } = await open(phone, false, { sessions: TWO });
-  await page.locator('.need-line', { hasText: 'C' }).click();
+  await opened(page, 'C');
   await touched(page, phone);
   await rest(page);
   const press = async (which: string) => {
@@ -585,9 +595,21 @@ for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phon
     await (phone ? page.touchscreen.tap(a.x + a.w / 2, a.y + a.h / 2) : page.mouse.click(a.x + a.w / 2, a.y + a.h / 2));
   };
   if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-1-both.png` });
+  // Its session is over before the host has said that it took the answer.
+  let took = () => {};
+  await page.route('**/choose', async (route) => {
+    if (sent.length) return route.fallback();
+    sent.push('bbe90020 1');
+    await new Promise<void>((done) => (took = done));
+    await route.fulfill({ json: {} }).catch(() => {});
+  });
   await press('bbe90020 1');
   await until(() => sent.length === 1, 'the upper one is answered');
-  await page.waitForTimeout(after - 100);
+  await page.waitForTimeout(150);
+  // On the lower one's command, where a press opens nothing.
+  const lower = (await page.locator('.need-open').nth(1).locator('pre, code').first().boundingBox())!;
+  await pressAt(page, phone, lower.x + lower.width / 2, lower.y + lower.height / 2);
+  await page.waitForTimeout(after - 250);
   if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-2-answered.png` });
   const title = () => page.evaluate(() => { const e = document.querySelector('.need-gone bdi') ?? document.querySelector('.need-open .card-title')!; const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().x; });
   const stood = await title();
@@ -595,6 +617,7 @@ for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phon
   go({ sessions: { ...TWO, A: 'busy' } });
   await change(page, { sessions: { ...TWO, A: 'busy' } });
   await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 1);
+  took();
   await page.waitForTimeout(700);
   if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-3-over.png` });
   assert.ok((await far(page)) <= 2, `moved by ${await far(page)} px`);
@@ -616,9 +639,11 @@ const need = async (page: Page, title: string) => (await needs(page)).find((n) =
 /** All eight in their order, so none changes its name: those named wait, the others work. */
 const waits = (names: string): Change => ({ sessions: Object.fromEntries('ABCDEFGH'.split('').map((n) => [n, names.includes(n) ? 'waiting' : 'busy'])) });
 
-// The upper one is answered elsewhere, and the one below was only a line: it opened in the upper one's place, its Yes under the finger.
-for (const phone of [true, false]) for (const names of ['AC', 'ACDE']) for (const [at, meanwhile] of [[0], [430], [900], [430, 'wheel'], [430, 'key']] as Array<[number, string?]>) test(`${phone ? 'phone' : 'desktop'}: the open one of ${names.length} ends elsewhere${meanwhile ? `, a ${meanwhile} as it goes` : ''}: a press where its Yes was, ${at} ms later, answers no other, and the next one opens where its line stood`, { skip, timeout: 60_000 }, async () => {
+// The open ones are answered elsewhere, and the one below was only a line: it opened in the upper one's place, its Yes under the finger.
+for (const phone of [true, false]) for (const names of ['ABC', 'ABCDE']) for (const [at, meanwhile] of [[0], [430], [900], [430, 'wheel'], [430, 'key']] as Array<[number, string?]>) test(`${phone ? 'phone' : 'desktop'}: the open one of ${names.length} ends elsewhere${meanwhile ? `, a ${meanwhile} as it goes` : ''}: a press where its Yes was, ${at} ms later, answers no other, and the next one opens where its line stood`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, sent, go } = await open(phone, false, waits(names));
+  // Tall enough for the third one's line: at the very bottom the page scrolls to it (its own test, below).
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 1250 });
   await touched(page, phone);
   await rest(page);
   const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
@@ -627,7 +652,7 @@ for (const phone of [true, false]) for (const names of ['AC', 'ACDE']) for (cons
   assert.equal(stood.open, false, 'a line until then');
   if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/next-${phone ? 'phone' : 'desktop'}-${names}-1.png` });
   if (meanwhile) await page.evaluate((what) => void document.body.dispatchEvent(what === 'wheel' ? new WheelEvent('wheel', { bubbles: true }) : new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })), meanwhile);
-  const to = waits(names.slice(1));
+  const to = waits(names.slice(2));
   go(to);
   await change(page, to);
   await page.waitForFunction(() => ![...document.querySelectorAll('.need-open .card-title')].some((e) => (e as HTMLElement).innerText === 'A'));
@@ -639,7 +664,7 @@ for (const phone of [true, false]) for (const names of ['AC', 'ACDE']) for (cons
   assert.equal(now.open, true, 'opened by itself');
   // A card's title stands a little lower in it than a line's.
   assert.ok(Math.abs(now.y - stood.y) <= 10, `its title is at ${now.y}, its line's was at ${stood.y}`);
-  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you B · no longer needs you']);
   if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/next-${phone ? 'phone' : 'desktop'}-${names}-2.png` });
   await press((await answers(page)).find((a) => a.says === 'bbe90022 1')!);
   await until(() => sent.length === 1, 'a press on its own answer is taken');
@@ -648,7 +673,7 @@ for (const phone of [true, false]) for (const names of ['AC', 'ACDE']) for (cons
 });
 
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a line at the very bottom opens there: as much scroll as its question needs, and its answers are still out of reach`, { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, go } = await open(phone, false, waits('ACDE'));
+  const { ctx, page, go } = await open(phone, false, waits('ABCDE'));
   await touched(page, phone);
   const end = () => page.evaluate(() => document.querySelector('.tabdock')?.getBoundingClientRect().y ?? innerHeight);
   await page.evaluate((end) => {
@@ -712,9 +737,10 @@ for (const phone of [true, false]) for (const gap of [450, 650, 900, 1150]) test
   await rest(page);
   const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
   const press = () => (phone ? page.touchscreen.tap(yes.x + yes.w / 2, yes.y + yes.h / 2) : page.mouse.click(yes.x + yes.w / 2, yes.y + yes.h / 2));
+  // (Its card goes as the host takes the answer: watched from before the press.)
+  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
   await press();
   await until(() => sent.length === 1, 'answered');
-  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
   go(waits('C'));
   await change(page, waits('C'));
   await page.waitForFunction((gap) => performance.now() - (window as unknown as Times).last >= gap, gap, { polling: 'raf' });
@@ -783,13 +809,15 @@ for (const phone of [true, false]) for (const [what, asks, act, only] of NONE) i
   const { ctx, page, sent, go } = await open(phone, false, { ...waits('AC'), ...asks }, { at: '', for: '.need-open .ask-option, .need-open [data-row]' });
   await touched(page, phone);
   await rest(page);
-  const first = page.locator('.need-open .ask-option, .need-open [data-row]').first();
+  // (A's own: the first card there is, until it goes.)
+  const first = page.locator('.need-open').first().locator('.ask-option, [data-row]').first();
   let was = (await first.boundingBox())!;
   await act({ page, phone, sent });
   await page.waitForTimeout(900);
   // A step that's sent takes its choices with it, and what's below comes up.
   const there = !!(await first.count());
-  if (there) was = (await first.boundingBox())!;
+  // (The other card's answers may stand there by now, and take a press: what's pressed is A's own place.)
+  was = (await (there ? first : page.locator('.need-open .card-title').first()).boundingBox())!;
   const stood = await need(page, 'C');
   go(waits('C'));
   await change(page, waits('C'));
@@ -807,7 +835,7 @@ for (const phone of [true, false]) for (const [what, asks, act, only] of NONE) i
 
 // Opened, it would reach down to where the one that went had its answers.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: only lines over the open one that ends elsewhere: they stay lines till you open one`, { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, sent, go } = await open(phone, false, waits('ACD'));
+  const { ctx, page, sent, go } = await open(phone, false, waits('ABCD'));
   await page.locator('.need-line').nth(1).click();
   await touched(page, phone);
   await rest(page);
@@ -830,9 +858,74 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: only li
   await ctx.close();
 });
 
+const ENGINES = [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX], ['Safari', webkit, process.env.AH_WEBKIT]] as const;
+
+// A short page has nothing to scroll back: there the room comes under it, whatever pushed.
+for (const [name, engine, path] of ENGINES) for (const size of [{ width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1240, height: 900 }, { width: 1920, height: 1080 }]) test(`${size.width} wide, ${name}: something comes over the list of a page too short to scroll, and no answer moves`, { skip: skip || (path === undefined && `no ${name}`), timeout: 60_000 }, async (t) => {
+  const by = engine ? withoutWorker(await engine.launch(path ? { executablePath: path } : {})) : browser;
+  if (engine) t.after(() => by.close());
+  // (Firefox has no phone of its own: its window is as narrow.)
+  const phone = size.width < 600 && name !== 'Firefox';
+  const { ctx, page } = await open(phone, false, { sessions: { ...ONE } }, undefined, by);
+  await page.setViewportSize(size);
+  await touched(page, phone);
+  await rest(page);
+  const stood = await answers(page);
+  assert.equal(stood.length, 3);
+  for (const height of [68, 300]) {
+    // By each frame as it's drawn, for half a second. (No hand of yours: as a line or a bar of the page's own comes.)
+    const drawn = await page.evaluate((height) => new Promise<number[]>((done) => requestAnimationFrame((from) => {
+      const y = () => document.querySelector('.need-open .ask-option')!.getBoundingClientRect().y;
+      const was = y();
+      const off: number[] = [];
+      document.querySelector('.inbox-lists')!.before(Object.assign(document.createElement('div'), { style: `height: ${height}px` }));
+      const look = (now: number) => setTimeout(() => (off.push(Math.round(Math.abs(y() - was))), now - from < 500 ? requestAnimationFrame(look) : done(off)));
+      look(from);
+    })), height);
+    assert.ok(drawn.length > 3, `${drawn.length} frames`);
+    assert.ok(Math.max(...drawn) <= 1, `${height} px came, and frame by frame the answers were off by ${drawn}`);
+    const now = await answers(page);
+    assert.deepEqual(now.map((a) => a.says), stood.map((a) => a.says));
+    assert.ok(now.every((a, i) => Math.abs(a.y - stood[i]!.y) <= 1), `${now.map((a) => a.y)}, they stood at ${stood.map((a) => a.y)}`);
+  }
+  await ctx.close();
+});
+
+// What a crash cut off is told by a part of the page of its own, which may come late: only its first line stands there till then.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the card about sessions cut off gets its answers late, and those under it stay`, { skip, timeout: 60_000 }, async () => {
+  const cut = { cut: ['Orbit', 'Atlas', 'Studio'] };
+  const { ctx, page, go, errors } = await open(phone, false, { ...cut, late: 'InterruptedCard' });
+  await touched(page, phone);
+  await rest(page);
+  const card = page.locator('.need-open .card-interrupted');
+  assert.equal((await card.innerText()).trim(), '3 sessions were interrupted');
+  assert.equal(await card.locator('button').count(), 0);
+  const [stood, height] = [await answers(page), (await card.boundingBox())!.height];
+  assert.equal(stood.length, 3, 'the request under it');
+  // By each frame as it's drawn, until half a second after.
+  const drawn = page.evaluate(() => new Promise<number[]>((done) => {
+    const y = () => document.querySelector('.need-open .ask-option')!.getBoundingClientRect().y;
+    const [was, off] = [y(), [] as number[]];
+    let from = 0;
+    const look = (now: number) => setTimeout(() => {
+      off.push(Math.round(Math.abs(y() - was)));
+      if (!from && document.querySelector('.card-interrupted .btn')) from = now;
+      if (from && now - from > 500) done(off);
+      else requestAnimationFrame(look);
+    });
+    requestAnimationFrame(look);
+  }));
+  go(cut);
+  assert.ok(Math.max(...(await drawn)) <= 1, `frame by frame the answers were off by ${await drawn}`);
+  assert.ok((await card.boundingBox())!.height > height + 100, 'it grew');
+  assert.equal(await card.getByRole('button', { name: 'Restore', exact: true }).count(), 3);
+  assert.equal(await card.getByRole('button', { name: 'Restore all' }).count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // What the open one leaves is given to nobody, also not to one that wasn't there yet: it comes under that place, at once or
 // soon after, and where the gone one's answers were nothing answers it at any time.
-const ENGINES = [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX], ['Safari', webkit, process.env.AH_WEBKIT]] as const;
 /** What comes after A, each so long after the one before; the one that opens, with what its first answer sends; what the room says. */
 const COMES: Array<[what: string, steps: Array<[wait: number, to: Change]>, opens: string, gives: string, says: string]> = [
   ['another session asks in the same moment', [[0, waits('D')]], 'D', 'bbe90023 1', 'A · no longer needs you'],
@@ -888,6 +981,17 @@ for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefo
   await ctx.close();
 });
 
+test("a review that's a line tells a layer you never reviewed from one that changed since", { skip, timeout: 60_000 }, async () => {
+  for (const [never, says] of [[true, "Pushed fixes · you haven't reviewed this layer yet"], [false, 'Updated since your review']] as const) {
+    const { ctx, page, errors } = await open(false, false, { ...waits('AB'), review: 'Sign in twice', never });
+    const line = page.locator('.need-line', { hasText: 'Sign in twice' });
+    await line.waitFor();
+    assert.equal((await line.locator('.need-ask').innerText()).trim(), says);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room over one that came as the open one went goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
   const many = Object.fromEntries('EFGHIJKLMNOPQRSTUVWXYZ'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
   const to: Change = { sessions: { A: 'busy', B: 'busy', C: 'busy', D: 'waiting', ...many } };
@@ -921,7 +1025,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the roo
 
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two open, and the upper one's session asks something else in the same moment: a line, and the lower one stays where it is`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, sent, go } = await open(phone, false, waits('AC'));
-  await page.locator('.need-line').click();
+  await opened(page, 'C');
   await touched(page, phone);
   await rest(page);
   const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
@@ -945,7 +1049,6 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two ope
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two that stood open ask again later: the line of the second opens at a press`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, sent, go } = await open(phone, false, waits('AC'));
   const press = (on: Locator) => (phone ? on.tap() : on.click());
-  await press(page.locator('.need-line'));
   await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 2);
   await page.waitForTimeout(300);
   for (const to of [waits(''), { ...waits('AC'), anew: '-later' }]) {
@@ -963,7 +1066,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two tha
 });
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two open, the upper one goes for a moment and comes back asking something else: a line, and nothing answers where it was`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, sent, go } = await open(phone, false, waits('AC'));
-  await page.locator('.need-line').click();
+  await opened(page, 'C');
   await touched(page, phone);
   await rest(page);
   const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
@@ -1059,11 +1162,74 @@ for (const phone of [true, false]) for (const after of [500, 900]) test(`${phone
   await ctx.close();
 });
 
+// The room is for a hand on its way. It closes while none can be on its way to an answer, never by the time under a finger, and no page rests with a hole.
+const GOES: Array<[string, Change]> = [['has gone', { sessions: { ...TWO, A: 'busy' } }], ['asks something else', { ...waits('AC'), asks: '-next', command: LONGER }]];
+const SHUTS: Array<[what: string, phone: boolean, does: (page: Page) => Promise<unknown>]> = [
+  ['a tap beside the list', true, async (page) => { const t = (await page.locator('h1.page-title button').boundingBox())!; await page.touchscreen.tap(t.x + t.width + 40, t.y + t.height / 2); }],
+  ['the page hidden and back', true, (page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))],
+  ['a press beside the list', false, (page) => page.mouse.click(700, 20)],
+  ['the mouse off the list', false, (page) => page.mouse.move(60, 600)],
+];
+const OVER = "!!document.querySelector('.need-open[data-stay-over]')";
+/** C is open under the room A left. */
+const withRoom = async (phone: boolean, to: Change) => {
+  const all = await open(phone, false, waits('AC'));
+  const { page, go } = all;
+  await opened(page, 'C');
+  await touched(page, phone);
+  if (!phone) await page.mouse.move(600, 500);
+  await rest(page);
+  go(to);
+  await change(page, to);
+  await page.waitForFunction(OVER);
+  return all;
+};
+for (const [what, to] of GOES) for (const [by, phone, does] of SHUTS) test(`the upper one ${what}: the room it left closes by ${by}, not by the time, and no hole is left`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await withRoom(phone, to);
+  const shot = async (which: string) => void (process.env.AH_UI_SHOTS && by.startsWith('a ') && (await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-${which}-${phone ? 'phone' : 'desktop'}-${what.replaceAll(' ', '-')}.png`) })));
+  await watchFar(page);
+  await page.waitForTimeout(8000);
+  assert.equal(await page.evaluate(OVER), true, 'it stays');
+  assert.ok((await far(page)) <= 1, `and no answer moved: ${await far(page)} px`);
+  await shot('room');
+  const from = await page.evaluate(() => performance.now());
+  await does(page);
+  await page.waitForFunction(`!${OVER}`, null, { polling: 'raf', timeout: 5000 });
+  const took = await page.evaluate((from) => performance.now() - from, from);
+  if (by === 'the mouse off the list') assert.ok(took > 900 && took < 3500, `${Math.round(took)} ms after it left`);
+  await rest(page);
+  const gap = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.need-line, .need-open > .card')].map((e) => e.getBoundingClientRect().top)) - document.querySelector('.inbox-col .section-label')!.getBoundingClientRect().bottom);
+  assert.ok(gap < 32, `no hole under the heading: ${gap} px`);
+  assert.deepEqual(await roomSays(page), []);
+  await shot('room-closed');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+// What glides up carries the No past where the Yes was. A press there gives the Yes while it's still there, or nothing.
+for (const [by, phone, does] of SHUTS) for (const wait of [0, 120, 300]) test(`the room closes by ${by}: a press ${wait} ms later where the Yes was never gives another answer`, { skip, timeout: 60_000 }, async () => {
+  await inTime(async () => {
+    const { ctx, page, sent } = await withRoom(phone, GOES[0]![1]);
+    const yes = (await answers(page)).find((a) => a.says === 'bbe90022 1')!;
+    const [x, y] = [yes.x + 60, yes.y + yes.h / 2];
+    const no = (await answers(page)).find((a) => a.says === 'bbe90022 3')!;
+    const room = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.need-open[data-stay-over]')!).getPropertyValue('--stay-over')));
+    assert.ok(room > no.y - yes.y, `the No goes past there: ${room} px up, ${no.y - yes.y} px under the Yes`);
+    await sees(page, OVER);
+    await does(page);
+    await page.waitForFunction(`!${OVER}`, null, { polling: 'raf', timeout: 9000 });
+    await page.waitForTimeout(wait);
+    await (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    await page.waitForTimeout(150);
+    if (sent[0] !== 'bbe90022 1') await givesNone(page, () => sent);
+    await ctx.close();
+  });
+});
+
 // The room goes once you've scrolled it away, and nothing you see moves for that.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room a card left goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
   const many = Object.fromEntries('EFGHIJKLMNOPQRST'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
   const { ctx, page, go } = await open(phone, false, { sessions: { ...TWO, ...many } });
-  await page.locator('.need-line', { hasText: 'C' }).click();
+  await opened(page, 'C');
   await touched(page, phone);
   await rest(page);
   go({ sessions: { ...TWO, ...many, A: 'busy' } });
@@ -2060,7 +2226,7 @@ for (const phone of [true, false]) for (const [what, from, to, line, want] of [
   ['a card that glided in', { sessions: { A: 'idle', B: 'busy' } }, { sessions: { A: 'waiting', B: 'busy' } }, undefined, 'bbe90020 1'],
 ] as Array<[string, Change, Change, string | undefined, string]>) test(`${phone ? 'phone' : 'desktop'}: ${what} takes the first press once it has stood there`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, sent, go } = await open(phone, false, from, line ? undefined : { at: '', for: '.rows .row' });
-  if (line) await page.locator('.need-line', { hasText: line }).click();
+  if (line) await opened(page, line);
   await touched(page, phone);
   await page.waitForTimeout(800);
   go(to);

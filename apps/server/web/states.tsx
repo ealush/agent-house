@@ -48,7 +48,7 @@ export function StatusMark({ w, pop = false, dense = false }: { w: Pick<Win, 'st
   if (word === 'limited' || word === 'offline') return <span className="status-word" data-tone={statusTones[word]}>{word}</span>;
   const since = word === 'working' ? workingSince(w) : null;
   return (
-    <span className="status-mark" title={word === 'working' ? undefined : word}>
+    <span className={since ? 'status-mark timed' : 'status-mark'} title={word === 'working' ? undefined : word}>
       {/* Called, not mounted: one component a row, not two (test/ui/speed.test.ts). */}
       {StatusDot({ w, pop })}
       {since ? <WorkingTime since={since} /> : null}

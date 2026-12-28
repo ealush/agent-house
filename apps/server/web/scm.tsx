@@ -19,8 +19,10 @@ export function scmWords(scm: Scm | null | undefined): string {
  * failing checks, merged). Uncommitted changes are said in words where you can act on them (the
  * session's branch and diff), not as a dot in a list nobody can read.
  */
+/** The pull request a list shows: not one that was closed. */
+export const shownPull = (scm: Scm | null | undefined) => (scm?.pull && scm.pull.state !== 'closed' ? scm.pull : null);
 export function ScmMark({ scm, size = 13 }: { scm: Scm | null | undefined; size?: number }) {
-  const p = scm?.pull && scm.pull.state !== 'closed' ? scm.pull : null;
+  const p = shownPull(scm);
   if (!p) return null;
   const words = scmWords(scm);
   const tone = p.state === 'merged' ? 'merged' : p.checks === 'fail' ? 'fail' : p.state;

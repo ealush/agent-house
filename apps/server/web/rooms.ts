@@ -1,11 +1,11 @@
 import { projectHue } from './projectColor.ts';
 import { inHue, projectTones } from './projectTones.ts';
-import { bubbles, readingTones } from './readingTones.ts';
+import { bubbles, groupTones, readingTones } from './readingTones.ts';
 import { contrast, mix } from './statusColors.ts';
 import { paintBar, subscribeTheme } from './theme.ts';
 
-// With it, what's worked out from a palette alone (theme.ts): one part, so neither can be here without the other.
-export { readingTones };
+/** With it, what's worked out from a palette alone (theme.ts), the Inbox's rows and the projects' names among it: one part, so neither can be here without the other. */
+export const fittedTones = (vars: Record<string, string>): Record<string, string> => ({ ...readingTones(vars), ...groupTones(vars), ...projectTones(vars) });
 
 // A session's room: its page has a little of its project's color, one of seven by its name, so you see where you
 // are before you read a word. The ground takes it and your own bubbles more of it; code, cards and the agents' marks keep
