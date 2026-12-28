@@ -64,10 +64,12 @@ async function open(way: Way) {
   page.on('pageerror', (e) => errors.push(e.message));
   let asked = 0;
   let given = 0;
+  let part = '';
   let letCome = () => {};
   const may = new Promise<void>((resolve) => (letCome = resolve));
   await ctx.route('**/assets/sideSwipe-*.js', async (route) => {
     asked++;
+    part = route.request().url();
     if (way === 600) await new Promise((r) => setTimeout(r, 600));
     if (way === 'when let') await may;
     if (way === 'never' || (way === 'failing once' && asked === 1)) return route.fulfill({ status: 404, body: 'Not there' });
@@ -113,6 +115,14 @@ async function open(way: Way) {
     await page.waitForTimeout(500);
     await over.evaluateAll((all) => Promise.all(all.flatMap((e) => e.getAnimations().map((a) => a.finished.catch(() => {})))).then(() => undefined));
   };
+  /** The page has asked for the part itself, and it's here and running: the same file, asked for once more, is that one. */
+  const here = async () => {
+    await until(async () => given > 0, 10_000, 'the part, asked for by the page itself');
+    await page.evaluate(async (part) => {
+      await import(part);
+      await new Promise(requestAnimationFrame);
+    }, part);
+  };
   /** Nothing came of it: no sidebar, not for a frame, and all else as it was. */
   const nothing = async (what: string) => {
     await still();
@@ -129,13 +139,12 @@ async function open(way: Way) {
     assert.equal(await over.count(), 1, what);
     assert.equal(Math.round((await over.boundingBox())!.x), 0, `${what}: all of it`);
   };
-  return { ctx, page, errors, over, button, touch, drag, tap, seen, still, nothing, whole, letCome, asked: () => asked, given: () => given };
+  return { ctx, page, errors, over, button, touch, drag, tap, seen, still, here, nothing, whole, letCome, asked: () => asked, given: () => given };
 }
 
 test('its swipe is there: the first one of all brings the sidebar', T, async () => {
   const at = await open('at once');
-  await until(async () => at.given() > 0, 10_000, 'the part, asked for by the page itself');
-  await at.page.waitForTimeout(200);
+  await at.here();
   await at.drag(6, 260);
   await at.whole('the first swipe');
   assert.deepEqual(at.errors, []);
@@ -149,8 +158,7 @@ test('600 ms late: a swipe before it either brings all of the sidebar or none, a
   if (await at.over.count()) await at.whole('the first swipe');
   else {
     await at.nothing('the first swipe');
-    await until(async () => at.given() > 0, 10_000, 'the part');
-    await at.page.waitForTimeout(200);
+    await at.here();
     await at.drag(6, 260);
     await at.whole('the second swipe');
   }
@@ -165,8 +173,7 @@ test('it comes with the finger halfway: that swipe stays nothing, and the next o
   await at.nothing('a swipe in the wait');
   await at.drag(6, 260, async () => {
     at.letCome();
-    await until(async () => at.given() > 0, 10_000, 'the part');
-    await at.page.waitForTimeout(300);
+    await at.here();
   });
   await at.nothing('a swipe it came into');
   await at.drag(6, 260);
@@ -214,6 +221,7 @@ for (const way of ['when let', 'never', 'failing once'] as const)
       await at.page.waitForTimeout(5200);
       await at.tap(700, 5);
       await at.page.waitForTimeout(500);
+      if (at.given()) await at.here();
       await at.drag(6, 260);
       await at.still();
       if (at.given()) await at.whole('a swipe once it came');
