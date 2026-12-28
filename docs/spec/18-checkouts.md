@@ -298,13 +298,17 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
 - **Where that shell doesn't go on by itself, the session needs you.** Either the line didn't reach that shell, so nothing of
   the setup has run (something it asked as it started took the line, or somebody had the window open already); or it hasn't
   come to it after 15 seconds (it asks for a passphrase, say); or the setup was left with Ctrl-Z, so it isn't over and the
-  agent hasn't started; or it's over and that shell no longer waits (the setup moved its own checkout). Only a setup still
+  agent hasn't started; or it's over and that shell no longer waits (the setup moved its own checkout); or it read the
+  agent's line and no agent came of that, as a shell drops what it reads at a Ctrl-C. So that line is kept until ah has seen
+  the agent, or the line has run to its end by itself: ten seconds at the prompt without either, and it's there again. Only a setup still
   running in front in its window is left to itself, however long. ah types nothing there. It's a request like any screen in front of an agent (`status` `waiting`,
   `ask.gate` with `kind` `setup`): in the Inbox and as an alert, with the line to enter as its `code`, whole and there to copy.
   No other session may answer it, and a message sent meanwhile waits behind it. `setup.why` says the same in one text. Where ah can't write
   the agent's line (a full disk) it says that, and goes on by itself once it can.
 - **What's typed while the setup runs is the setup's**, so what it asks can be answered. What it didn't read, unfinished lines
   too, is thrown away right before the agent starts: it's neither words for the agent nor an answer to what that asks first.
+  Ctrl-C as well: the one that stopped the setup is seldom the last, and the next would meet the agent's start. So that waits
+  until nothing has been pressed for half a second, and some seconds at most where a key is held down.
 - **That line works in the session's own terminal alone, and once.** In any other it runs nothing and says where it
   belongs: the agent would start where ah doesn't see it. Entered again it finds its note gone, or the agent's line.
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.

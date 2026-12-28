@@ -46,7 +46,7 @@ async function bed(tmux?: (dir: string) => string, rc?: string): Promise<{ ah: A
     chmodSync(join(dir, 'odd', 'tmux'), 0o755);
     process.env.PATH = `${join(dir, 'odd')}:${path}`;
   }
-  const starting = startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bin) }, dir);
+  const starting = startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [...fakePresets(bin), { id: 'own', name: 'Own', command: `${bin}/own` }] }, dir);
   process.env.PATH = path;
   const ah = await starting;
   const kept = <T>(sql: string, ...a: string[]) => {
@@ -657,8 +657,9 @@ test('an agent’s line that its shell drops is there again: the session says so
     const odd = join(ah.dir, 'home', 'odd');
     mkdirSync(odd);
     writeFileSync(join(odd, 'mv'), '#!/bin/sh\n/bin/mv "$@" && rm "$0"\nexit 1\n', { mode: 0o755 });
+    const says = (row: Row) => until(async () => { const w = await row(); return w?.ask?.gate ? w : null; }, 30_000, 'it says so');
     const one = await open(ah, project, 'Dropped');
-    const w = await until(async () => { const w = await one.row(); return w?.ask?.gate ? w : null; }, 30_000, 'it says so');
+    const w = await says(one.row);
     assert.ok(!existsSync(join(odd, 'mv')), 'the line was read');
     assert.match(w.ask.text, /^The setup is over, but its shell no longer waits to start the agent\./);
     assert.deepEqual([w.status, w.agent, agents(w.id)], ['waiting', null, 0]);
@@ -669,6 +670,17 @@ test('an agent’s line that its shell drops is there again: the session says so
     assert.equal((await until(async () => (await one.row())?.ask?.gate, 20_000, 'it says so still')).code, w.ask.gate.code);
     ah.tmux('send-keys', '-t', w.id, w.ask.gate.code, 'Enter', w.ask.gate.code, 'Enter');
     assert.deepEqual([(await up(one.row)).setup.state, agents(w.id)], ['done', 1]);
+
+    // An agent of your own, which ah can't tell by its name: what's in front once its line was read is it.
+    writeFileSync(join(ah.dir, 'bin', 'own'), '#!/bin/sh\necho "READY own"\nexec sleep 300\n', { mode: 0o755 });
+    writeFileSync(join(odd, 'mv'), '#!/bin/sh\n/bin/mv "$@" && rm "$0"\nexit 1\n', { mode: 0o755 });
+    const own = (await http(ah, 'POST', '/api/windows', { body: { preset: 'own', cwd: project, label: 'Own' } })).json().uid as string;
+    const its0 = async () => (await windows(ah)).find((w) => w.uid === own);
+    const dropped = await says(its0);
+    assert.doesNotMatch(screen(dropped.id), /READY own/);
+    ah.tmux('send-keys', '-t', dropped.id, dropped.ask.gate.code, 'Enter');
+    assert.equal((await until(async () => { const w = await its0(); return w?.setup?.state !== 'running' ? w : null; }, 8000, 'seen, and not after ten seconds')).setup.state, 'done');
+    assert.match(screen(dropped.id), /READY own/);
 
     // Entered while the shell still waits, twice: it starts by itself, once, and nothing of that reaches it.
     await set(ah, project, 'sleep 600');

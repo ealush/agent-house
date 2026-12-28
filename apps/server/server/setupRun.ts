@@ -161,7 +161,8 @@ export class SetupRuns {
         if (!began && (began = await setupBegan(then.note))) calm = 0;
         if (began) {
           const exit = await endedIn(then.dir);
-          if (!took && (await isThere(got))) took = Date.now();
+          // What was in front until then waited for that line, or read it.
+          if (!took && (await isThere(got))) [took, busy] = [Date.now(), 0];
           // A shell's session has no agent to start: back at its prompt without a word of how it ended, nobody can say.
           if (!over && (exit !== null || took || (!then.line && calm >= 2))) {
             await this.rt.withInput(w.uid, () => this.rt.over(w, exit));
