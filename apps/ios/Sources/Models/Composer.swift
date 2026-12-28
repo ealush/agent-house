@@ -2027,6 +2027,8 @@ final class ComposerModel {
             }
             return
         }
+        // Made a JPEG first, as a photo on its way from the library is.
+        if AgentPicture.jpegName(for: name) != nil { return await attach(name: name, image: image) { data } }
         nextAttachment += 1
         let id = nextAttachment
         // The tile shows (and holds Send) at once; its picture follows.
@@ -2039,19 +2041,23 @@ final class ComposerModel {
 
     /// A photo still coming from the library (from iCloud, that takes a while): its tile shows
     /// at once, so Send waits for it, rather than the message going without it and the photo
-    /// turning up after in an empty box.
+    /// turning up after in an empty box. A HEIC goes up as a JPEG, and is called one from the
+    /// start: no agent reads a HEIC (`AgentPicture`). A shell gets the file as it is.
     func attach(name: String, image: Bool, load: @escaping @Sendable () async throws -> Data) async {
         guard !isShell else {
             if let data = try? await load() { await attach(name: name, data: data, image: image) }
             return
         }
+        let jpeg = AgentPicture.jpegName(for: name)
+        let name = jpeg ?? name
         nextAttachment += 1
         let id = nextAttachment
         let copy = newCopy
         attachments.append(Attachment(id: id, name: name, image: image, path: nil, copy: copy))
         placeToken(id)
         begin(id, name: name) { [weak self, unsent = outbox.unsent, api = api.on(machine)] progress in
-            let data = try await load()
+            var data = try await load()
+            if jpeg != nil { data = try await AgentPicture.jpeg(data) }
             if let copy { await unsent.keep(.data(data), as: copy) }
             if image { await self?.setThumbnail(Self.tile(data), id) }
             return try await api.upload(name: name, data: data, progress: progress)
