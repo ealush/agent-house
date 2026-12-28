@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Win } from '../web/api.ts';
-import { applyGroupOrder, byRecency, lastActive, movedSessionOrders, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows, yoursAt } from '../web/sessionOrder.ts';
+import { applyGroupOrder, besides, lastActive, movedSessionOrders, pinsFirst, RECENT_SECTION, saveGroupMove, sidebarOrder, sidebarSections, sortWindows, spokeAt, standing, startedHere, yoursAt } from '../web/sessionOrder.ts';
 
 function win(partial: Pick<Win, 'key' | 'project' | 'host' | 'status' | 'activity'> & Partial<Win>): Win {
-  return { pinned: false, order: null, createdAt: 0, ...partial } as Win;
+  return { pinned: false, order: null, createdAt: 0, uid: partial.key, ...partial } as Win;
 }
 
 const keys = (windows: Win[]) => windows.map((w) => w.key);
@@ -109,15 +109,42 @@ test('a session drag can land after the last row, and unarranged rows get stable
   ]);
 });
 
-test('the Inbox puts pins on top of the done list, then the latest active', () => {
+const team = (t: { w: Win; workers: Win[] }) => [t.w.key, ...keys(t.workers)];
+
+test('pinned on top, then each Chief with its workers, then the rest: each session in one place', () => {
+  const at = { project: 'ah', host: 'local', status: 'idle' as const, activity: 1 };
+  const chief = (key: string, more: Partial<Win> = {}) => win({ ...at, key, uid: key, supervision: { role: 'chief' }, ...more } as Win);
+  const worker = (key: string, managedBy: string, more: Partial<Win> = {}) => win({ ...at, key, uid: key, supervision: { role: 'worker', managedBy }, ...more } as Win);
   const windows = [
-    win({ key: 'new', project: 'ah', host: 'local', status: 'idle', activity: 300 }),
-    win({ key: 'pin', project: 'ah', host: 'local', status: 'idle', activity: 100, pinned: true }),
-    win({ key: 'old', project: 'ah', host: 'local', status: 'attention', activity: 200 }),
+    win({ ...at, key: 'plain', uid: 'plain', createdAt: 90 }),
+    worker('late', 'lead', { createdAt: 60 }), worker('early', 'lead', { createdAt: 50, status: 'waiting' }),
+    worker('own-pin', 'lead', { createdAt: 40, pinned: true }),
+    worker('orphan', 'gone', { createdAt: 80 }), worker('elsewhere', 'lead', { createdAt: 70, host: 'other' }),
+    chief('lead', { createdAt: 30 }), chief('alone', { createdAt: 20 }), chief('pinned-lead', { createdAt: 35, pinned: true }), worker('its', 'pinned-lead', { createdAt: 36 }),
   ];
-  assert.deepEqual(keys(byRecency(windows)), ['pin', 'new', 'old']);
-  // Waiting and working sections keep their order under the pins.
-  assert.deepEqual(keys(pinsFirst(windows)), ['pin', 'new', 'old']);
+  const all = standing(windows);
+  assert.deepEqual(all.pinned.map(team), [['pinned-lead', 'its'], ['own-pin']], 'a pinned Chief takes its workers along, a pinned worker leaves its Chief');
+  assert.deepEqual(all.chiefs.map(team), [['alone'], ['lead', 'early', 'late']], 'a Chief with nobody yet is one too');
+  assert.deepEqual(keys(all.rest), ['plain', 'orphan', 'elsewhere']);
+  assert.deepEqual(keys(sortWindows(windows, 'yours')).sort(), keys(windows).sort(), 'nobody twice, nobody lost');
+  // Dragged among those that stand where it does; a worker stands by when it was opened.
+  assert.deepEqual(keys(besides(windows, windows.find((w) => w.key === 'lead')!)), ['alone', 'lead']);
+  assert.deepEqual(besides(windows, windows.find((w) => w.key === 'late')!), []);
+});
+
+test('nothing a session does or says moves it: only what you do', () => {
+  const said = (at: number, userAt: number) => ({ role: 'assistant' as const, text: 'x', at, userAt });
+  const windows = ['a', 'b', 'c', 'd'].map((key, i) => win({ key, uid: key, project: 'ah', host: 'still', status: 'idle', activity: 1, createdAt: 10 + i, reply: said(5000_000, 1000_000 * (i + 1)) } as Win));
+  const was = keys(sortWindows(windows, 'yours'));
+  assert.deepEqual(was, ['d', 'c', 'b', 'a']);
+  for (const [i, status] of (['busy', 'waiting', 'attention', 'idle'] as const).entries()) {
+    const next = windows.map((w, n) => (n === i ? { ...w, status, activity: 9000, waitingSince: 9000, limit: 'Weekly limit', queued: 2, reply: said(9000_000, 1000_000 * (n + 1)) } : w));
+    assert.deepEqual(keys(sortWindows(next, 'yours')), was, status);
+  }
+  // The host starts again, or a conversation is cleared: when you last wrote isn't known for a while.
+  assert.deepEqual(keys(sortWindows(windows.map((w) => ({ ...w, reply: null })), 'yours')), was);
+  assert.equal(spokeAt({ ...windows[3], reply: null }), 4000);
+  assert.deepEqual(keys(sortWindows(windows.map((w) => (w.key === 'a' ? { ...w, reply: said(9000_000, 9500_000) } : w)), 'yours')), ['a', 'd', 'c', 'b'], 'you wrote to it');
 });
 
 test('a redraw that touched every agent at once does not decide who was latest', () => {
@@ -128,7 +155,7 @@ test('a redraw that touched every agent at once does not decide who was latest',
     win({ key: 'this-morning', project: 'ah', host: 'local', status: 'idle', activity: 9000, reply: { role: 'assistant', text: 'done', at: 8000_000 } }),
     win({ key: 'shell', project: 'ah', host: 'local', status: 'idle', activity: 5000 }),
   ];
-  assert.deepEqual(keys(byRecency(windows)), ['this-morning', 'shell', 'last-night']);
+  assert.deepEqual(keys(sortWindows(windows, 'message')), ['this-morning', 'shell', 'last-night']);
   assert.equal(lastActive(windows[1]), 8000);
   // A working session is drawing its work: its output time is its own.
   assert.equal(lastActive({ ...windows[0], status: 'busy' }), 9000);
@@ -139,21 +166,16 @@ test('a session that asks you something counts from when it asked, not from its 
   const asks = win({ key: 'asks', project: 'ah', host: 'local', status: 'waiting', activity: 9000, waitingSince: 9000, reply: { role: 'assistant', text: 'On it.', at: 5400_000 } });
   const said = win({ key: 'said', project: 'ah', host: 'local', status: 'idle', activity: 9000, reply: { role: 'assistant', text: 'Done.', at: 8000_000 } });
   assert.equal(lastActive(asks), 9000);
-  assert.deepEqual(keys(byRecency([said, asks])), ['asks', 'said']);
   assert.deepEqual(keys(sortWindows([said, asks], 'message')), ['asks', 'said']);
   // One that has waited longer than another has been quiet is under it.
-  assert.deepEqual(keys(byRecency([{ ...asks, waitingSince: 7000 }, said])), ['said', 'asks']);
+  assert.deepEqual(keys(sortWindows([{ ...asks, waitingSince: 7000 }, said], 'message')), ['said', 'asks']);
   assert.equal(lastActive({ ...asks, status: 'idle' }), 5400, 'only while it waits');
   assert.equal(lastActive({ ...asks, waitingSince: undefined }), 5400, 'an older host');
 });
 
-test("Recent activity: the sidebar is one list with no header, pins on top, then the latest active, as the app's", () => {
-  const windows = [
-    win({ key: 'ah-old', project: 'ah', host: 'local', status: 'idle', activity: 10 }),
-    win({ key: 'code', project: 'code', host: 'local', status: 'idle', activity: 99 }),
-    win({ key: 'pinned', project: 'ah', host: 'local', status: 'idle', activity: 1, pinned: true }),
-    win({ key: 'ah-new', project: 'ah', host: 'local', status: 'busy', activity: 50 }),
-  ];
+test("One list: the sidebar has no headers, pins on top, then the one you wrote to last, as the app's", () => {
+  const one = (key: string, userAt: number, more: Partial<Win> = {}) => win({ key, project: key.startsWith('code') ? 'code' : 'ah', host: 'one-list', status: 'idle', activity: 1, reply: { role: 'assistant', text: 'x', at: 9000_000, userAt: userAt * 1000 }, ...more });
+  const windows = [one('ah-old', 10), one('code', 99), one('pinned', 1, { pinned: true }), one('ah-new', 50, { status: 'busy' })];
   const sections = sidebarSections(windows, false, [], 'recent');
   assert.equal(sections.length, 1);
   assert.equal(sections[0].id, RECENT_SECTION);
@@ -186,23 +208,34 @@ test('the sidebar orders by the latest message, or by your latest message, newes
 test('the one list has no Space blocks and follows the same order', () => {
   const said = (at: number, userAt: number) => ({ role: 'assistant' as const, text: 'x', at, userAt });
   const windows = [
-    win({ key: 'a', project: 'ah', space: 'AH', host: 'local', status: 'idle', activity: 1, createdAt: 1, reply: said(9000_000, 1000_000) }),
-    win({ key: 'b', project: 'code', host: 'local', status: 'idle', activity: 1, createdAt: 2, reply: said(4000_000, 3000_000) }),
-    win({ key: 'c', project: 'ah', space: 'AH', host: 'local', status: 'idle', activity: 1, createdAt: 3, reply: said(6000_000, 2000_000) }),
+    win({ key: 'one-a', project: 'ah', space: 'AH', host: 'local', status: 'idle', activity: 1, createdAt: 1, reply: said(9000_000, 1000_000) }),
+    win({ key: 'one-b', project: 'code', host: 'local', status: 'idle', activity: 1, createdAt: 2, reply: said(4000_000, 3000_000) }),
+    win({ key: 'one-c', project: 'ah', space: 'AH', host: 'local', status: 'idle', activity: 1, createdAt: 3, reply: said(6000_000, 2000_000) }),
   ];
-  for (const [order, expected] of [['message', ['a', 'c', 'b']], ['yours', ['b', 'c', 'a']], ['manual', ['a', 'c', 'b']]] as const) {
+  // (As arranged there's nothing to arrange by in one list: yours.)
+  for (const [order, expected] of [['message', ['one-a', 'one-c', 'one-b']], ['yours', ['one-b', 'one-c', 'one-a']], ['manual', ['one-b', 'one-c', 'one-a']]] as const) {
     const sections = sidebarSections(windows, false, [], 'recent', [], order);
     assert.deepEqual(sections.map((s) => [s.id, s.kind]), [[RECENT_SECTION, 'recent']], 'a single block, whatever Space each is in');
     assert.deepEqual(keys(sections[0].windows), [...expected], order);
   }
   // Grouped, a Space's rows follow the order too and the blocks stay as they were opened.
   const grouped = sidebarSections(windows, false, [], 'project', [], 'yours');
-  assert.deepEqual(grouped.map((s) => [s.id, keys(s.windows)]), [['AH', ['c', 'a']], ['code', ['b']]]);
+  assert.deepEqual(grouped.map((s) => [s.id, keys(s.windows)]), [['AH', ['one-c', 'one-a']], ['code', ['one-b']]]);
 });
 
-test('your latest message is when you last wrote, else the last word if it was yours, else when it was opened', () => {
-  assert.equal(yoursAt({ createdAt: 70, reply: { role: 'assistant', text: 'x', at: 90_000, userAt: 20_000 } }), 20);
-  assert.equal(yoursAt({ createdAt: 70, reply: { role: 'user', text: 'x', at: 50_000 } }), 50);
-  assert.equal(yoursAt({ createdAt: 70, reply: { role: 'assistant', text: 'x', at: 90_000 } }), 70);
-  assert.equal(yoursAt({ createdAt: 70, reply: null }), 70);
+test('your latest message is when you last wrote; a terminal has when it was opened, and one an agent started none', () => {
+  const at = { createdAt: 70, agent: 'claude' };
+  assert.equal(yoursAt({ ...at, reply: { role: 'assistant', text: 'x', at: 90_000, userAt: 20_000 } }), 20);
+  assert.equal(yoursAt({ ...at, reply: { role: 'user', text: 'x', at: 50_000 } }), 50);
+  assert.equal(yoursAt({ ...at, reply: { role: 'assistant', text: 'x', at: 90_000 } }), 0);
+  assert.equal(yoursAt({ ...at, reply: null }), 0);
+  assert.equal(yoursAt({ createdAt: 70, agent: null, reply: null }), 70);
+});
+
+test('one an agent started comes in at the end, by when it was opened; one you started here, or write to, is yours', () => {
+  const one = (key: string, createdAt: number, userAt?: number) => win({ key, project: 'ah', host: 'by', status: 'busy', activity: 1, agent: 'claude', createdAt, reply: { role: 'assistant', text: 'x', at: 9000_000, ...(userAt ? { userAt } : {}) } });
+  const windows = [one('by-late', 90), one('by-early', 80), one('by-mine', 10, 50_000), one('by-old', 20, 30_000)];
+  assert.deepEqual(keys(standing(windows).rest), ['by-mine', 'by-old', 'by-early', 'by-late']);
+  startedHere('by-late');
+  assert.deepEqual(keys(standing(windows).rest), ['by-late', 'by-mine', 'by-old', 'by-early']);
 });

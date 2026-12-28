@@ -82,7 +82,7 @@ function write(key: string, value: string) {
 }
 
 let sort: SessionSort = read(SORT_KEY, (raw) => (raw === 'recent' ? 'recent' : 'project'));
-let order: SessionOrder = read(ORDER_KEY, (raw) => (raw === 'yours' || raw === 'manual' ? raw : 'message'));
+let order: SessionOrder = read(ORDER_KEY, (raw) => (raw === 'message' || raw === 'manual' ? raw : 'yours'));
 let folded: ReadonlySet<string> = read(FOLD_KEY, (raw) => {
   try {
     return new Set(ids(JSON.parse(raw ?? '[]')));
@@ -102,7 +102,7 @@ export function useSessionSort(): SessionSort {
   return useSyncExternalStore(subscribe, () => sort, () => sort);
 }
 
-/** How sessions are ordered in the sidebar: the latest message first unless this device chose otherwise. */
+/** How the lists order sessions: the one you wrote to last first, unless this device chose otherwise. */
 export function setSessionOrder(next: SessionOrder) {
   if (next === order) return;
   order = next;

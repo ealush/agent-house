@@ -252,6 +252,8 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     // Back on the list, the ground again; then New session over it, and closed.
     await page.locator('.session-head [data-back]').tap();
     await page.locator('.rows .row', { hasText: chat.title }).waitFor();
+    // (Scrolled to that row, it still is: then its bar is over the ground.)
+    await page.locator('.mission-inbox').evaluate((e) => { e.scrollTop = 0; });
     await standsOn(page, '--bg', 'inbox again');
     await page.getByRole('button', { name: 'New session' }).first().tap();
     await page.locator('.ns-screen').waitFor();

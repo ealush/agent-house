@@ -4,6 +4,7 @@ import { bareProject } from './projectPath.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
+import { startedHere } from './sessionOrder.ts';
 import { ApiError, onHost, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { spaceOwner } from './spacePortal.ts';
 import { chiefsInSpace } from './spaceWins.ts';
@@ -1003,6 +1004,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
       const words = prompt.trim();
       started.current = true;
       if (mineNow()) kept.delete(draftKey);
+      startedHere(uid);
       onCreated(host, id, uid, stillOpen.current);
       if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, machine, onSent);
       // Its message has a place of its own by now.

@@ -711,18 +711,25 @@ for (const phone of [true, false]) for (const [what, asks, button] of OWN) test(
   const at = (await page.locator(`.need-open ${button}`).first().boundingBox())!;
   const press = () => (phone ? page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2) : page.mouse.click(at.x + at.width / 2, at.y + at.height / 2));
   const stood = await need(page, first);
+  // (Its card can go as the host takes the answer: watched from before the press.)
+  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === ${JSON.stringify(first)})`);
   await press();
   await until(() => posts > 0, 'answered');
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(600);
   sent.length = 0;
-  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === ${JSON.stringify(first)})`);
   const to = waits(cut ? 'C' : 'CD');
   go(to);
   await change(page, to);
   await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'C');
   await press();
   await page.waitForTimeout(100);
-  await givesNone(page, () => sent);
+  // The next one takes none for a second.
+  const ms = await pressedAfter(page);
+  if (ms >= 1000) {
+    await ctx.close();
+    throw new Late(String(ms));
+  }
+  assert.deepEqual(sent, [], `pressed ${ms} ms after`);
   await page.waitForTimeout(500);
   const now = await need(page, 'C');
   assert.ok(now.open && Math.abs(now.y - stood.y) <= 2, `its title is at ${now.y}, the answered one's was at ${stood.y}`);

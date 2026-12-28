@@ -39,7 +39,7 @@ if (typeof window !== 'undefined') for (const t of ['touchstart', 'touchend', 't
 const ANSWERS = '.ask-options, .actions, .card-foot';
 
 /** Where it's laid out on the screen: what glides to a new place (useFlip.ts) counts as there already. */
-function laidOut(el: HTMLElement): number {
+export function laidOut(el: HTMLElement): number {
   let y = 0;
   for (let e: HTMLElement | null = el; e; e = e.offsetParent as HTMLElement | null) y += e.offsetTop + (e === el ? 0 : e.clientTop);
   for (let e = el.parentElement; e; e = e.parentElement) y -= e.scrollTop;
@@ -62,6 +62,8 @@ export class Stay {
   private ends = new Map<string, number>();
   private at = 0;
   private placed = new WeakMap<HTMLElement, string>();
+  /** Has a card's own size watched: beside something longer it grows and shrinks without the page doing so. */
+  watch?: (card: HTMLElement) => void;
 
   private closes?: (box: HTMLElement, change: () => void) => void;
   /** `lines`: finds the closed ones, each with its card's name in `data-line`. `closes`: room over a card closes by itself, and this has what's under it glide. */
@@ -93,6 +95,7 @@ export class Stay {
       const same = !!was && was.asks === asks && Math.abs(was.y - y) < 1;
       return [card, { asks, y, since: same ? was.since : performance.now(), stood: this.stood(card, asks) }];
     }));
+    for (const card of this.was.keys()) this.watch?.(card);
     this.top = this.at = this.box.scrollTop;
     if (this.lines && this.box.clientHeight) this.lay = new Map([...this.box.querySelectorAll<HTMLElement>(this.lines)].map((e) => [e.dataset.line!, laidOut(e) + this.top]));
     if (this.lines && this.was.size) this.ends = new Map([...this.was.keys()].map((card) => [card.dataset.need!, laidOut(card) + card.offsetHeight + this.top]));
@@ -240,6 +243,12 @@ export function useStay(ref: RefObject<HTMLElement | null>, cards: string, lines
     const sizes = new ResizeObserver(() => holdStay(box));
     const all = () => [box, ...box.children].forEach((e) => sizes.observe(e, { box: 'border-box' }));
     all();
+    const stay = stays.get(box);
+    const watched = new WeakSet<Element>();
+    if (stay) {
+      stay.watch = (card) => void (watched.has(card) || (watched.add(card), sizes.observe(card, { box: 'border-box' })));
+      box.querySelectorAll<HTMLElement>(cards).forEach(stay.watch);
+    }
     const comings = new MutationObserver(all);
     comings.observe(box, { childList: true });
     const ends = new AbortController();
@@ -248,6 +257,6 @@ export function useStay(ref: RefObject<HTMLElement | null>, cards: string, lines
     const shut = () => stays.get(box)?.shut();
     document.addEventListener('visibilitychange', shut, { signal });
     window.addEventListener('pointerup', (e) => e.target instanceof Element && !e.target.closest('.inbox-lists') && shut(), { passive: true, signal });
-    return () => (sizes.disconnect(), comings.disconnect(), ends.abort());
-  }, [ref]);
+    return () => (sizes.disconnect(), comings.disconnect(), ends.abort(), stay && (stay.watch = undefined));
+  }, [ref, cards]);
 }
