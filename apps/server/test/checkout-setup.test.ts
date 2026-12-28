@@ -15,6 +15,15 @@ import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const KEY = 'KEY=words-of-the-secret\n';
 
+/** The shell every window gets: tmux's, by $SHELL. These rows go for bash and for zsh (a Mac's), whichever it is. */
+const ZSH = /(^|\/)zsh$/.test(process.env.SHELL ?? '');
+/** What that shell runs as it starts. */
+const startsWith = (dir: string, rc = "PS1='$ '\n") => { for (const f of ['.bashrc', '.bash_profile', '.zshrc']) writeFileSync(join(dir, 'home', f), rc); };
+/** A question in the shell's own line editor, which looks like a prompt. */
+const inItsEditor = (asks: string) => (ZSH ? `x=; vared -p '${asks}' x` : `read -e -p '${asks}' x`);
+/** What stands on a screen, without its rows' ends: a shell breaks a long line itself, wherever its row is full. */
+const unbroken = (screen: string) => screen.replace(/\s+/g, '');
+
 /** A host whose owner trusts `project`, which ignores its `.env.local`. `tmux`: a script its ah has for tmux. `rc`: what its shell starts with. */
 async function bed(tmux?: (dir: string) => string, rc?: string): Promise<{ ah: Ah; project: string; kept: <T>(sql: string, ...a: string[]) => T[] }> {
   const { dir, bin, project } = bedDir();
@@ -28,10 +37,8 @@ async function bed(tmux?: (dir: string) => string, rc?: string): Promise<{ ah: A
   const db = new DatabaseSync(file);
   db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(join(project, '.git'), 'yes');
   db.close();
-  if (rc) {
-    mkdirSync(join(dir, 'home'), { recursive: true });
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(dir, 'home', f), rc);
-  }
+  mkdirSync(join(dir, 'home'), { recursive: true });
+  startsWith(dir, rc);
   const path = process.env.PATH;
   if (tmux) {
     mkdirSync(join(dir, 'odd'));
@@ -236,7 +243,7 @@ test('a project’s setup runs in the session’s window before its agent, and w
     await until(async () => (await transcriptOf(ah, uid))?.includes('Got: Count the boats'), 20_000, 'the message went in');
     assert.equal((await transcriptOf(ah, uid))!.split('Got: ').length, 2, 'once, and nothing beside it');
     const screen = ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', ready.id);
-    assert.match(screen, /^.* source \S+\/ah\/setups\/\S+\/go\n/m, 'what was typed');
+    assert.match(unbroken(screen), /source\/\S+\/ah\/setups\/\S+\/go/, 'what was typed');
     assert.ok(screen.includes(`\n${WAITS}\ninstalling\n`), `and what ran, to the letter: ${screen}`);
     await until(() => !readdirSync(join(ah.dir, 'state', 'ah', 'setups')).length, 5000, 'nothing of it is left');
   } finally {
@@ -257,12 +264,13 @@ test('a project without a setup starts as it did before there were any', { timeo
       const screen = ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', w.id);
       const typed = screen.slice(0, screen.indexOf('READY claude'));
       assert.doesNotMatch(typed, /setups|source/, 'the agent’s own line, typed there');
-      // Shown twice where it was typed before the shell was ready for it.
-      return [...new Set(typed.split('\n').filter((l) => l.includes('claude')).map((l) => l.replaceAll(root, 'ROOT').replace(/[0-9a-f-]{36}/g, 'ID').replace(/^.*?(?= \S*(?:claude|env|exec)\b)/, '').trim()))];
+      // Behind the last prompt: it's shown twice where it was typed before the shell was ready for it.
+      return unbroken(typed).split('$').at(-1)!.replaceAll(unbroken(root), 'ROOT').replace(/[0-9a-f-]{36}/g, 'ID');
     };
     // Nobody has answered yet; and answered: none.
     const typed = await line(undefined);
-    assert.deepEqual([typed.length, await line(null)], [1, typed]);
+    assert.match(typed, /claude/);
+    assert.equal(await line(null), typed);
   } finally {
     await cleanup(ah);
   }
@@ -361,8 +369,8 @@ exec '${real}' "$@"
 
 test('a setup runs once, whatever becomes of the line that was typed for it', { timeout: 300_000, concurrency: 3 }, async (t) => {
   const SLOW = "set -u\n[ -e ~/slow ] && sleep 4\nPS1='$ '\n";
-  const ASKS = "[ -e ~/slow ] && read -p 'Update now? ' x\nPS1='$ '\n";
-  const ASKS_ON = "[ -e ~/slow ] && read -p 'Passphrase: ' x && read -p 'Again: ' x\nPS1='$ '\n";
+  const ASKS = "[ -e ~/slow ] && printf 'Update now? ' && read x\nPS1='$ '\n";
+  const ASKS_ON = "[ -e ~/slow ] && printf 'Passphrase: ' && read x && printf 'Again: ' && read x\nPS1='$ '\n";
   /** `starts`: whether the start it happened to goes on. `ahead`: what somebody types right after, its shell still starting. `half`: what they left at the prompt of a start that was cut short. `byHand`: the line didn't reach the shell, and is entered by hand as the session says. `next`: what the two starts after it find, how often it ran in all (once for the first checkout) and what its row says. */
   type Case = { how?: string; what: string; starts: boolean; rc?: string; restart?: NodeJS.Signals; ahead?: string[]; half?: string[]; byHand?: true; takenBack?: true; next: [number, string | null] };
   const cases: Case[] = [
@@ -675,7 +683,7 @@ test('a setup’s line is read as it was shown, whatever its shell makes of one 
     assert.deepEqual([w.setup.state, readFileSync(out, 'utf8')], ['done', '<it\'s><!!><!sh><^a^b><#no><a\\b><\\>']);
 
     // What it asks is asked of you, also with an editor of its shell's own: ah answers nothing there.
-    await set(ah, project, `read -e -p 'Name? ' x; echo "[$x]" >'${out}'`);
+    await set(ah, project, `${inItsEditor('Name? ')}; echo "[$x]" >'${out}'`);
     const two = await open(ah, project, 'Asks');
     const asks = await setting(two.row);
     await sleep(7000);
