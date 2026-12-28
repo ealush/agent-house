@@ -4,34 +4,7 @@ import Testing
 import UIKit
 @testable import AgentHubNative
 
-// A session stands in its project's color, and what opens in it grows out of what was pressed.
-
-@MainActor
-private func hex(_ color: Color, dark: Bool) -> String {
-    var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-    UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
-    return "#" + [r, g, b].map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined()
-}
-
-@MainActor
-@Test func aSessionsThemeIsInItsProjectsRoom() throws {
-    let nord = Theme(palette: BuiltinPalette.named("nord")!.palette, followsSystem: false)
-    for (own, dark) in [(Theme.system, true), (Theme.system, false), (nord, true)] {
-        let theme = own.forReading
-        for none in [nil, "", "Home"] { #expect(theme.inRoom(of: none) == theme, "no project, no room") }
-        let room = theme.inRoom(of: "orbit-web")
-        let palette = own.followsSystem ? (dark ? ThemePalette.dark : .light) : own.palette
-        let wide = UIDevice.current.userInterfaceIdiom != .phone
-        let shown = palette.inRoom(try #require(ProjectColor.hue(of: "orbit-web")), wide: wide)
-        #expect(hex(room.readingPage, dark: dark) == shown.reading && shown.reading != (wide ? palette.surface : palette.reading))
-        #expect(hex(room.bubble, dark: dark) == ReadingTones(shown).bubble)
-        #expect(hex(room.link, dark: dark) == LinkTones.color(on: .reading, in: shown))
-        #expect(hex(Color(uiColor: room.uiPlatter), dark: dark) == shown.platter)
-        // Asked again it's the same theme, so nothing that has it is drawn anew; and it has one room, not two.
-        #expect(theme.inRoom(of: "orbit-web") == room && room.inRoom(of: "orbit-api") == room)
-        #expect(theme.inRoom(of: "orbit-api") != room)
-    }
-}
+// What opens in a session grows out of what was pressed.
 
 /// The pill over a block, as it's drawn from frame to frame.
 @MainActor

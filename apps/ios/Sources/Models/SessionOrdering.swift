@@ -22,7 +22,7 @@ struct SessionRow: Equatable, Sendable, Identifiable {
         if let space = dto.space, !space.isEmpty { return space }
         return hostPlacesSpaces || dto.project.isEmpty ? nil : dto.project
     }
-    /// The project to name beside its Space: the page wears that one's color. Nil when the Space's name says it.
+    /// The project to name beside its Space. Nil when the Space's name says it.
     var projectBesideSpace: String? { dto.project.isEmpty || dto.project == spaceName ? nil : dto.project }
     var uid: String { dto.uid }
     var title: String { dto.title }

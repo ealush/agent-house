@@ -87,8 +87,9 @@ ground, pink cursor) use the same values.
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
   surface too.
-- **One look for every conversation** (web; the app's follows): the theme's own ground and one color for your messages, whatever the
-  project, in every theme, dark and light. A project's color is in its small name in lists, nowhere else.
+- **One look for every conversation**, on the web, iPhone, iPad and Mac: the theme's own ground and one color for your messages, whatever the
+  project, in every theme, dark and light. A project's color is for its small name in lists, nowhere else (`projectColor.ts`; the app
+  holds the same rule, `ProjectColor`, and paints nothing with it yet).
 - **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
@@ -107,16 +108,8 @@ ground, pink cursor) use the same values.
   stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
-- **In the app a session stands in its project's room**, on iPhone, iPad and Mac: the ground of its page, under the bars too, has 11 % of its
-  project's color in a dark theme and 3 % in a light one, and your own messages up to 30 % and 12 %; less where words, or the
-  colors of what works and what waits, would read worse: your own words keep 7:1 on your message wherever they have it
-  without a room. Your message keeps its lightness and takes the project's hue, as much of it for all seven, so a warm color doesn't
-  turn grey on a blue ground (`ProjectColor.inHue`). The color is one of seven, by the project's name alone, the same on
-  the web ([`room-cases.json`](../../packages/protocol/room-cases.json)). Greys, links and signs are worked out anew for that
-  ground. The box you write in and a request's card have as much of it as the ground, and in dark stand off it as raised does, less where
-  words there would read worse (Everforest); a quote in the box is a step off the box,
-  lighter in dark. Code, the terminal and the agents' marks have none of it, and a session in no project (the home folder is
-  none) keeps the theme's own ground, as the list and a panel beside it do. In a split each session has its own. It's there from the first frame and never moves or fades (`ThemePalette.inRoom`).
+- **In the app** the greys in your message, a table's headings among them, read at 4.5:1 on it. A quote in the box you write
+  in is a step off the box, lighter in dark.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
   request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between
@@ -655,8 +648,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   message at least 1.22:1 off that ground in dark and 1.13 in light, where the lists' ground is the
   natural bubble; code and chips 1.10, on a message or a card with a ground of its own too; another session's card 1.06 and its dashed line; a request's
   card 1.22 in dark, and in light a line round it (DS-11). The palette's own tone where it's far enough, a step further
-  where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
-  raised and sunken tones.
+  where it isn't. What you wrote is in the theme's own ink (5:1 or more on your message), its quieter words (a quote's)
+  are at 7:1 or more, its greys at 4.5, in a table and a block of code there too. An iPad and a Mac take the palette's own
+  raised and sunken tones, but for your message: there it's the phone's, words and all. In the three light themes whose
+  surface is darker than their background (Catppuccin Latte, Gruvbox Light, Solarized Light) it's measured on that surface
+  instead: the raised tone, or a step further. Tables and blocks of code in it keep the sunken tone where that's 1.10 off it;
+  `code` among its words is 1.10 off it, no more.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
   message, another session's, a request's card, a list, a box or a card on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
   doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a
