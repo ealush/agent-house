@@ -85,6 +85,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   dragging.current = !!drag;
 
   const revision = useRef(0);
+  /** Moves the host hasn't answered: a list read meanwhile may say the order from before, and would put the rows back under a key or a finger. */
+  const moving = useRef(0);
   const listedNow = useRef(listed);
   listedNow.current = listed;
   const waitingNow = useRef(waitingThere);
@@ -98,7 +100,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     try {
       const list = await client.queueAndUnsent(uid);
       // Move both copies together. An old poll or a drag cannot retire an optimistic row.
-      if (!live.current || revision.current !== request || dragging.current) return;
+      if (!live.current || revision.current !== request || dragging.current || moving.current) return;
       // One that has left the queue before the session list says so stays till it does: the conversation has its words from then on.
       const here = list.filter((q) => !q.unsent).length;
       const leaving = listedNow.current.filter((q) => !q.unsent && !takenOut.current.has(q.id) && !list.some((x) => x.id === q.id)).slice(0, Math.max(0, waitingNow.current - here));
@@ -177,7 +179,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const next = [...items];
     next.splice(to, 0, ...next.splice(from, 1));
     setItems(next);
-    void act(() => client.moveQueued(uid, id, to), 'reorder the queue');
+    moving.current++;
+    void act(() => client.moveQueued(uid, id, to).finally(() => moving.current--), 'reorder the queue');
   };
   const own = items.filter((q) => !q.from).length;
   const canMove = own > 1;
@@ -361,10 +364,10 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
                 e.preventDefault();
                 e.stopPropagation();
                 const to = Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowUp' ? -1 : 1)));
-                move(q.id, to);
-                // Keep the keyboard on the row it is carrying.
-                const list = e.currentTarget.closest('ul');
-                requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>('.queue-row:not(.unsent, .pending)')[to]?.querySelector<HTMLElement>('.queue-grip')?.focus());
+                // Keep the keyboard on the row it is carrying: now, as a frame later it may have gone on to that row's other buttons.
+                const grip = e.currentTarget;
+                flushSync(() => move(q.id, to));
+                grip.focus();
               }}
             >
               <span className="queue-number">{i + 1}</span>

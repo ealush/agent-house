@@ -205,6 +205,62 @@ test('desktop: by keys: a message is moved, taken out, put back by Undo, and cha
   await ctx.close();
 });
 
+// Each is a moment that a slow computer or a slow line makes: the page draws its next frame late, or a list the host read before the move comes after it.
+for (const late of ['the next frame', 'a list from before the move'])
+  test(`desktop: ${late} comes late: a message moved by keys stays where it went, and Remove by key takes out that one`, T, async () => {
+    const uid = await session(`Late ${late}`);
+    await works(uid);
+    for (const text of THREE) await say(uid, text);
+    const { ctx, page, errors, box } = await open(desktop, uid);
+    const line = box.locator('.queue-fold');
+    await line.getByText('+2').waitFor();
+    await line.focus();
+    await page.keyboard.press('Enter');
+    const list = box.getByRole('list', { name: 'Queued messages' });
+    await list.waitFor();
+    await page.keyboard.press('Tab');
+    let comes = async () => {};
+    if (late === 'the next frame') await page.evaluate(() => {
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (f) => next(() => setTimeout(() => f(performance.now()), 500));
+    });
+    else {
+      const [asked, free, came, moved] = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+      let first = true;
+      await page.route(/\/api\/sessions\/[^/]+\/queue(\?.*)?$/, async (route) => {
+        if (route.request().method() !== 'GET' || !first) return route.continue();
+        first = false;
+        const response = await route.fetch();
+        asked.resolve();
+        await free.promise;
+        await route.fulfill({ response });
+        came.resolve();
+      });
+      await page.route(/\/queue\/[^/]+\/move$/, async (route) => {
+        const response = await route.fetch();
+        await moved.promise;
+        await route.fulfill({ response });
+      });
+      await asked.promise;
+      comes = async () => { free.resolve(); await came.promise; await page.waitForTimeout(200); };
+      setTimeout(() => moved.resolve(), 3000);
+    }
+    await page.keyboard.press('ArrowDown');
+    await until(async () => (await waits(uid)).join() === [THREE[1], THREE[0], THREE[2]].join(), 5000, 'one place down');
+    await comes();
+    assert.deepEqual(await list.locator('.queue-text').allInnerTexts(), [THREE[1], THREE[0], THREE[2]], 'it stays there');
+    // Its handle, its words, Send now, Remove.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    const on = () => page.evaluate(() => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.closest('.queue-row')?.querySelector('.queue-text')?.textContent]);
+    assert.deepEqual(await on(), ['Remove', THREE[0]]);
+    await page.waitForTimeout(700);
+    assert.deepEqual(await on(), ['Remove', THREE[0]], 'and the keyboard where you took it');
+    await page.keyboard.press('Enter');
+    await until(async () => (await waits(uid)).join() === [THREE[1], THREE[2]].join(), 5000, 'that one is out');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('desktop: Enter held, or pressed twice, does one thing to what waits: opens it, removes one, brings one back without sending it', T, async () => {
   const uid = await session('Held on what waits');
   await works(uid);
