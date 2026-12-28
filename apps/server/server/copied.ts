@@ -6,7 +6,7 @@
 // The names are kept in the worktree's own git folder, which git removes with it.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstat, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -65,6 +65,10 @@ export async function settleCopied(root: string, not: string[] = []): Promise<st
 /**
  * A checkout whose project's setup is still to come: one that was just made, until a session that starts there has had
  * it and its record says so. An ah that's stopped meanwhile leaves the note, and the next start goes on with it.
+ *
+ * A command that's typed takes the note away itself, as the first thing it does (setupModel.ts): so it runs once, however
+ * often and by whomever its Enter is pressed. The note has a name by then that only this line knows (`setupLine`). A line
+ * that was left standing at a prompt does nothing once the note is called something else again (`setupBack`).
  */
 export async function noteSetupDue(root: string): Promise<void> {
   const dir = await ownGitDir(root);
@@ -74,28 +78,54 @@ export async function noteSetupDue(root: string): Promise<void> {
 }
 export async function setupDue(root: string): Promise<boolean> {
   const dir = await ownGitDir(root).catch(() => null);
-  return !!dir && !given.has(dir) && (await stat(join(dir, DUE)).then(() => true, () => false));
+  return !!dir && !given.has(dir) && !!(await notesIn(dir)).length;
 }
-/** A start has its command, and hasn't typed it yet: nobody else here gets it, and an ah that's stopped before leaves it to the next one. */
+const notesIn = async (dir: string) => (await readdir(dir).catch(() => [])).filter((n) => n === DUE || n.startsWith(`${DUE}-`));
+/** A start has its command: nobody else here gets it, and an ah that's stopped leaves it to the next one. */
 export async function setupGiven(root: string): Promise<void> {
   const dir = await ownGitDir(root);
   if (dir) given.add(dir);
 }
-/** That start came to nothing: the next one has it, unless the note is gone by then, and with it any start that may type it. */
-export async function setupBack(root: string): Promise<void> {
+/** What the note is to be called for the line of `start`; null in a main checkout, which has none. */
+export async function setupLineNote(root: string, start: string): Promise<string | null> {
   const dir = await ownGitDir(root);
-  if (dir) given.delete(dir);
+  return dir && join(dir, `${DUE}-${start}`);
 }
-/** Throws when the note can't be taken away: a command isn't typed then. */
-export async function setupHad(root: string): Promise<void> {
+/** Calls it that, and any line typed before finds none. False: there's no note, this checkout has had its setup. */
+export async function setupLine(root: string, note: string): Promise<boolean> {
   const dir = await ownGitDir(root);
-  if (!dir) return;
-  await rm(join(dir, DUE), { force: true });
+  const [now] = dir ? await notesIn(dir) : [];
+  if (!now) return false;
+  return rename(join(dir!, now), note).then(
+    () => true,
+    (err: NodeJS.ErrnoException) => {
+      // Its line ran just now.
+      if (err.code === 'ENOENT') return false;
+      throw err;
+    },
+  );
+}
+/** Whether the setup's line has run, or runs: it took the note. */
+export async function setupBegan(root: string): Promise<boolean> {
+  const dir = await ownGitDir(root);
+  if (!dir || (await notesIn(dir)).length) return false;
   // Nor is it there again after a power cut, where the disk can promise that.
   const folder = await open(dir).catch(() => null);
   await folder?.sync().catch(() => {});
   await folder?.close();
+  return true;
+}
+/** The start that had it is over with it. Its line never ran: the setup is still to come, and that line does nothing any more. */
+export async function setupBack(root: string): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (!dir) return;
+  for (const n of await notesIn(dir)) if (n !== DUE) await rename(join(dir, n), join(dir, DUE)).catch(() => {});
   given.delete(dir);
+}
+/** Nothing is typed, and the session's record says what it came to: files alone, or none. Any line typed before does nothing from now on. */
+export async function setupHad(root: string): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (dir) for (const n of await notesIn(dir)) await rm(join(dir, n), { force: true });
 }
 
 /** Those still ah's copies: one its branch has committed is the project's own by now, and its changes show. */

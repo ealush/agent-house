@@ -10,7 +10,7 @@ import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups } from './setup.ts';
-import { drawn, endedLine, LINE_MAX, proposedIn, refusedLine, rowSetup, setupFailedWords, stateOf, suggested, typedLine, type Answered } from './setupModel.ts';
+import { drawn, endedLine, LINE_MAX, proposedIn, refusedLine, rowSetup, setupFailedWords, setupTyped, stateOf, suggested, typedLine, type Answered } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -47,6 +47,16 @@ test('a shell is asked in its own words how the setup ended, and sent to the ses
   assert.equal(endedLine('fish', '/f', '/w').line, ' echo $status >/f; cd /w');
   assert.equal(endedLine('tcsh', '/f', '/w').line, ' echo $status >/f; cd /w');
   assert.deepEqual([endedLine('elvish', '/f', '/w'), endedLine('bash', null, '/w')], [{ line: ' cd /w', says: false }, { line: ' cd /w', says: false }], 'one that can’t say isn’t asked');
+});
+
+test('a setup’s line takes its note first, and only one that did runs, or says how it ended', () => {
+  const o = { note: '/g/it is', file: '/f', cwd: '/w' };
+  assert.deepEqual(setupTyped('bash', 'make # all', o, '/s'), { typed: " command rm '/g/it is' && { (eval 'make # all'); echo $? >/f; }; cd /w" });
+  assert.deepEqual(setupTyped('fish', 'make', o, '/s'), { typed: " command rm '/g/it is'; and begin; fish -c 'make'; echo $status >/f; end; cd /w" });
+  assert.deepEqual(setupTyped('zsh', 'make', { ...o, file: null }, '/s'), { typed: " command rm '/g/it is' && { (eval 'make'); }; cd /w" }, 'nowhere to say it');
+  assert.deepEqual(setupTyped('elvish', "echo 'x", o, '/s'), { typed: ' sh /s; cd /w', text: "command rm '/g/it is' || exit\nprintf '%s\\n' 'echo '\\''x'\n(eval 'echo '\\''x')\necho $? >/f\n" }, 'a shell ah doesn’t know the quotes of');
+  assert.deepEqual(setupTyped('bash', 'make', { file: '/f', cwd: '/w' }, '/s'), { typed: " (eval 'make'); echo $? >/f; cd /w" }, 'without one: a person has it run');
+  assert.deepEqual(setupTyped('tcsh', 'make', { file: '/f', cwd: '/w' }, '/s'), { typed: ' sh /s; cd /w', text: "printf '%s\\n' make\n(eval 'make')\necho $? >/f\n" });
 });
 
 test('a session’s row says how its setup went', () => {

@@ -99,11 +99,35 @@ export function typedLine(shell: string, line: string): string | null {
   return null;
 }
 
+/** How a shell writes how its last command ended in `file`. Null: ah doesn't know its words. */
+const endIn = (shell: string, file: string): string | null =>
+  POSIX.test(shell) ? `echo $? >${quoteArg(file)}` : /^(fish|t?csh)$/.test(shell) ? `echo $status >${quoteArg(file)}` : shell === 'nu' ? `$env.LAST_EXIT_CODE | save -f ${quoteArg(file)}` : null;
+
 /** The line that has a shell at its prompt write how its last command ended in `file`, and go to `cwd`. `says`: whether it will; only the second, in a shell ah doesn't know the words of. Pure. */
 export function endedLine(shell: string, file: string | null, cwd: string): { line: string; says: boolean } {
   const there = `cd ${quoteArg(cwd)}`;
-  const how = !file ? null : POSIX.test(shell) ? `echo $? >${quoteArg(file)}` : /^(fish|t?csh)$/.test(shell) ? `echo $status >${quoteArg(file)}` : shell === 'nu' ? `$env.LAST_EXIT_CODE | save -f ${quoteArg(file)}` : null;
+  const how = file && endIn(shell, file);
   return { line: how ? ` ${how}; ${there}` : ` ${there}`, says: !!how };
+}
+
+/**
+ * All that's typed for a setup. `note`: the file by which it's still to come (copied.ts). The line takes that away first,
+ * and only one that did runs the command and writes how that ended, on the same line, so nothing else that's run there is
+ * taken for it. `script`: a file of `sh`'s, for a shell whose quotes ah doesn't know; with `text`, what's to be in it. Pure.
+ */
+export function setupTyped(shell: string, line: string, { note, file, cwd }: { note?: string; file: string | null; cwd: string }, script: string): { typed: string; text?: string } {
+  const ended = endedLine(shell, file, cwd);
+  const run = typedLine(shell, line);
+  const there = endedLine(shell, null, cwd).line;
+  // Not whatever `rm` is short for there: `rm -i` asks.
+  const take = note && `command rm ${quoteArg(note)}`;
+  if (!run) {
+    const text = [take && `${take} || exit`, `printf '%s\\n' ${quoteArg(line)}`, typedLine('sh', line)!.trim(), file && endIn('sh', file)];
+    return { typed: ` sh ${quoteArg(script)};${there}`, text: `${text.filter(Boolean).join('\n')}\n` };
+  }
+  if (!take) return { typed: `${run};${ended.line}` };
+  const how = file ? `; ${endIn(shell, file)}` : '';
+  return { typed: shell === 'fish' ? ` ${take}; and begin;${run}${how}; end;${there}` : ` ${take} && {${run}${how}; };${there}` };
 }
 
 /** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one. */

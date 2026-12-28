@@ -518,8 +518,12 @@ const SET_UP = '@ah-set-up';
 /** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
 
-/** The line that starts the agent ('' in a shell's session), the folder it starts in, the checkout that's set up, and the file the shell says in how the setup ended (null: there's nowhere for one). */
-export type AfterSetup = { line: string; cwd: string; root: string; file: string | null };
+/**
+ * The line that starts the agent ('' in a shell's session), the folder it starts in, the checkout that's set up, and the
+ * file the shell says in how the setup ended (null: there's nowhere for one). `note`: the file the setup's line takes away
+ * as it runs (copied.ts), of this start alone.
+ */
+export type AfterSetup = { line: string; cwd: string; root: string; file: string | null; note?: string };
 /** As a window's option, from the window's first moment. */
 export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
 export async function afterSetupOf(target: string): Promise<AfterSetup | null> {
@@ -680,24 +684,19 @@ export async function sendStartLine(target: string, text: string): Promise<void>
 
 /** Types a line at a shell's prompt to the byte, over what stands there, and Enter. tmux takes a last ";" for its own. */
 export async function sendShellLine(target: string, text: string, ...then: string[]): Promise<void> {
-  await typeShellLine(target, text);
-  await sendKeys(target, 'Enter', ...then);
-}
-async function typeShellLine(target: string, text: string): Promise<void> {
-  await sendKeys(target, 'C-u');
+  // From its end: to the left of the cursor is all that C-u takes away in bash.
+  await sendKeys(target, 'C-e', 'C-u');
   await sendKeys(target, '-l', '--', text.replace(/;$/, '\\;'));
+  await sendKeys(target, 'Enter', ...then);
 }
 
 /**
  * The setup's line of a window's new checkout: from its Enter on the start isn't one cut short, but one being set up.
- * `before`: done with the line standing there, its Enter not pressed. A tmux that answers too late may have taken that
- * all the same: the window says so, as it's marked in the same step. Throws when that isn't known either.
+ * A tmux that answers too late may have taken that all the same: the window says so, as it's marked in the same step.
  */
-export async function sendSetupLine(target: string, text: string, before: () => Promise<void>): Promise<void> {
-  await typeShellLine(target, text);
-  await before();
+export async function sendSetupLine(target: string, text: string): Promise<void> {
   const running = [';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', target, SET_UP, '1'];
-  await sendKeys(target, 'Enter', ...running, ...unset(target, STARTING)).catch(async (err) => {
+  await sendShellLine(target, text, ...running, ...unset(target, STARTING)).catch(async (err) => {
     const since = await tmux('display-message', '-p', '-t', target, `#{${SETTING_UP}}`).catch(() => '');
     if (!since.trim()) throw err;
   });

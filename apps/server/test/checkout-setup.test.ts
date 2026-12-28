@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensureMigrated } from '../server/db.ts';
@@ -16,8 +16,8 @@ import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const KEY = 'KEY=words-of-the-secret\n';
 
-/** A host whose owner trusts `project`, which ignores its `.env.local`. `tmux`: a script its ah has for tmux. */
-async function bed(tmux?: (dir: string) => string): Promise<{ ah: Ah; project: string; kept: <T>(sql: string, ...a: string[]) => T[] }> {
+/** A host whose owner trusts `project`, which ignores its `.env.local`. `tmux`: a script its ah has for tmux. `rc`: what its shell starts with. */
+async function bed(tmux?: (dir: string) => string, rc?: string): Promise<{ ah: Ah; project: string; kept: <T>(sql: string, ...a: string[]) => T[] }> {
   const { dir, bin, project } = bedDir();
   writeFileSync(join(project, '.gitignore'), '.env*\n');
   git(project, 'add', '.');
@@ -29,6 +29,10 @@ async function bed(tmux?: (dir: string) => string): Promise<{ ah: Ah; project: s
   const db = new DatabaseSync(file);
   db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(join(project, '.git'), 'yes');
   db.close();
+  if (rc) {
+    mkdirSync(join(dir, 'home'), { recursive: true });
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(dir, 'home', f), rc);
+  }
   const path = process.env.PATH;
   if (tmux) {
     mkdirSync(join(dir, 'odd'));
@@ -189,7 +193,7 @@ test('what a session was told of its setup is so: brought back by an ah that’s
   }
 });
 
-const set = async (ah: Ah, project: string, command: string) => {
+const set = async (ah: Ah, project: string, command: string | null) => {
   const r = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: [], secrets: [], proposal: null } });
   assert.equal(r.status, 200, r.body);
 };
@@ -328,6 +332,7 @@ taken() { # the Enter, and the line has run
 }
 close() { '${real}' kill-window -t "$(echo "$*" | grep -o '@[0-9][0-9]*' | head -1)"; }
 case "$how $*" in
+  'left '*' -l -- '*'(eval '*) did; '${real}' "$@"; kill -9 $PPID; exit 0;;
   'line refused '*' -l -- '*'(eval '*) did; exit 1;;
   'Enter refused '*' Enter ; set-option -w -t '*' @ah-setup '*) did; exit 1;;
   'late '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; exit 1;;
@@ -340,18 +345,25 @@ exec '${real}' "$@"
 `;
 };
 
-test('a setup’s line is typed once, whatever tmux makes of it', { timeout: 240_000, concurrency: 3 }, async (t) => {
-  type Case = { how: string; what: string; starts: boolean; restart?: NodeJS.Signals; ran: number; state: string };
+test('a setup runs once, whatever becomes of the line that was typed for it', { timeout: 300_000, concurrency: 3 }, async (t) => {
+  const SLOW = "[ -e ~/slow ] && sleep 4\nPS1='$ '\n";
+  const ASKS = "[ -e ~/slow ] && read -p 'Update now? ' x\nPS1='$ '\n";
+  /** `starts`: whether the start it happened to goes on. `half`: somebody left half a command there. `next`: what the two starts after it find, how often it ran in all (once for the first checkout) and what its row says. */
+  type Case = { how?: string; what: string; starts: boolean; rc?: string; restart?: NodeJS.Signals; half?: true; takenBack?: true; next: [number, string | null] };
   const cases: Case[] = [
-    { how: 'line refused', what: 'tmux refuses the line: nothing was run, and the next start does', starts: false, ran: 2, state: 'done' },
-    { how: 'late', what: 'tmux takes its Enter and says it failed: the start goes on', starts: true, ran: 2, state: 'done' },
-    { how: 'mute', what: 'and nothing says whether it took it', starts: false, ran: 2, state: 'unknown' },
-    { how: 'Enter refused', what: 'its Enter isn’t taken, which nobody can tell', starts: false, ran: 1, state: 'unknown' },
-    { how: 'closed', what: 'its window is closed just then, and ah restarted later', starts: true, restart: 'SIGTERM', ran: 2, state: 'unknown' },
-    { how: 'killed', what: 'ah is killed just then, and its window closed', starts: false, restart: 'SIGKILL', ran: 2, state: 'unknown' },
+    { how: 'line refused', what: 'tmux refuses the line: the next start runs it', starts: false, next: [2, 'done'] },
+    { how: 'Enter refused', what: 'tmux refuses its Enter: the next start runs it', starts: false, next: [2, 'done'] },
+    { how: 'late', what: 'tmux takes its Enter and says it failed: the start goes on', starts: true, next: [2, 'done'] },
+    { how: 'mute', what: 'and nothing says whether it took it: undone, and not run again', starts: false, next: [2, 'unknown'] },
+    { how: 'closed', what: 'its window is closed as it runs, and ah restarted later', starts: true, restart: 'SIGTERM', next: [2, 'unknown'] },
+    { how: 'killed', what: 'ah is killed as it runs, and its window closed', starts: false, restart: 'SIGKILL', next: [2, 'unknown'] },
+    { how: 'left', what: 'ah is killed with the line standing there: it’s the next start’s, in a window of its own', starts: false, restart: 'SIGKILL', next: [2, 'done'] },
+    { how: 'left', rc: SLOW, half: true, what: 'and so late that its window stays: brought back there, its setup comes first', starts: false, restart: 'SIGKILL', next: [2, 'done'] },
+    { how: 'left', rc: SLOW, half: true, takenBack: true, what: 'and the setup is taken back meanwhile: it never runs', starts: false, restart: 'SIGKILL', next: [1, null] },
+    { rc: ASKS, what: 'a question of the shell’s own start takes the line: it’s typed again, and only then done', starts: true, next: [2, 'done'] },
   ];
   await Promise.all(cases.map((c) => t.test(c.what, { timeout: 200_000 }, async () => {
-    const { ah, project, kept } = await bed(oddTmux);
+    const { ah, project, kept } = await bed(oddTmux, c.rc);
     try {
       const out = join(ah.dir, 'ran');
       await set(ah, project, `echo "$PWD" >>'${out}'`);
@@ -359,25 +371,45 @@ test('a setup’s line is typed once, whatever tmux makes of it', { timeout: 240
       await up(row);
       await itsCheckoutGone(ah, kept, uid, row, root);
 
-      writeFileSync(join(ah.dir, 'odd-now'), c.how);
+      const slow = join(ah.dir, 'home', 'slow');
+      if (c.rc) writeFileSync(slow, '');
+      if (c.how) writeFileSync(join(ah.dir, 'odd-now'), c.how);
       const gone = once(ah.proc, 'exit');
       const first = await http(ah, 'POST', `/api/sessions/${uid}/resume`).catch(() => null);
-      assert.ok(existsSync(join(ah.dir, 'odd-done')), 'tmux was odd');
+      if (c.how) assert.ok(existsSync(join(ah.dir, 'odd-done')), 'tmux was odd');
       assert.equal(first?.status === 201, c.starts, first?.body);
+      const ended = async () => {
+        assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+        await until(async () => !(await row()), 10_000, 'ended');
+      };
+      const found = async (): Promise<[number, string | null]> => {
+        const w = await up(row);
+        const lines = readFileSync(out, 'utf8').trim().split('\n');
+        assert.deepEqual([...new Set(lines)], [root]);
+        return [lines.length, w.setup?.state ?? null];
+      };
       if (c.restart) {
         if (c.restart === 'SIGTERM') ah.proc.kill(c.restart);
         await gone;
+        rmSync(slow, { force: true });
         const next = await ah.restart();
         Object.assign(ah, { port: next.port, proc: next.proc });
       } else if (c.starts) {
-        assert.equal((await up(row)).setup.state, c.state);
-        assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
-        await until(async () => !(await row()), 10_000, 'ended');
+        assert.deepEqual(await found(), c.next);
+        rmSync(slow, { force: true });
+        await ended();
       }
-      const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
-      assert.equal(again.status, 201, again.body);
-      const { state } = (await up(row)).setup;
-      assert.deepEqual([readFileSync(out, 'utf8').trim().split('\n'), state], [Array(c.ran).fill(root), c.state]);
+      if (c.half) {
+        const w = await until(row, 10_000, 'its window');
+        ah.tmux('send-keys', '-t', w.id, 'echo half a command', 'Left', 'Left', 'Left');
+      }
+      if (c.takenBack) await set(ah, project, null);
+      for (const when of ['the next start', 'the one after']) {
+        const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
+        assert.ok(again.status < 300, again.body);
+        assert.deepEqual(await found(), c.next, when);
+        await ended();
+      }
     } finally {
       await cleanup(ah);
     }
@@ -481,10 +513,10 @@ test('a setup’s line is read as it was shown, whatever its shell makes of one 
   try {
     const out = join(ah.dir, 'said');
     // "!" would be an earlier command of that shell's, and with it nothing would run.
-    await set(ah, project, `sh -c 'printf "<%s>" "$@" >"$0"' '${out}' "it's" !! "!sh" '^a^b' && export FROM_SETUP=1`);
+    await set(ah, project, `sh -c 'printf "<%s>" "$@" >"$0"' '${out}' "it's" !! "!sh" '^a^b' '#no' "a\\\\b" '\\' && export FROM_SETUP=1 # don't`);
     const one = await open(ah, project, 'To the letter');
     const w = await up(one.row);
-    assert.deepEqual([w.setup.state, readFileSync(out, 'utf8')], ['done', '<it\'s><!!><!sh><^a^b>']);
+    assert.deepEqual([w.setup.state, readFileSync(out, 'utf8')], ['done', '<it\'s><!!><!sh><^a^b><#no><a\\b><\\>']);
 
     // What it asks is asked of you, also with an editor of its shell's own: ah answers nothing there.
     await set(ah, project, `read -e -p 'Name? ' x; echo "[$x]" >'${out}'`);

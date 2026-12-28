@@ -286,7 +286,7 @@ export class CheckoutsService {
     const task = (this.settingUp.get(root) ?? Promise.resolve()).then(async () => {
       if (!made && !(await setupDue(root))) return none;
       const setup = await this.deps.setUp!(main, root);
-      // One with a command has been had just before its Enter (setupRun.ts), and is nobody's from there on.
+      // One with a command has been had once that runs (setupRun.ts).
       const runs = !!setup && 'command' in setup;
       try {
         if (runs) await setupGiven(root);
