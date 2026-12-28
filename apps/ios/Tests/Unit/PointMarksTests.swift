@@ -163,13 +163,13 @@ import UIKit
     }
 
     /// An agent's reply on a screen of its own, and what `look` sees of it.
-    private func onScreen<T>(_ text: String, _ said: [PullStand]? = [], pictures: Pictures = Pictures(), look: (UIView) async throws -> T) async throws -> T {
+    private func onScreen<T>(_ text: String, _ said: [PullStand]? = [], stands known: PullStands? = nil, pictures: Pictures = Pictures(), look: (UIView) async throws -> T) async throws -> T {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         var files = HostFiles(load: { pictures.load($0) })
         files.pulls = { ["orbit/web"] }
         files.pullHome = { "orbit/web" }
         files.openPull = { _ in }
-        files.stands = await stands(said, Markdown.pulls(in: blocks(text)))
+        if let known { files.stands = known } else { files.stands = await stands(said, Markdown.pulls(in: blocks(text))) }
         let view = MarkdownView(text).said().environment(\.drawsPoints, true).environment(\.textMenu, TextMenu { _ in [] }).environment(\.selectsAcross, true)
         let host = UIHostingController(rootView: view.frame(width: 361).environment(\.theme, Self.theme).environment(\.hostFiles, files).font(.ah(.body)))
         let window = UIWindow(windowScene: scene)
@@ -267,8 +267,8 @@ import UIKit
     }
 
     /// A table that names #1, as it stands then.
-    private func table(_ stand: PullStand) async throws -> Drawn {
-        try await onScreen("| Name | What |\n|---|---|\n| #1 | Gift cards |", [stand]) { view in
+    private func table(_ stand: PullStand? = nil, stands: PullStands? = nil) async throws -> Drawn {
+        try await onScreen("| Name | What |\n|---|---|\n| #1 | Gift cards |", stand.map { [$0] }, stands: stands) { view in
             let cell = try #require(segments(view).compactMap { $0 as? CellMarkView }.first { $0.text == "#1" })
             let image = try #require(UIGraphicsImageRenderer(bounds: view.bounds).image { _ in view.drawHierarchy(in: view.bounds, afterScreenUpdates: true) }.cgImage)
             var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
@@ -285,6 +285,41 @@ import UIKit
         let passed = try await table(stand(1)), again = try await table(stand(1)), failed = try await table(stand(1, .open, .fail))
         #expect(passed.differing(from: again) < 2, "the same twice")
         #expect(failed.differing(from: passed, in: passed.mark) > 60, "another mark before the name")
+    }
+
+    /// A mark that comes or changes moves no word and no row: before a table's name they're all one size.
+    @Test func everyMarkInATableTakesTheSameRoom() async throws {
+        let pull = PullRef(repo: "orbit/web", number: 1)
+        var sizes: [String: CGSize] = [:]
+        for mark in PullStand.Mark.allCases + [nil] {
+            let stands = PullStands()
+            stands.serve { repo, _ in
+                let state: PullStand.State, checks: PullStand.Checks?
+                switch mark {
+                case .fail: (state, checks) = (.open, .fail)
+                case .pending: (state, checks) = (.open, .pending)
+                case .merged: (state, checks) = (.merged, nil)
+                case .closed: (state, checks) = (.closed, nil)
+                case .draft: (state, checks) = (.draft, nil)
+                case .open: (state, checks) = (.open, nil)
+                case .pass, .old, .missing: (state, checks) = (.open, .pass)
+                // Nothing is known yet: the host takes its time.
+                case nil:
+                    try await Task.sleep(for: .seconds(5))
+                    throw CancellationError()
+                }
+                let stand = PullStand(number: 1, title: "", url: "", state: state, checks: checks, at: 0, current: mark != .old)
+                return PullStandsDTO(repo: repo, pulls: mark == .missing ? [] : [stand], none: mark == .missing ? [1] : [])
+            }
+            if mark != nil {
+                stands.show(pull)
+                await stands.ask()
+            }
+            let cell = try await table(stands: stands).cell
+            #expect(stands[pull]?.mark == mark)
+            sizes[mark?.rawValue ?? "not known yet"] = cell.size
+        }
+        #expect(sizes.count == 10 && Set(sizes.values.map { "\($0)" }).count == 1, "\(sizes)")
     }
 
     /// On a phone, from the usual text to the largest: the whole card in the width it's given, its words beside or over its button.

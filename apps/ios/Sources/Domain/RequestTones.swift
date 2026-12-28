@@ -4,7 +4,8 @@ import Foundation
 /// mark by its heading and the filled answer carry the accent. Its answers are `AnswerTones`'. Worked out
 /// from any palette by how far each thing must stand off what it lies on.
 struct RequestTones: Hashable, Sendable {
-    /// A list's card; in a dark conversation, whose ground is lighter, as far off that as a list's is off its own.
+    /// A list's card; in a dark conversation, whose ground is lighter, as far off that as a list's is off its own,
+    /// and in a project's room of the color of the box under it.
     let card: String
     /// Round the card where nothing else does it: a light conversation is as white as the card. While the
     /// system asks for more contrast, the stronger one, everywhere.
@@ -24,7 +25,7 @@ struct RequestTones: Hashable, Sendable {
 
     /// `reading`: in a phone's conversation; else on a page of lists, or beside a sidebar.
     init(_ palette: ThemePalette, reading: Bool) {
-        let dark = palette.isDark, listed = CardTones(palette).card
+        let dark = palette.isDark, listed = dark && palette.room != nil ? palette.platter : CardTones(palette).card
         let card = dark && reading ? Self.step(listed, toward: palette.text) { ThemePalette.contrast($0, palette.reading) >= CardTones.rise.dark } : listed
         self.card = card
         let off = { (color: String) in ThemePalette.contrast(color, card) }

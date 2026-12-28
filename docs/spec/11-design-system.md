@@ -110,6 +110,16 @@ ground, pink cursor) use the same values.
   stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
+- **In the app a session stands in its project's room**, on iPhone, iPad and Mac: the ground of its page, under the bars too, has 11 % of its
+  project's color in a dark theme and 3 % in a light one, and your own messages up to 30 % and 12 %; less where words, or the
+  colors of what works and what waits, would read worse: your own words keep 7:1 on your message wherever they have it
+  without a room. Your message keeps its lightness and takes the project's hue, as much of it for all seven, so a warm color doesn't
+  turn grey on a blue ground (`ProjectColor.inHue`). The color is one of seven, by the project's name alone, the same on
+  the web ([`room-cases.json`](../../packages/protocol/room-cases.json)). Greys, links and signs are worked out anew for that
+  ground. The box you write in and a request's card have as much of it as the ground, and in dark stand off it as raised does, less where
+  words there would read worse (Everforest); a quote in the box is a step off the box,
+  lighter in dark. Code, the terminal and the agents' marks have none of it, and a session in no project (the home folder is
+  none) keeps the theme's own ground, as the list and a panel beside it do. In a split each session has its own. It's there from the first frame and never moves or fades (`ThemePalette.inRoom`).
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
   request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between
@@ -172,6 +182,12 @@ A page that is changing still takes your press: one on what stands through the c
 phone's tabs, Back) ends it there and goes where it was aimed, and you're on what you pressed last. The
 second of a double tap reaches nothing on the next page, with the change shown or not; on a control that's
 still there under it, it's pressed again.
+
+On an iPhone and an iPad **what opens grows out of what you pressed** (`Opening`): the settings, the suggestions and
+dictation's card out from behind the message box, the reactions from the start of the block they're for, uncovered by their
+own edge. The spring goes 2 % past and is there in about 340 ms; closing takes 260 ms and never goes past. Pressed
+again midway it turns round from where it is, with its speed. With Reduce Motion it fades in place, 120 ms. The
+conversation itself never moves for it.
 
 In the app, Reduce Motion takes the spring, the slide and the animated scroll
 away: what changes is there at once, and what comes or goes may fade. Every such
@@ -353,7 +369,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **One mark a row, at its end.** Needs you: the filled pink label. Working: a small turning
   cyan ring and how long. Finished and not yet seen: a green dot and a bolder name. Stopped on a
-  limit: the word on its tint. Idle: no mark. The ring becomes the dot in
+  limit: the word on its tint. Idle: no mark. **What the heading over a row says, its mark doesn't**: under Working a row has
+  its time alone, in grey, and under Finished no dot (`StatusWord.isSaid`); a row that differs from its group keeps its mark,
+  and VoiceOver says every row's. The ring becomes the dot in
   140 ms where it stood; Reduce Motion fades it.
 - **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
   only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
@@ -549,7 +567,10 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   own, as on the web. Thinking, steps and times are the quieter lines around it.
 - **A step is a line, not a card**: 32 high, no ground, no border, a finger's reach past it. Finished
   steps in a row are one line saying what was done. What runs or failed is a row of its own, and so
-  is a delegated task.
+  is a delegated task. Its words say what isn't seen without them (it failed, it was refused, tests passed): not "Running" beside
+  its ring, nor "Waiting for you" over the card that asks.
+- **A line down the left side has no color**: a quote's bar is grey, in the box and in a reply, and so is the one by the lines a
+  finding is about. Where a jump lands is washed, with no bar.
 - **What waits for a yes isn't running**: a command or question that's on its card isn't a step as
   well. An edit or a plan stays: it shows what it would do. The header doesn't say "Needs you" over a
   card; with the card out of sight, the button at the foot says "Question" and goes there.

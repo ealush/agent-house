@@ -1928,7 +1928,6 @@ private struct JumpHighlight: ViewModifier {
             if reduceMotion {
                 content
                     .background { JumpMark(color: theme.accent.opacity(light ? 0.14 : 0.2), place: place) }
-                    .overlay { JumpMark(color: theme.accent.opacity(0.85), bar: true, place: place) }
             } else {
                 let peak = light ? 0.16 : 0.24
                 // Read here: the animator's closure isn't the main actor's.
@@ -1937,7 +1936,6 @@ private struct JumpHighlight: ViewModifier {
                     .keyframeAnimator(initialValue: 0.0, trigger: pulseTrigger) { view, phase in
                         view
                             .background { JumpMark(color: accent.opacity(phase), place: place) }
-                            .overlay { JumpMark(color: accent.opacity(min(0.95, phase * 5.0)), bar: true, place: place) }
                     } keyframes: { _ in
                         LinearKeyframe(peak, duration: 0.18, timingCurve: .easeOut)
                         LinearKeyframe(peak * 0.35, duration: 0.24, timingCurve: .easeInOut)
@@ -1956,11 +1954,10 @@ private struct JumpHighlight: ViewModifier {
     }
 }
 
-/// The jump's wash or its bar, over all of the message or the part meant (`place`, in the row), a little taller
+/// The jump's wash, over all of the message or the part meant (`place`, in the row), a little taller
 /// than it. It takes no touch.
 private struct JumpMark: View {
     let color: Color
-    var bar = false
     let place: CGRect?
 
     var body: some View {
@@ -1977,14 +1974,7 @@ private struct JumpMark: View {
         }
     }
 
-    @ViewBuilder private var mark: some View {
-        if bar {
-            Capsule().fill(color).frame(width: 3).padding(.vertical, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        } else {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color)
-        }
-    }
+    private var mark: some View { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color) }
 }
 
 /// A row: as tall as the layout says (what its content last measured), never sized by UIKit.

@@ -853,7 +853,7 @@ struct FloatingPanel<Content: View>: View {
         }
         .opacity(MacCheck.on && !shown && !reduceMotion ? 0 : 1)
         .onAppear {
-            withAnimation(MacCheck.on ? .linear(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.82)) { shown = true }
+            withAnimation(MacCheck.on ? .linear(duration: 0.08) : reduceMotion ? .easeOut(duration: Opening.fade) : Opening.animation(opens: true)) { shown = true }
         }
     }
 }
@@ -1404,9 +1404,15 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
     private func updateBar() {
         // Set only when they change: the bar lays itself out again for each one.
         if navigationItem.title != session.shownTitle { navigationItem.title = session.shownTitle }
-        let subtitle = attributedSubtitle
+        var subtitle = attributedSubtitle
+        // The page's own grey: the system's is 3.4:1 on a light one. Over the terminal the bar is the terminal's.
+        if !session.isLive || (session.surface == .gui && session.hasGUI) {
+            var grey = AttributeContainer()
+            grey.uiKit.foregroundColor = shownTheme.uiMuted
+            subtitle.mergeAttributes(grey, mergePolicy: .keepCurrent)
+        }
         if navigationItem.attributedSubtitle != subtitle { navigationItem.attributedSubtitle = subtitle }
-        let current = theme.theme(scene.app.preferences.appearance)
+        let current = shownTheme
         let launch = session.launch
         let warning = session.isLive && !session.isShell ? launch.warning : nil
         if let warning {
@@ -1438,6 +1444,9 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         }
     }
 
+    /// The theme its page is in, for the bar over it.
+    private var shownTheme: Theme { theme.theme(scene.app.preferences.appearance).inRoom(of: session.project) }
+
     /// What it's doing, in its status color (working, needs you, done) as on its row, then
     /// where: the word was the same grey as the folder after it.
     private var attributedSubtitle: AttributedString {
@@ -1457,8 +1466,8 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         if let note = scene.connectionNote(session.key) {
             // Its status is as of the last word from the host: say that instead.
             word = AttributedString(note)
-            word.uiKit.foregroundColor = theme.theme(scene.app.preferences.appearance).uiDanger
-        } else if let color = theme.theme(scene.app.preferences.appearance).uiStatus(row.word) {
+            word.uiKit.foregroundColor = shownTheme.uiDanger
+        } else if let color = shownTheme.uiStatus(row.word) {
             word.uiKit.foregroundColor = color
         }
         // Where its conversation came from, when another agent handed it over: "↪ Claude Code".

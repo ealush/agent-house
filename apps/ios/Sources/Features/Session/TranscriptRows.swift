@@ -944,9 +944,14 @@ struct ToolRowView: View {
         return { openSubagent(view.callId) }
     }
 
-    /// The row's word, for what its mark alone doesn't say: that a test passed, that it failed, runs or waits.
+    /// The row's word, for what isn't seen without it: that a test passed, that it failed or never ran. Its ring says that
+    /// it runs, and the card under it that it waits for you; VoiceOver says both.
     private var said: String? {
-        view.status == .done ? view.state.flatMap { $0.hasPrefix("Passed") ? $0 : nil } : view.state ?? view.status.accessibilityLabel
+        switch view.status {
+        case .done: view.state.flatMap { $0.hasPrefix("Passed") ? $0 : nil }
+        case .running, .awaiting: view.state
+        case .stopped, .refused, .error: view.state ?? view.status.accessibilityLabel
+        }
     }
 
     init(view: ToolPresentation) {
@@ -1189,7 +1194,6 @@ struct ChecklistView: View {
                     Image(systemName: item.state == .done ? "checkmark.circle.fill" : item.state == .active ? "circle.dotted.circle" : "circle")
                         .foregroundStyle(item.state == .done ? theme.done : item.state == .active ? theme.run : theme.faint)
                     Text(item.text)
-                        .strikethrough(item.state == .done, color: theme.faint)
                         .foregroundStyle(item.state == .done ? theme.muted : theme.text)
                         .fontWeight(item.state == .active ? .semibold : .regular)
                 }
@@ -1255,6 +1259,8 @@ struct DayDivider: View {
 /// it, and how to stop or steer from the keyboard. Still under Reduce Motion.
 struct WorkingTime: View {
     let since: Double
+    /// Where a heading says that it works.
+    var quiet = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -1262,7 +1268,7 @@ struct WorkingTime: View {
             let value = WorkingRow.elapsed(context.date.timeIntervalSince1970 - since)
             Text(verbatim: value)
                 .font(.ah(.caption).monospacedDigit())
-                .foregroundStyle(theme.run)
+                .foregroundStyle(quiet ? theme.said : theme.run)
                 .accessibilityLabel("Working for \(value)")
         }
     }

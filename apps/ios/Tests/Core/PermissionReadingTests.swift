@@ -132,6 +132,25 @@ private func ask(_ text: String, kind: AskDTO.Kind = .command, cut: Bool? = fals
     #expect(AskParts(ask("Bash command\n  ./rotate.sh \\\n    --host a \\\n    --host b\n Do you want to proceed?"), detail: "$ " + own).command == own)
 }
 
+/// What the agent says of a command stood under it on the card, in the command's own type: a second line of what you say yes to.
+/// Claude Code draws the command alone between its two rules, and so it stands on the card, whoever read the request.
+@Test func whatIsSaidOfACommandNeverStandsWithIt() {
+    let rule = String(repeating: "╌", count: 49)
+    let commands = [(["./keys/rotate.sh"], "./keys/rotate.sh"), (["for host in a b", " do", "   ./rotate.sh $host", " done"], "for host in a b\ndo\n  ./rotate.sh $host\ndone")]
+    for (rows, command) in commands {
+        let drawn = ([" Bash command", " Rotate the API signing keys", rule] + rows.map { " \($0)" } + [rule, " Do you want to proceed?"]).joined(separator: "\n")
+        let told = (["Bash command"] + command.split(separator: "\n").map { "  \($0)" } + ["  Rotate the API signing keys", " Do you want to proceed?"]).joined(separator: "\n")
+        for (from, parts) in [
+            ("the screen", AskParts(ask(drawn, kind: .screen, cut: nil))), ("a host that said no command", AskParts(ask(drawn))),
+            ("a hook", AskParts(ask(told), detail: "$ \(command)")),
+        ] {
+            #expect(parts.command == command, "\(from)")
+            #expect(parts.description == "Rotate the API signing keys", "\(from)")
+            #expect(parts.approves == nil && parts.kind == "Wants to run a command", "\(from)")
+        }
+    }
+}
+
 @Test func aRequestNobodyCouldReadSaysThat() {
     let parts = AskParts(ask("Needs your permission, for something ah can't read on its screen: look in the terminal before you answer.", kind: .tool, cut: true))
     #expect(parts.unread && parts.cut)

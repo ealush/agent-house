@@ -722,3 +722,10 @@ import Testing
     #expect(parts(.command, "Bash command\nls\nDo you want to proceed?").says == nil)
     #expect(parts(.screen, "Is it?", cut: true).says == nil)
 }
+
+@Test func aRowsMarkLeavesOutWhatItsHeadingSays() {
+    #expect(StatusWord.allCases.filter { $0.isSaid(under: "Working") } == [.working])
+    #expect(StatusWord.allCases.filter { $0.isSaid(under: "Finished") } == [.done, .newOutput])
+    // A session's own list, one of a project's, and what's held up say nothing of it.
+    for heading in [nil, "Held up", "orbit-web"] { #expect(StatusWord.allCases.allSatisfy { !$0.isSaid(under: heading) }) }
+}

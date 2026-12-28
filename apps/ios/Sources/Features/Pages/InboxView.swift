@@ -101,20 +101,20 @@ struct InboxView: View {
     }
 
     /// A group's sessions, a Chief with its workers under it, all on one card.
-    @ViewBuilder private func group(_ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, more: Int = 0) -> some View {
+    @ViewBuilder private func group(_ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, heading: String? = nil, more: Int = 0) -> some View {
         let shown = InboxCardRow.rows(rows, on: name, workers: inbox.teams, listed: inbox.listed, open: expandedTeams, more: more > 0)
         ForEach(shown) { item in
             switch item.part {
-            case .session: sessionLink(item.row, space: space, leads: item.place.joins).inboxRow(item.place)
-            case .worker(let chief, _): sessionLink(item.row, space: space, under: chief).modifier(UnderNames()).inboxRow(item.place)
+            case .session: sessionLink(item.row, space: space, leads: item.place.joins, heading: heading).inboxRow(item.place)
+            case .worker(let chief, _): sessionLink(item.row, space: space, under: chief, heading: heading).modifier(UnderNames()).inboxRow(item.place)
             case .team(let workers, let open): teamLine(workers, folded: inbox.workers[item.row.key] ?? [], of: item.row, open: open).inboxRow(item.place)
             }
         }
         if more > 0 { moreFinished(more, place: CardPlace(shown.count, of: shown.count + 1, on: name)) }
     }
 
-    private func sessionLink(_ row: SessionRow, space: String?, leads: Bool = false, under: SessionRow? = nil) -> some View {
-        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space, openOn: scene.openElsewhere(row.key), leads: leads, under: under) { scene.openClicked(row.key) }
+    private func sessionLink(_ row: SessionRow, space: String?, leads: Bool = false, under: SessionRow? = nil, heading: String? = nil) -> some View {
+        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space, openOn: scene.openElsewhere(row.key), leads: leads, under: under, heading: heading) { scene.openClicked(row.key) }
             .equatable()
             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
             .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -304,7 +304,7 @@ struct InboxView: View {
                 }
                 if !inbox.running.isEmpty {
                     AhSection {
-                        group(inbox.running, on: "working", inbox: inbox, space: space?.name)
+                        group(inbox.running, on: "working", inbox: inbox, space: space?.name, heading: "Working")
                     } header: {
                         InboxHeading(title: "Working", count: inbox.running.count)
                     }
@@ -314,7 +314,7 @@ struct InboxView: View {
                     AhSection {
                         // One over the limit is shown, not counted: "1 more" takes its room.
                         let folds = !showsAllFinished && inbox.finished.count > Self.newestFinished + 1
-                        group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", inbox: inbox, space: space?.name, more: folds ? inbox.finished.count - Self.newestFinished : 0)
+                        group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", inbox: inbox, space: space?.name, heading: "Finished", more: folds ? inbox.finished.count - Self.newestFinished : 0)
                     } header: {
                         InboxHeading(title: "Finished", count: inbox.finished.count)
                     }
@@ -1023,6 +1023,7 @@ struct SessionRowView: View, Equatable {
             && lhs.isOpen == rhs.isOpen
             && lhs.openOn == rhs.openOn
             && lhs.leads == rhs.leads
+            && lhs.heading == rhs.heading
             && lhs.under?.title == rhs.under?.title
             && lhs.under?.spaceName == rhs.under?.spaceName
             && lhs.under?.dto.project == rhs.under?.dto.project
@@ -1044,6 +1045,8 @@ struct SessionRowView: View, Equatable {
     var leads = false
     /// Under its Chief: it leaves out what the Chief's row already says.
     var under: SessionRow? = nil
+    /// The group it's in, by how its sessions stand: what that says, its mark doesn't.
+    var heading: String? = nil
     let open: () -> Void
     @Environment(\.theme) private var theme
     /// Increased when the row is selected in a focused list (filled with the accent).
@@ -1214,6 +1217,8 @@ struct SessionRowView: View, Equatable {
     /// stands. A session here says nothing.
     var machine: String? { row.place(multiHost: multiHost) }
 
+    private var evident: Bool { row.word.isSaid(under: heading) }
+
     /// The row's one mark, at its end: that its machine can't be reached (its status is only as last
     /// seen), else what it's doing, then the machine it's on, else, on a page, when it last moved.
     private func mark(_ onAccent: Bool, short: Bool = false) -> some View {
@@ -1221,8 +1226,8 @@ struct SessionRowView: View, Equatable {
         return HStack(spacing: 6) {
             if row.unavailable {
                 Text("Offline").font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).fixedSize()
-            } else {
-                StatusMark(word: row.word, since: row.dto.workingSince, short: short)
+            } else if !evident || row.word == .working {
+                StatusMark(word: row.word, since: row.dto.workingSince, short: short, evident: evident)
             }
             if let machine {
                 Text(machine).font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).lineLimit(1)

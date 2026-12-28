@@ -239,19 +239,25 @@ const shortLines = () => [
 ];
 /** The line Claude Code draws over a request, as wide as its window: ah offers a yes only where it sees it. */
 const edge = () => '─'.repeat(process.stdout.columns || 80);
-const promptLines = () => [
-  edge(),
-  ' Bash command',
-  '',
-  ...wanted.command.split('\n').flatMap((l) => l.match(new RegExp(`.{1,${Math.max(20, (process.stdout.columns || 80) - 6)}}`, 'g'))).map((l) => `   ${l}`),
-  `   ${wanted.about}`,
-  '',
-  ' Do you want to proceed?',
-  ' ❯ 1. Yes',
-  "   2. Yes, and don't ask again for ./keys commands",
-  '   3. No, and tell Claude what to do differently (esc)',
-  '',
-];
+/** A request as Claude Code 2.1.358 draws one: what it says of the command, then the command alone between two rules as wide
+    as the window, every row on a bar when there are more. */
+const promptLines = () => {
+  const width = process.stdout.columns || 80;
+  const rows = wanted.command.split('\n').flatMap((l) => l.match(new RegExp(`.{1,${Math.max(20, width - 6)}}`, 'g')));
+  return [
+    edge(),
+    ' Bash command',
+    ...wanted.about.match(new RegExp(`\\S.{0,${Math.max(20, width - 4)}}(?=\\s|$)`, 'g')).map((l) => ` ${l}`),
+    '╌'.repeat(width),
+    ...(rows.length > 1 ? rows.map((l, i) => ` │ ${i ? ' ' : ''}${l}`) : rows.map((l) => ` ${l}`)),
+    '╌'.repeat(width),
+    ' Do you want to proceed?',
+    ' ❯ 1. Yes',
+    "   2. Yes, and don't ask again for ./keys commands",
+    '   3. No, and tell Claude what to do differently (esc)',
+    '',
+  ];
+};
 
 // ---------- the terminal, and new turns
 

@@ -80,6 +80,9 @@ struct SessionScreen: View {
     static let gutter: CGFloat = 12
     #endif
 
+    /// Its page in its project's color (`ProjectRoom`), under the bars too; not a panel beside it.
+    private var room: Theme { theme.inRoom(of: session.project) }
+
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -110,8 +113,9 @@ struct SessionScreen: View {
                 ZStack { surface }
                     .animation(.smooth(duration: 0.18), value: session.surface)
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .overlay(alignment: .top) { if inNavigationBar, !terminalUnderBar { UnderTitle(ground: room.readingPage) } }
             }
-            .environment(\.theme, theme.forReading)
+            .environment(\.theme, room.forReading)
             if !narrow, let panel = session.panel {
                 PanelEdge(scene: scene)
                 // Its comment box and fields stay above the keyboard, as the conversation's does.
@@ -146,7 +150,7 @@ struct SessionScreen: View {
         // terminal, it's the terminal's own color: the navigation bar over it is styled for the
         // terminal (light title and buttons over a dark one, `SessionHostController.updateBar`),
         // and over the page's light surface that read as white on white.
-        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : theme.readingPage).ignoresSafeArea() }
+        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : room.readingPage).ignoresSafeArea() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         // A panel beside the conversation in an iPad's portrait left it a column a few words
         // wide, with the sidebar beside it: the sidebar makes way while the panel is out.
@@ -285,6 +289,28 @@ struct SessionScreen: View {
             // An ended session without a transcript: its last screen, read-only.
             EndedScreen(session: session).transition(.opacity)
         }
+    }
+}
+
+/// The page's ground under a phone's title: words scrolling by showed through it, and the line under the title, where the
+/// system's soft edge has nearly ended, lay on them. Whole behind both lines, gone where the bar ends, so no row at rest is dimmed.
+/// It stands still over what scrolls, and is only a fill.
+struct UnderTitle: View {
+    let ground: Color
+    /// From the end of the line under the title to the end of the bar.
+    static let fade: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { page in
+            let bar = page.safeAreaInsets.top
+            VStack(spacing: 0) {
+                ground.frame(height: max(0, bar - Self.fade))
+                LinearGradient(colors: [ground, ground.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: min(bar, Self.fade))
+            }
+            .offset(y: -bar)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -750,17 +776,25 @@ private struct SessionHeader: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Supervised by \(manager.title)")
             }
-            if let branch = row.dto.branch {
-                Button {
-                    scene.sheet = .branch(session.key)
-                } label: {
-                    Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1)
+            // Its project and branch, as the phone and the Mac say them; short of room, the longer one is cut.
+            let project = row.projectBesideSpace
+            if project != nil || row.dto.branch != nil {
+                HStack(spacing: 4) {
+                    if let project { Text(project).lineLimit(1).foregroundStyle(theme.muted) }
+                    if project != nil, row.dto.branch != nil { Text("·").foregroundStyle(theme.muted).accessibilityHidden(true) }
+                    if let branch = row.dto.branch {
+                        Button {
+                            scene.sheet = .branch(session.key)
+                        } label: {
+                            if project == nil { Label(branch, systemImage: "arrow.triangle.branch").lineLimit(1) } else { Text(branch).lineLimit(1) }
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(theme.muted)
+                        .disabled(!session.isLive || !session.reach.actions)
+                        .accessibilityLabel("Branch \(branch)")
+                        .accessibilityHint(session.reach.actions ? "Switch branch" : "")
+                    }
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(theme.muted)
-                .disabled(!session.isLive || !session.reach.actions)
-                .accessibilityLabel("Branch \(branch)")
-                .accessibilityHint(session.reach.actions ? "Switch branch" : "")
             }
             if let limit = row.dto.limit { Label(limit, systemImage: "hourglass").foregroundStyle(theme.limited) }
             if let fork = row.dto.fork {

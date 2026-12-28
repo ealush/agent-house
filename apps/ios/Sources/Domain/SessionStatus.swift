@@ -17,6 +17,16 @@ enum StatusWord: String, CaseIterable, Sendable {
     /// The word where a line of text says how it stands; nil at rest, which needs no word.
     var said: String? { self == .idle ? nil : rawValue }
 
+    /// Whether the heading its row stands under says it already: the row then has no mark of it. One that
+    /// differs from its group (a worker of a Chief at work) keeps its own.
+    func isSaid(under heading: String?) -> Bool {
+        switch self {
+        case .working: heading == "Working"
+        case .done, .newOutput: heading == "Finished"
+        case .needsYou, .limited, .idle: false
+        }
+    }
+
     /// News you haven't seen: its name is bold in a list (`SessionDTO.Status.unseen`).
     var unseen: Bool { self == .needsYou || self == .done || self == .newOutput }
 

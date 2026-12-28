@@ -65,6 +65,25 @@ private struct Page: View {
     }
 }
 
+/// The display's frames, counted.
+@MainActor private final class Frames: NSObject {
+    private var left = 0
+    private var done: CheckedContinuation<Void, Never>?
+
+    func pass(_ count: Int) async {
+        left = count
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        await withCheckedContinuation { done = $0 }
+        link.invalidate()
+    }
+
+    @objc private func tick() {
+        left -= 1
+        if left <= 0 { done?.resume(); done = nil }
+    }
+}
+
 /// Once nothing moves, every card lies exactly under its rows.
 @Suite(.serialized, .enabled(if: !MacCheck.on)) @MainActor struct CardRestTests {
     private func faults(_ window: UIWindow, _ what: String) throws -> [String] {
@@ -121,6 +140,13 @@ private struct Page: View {
         for case let cards as CardGrounds in try list(in: window).subviews { cards.setNeedsLayout(); cards.layoutIfNeeded() }
         CATransaction.flush()
         return try faults(window, "\(what), looked at again")
+    }
+
+    /// Until what's been set is on the screen: laid out and sent now, and drawn once the display has asked for the frame after.
+    private func drawn() async {
+        CATransaction.flush()
+        let frames = Frames()
+        await frames.pass(2)
     }
 
     /// One that moves nothing, and never ends.
@@ -213,6 +239,8 @@ private struct Page: View {
         if stuck { for cell in list.visibleCells { cell.layer.add(endless(begins: cell.layer.convertTime(CACurrentMediaTime(), from: nil) - 100), forKey: "endless") } }
         CATransaction.flush()
         shown.held = ["held", "one more"]
+        // Asked in the very moment of the change, before a frame of it, a card can answer with where it's going.
+        await drawn()
         var bad: [String] = [], ways: Set<Int> = []
         for look in 1...20 {
             try await Task.sleep(for: .milliseconds(50))
