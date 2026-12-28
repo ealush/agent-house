@@ -173,14 +173,14 @@ test('a card says how long it has waited for you, not when its session last spok
 // "individual buttons are indistinguishable", said of the plain rows they were.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every answer looks like a button, closing a question doesn't`, { skip, timeout: 120_000 }, async () => {
   const size = phone ? { width: 393, height: 852 } : desktop;
-  type Look = { name: string; x: number; y: number; width: number; height: number; ground: string; edge: number; round: number; text: number };
+  type Look = { name: string; x: number; y: number; width: number; height: number; ground: string; edge: number; line: string; round: number; text: number };
   const looks = (page: Page, css: string) => page.locator(css).evaluateAll((all) => all.map((el): Look => {
     const [r, cs] = [el.getBoundingClientRect(), getComputedStyle(el)];
     const words = document.createRange();
     words.selectNodeContents(el.querySelector('.ask-label') ?? el);
-    return { name: el.textContent!.trim(), x: r.x, y: r.y, width: r.width, height: r.height, ground: cs.backgroundColor, edge: parseFloat(cs.borderTopWidth), round: Math.min(parseFloat(cs.borderTopLeftRadius), r.height / 2), text: words.getBoundingClientRect().x - r.x };
+    return { name: el.textContent!.trim(), x: r.x, y: r.y, width: r.width, height: r.height, ground: cs.backgroundColor, edge: parseFloat(cs.borderTopWidth), line: cs.borderTopColor, round: Math.min(parseFloat(cs.borderTopLeftRadius), r.height / 2), text: words.getBoundingClientRect().x - r.x };
   }));
-  const [one, block] = phone ? [24, 14] : [10, 10];
+  const corner = 14;
   const clear = 'rgba(0, 0, 0, 0)';
 
   const long = 'No, pin `better-sqlite3` to the last version that builds, and look at it again when Node 26 has been out for a month';
@@ -197,9 +197,12 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   }
   for (const a of answers) {
     assert.ok(a.ground !== clear && a.ground === answers[0].ground, `${a.name}: a ground, and none leads (${a.ground})`);
+    assert.equal(a.line, clear, `${a.name}: filled, with no outline, which is the keyboard's`);
     assert.ok(Math.abs(a.text - 16) <= 1, `${a.name}: its words start ${a.text} in`);
   }
-  assert.deepEqual(answers.map((a) => a.round), [one, block, one], 'a capsule on one line, a block when it wraps');
+  assert.ok(answers[1].height > answers[0].height + 10, 'the long one has more lines');
+  assert.deepEqual([...answers, field].map((a) => a.round), [corner, corner, corner, corner], 'one corner, however many lines, and the field beside them has it too');
+  assert.ok(field.line !== clear, 'where you write has an edge you can see');
   const down = [...answers, field].slice(1).map((a, i) => Math.round(a.y - answers[i].y - answers[i].height));
   assert.deepEqual(down, [8, 8, 8], 'one group');
   // Closing it: words only, smaller, further off; Answer comes with something to send.
@@ -243,7 +246,8 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   await wants.page.locator('.need-open .ask-option').first().waitFor();
   const [yes, always, no] = await looks(wants.page, '.need-open .ask-option');
   assert.ok(yes.ground !== always.ground && always.ground === no.ground && no.ground !== clear, 'one filled, the others alike');
-  assert.deepEqual([yes.round, always.round, no.round], [one, block, one], 'a description makes a block');
+  assert.deepEqual([yes.round, always.round, no.round], [corner, corner, corner], 'one corner, with a description too');
+  assert.deepEqual([always.line, no.line], [clear, clear], 'no outline');
   assert.deepEqual(wants.errors, []);
   await wants.ctx.close();
 });

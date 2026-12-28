@@ -1630,7 +1630,7 @@ for (const [what, on, phones, opens, ways] of LIES) for (const phone of phones) 
       const over = typeof how === 'object' ? how : { press: on, says: undefined };
       for (const b of document.querySelectorAll<HTMLElement>('.gui .ask-option')) {
         const r = b.getBoundingClientRect();
-        // (Its round corners aren't the answer's. A capsule's radius is 999px on a phone: half its height is what is drawn.)
+        // (Its round corners aren't the answer's. Never more than half its height is drawn.)
         const round = Math.min(parseFloat(getComputedStyle(b).borderTopLeftRadius), r.height / 2);
         for (let y = r.y + 4; y < r.bottom; y += 6) for (let x = r.x + 12; x < r.right; x += 24) {
           if (Math.min(x - r.x, r.right - x) < round && Math.min(y - r.y, r.bottom - y) < round) continue;
