@@ -137,7 +137,29 @@ async function waitUp(plan: UpdatePlan, file: string | null): Promise<string | n
   return answeredOnce ? `it kept stopping after it started (within ${s}s)` : `it didn't answer within ${s}s`;
 }
 
-/** Put a copy of the database in place of the one at `path` (nothing has it open: ah is stopped). */
+/**
+ * `restoreDb` with SQLite's own lock on the database from before to after, as db.ts does (putBackAlone): what a stopped ah
+ * was changing it with may be at it for a moment longer. One that can't be read has nobody's lock to wait for.
+ */
+export async function restoreAlone(saved: string, path: string): Promise<void> {
+  const { DatabaseSync } = await import('node:sqlite');
+  let held: InstanceType<typeof DatabaseSync> | undefined;
+  try {
+    held = new DatabaseSync(path, { timeout: 30_000 });
+    held.exec('BEGIN EXCLUSIVE');
+  } catch (err) {
+    held?.close();
+    held = undefined;
+    if (((err as { errcode?: number }).errcode ?? 0) % 256 === 5) throw new Error(`another program is writing in it, so it's as it was (the copy is ${saved})`);
+  }
+  try {
+    restoreDb(saved, path);
+  } finally {
+    held?.close();
+  }
+}
+
+/** Put a copy of the database in place of the one at `path` (nothing writes in it: `restoreAlone`). */
 export function restoreDb(saved: string, path: string): void {
   // Whole beside it first, as db.ts does: with no room for it, what's there keeps its journal.
   try {
@@ -177,7 +199,7 @@ export async function watch(file: string): Promise<UpdateRecord | null> {
   await step('stopping ah', () => run(plan.stop, undefined, 60_000));
   await step(`moving the checkout back to ${plan.from.slice(0, 8)}`, () => run(['git', '-C', plan.repo, 'reset', '--keep', plan.from], undefined, 60_000));
   await step(`building ${plan.from.slice(0, 8)} again`, () => run(plan.build, plan.repo));
-  if (plan.backup) await step('putting the database back', () => restoreDb(plan.backup!, plan.db));
+  if (plan.backup) await step('putting the database back', () => restoreAlone(plan.backup!, plan.db));
   await step('starting ah', () => run(plan.start, undefined, 60_000));
   await step(`${plan.from.slice(0, 8)} coming back`, async () => {
     const back = await waitUp(plan, null);
