@@ -2949,6 +2949,8 @@ struct QueueTrayView: View {
         }
     }
 
+    /// What a row's buttons show. Each takes steady taps only: the rows stand on the message box, so one that joins
+    /// or leaves the queue moves the others, and a finger on its way to Remove met the next message's.
     private func queueGlyph(_ symbol: String) -> some View {
         Image(systemName: symbol).frame(width: 34, height: 34).contentShape(Rectangle())
     }
@@ -3004,9 +3006,11 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt") }
                             .accessibilityLabel("Send Now")
                             .accessibilityHint("Stops the current turn and sends it now")
+                            .takesSteadyTaps()
                     }
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Remove")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3051,11 +3055,14 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("paperplane") }
                             .accessibilityLabel("Send Again")
                             .accessibilityHint("Types it in again and sends it")
+                            .takesSteadyTaps()
                     }
                     Button { Task { await queue.edit(item, into: composer) } } label: { queueGlyph("pencil") }
                         .accessibilityLabel("Edit")
+                        .takesSteadyTaps()
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Let Go")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3094,11 +3101,14 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt.fill") }
                             .accessibilityLabel("Send Now")
                             .accessibilityHint("Stops the current turn and sends this now")
+                            .takesSteadyTaps()
                     }
                     Button { Task { await queue.edit(item, into: composer) } } label: { queueGlyph("pencil") }
                         .accessibilityLabel("Edit")
+                        .takesSteadyTaps()
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Remove")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))

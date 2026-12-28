@@ -1010,9 +1010,11 @@ private struct QueuePanel: View {
                     Button { Task { await session.queue.steer(item) } } label: { Image(systemName: "paperplane").foregroundStyle(theme.muted) }
                         .accessibilityLabel("Send Again")
                         .help("Send Again")
+                        .takesSteadyTaps()
                 }
                 Button { Task { await session.queue.cancel(item) } } label: { Image(systemName: "xmark").foregroundStyle(theme.muted) }
                     .accessibilityLabel("Let Go")
+                    .takesSteadyTaps()
             }
         }
         // In a list always in edit mode, a row's buttons need their own hit areas.
