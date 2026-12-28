@@ -241,16 +241,50 @@ import UIKit
         #expect(!copy.split(separator: "\n").contains { ["1.", "2."].contains($0.trimmingCharacters(in: .whitespaces)) }, "\(copy)")
     }
 
-    /// The mark of a pull request named in a table: its picture changes with how it stands.
-    @Test func aNameInATableHasItsMark() async throws {
-        func picture(_ stand: PullStand) async throws -> Data {
-            try await onScreen("| Name | What |\n|---|---|\n| #1 | Gift cards |", [stand]) { view in
-                try #require(UIGraphicsImageRenderer(bounds: view.bounds).image { _ in view.drawHierarchy(in: view.bounds, afterScreenUpdates: true) }.pngData())
+    /// A drawn screen as plain pixels, and where a table's cell with these words is on it.
+    private struct Drawn {
+        var pixels: [UInt8]
+        let width: Int, height: Int
+        let scale: CGFloat
+        let cell: CGRect
+
+        /// Where the mark is: before the name, in the first two fifths of its words.
+        var mark: CGRect { CGRect(x: cell.minX, y: cell.minY, width: cell.width * 0.4, height: cell.height) }
+
+        /// How much of it clearly differs (more than 40 of 255 in a channel), in square points; `place`: only there.
+        /// The same screen drawn twice isn't the same file everywhere, nor the same to the last bit.
+        func differing(from other: Drawn, in place: CGRect? = nil) -> CGFloat {
+            guard width == other.width, height == other.height else { return .infinity }
+            var count = 0
+            for y in 0..<height {
+                for x in 0..<width where place?.contains(CGPoint(x: (CGFloat(x) + 0.5) / scale, y: (CGFloat(y) + 0.5) / scale)) ?? true {
+                    let at = (y * width + x) * 4
+                    if (at..<at + 4).contains(where: { abs(Int(pixels[$0]) - Int(other.pixels[$0])) > 40 }) { count += 1 }
+                }
             }
+            return CGFloat(count) / (scale * scale)
         }
-        let passed = try await picture(stand(1)), again = try await picture(stand(1)), failed = try await picture(stand(1, .open, .fail))
-        #expect(passed == again)
-        #expect(passed != failed)
+    }
+
+    /// A table that names #1, as it stands then.
+    private func table(_ stand: PullStand) async throws -> Drawn {
+        try await onScreen("| Name | What |\n|---|---|\n| #1 | Gift cards |", [stand]) { view in
+            let cell = try #require(segments(view).compactMap { $0 as? CellMarkView }.first { $0.text == "#1" })
+            let image = try #require(UIGraphicsImageRenderer(bounds: view.bounds).image { _ in view.drawHierarchy(in: view.bounds, afterScreenUpdates: true) }.cgImage)
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let context = try #require(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Drawn(pixels: pixels, width: image.width, height: image.height, scale: CGFloat(image.width) / view.bounds.width, cell: cell.convert(cell.bounds, to: view))
+        }
+    }
+
+    /// The mark of a pull request named in a table changes with how it stands. Measured on an iPhone simulator: the
+    /// same table twice differs in nothing (40 times), passed against failed in 130 square points of the mark's 371.
+    @Test func aNameInATableHasItsMark() async throws {
+        let passed = try await table(stand(1)), again = try await table(stand(1)), failed = try await table(stand(1, .open, .fail))
+        #expect(passed.differing(from: again) < 2, "the same twice")
+        #expect(failed.differing(from: passed, in: passed.mark) > 60, "another mark before the name")
     }
 
     /// On a phone, from the usual text to the largest: the whole card in the width it's given, its words beside or over its button.
