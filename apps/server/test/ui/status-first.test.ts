@@ -90,16 +90,21 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     await page.locator('.card-needs', { hasText: 'Where should sessions live?' }).waitFor();
     const teams = page.locator('.team-disclosure');
     assert.match(await teams.innerText(), /1 worker · 1 working/);
+    // A Chief's workers stand under it once you open them; that's kept.
     assert.equal(await page.locator('.team-rows').count(), 0);
     await teams.click();
     await page.locator('.team-rows .row', { hasText: 'Retry tests' }).waitFor();
+    assert.equal((await teams.innerText()).trim(), '1 worker', 'open, its row says what it does');
+    await page.reload();
+    await page.locator('.team-rows .row', { hasText: 'Retry tests' }).waitFor();
     await teams.click();
+    await page.locator('.team-rows').waitFor({ state: 'detached' });
     const row = page.locator('.session-entry-link', { hasText: 'Payments' });
     assert.equal(await row.locator('.queue-count').innerText(), '1 queued');
-    assert.match(await row.locator('.working-time').innerText(), /^8:/);
-    // The sections count: one question and the fixture's two job decisions need you, one works, and its own line says who works under it; the two marks differ in colour.
+    assert.match(await row.locator('.working-time').innerText(), /^8m$/, 'no seconds in a list');
+    // One question and the fixture's two job decisions need you; the line over the lists counts who works, and its own line says who works under it; the two marks differ in colour.
     assert.match(await page.locator('.section-label', { hasText: 'Needs you' }).innerText(), /^Needs you\s*3$/);
-    assert.match(await page.locator('.section-label', { hasText: 'Working' }).innerText(), /^Working\s*1$/);
+    assert.deepEqual(await page.locator('.inbox-counts button').allInnerTexts(), ['2 working', '0 finished', '0 held up']);
     const badge = page.locator(width > 500 ? '.nav-item .count' : '.tabbar .badge').first();
     assert.notEqual(await page.locator('main .working-time').first().evaluate((e) => getComputedStyle(e).color), await page.locator(width > 500 ? '.side-session .need-label' : '.tabbar .badge').first().evaluate((e) => getComputedStyle(e).backgroundColor), 'working and needs you are not the same colour');
     assert.equal(await badge.innerText(), '3', 'the badge is the same count');

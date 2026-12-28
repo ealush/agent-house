@@ -144,7 +144,7 @@ taglines, the switcher and notifications:
 | `idle` | **idle** | none | 4 |
 | any stopped + limit | **limited** | warning | 2 |
 
-The Inbox has no line of counts: its sections say it (ATT-2). The app's tagline has one
+On the web the line over the Inbox's lists counts who works, who finished and who is held up (ATT-2). The app's tagline has one
 count per word, in this order: "2 sessions need you. 2 working. 1 limited. 1 done. 3 idle."
 or "All quiet."
 

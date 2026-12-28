@@ -1,31 +1,13 @@
 import type { Win } from './api.ts';
-import { statusWord } from './status.ts';
-
-type Member = Pick<Win, 'host' | 'uid' | 'key' | 'supervision' | 'status' | 'queued' | 'pinned' | 'limit' | 'agent' | 'unsent'>;
-
-/**
- * The Inbox's own rows. A worker folds into its Chief's row, unless its Chief is elsewhere or it has
- * something to show there: only where it's listed, never how many the Chief has (`workersOf`, `teamLine`).
- */
-export function inboxRows<T extends Member>(windows: T[]): T[] {
-  const chiefs = new Map(windows.filter((w) => w.supervision?.role === 'chief' && w.status !== 'waiting').map((w) => [w.host + '/' + w.uid, w]));
-  return windows.filter((w) => {
-    if (w.supervision?.role !== 'worker' || !w.supervision.managedBy || w.pinned || w.queued || w.unsent || w.status === 'waiting' || statusWord(w) === 'limited') return true;
-    const chief = chiefs.get(w.host + '/' + w.supervision.managedBy);
-    return !chief || (w.status === 'busy' && chief.status !== 'busy');
-  });
-}
-
-/** "6 workers · 2 working": all of them (`workersOf`), wherever each is listed. */
-export function teamLine(workers: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>[]): string {
-  return `${workers.length} worker${workers.length === 1 ? '' : 's'} · ${workers.filter((w) => statusWord(w) === 'working').length} working`;
-}
 
 /** 12s, 1:12, 1:02:09. */
 export function elapsed(s: number) {
   const [h, m, sec] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, String(s % 60).padStart(2, '0')];
   return s < 60 ? `${s}s` : h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
+
+/** How long, for a list: "now", 4m, 2h. No seconds, which would have every row that works change all the time. */
+export const lasted = (s: number) => (s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`);
 
 /**
  * Host clocks are in seconds. Tool activity may change busySince during one turn. None while its

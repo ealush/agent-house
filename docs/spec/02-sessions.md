@@ -299,9 +299,11 @@ Optimistic. Renames the tmux window; the title then wins over the agent's own.
 
 ## SES-13 · Pin and order — shipped
 
-- **Pin to top** (session menu, palette): pinned sessions lead their group.
-- **Drag to reorder** within a sidebar group; sparse order keys persist on the
-  host, so every device sees the same order. Groups themselves reorder per
+- **Pin to top** (session menu, palette): pinned sessions lead every list, then
+  the Chiefs with their workers, then the rest ([ATT-2](03-attention.md)).
+- **Drag to reorder** what's pinned and the Chiefs, always; the rest where the
+  order is "As arranged" (Settings → Appearance). Sparse order keys persist on
+  the host, so every device sees the same order. Groups themselves reorder per
   device.
 - Open: keyboard reordering.
 
