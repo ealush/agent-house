@@ -65,8 +65,8 @@ const ASKS = {
 } as const;
 type Kind = keyof typeof ASKS;
 
-/** The page with one session that waits with `kind`, in its Inbox, its conversation or its terminal. */
-async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0, talk: 'long' | 'short' | 'none' = slow ? 'long' : 'short') {
+/** The page with one session that waits with `kind`, in its Inbox, its conversation or its terminal. `both`: a computer with a mouse whose screen takes a finger too. */
+async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 'terminal', kind: Kind, slow = 0, talk: 'long' | 'short' | 'none' = slow ? 'long' : 'short', both = false) {
   const state = fixture('state');
   const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: 'waiting', answerable: true, askId: 'q1', ...ASKS[kind], uid: 'a1b2c3d4', harnessId: 'a1b2c3d4', id: '@1', name: 'keys', title: 'Rotate API keys', cwd: '/home/me/code/orbit-infra', project: 'orbit-infra', projectPath: '/home/me/code/orbit-infra', branch: 'main', worktree: false, activity: now - 660, createdAt: now - 4000, contentAt: now - 660 };
   Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
@@ -74,7 +74,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   const long = talk === 'long' ? Array.from({ length: 24 }, (_, i) => said(i - 30, i % 2 ? 'assistant' : 'user', 'Enough words here to take a line or two, on a phone at least. '.repeat(3))) : [];
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [...long, said(1, 'user', 'The signing keys are a year old. Please rotate them.'), said(2, 'assistant', 'The script makes a new pair and keeps the old one for a day, so nothing signed today breaks.')] };
   const palette = palettes.find((p) => p.id === theme);
-  const ctx = await browser.newContext({ viewport: desktop ? { width: 1200, height: 760 } : { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: palette?.mode ?? (theme as 'light' | 'dark') });
+  const ctx = await browser.newContext({ viewport: desktop ? { width: 1200, height: 760 } : { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop || both, colorScheme: palette?.mode ?? (theme as 'light' | 'dark') });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const first = talk === 'none' ? { type: 'unavailable', reason: 'no-transcript' } : feed;
@@ -216,6 +216,32 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
     }
   });
 }
+
+test('a computer whose screen takes a finger too: as one comes down, no answer moves, nor does a line of the conversation break elsewhere', { skip, timeout: 60_000 }, async () => {
+  for (const where of ['inbox', 'gui', 'terminal'] as const) for (const kind of ['long', 'part', 'question'] as const) {
+    if (where === 'terminal' && kind === 'question') continue;
+    const at = `${kind}, ${where}`;
+    const { ctx, page, card } = await open('dark', true, where, kind, 0, 'short', true);
+    const touched = (is: boolean) => page.waitForFunction((is) => document.documentElement.hasAttribute('data-touch') === is, is);
+    const places = () => page.evaluate(() => [...document.querySelectorAll('.gui .gui-feed, .gui .msg.agent p, :is(.card-needs, .approval, .ask-banner) :is(.btn:not(.ghost), .ask-option, .ask-row)')].map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return `${el.className || el.tagName} ${[x, y, width, height].map(Math.round).join(' ')}`;
+    }));
+    await page.mouse.move(600, 20);
+    await page.mouse.move(610, 24);
+    await touched(false);
+    const mouse = await places();
+    assert.ok(mouse.length > (where === 'gui' ? 3 : 1), `${at}: ${mouse.join(', ')}`);
+    const { x, y } = await size(card);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 3, y: y + 3 }] });
+    await touched(true);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.deepEqual(await places(), mouse, at);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await ctx.close();
+  }
+});
 
 // The owner's pick for this card: equal buttons. Measured where a pane is wide and where it's narrow.
 for (const theme of [...themes, 'solarized-dark', 'one-dark', 'gruvbox-light']) {

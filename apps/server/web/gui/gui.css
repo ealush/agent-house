@@ -42,8 +42,11 @@
   gap: 24px;
 }
 
-:where(:root[data-touch]) .gui .gui-feed {
-  width: min(var(--measure-prose), calc(100% - 48px));
+/* By what the device is, not by what pressed last: its lines would break elsewhere as a finger comes down. */
+@media (hover: none) {
+  .gui .gui-feed {
+    width: min(var(--measure-prose), calc(100% - 48px));
+  }
 }
 
 /* Where a jump took you (the rail, a search result, a link to a message): an accent wash with a bar at
@@ -2823,7 +2826,7 @@
   align-items: flex-start;
 }
 
-:is(.narrow, [data-touch]) .gui .asks-you .card-title {
+:is(.narrow, [data-touchable]) .gui .asks-you .card-title {
   font-size: var(--type-16);
 }
 

@@ -10517,7 +10517,8 @@ ul.queue-items {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-:root[data-touch] :is(.ask-all, .to-terminal) {
+/* Over the answers: as tall wherever a finger may come, so none of them moves as one comes down. */
+:root[data-touchable] :is(.ask-all, .to-terminal) {
   min-height: 44px;
 }
 .ask-review {
@@ -10563,7 +10564,7 @@ button.ask-cut u {
   text-underline-offset: 3px;
   white-space: nowrap;
 }
-:root[data-touch] button.ask-cut {
+:root[data-touchable] button.ask-cut {
   min-height: 44px;
 }
 .ask-command .prompt {
