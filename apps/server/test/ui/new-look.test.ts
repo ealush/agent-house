@@ -233,6 +233,44 @@ for (const [name, options] of SCREENS) {
     await ctx.close();
   });
 
+  test(`${name}: what the agent said stays where it is as its next step begins, and as the turn ends`, T, async () => {
+    const uid = await session('Release notes', `orbit-notes-${name}`);
+    for (let i = 0; i < 3; i++) await say(uid, 'What is still open?'), await rests(uid);
+    const { ctx, page, errors } = await open(options, uid);
+    await until(async () => (await page.locator('.gui .msg.agent', { hasText: ASKS }).count()) === 3, 20_000, 'a conversation longer than the page');
+    // Where each of its two sentences stands, on every frame it's there at the conversation's end.
+    await page.evaluate(() => {
+      const seen: Record<string, Array<[number, string]>> = ((window as any).seen = { first: [], last: [] });
+      const scroll = document.querySelector<HTMLElement>('.gui-scroll')!;
+      const look = () => {
+        const last = [...document.querySelectorAll<HTMLElement>('.gui .msg.agent')].at(-1)!;
+        for (const [key, words] of [['first', 'I start with the whole list'], ['last', 'All 41 pass']] as const) {
+          const p = [...last.querySelectorAll('p')].find((e) => e.textContent!.includes(words));
+          // The first one until what its step printed can stand under it.
+          if (!p || (key === 'first' && last.querySelectorAll('p').length > 1)) continue;
+          const at = Math.round(p.getBoundingClientRect().top);
+          const under = document.querySelector('.gui .working') ? 'Working' : last.querySelector('.turn-footer') ? 'its time' : last.querySelector('.working-time') ? 'a step' : 'nothing';
+          if (seen[key]!.at(-1)?.join() !== [at, under].join()) seen[key]!.push([at, under]);
+        }
+        requestAnimationFrame(look);
+      };
+      if (scroll.scrollHeight <= scroll.clientHeight) throw new Error('nothing to scroll');
+      requestAnimationFrame(look);
+    });
+    await say(uid, 'Run the tests');
+    await page.locator('.gui .msg.agent', { hasText: 'All 41 pass' }).locator('.turn-footer').waitFor({ timeout: 25_000 });
+    await page.waitForTimeout(600);
+    const seen = (await page.evaluate(() => (window as any).seen)) as Record<string, Array<[number, string]>>;
+    for (const [key, under] of [['first', ['Working', 'a step']], ['last', ['Working', 'its time']]] as const) {
+      const places = seen[key]!.filter(([, what]) => (under as readonly string[]).includes(what));
+      assert.deepEqual([...new Set(places.map(([, what]) => what))].sort(), [...under].sort(), `seen with both under it: ${JSON.stringify(seen[key])}`);
+      const tops = places.map(([at]) => at);
+      assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `${key}: it moved: ${JSON.stringify(seen[key])}`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   test(`${name}: a session's page has its project's color, two projects two, and the Inbox none`, T, async () => {
     const [ours, theirs] = apart(`orbit-api-${name}`, COLORS[name]!);
     const [one, two] = [await session('Payments review', ours), await session('The shop front', theirs)];

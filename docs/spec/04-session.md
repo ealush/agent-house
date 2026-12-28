@@ -286,7 +286,8 @@ older pages on demand). Same live session; switching views restarts nothing.
 edit, a question) marks the call it is about.
 - **Working line**: "Working · 12s" and what it is doing (that Esc stops it is said on the web's Stop button), from the
   moment you send to the moment the turn ends. On the web a step that's the last thing there is that line itself, with the
-  clock at its end ("Running `pnpm test` · 12s"), also in the moment after it's done: one line, never two. Its clock is the host's (`turnSince`):
+  clock at its end ("Running `pnpm test` · 12s"), also in the moment after it's done: one line, never two. Under what the
+  agent said, that step's line, "Working" and the time the turn ends with take the same room: the words stay where they are. Its clock is the host's (`turnSince`):
   from the message that started the turn, through its waits and its questions, the
   same on every device and after a reload. The box reads the same answer
   (`web/turn.ts`), so the two never disagree. The turn over with agents it
