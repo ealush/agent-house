@@ -126,7 +126,7 @@ export function beside<M>(load: () => Promise<M>, part: (m: M) => ComponentType)
 
 /** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
 export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
-  for (;;) {
+  for (let again = false; ; ) {
     try {
       const m = await load();
       // A failure main.tsx took over (`vite:preloadError`) arrives as nothing at all.
@@ -135,8 +135,10 @@ export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => bool
     } catch (e) {
       // Missed while pages were fetched ahead: this one is wanted, so the new build is loaded for it.
       loadNewBuild(e);
-      if (await hostAnswers()) throw e;
-      await hostBack();
+      if (!(await hostAnswers())) await hostBack();
+      // Cut off on its way: there when it's asked for once more.
+      else if (again) throw e;
+      else again = true;
     }
   }
 }

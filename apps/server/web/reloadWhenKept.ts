@@ -4,9 +4,23 @@ import { unsent, whenKept } from './unsent.ts';
 
 /** When the page last loaded itself again for a part that was gone (main.tsx: not twice in 30 s). */
 export const RELOADED = 'ah.chunkReload';
+const IN_A_ROW = 'ah.loadsInARow';
+/**
+ * Pages that loaded themselves for a missing part, one after the other, this one from the last of them: how many for the
+ * build it was for, and every build they were for (`<build>+`: for a file of it that was whole again). The page that goes
+ * leaves it, this one takes it as it starts: one you load yourself has none. By that and by no clock: a clock can be set,
+ * and a file can hang for longer than any wait.
+ */
+export const row = { again: false, loads: 0, builds: [] as string[] };
+try {
+  const [loads, ...builds] = (sessionStorage.getItem(IN_A_ROW) ?? '0').split(' ');
+  Object.assign(row, { again: +loads > 0, loads: +loads, builds });
+  sessionStorage.removeItem(IN_A_ROW);
+} catch {}
 const stamp = () => {
   try {
     sessionStorage.setItem(RELOADED, String(Date.now()));
+    sessionStorage.setItem(IN_A_ROW, [row.loads + 1, ...row.builds].join(' '));
     return true;
   } catch {
     return false;
