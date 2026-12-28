@@ -28,6 +28,11 @@ struct ReviewAPI: Sendable {
     func knownPulls(repo: String, numbers: [Int]) async throws -> KnownPulls {
         try await api.call("GET", "/api/review/pulls/known", query: [URLQueryItem(name: "repo", value: repo), URLQueryItem(name: "n", value: numbers.map(String.init).joined(separator: ","))])
     }
+    /// How `numbers` (at most 50) of `repo` stand now, and which are no pull requests (`features.reviewPullStates`):
+    /// the mark a reply's points and chips wear.
+    func pullStates(repo: String, numbers: [Int]) async throws -> PullStandsDTO {
+        try await api.call("GET", "/api/review/pulls/states", query: [URLQueryItem(name: "repo", value: repo), URLQueryItem(name: "n", value: numbers.map(String.init).joined(separator: ","))])
+    }
     func settings() async throws -> ReviewSettings { try await api.call("GET", "/api/review/settings") }
     func setSummaryModel(_ id: String?) async throws -> ReviewSettings { try await api.call("PUT", "/api/review/settings", json: SummaryID(summaryId: id)) }
 

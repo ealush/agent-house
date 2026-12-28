@@ -37,6 +37,8 @@ struct HostFiles: Sendable {
     var pullKnown: (@MainActor @Sendable (String, Set<Int>) -> Set<Int>?)? = nil
     /// Opens a pull request's review.
     var openPull: (@MainActor @Sendable (PullRef) -> Void)? = nil
+    /// How pull requests stand now: the mark at each one's name, and what the name opens says so (`PullCard`).
+    var stands: PullStands? = nil
     /// The host's web address and its reviews' layers: a link to a review there is a chip named
     /// for its stack and layer (`ReviewLinks`), which `openReview` opens.
     var reviews: (@MainActor @Sendable () -> (origin: String, branches: [ReviewStateDTO.Branch])?)? = nil
@@ -97,6 +99,8 @@ extension EnvironmentValues {
     @Entry var quoteTapped: (@MainActor @Sendable ([MarkdownBlock]) -> Void)?
     /// Whether a link that leads nowhere is its words alone (everywhere in Review), not a link nothing answers.
     @Entry var dropsDeadLinks = false
+    /// These are an agent's own words: a list whose every item opens in bold, or with a pull request's name, is points.
+    @Entry var drawsPoints = false
 }
 
 extension View {
@@ -120,6 +124,7 @@ struct MarkdownView: View {
     @Environment(\.dropsDeadLinks) private var dropsDeadLinks
     @Environment(\.textMenu) private var textMenu
     @Environment(\.quotesBlocks) private var quotesBlocks
+    @Environment(\.drawsPoints) private var drawsPoints
     @Environment(\.layoutDirection) private var layoutDirection
     /// The text it was parsed from, when it was (not a quote's or a list item's blocks).
     private var source: String?
@@ -148,6 +153,9 @@ struct MarkdownView: View {
         let blocks = linkingReviews(linkingPulls(linkingSessions(linkingFiles(self.blocks))))
         // The linking changes words, never which blocks there are.
         let sources = quotesBlocks ? source.map(Markdown.rememberedSources).flatMap { $0.count == blocks.count ? $0 : nil } : nil
+        let pulls = hostFiles?.stands == nil ? [] : Markdown.pulls(in: blocks)
+        // Only a list that stands by itself in the reply: not one in an item, a quote or a table (`points-cases.json`).
+        let points = ProsePoints(lists: drawsPoints && source != nil, pulls: pulls, stands: hostFiles?.stands)
         // Each block at the side its own words start from (`Bidi`): a Hebrew paragraph at the
         // right, an English one under it at the left, however wide the stack is.
         BlockStack(spacing: compact ? 6 : 10, container: layoutDirection) {
@@ -156,9 +164,9 @@ struct MarkdownView: View {
                 ForEach(Array(Self.runs(blocks).enumerated()), id: \.offset) { _, entry in
                     switch entry.run {
                     case .prose(let prose):
-                        SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
+                        SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) }, points: points, pullCard: pullCard)
                             .spaceOver(space(over: entry.at, in: blocks))
-                    case .block(let block): BlockView(block: block, source: sources?[entry.at]).modifier(QuoteTap(block: self.blocks[entry.at])).spaceOver(space(over: entry.at, in: blocks))
+                    case .block(let block): BlockView(block: block, source: sources?[entry.at], points: points, pullCard: pullCard).modifier(QuoteTap(block: self.blocks[entry.at])).spaceOver(space(over: entry.at, in: blocks))
                     }
                 }
             } else {
@@ -167,6 +175,7 @@ struct MarkdownView: View {
                 }
             }
         }
+        .modifier(AsksPullStands(pulls: pulls, stands: hostFiles?.stands))
         .environment(\.openURL, OpenURLAction { url in
             // A pull request's chip: its review here (GitHub's page where there's none to open it).
             if let target = PullLinks.target(fromLink: url.absoluteString) {
@@ -210,6 +219,12 @@ struct MarkdownView: View {
 }
 
 extension MarkdownView {
+    /// A pull request's name pressed among words: its card there, on a host that can say how it stands.
+    private var pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)? {
+        guard let stands = hostFiles?.stands, let open = hostFiles?.openPull else { return nil }
+        return { [theme] pull, view, rect in PullCard.open(pull, stands: stands, theme: theme, from: view, at: rect) { open(pull) } }
+    }
+
     private func space(over index: Int, in blocks: [MarkdownBlock]) -> CGFloat? {
         index == 0 ? nil : MarkdownRhythm.space(after: blocks[index - 1], before: blocks[index], compact: compact)
     }
@@ -285,8 +300,12 @@ private struct BlockView: View {
     let block: MarkdownBlock
     /// Its own Markdown, for a swipe on it to quote (`\.quotesBlocks`): a list's, item by item.
     var source: MarkdownSource?
+    var points = ProsePoints.none
+    var pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.proseInk) private var ink
+    @Environment(\.textMenu) private var textMenu
+    @Environment(\.colorScheme) private var scheme
     /// The direction of the place it's in (before its own, `readingDirection`, is applied).
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -307,7 +326,7 @@ private struct BlockView: View {
                 .foregroundStyle(theme.text)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let inlines):
-            ParagraphView(inlines: inlines)
+            ParagraphView(inlines: inlines, points: points, pullCard: pullCard)
         case .code(let language, let text):
             // A Mermaid fence is the diagram it describes.
             if Diagram.isMermaid(language) {
@@ -323,6 +342,8 @@ private struct BlockView: View {
             }
             // As tall as its words: the bar is a shape, and takes any height it's offered.
             .fixedSize(horizontal: false, vertical: true)
+        case .list(let ordered, let start, let items) where textMenu != nil && points.lists && Markdown.points(items) != nil:
+            pointList(Markdown.points(items) ?? [], items, start: ordered ? start : nil)
         case .list(let ordered, let start, let items):
             BlockStack(spacing: 6, container: Bidi.direction(block).map(LayoutDirection.init) ?? layoutDirection) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
@@ -344,7 +365,7 @@ private struct BlockView: View {
                 }
             }
         case .table(let header, let alignments, let rows):
-            TableBlock(header: header, alignments: alignments, rows: rows)
+            TableBlock(header: header, alignments: alignments, rows: rows, points: points, pullCard: pullCard)
         case .rule:
             Divider()
         case .html(let raw):
@@ -353,9 +374,46 @@ private struct BlockView: View {
     }
 }
 
+extension BlockView {
+    /// Points whose items hold more than words (code, a table, a picture): as `ProseText` draws the others.
+    private func pointList(_ all: [MarkdownPoint], _ items: [MarkdownBlock.ListItem], start: Int?) -> some View {
+        let column = start.map { ProseText.numbers($0, items.count) } ?? 0
+        let marked = ProseText.marked(all, ordered: start != nil, points)
+        return BlockStack(spacing: 10, container: Bidi.direction(block).map(LayoutDirection.init) ?? layoutDirection) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                VStack(alignment: .leading, spacing: 6) {
+                    let first = item.blocks[0].withoutImages
+                    // Its number and its mark are among its words, so a selection takes them together.
+                    SelectableProse(blocks: [first.words], compact: true, menu: textMenu!,
+                                    points: points.opening(.init(number: start.map { $0 + index }, column: column, marked: marked)), pullCard: pullCard)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(first.pictures.enumerated()), id: \.offset) { _, picture in HostImage(source: picture.src, alt: picture.alt) }
+                        if item.blocks.count > 1 { MarkdownView(blocks: Array(item.blocks.dropFirst()), compact: true) }
+                    }
+                    .padding(.leading, ProseText.edge(numbered: start != nil, column: column, marked: marked))
+                }
+                .background {
+                    if let items = source?.items, items.indices.contains(index) { QuoteMark(source: items[index]) }
+                }
+                .readingDirection(Bidi.direction(item))
+            }
+        }
+    }
+}
+
+private extension MarkdownBlock {
+    /// A paragraph's words, and the pictures drawn after them: those in it, and those its code names.
+    var withoutImages: (words: MarkdownBlock, pictures: [(alt: String, src: String)]) {
+        guard case .paragraph(let inlines) = self else { return (self, []) }
+        return (.paragraph(inlines.filter { if case .image = $0 { false } else { true } }), inlines.compactMap(\.picture))
+    }
+}
+
 /// Paragraph text; images inside it, and pictures its code names, are drawn after the text.
 private struct ParagraphView: View {
     let inlines: [MarkdownInline]
+    var points = ProsePoints.none
+    var pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.textMenu) private var textMenu
     @Environment(\.proseInk) private var ink
@@ -365,7 +423,7 @@ private struct ParagraphView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let textMenu {
                 let words = inlines.filter { if case .image = $0 { false } else { true } }
-                if !words.isEmpty { SelectableProse(blocks: [.paragraph(words)], menu: textMenu) }
+                if !words.isEmpty { SelectableProse(blocks: [.paragraph(words)], menu: textMenu, points: points, pullCard: pullCard) }
             } else {
                 let direction = Bidi.direction(inlines)
                 InlineText.text(inlines, theme: theme, direction: direction)
@@ -467,19 +525,22 @@ struct BlockStack: Layout {
 
 enum InlineText {
     /// Inline runs as one `Text`, its @files marked for `MentionChipRenderer` to draw their
-    /// chips (a mark a `Text` carries, not an attributed string).
+    /// chips (a mark a `Text` carries, not an attributed string). `points`: how the pull requests it names stand,
+    /// each chip's mark (drawn for `scheme`).
     ///
     /// `direction`: the paragraph's (`Bidi.direction`). In a right-to-left one, code and each
     /// chip are isolated runs of their own (so `foo.bar()` and a path keep their order), and the
     /// room at a chip's sides is made by the letters outside it: its own last letter, kerned, sits
     /// at whichever side its own words end.
-    static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, direction: TextDirection? = nil) -> Text {
+    static func text(_ inlines: [MarkdownInline], theme: Theme, style: Font.TextStyle = .body, direction: TextDirection? = nil, points: ProsePoints = .none, scheme: ColorScheme = .dark) -> Text {
         let rtl = direction == .rightToLeft
         guard inlines.contains(where: marked) else { return Text(attributed(inlines, theme: theme, style: style, isolating: rtl)) }
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
         func lead(_ url: String) -> Text? {
-            LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? Color(uiColor: theme.mention.words) : theme.link, ink: theme.text) }
+            if let shown = points[PullLinks.target(fromLink: url)?.pull],
+               let mark = PointMark.text(shown, font: font, theme: theme, traits: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)) { return mark }
+            return LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? Color(uiColor: theme.mention.words) : theme.link, ink: theme.text) }
         }
         enum Part {
             case words(AttributedString)
@@ -500,11 +561,11 @@ enum InlineText {
                 let words = attributed(inline, theme: theme, style: style, isolating: rtl)
                 parts.append(.text(lead(url).map { Text("\($0)\(Text(words))") } ?? Text(words)))
             case .emphasis(let children) where children.contains(where: marked):
-                parts.append(.text(text(children, theme: theme, style: style, direction: direction).italic()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme).italic()))
             case .strong(let children) where children.contains(where: marked):
-                parts.append(.text(text(children, theme: theme, style: style, direction: direction).bold()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme).bold()))
             case .strike(let children) where children.contains(where: marked):
-                parts.append(.text(text(children, theme: theme, style: style, direction: direction).strikethrough()))
+                parts.append(.text(text(children, theme: theme, style: style, direction: direction, points: points, scheme: scheme).strikethrough()))
             default:
                 if case .words(let before) = parts.last {
                     parts[parts.count - 1] = .words(before + attributed(inline, theme: theme, style: style, isolating: rtl))
@@ -674,7 +735,10 @@ private struct TableBlock: View {
     let header: [[MarkdownInline]]
     let alignments: [MarkdownBlock.Alignment]
     let rows: [[[MarkdownInline]]]
+    var points = ProsePoints.none
+    var pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)? = nil
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.selectsAcross) private var selectsAcross
     @Environment(\.proseInk) private var ink
     /// Tells this table's cells from another's, in what a selection copies.
@@ -730,9 +794,10 @@ private struct TableBlock: View {
     private func words(_ inlines: [MarkdownInline], style: Font.TextStyle = .callout) -> some View {
         let direction = Bidi.direction(inlines)
         let font = AhType.uiFont(style)
-        return InlineText.text(inlines, theme: theme.inTable, style: style, direction: direction)
+        return InlineText.text(inlines, theme: theme.inTable, style: style, direction: direction, points: points, scheme: scheme)
             .chips(InlineText.hasChips(inlines), font: font, colors: theme.inTable.mention, rightToLeft: direction == .rightToLeft)
             .lineSpacing(MentionChip.leading(font))
+            .modifier(OpensPullCard(pullCard: points.live && !Markdown.pulls(in: [.paragraph(inlines)]).isEmpty ? pullCard : nil))
     }
 
     /// A cell's words, and under them its pictures (a table of screenshots, side by side).
@@ -769,6 +834,47 @@ private struct TableBlock: View {
         // Not said by whoever wrote it: numbers line up on the right, as in a widget's table.
         default: return TableFit.isNumbers(rows.map { $0.indices.contains(i) ? $0[i].map(\.plain).joined() : "" }) ? .trailing : .leading
         }
+    }
+}
+
+/// A pull request's name pressed in a table opens its card, as one in a sentence does (`SelectableProse`): beside the
+/// cell's words, since a `Text` doesn't say where in them its link is.
+private struct OpensPullCard: ViewModifier {
+    let pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)?
+    @Environment(\.openURL) private var openURL
+    @State private var place = Place()
+
+    final class Place { weak var view: UIView? }
+
+    func body(content: Content) -> some View {
+        if let pullCard {
+            content
+                .background { Spot(place: place) }
+                .environment(\.openURL, OpenURLAction { url in
+                    if let pull = PullLinks.target(fromLink: url.absoluteString)?.pull, let view = place.view {
+                        pullCard(pull, view, view.bounds)
+                    } else {
+                        openURL(url)
+                    }
+                    return .handled
+                })
+        } else {
+            content
+        }
+    }
+
+    private struct Spot: UIViewRepresentable {
+        let place: Place
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+            place.view = view
+            return view
+        }
+
+        func updateUIView(_ view: UIView, context: Context) { place.view = view }
     }
 }
 

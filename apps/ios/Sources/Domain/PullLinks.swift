@@ -8,6 +8,9 @@ struct PullRef: Equatable, Hashable, Sendable {
 
     /// What its chip says: the repository's name and the number, as GitHub writes one ("agent-house#223").
     var label: String { "\(repo.split(separator: "/").last.map(String.init) ?? repo)#\(number)" }
+
+    /// Its page on GitHub.
+    var page: URL? { URL(string: "https://github.com/\(repo)/pull/\(number)") }
 }
 
 /// A link to a pull request in some text: where, the address as written, and what it names.
