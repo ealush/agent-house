@@ -5,12 +5,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensureMigrated } from '../server/db.ts';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
-import { typedLine } from '../server/checkouts/setupModel.ts';
 import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-agents.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -209,7 +208,8 @@ const open = async (ah: Ah, project: string, label: string) => {
 };
 type Row = () => Promise<any>;
 const setting = (row: Row) => until(async () => { const w = await row(); return w?.setup?.state === 'running' ? w : null; }, 15_000, 'being set up');
-const up = (row: Row, ms = 30_000) => until(async () => { const w = await row(); return w?.agent === 'claude' && w.harnessId ? w : null; }, ms, 'its agent');
+/** Its agent has started, and ah has seen that. */
+const up = (row: Row, ms = 30_000) => until(async () => { const w = await row(); return w?.agent === 'claude' && w.harnessId && w.setup?.state !== 'running' ? w : null; }, ms, 'its agent');
 /** Runs until the file `go` is there, then says where it is and which port it was given. */
 const WAITS = `mkdir -p sub && cd sub && echo installing && sh -c 'while [ ! -e go ]; do sleep 0.1; done; echo "$AH_DEV_PORT" >made';`;
 
@@ -236,7 +236,33 @@ test('a project’s setup runs in the session’s window before its agent, and w
     await until(async () => (await transcriptOf(ah, uid))?.includes('Got: Count the boats'), 20_000, 'the message went in');
     assert.equal((await transcriptOf(ah, uid))!.split('Got: ').length, 2, 'once, and nothing beside it');
     const screen = ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', ready.id);
-    assert.ok(screen.includes(typedLine('bash', WAITS)!), screen);
+    assert.match(screen, /^.* source \S+\/ah\/setups\/\S+\/go\n/m, 'what was typed');
+    assert.ok(screen.includes(`\n${WAITS}\ninstalling\n`), `and what ran, to the letter: ${screen}`);
+    await until(() => !readdirSync(join(ah.dir, 'state', 'ah', 'setups')).length, 5000, 'nothing of it is left');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a project without a setup starts as it did before there were any', { timeout: 60_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    const line = async (command: string | null | undefined) => {
+      if (command !== undefined) await set(ah, project, command);
+      const { row, root } = await open(ah, project, 'Plain');
+      const w = await up(row);
+      assert.deepEqual([w.setup ?? null, existsSync(join(ah.dir, 'state', 'ah', 'setups'))], [null, false], 'no word of one, and no file');
+      const options = ah.tmux('show-options', '-w', '-t', w.id);
+      assert.doesNotMatch(options, /@ah-set/, options);
+      const screen = ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', w.id);
+      const typed = screen.slice(0, screen.indexOf('READY claude'));
+      assert.doesNotMatch(typed, /setups|source/, 'the agent’s own line, typed there');
+      // Shown twice where it was typed before the shell was ready for it.
+      return [...new Set(typed.split('\n').filter((l) => l.includes('claude')).map((l) => l.replaceAll(root, 'ROOT').replace(/[0-9a-f-]{36}/g, 'ID').replace(/^.*?(?= \S*(?:claude|env|exec)\b)/, '').trim()))];
+    };
+    // Nobody has answered yet; and answered: none.
+    const typed = await line(undefined);
+    assert.deepEqual([typed.length, await line(null)], [1, typed]);
   } finally {
     await cleanup(ah);
   }
@@ -283,62 +309,50 @@ async function itsCheckoutGone(ah: Ah, kept: Awaited<ReturnType<typeof bed>>['ke
   assert.equal((await http(ah, 'DELETE', `/api/checkouts/${id}`)).status, 200);
 }
 
-test('ah killed before it typed a setup’s line: the session’s next start runs it, once', { timeout: 120_000 }, async () => {
-  const { ah, project, kept } = await bed();
+test('ah killed while its shell still starts: the next ah has the setup run there, once, and its agent start', { timeout: 120_000 }, async () => {
+  const { ah, project } = await bed(undefined, "until [ -e ~/go ]; do :; done\nPS1='$ '\nexport LATE=yes\n");
   try {
     const out = join(ah.dir, 'ran');
-    await set(ah, project, `echo "$PWD" >>'${out}'`);
-    const ran = () => readFileSync(out, 'utf8').trim().split('\n');
-    const { uid, row, root } = await open(ah, project, 'Cut short');
-    await up(row);
-    await itsCheckoutGone(ah, kept, uid, row, root);
-
-    // Its window is there, and its shell isn't ready for the line yet.
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "until [ -e ~/go ]; do :; done\nPS1='$ '\n");
-    const back = http(ah, 'POST', `/api/sessions/${uid}/resume`).catch(() => null);
-    const opened = () => ah.tmux('list-windows', '-a', '-F', '#{@ah-uid}').split('\n').includes(uid);
-    await until(opened, 20_000, 'its window');
+    await set(ah, project, `echo "$LATE $PWD" >>'${out}'`);
+    const { row, root } = await open(ah, project, 'Slow shell');
+    await setting(row);
     const gone = once(ah.proc, 'exit');
     ah.proc.kill('SIGKILL');
-    await Promise.all([gone, back]);
+    await gone;
     const next = await ah.restart();
     Object.assign(ah, { port: next.port, proc: next.proc });
+    await setting(row);
+    await sleep(1000);
+    assert.ok(!existsSync(out));
     writeFileSync(join(ah.dir, 'home', 'go'), '');
-    await until(() => !opened(), 10_000, 'the window nothing was typed in is closed');
-    assert.deepEqual(ran(), [root]);
-
-    for (const what of ['its next start', 'and the one after']) {
-      const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
-      assert.equal(again.status, 201, again.body);
-      assert.deepEqual([(await up(row)).setup.state, ran()], ['done', [root, root]], what);
-      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
-      await until(async () => !(await row()), 10_000, 'ended');
-    }
+    assert.equal((await up(row)).setup.state, 'done');
+    assert.equal(readFileSync(out, 'utf8'), `yes ${root}\n`, 'after all of its shell’s start');
   } finally {
     await cleanup(ah);
   }
 });
 
-/** The real tmux, but for one time: what the file `odd-now` says happens as a setup's line is typed, or its Enter pressed. */
+/** The real tmux, but for one time: what the file `odd-now` says happens as a setup's line goes in. */
 const oddTmux = (dir: string): string => {
   const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
   return `#!/bin/bash
 cd '${dir}' || exit
 how=$(cat odd-now 2>/dev/null)
 did() { mv odd-now odd-done; }
-taken() { # the Enter, and the line has run
+taken() { # the line, and it has run
   did; n=$(wc -l <ran); '${real}' "$@" || exit
   for i in $(seq 200); do [ $(wc -l <ran) -gt $n ] && return; sleep 0.05; done
 }
-close() { '${real}' kill-window -t "$(echo "$*" | grep -o '@[0-9][0-9]*' | head -1)"; }
+its() { echo "$*" | grep -o '@[0-9][0-9]*' | head -1; }
+close() { '${real}' kill-window -t "$(its "$@")"; }
 case "$how $*" in
-  'left '*' -l -- '*'(eval '*) did; '${real}' "$@"; kill -9 $PPID; exit 0;;
-  'line refused '*' -l -- '*'(eval '*) did; exit 1;;
-  'Enter refused '*' Enter ; set-option -w -t '*' @ah-setup '*) did; exit 1;;
-  'late '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; exit 1;;
-  'mute '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; touch muted; exit 1;;
-  'closed '*' Enter ; set-option -w -t '*' @ah-setup '*) taken "$@"; close "$@"; exit 0;;
-  'killed '*' Enter ; set-option -w -t '*' @ah-setup '*) ah=$PPID; taken "$@"; kill -9 $ah; close "$@"; exit 0;;
+  'before -u if-shell '*/ah/setups/*) did; kill -9 $PPID; exit 0;;
+  'refused -u if-shell '*/ah/setups/*) did; exit 1;;
+  'seen -u if-shell '*/ah/setups/*) did; (sleep 20 | '${real}' -C attach -t "$(its "$@")" >/dev/null 2>&1 &); sleep 1;;
+  'late -u if-shell '*/ah/setups/*) taken "$@"; exit 1;;
+  'mute -u if-shell '*/ah/setups/*) taken "$@"; touch muted; exit 1;;
+  'closed -u if-shell '*/ah/setups/*) taken "$@"; close "$@"; exit 0;;
+  'killed -u if-shell '*/ah/setups/*) ah=$PPID; taken "$@"; kill -9 $ah; close "$@"; exit 0;;
   *' display-message -p -t '*' #{@ah-setup}') [ -e muted ] && rm muted && exit 1;;
 esac
 exec '${real}' "$@"
@@ -346,27 +360,30 @@ exec '${real}' "$@"
 };
 
 test('a setup runs once, whatever becomes of the line that was typed for it', { timeout: 300_000, concurrency: 3 }, async (t) => {
-  const SLOW = "[ -e ~/slow ] && sleep 4\nPS1='$ '\n";
+  const SLOW = "set -u\n[ -e ~/slow ] && sleep 4\nPS1='$ '\n";
   const ASKS = "[ -e ~/slow ] && read -p 'Update now? ' x\nPS1='$ '\n";
-  /** `starts`: whether the start it happened to goes on. `half`: somebody left half a command there. `next`: what the two starts after it find, how often it ran in all (once for the first checkout) and what its row says. */
-  type Case = { how?: string; what: string; starts: boolean; rc?: string; restart?: NodeJS.Signals; half?: true; takenBack?: true; next: [number, string | null] };
+  const ASKS_ON = "[ -e ~/slow ] && read -p 'Passphrase: ' x && read -p 'Again: ' x\nPS1='$ '\n";
+  /** `starts`: whether the start it happened to goes on. `ahead`: what somebody types right after, its shell still starting. `half`: what they left at the prompt of a start that was cut short. `byHand`: the line didn't reach the shell, and is entered by hand as the session says. `next`: what the two starts after it find, how often it ran in all (once for the first checkout) and what its row says. */
+  type Case = { how?: string; what: string; starts: boolean; rc?: string; restart?: NodeJS.Signals; ahead?: string[]; half?: string[]; byHand?: true; takenBack?: true; next: [number, string | null] };
   const cases: Case[] = [
-    { how: 'line refused', what: 'tmux refuses the line: the next start runs it', starts: false, next: [2, 'done'] },
-    { how: 'Enter refused', what: 'tmux refuses its Enter: the next start runs it', starts: false, next: [2, 'done'] },
-    { how: 'late', what: 'tmux takes its Enter and says it failed: the start goes on', starts: true, next: [2, 'done'] },
+    { how: 'refused', what: 'tmux refuses it: the next start runs it', starts: false, next: [2, 'done'] },
+    { how: 'seen', byHand: true, what: 'somebody has its window in front of them already: nothing is typed there, and you’re told what to enter', starts: true, next: [2, 'done'] },
+    { how: 'late', what: 'tmux takes it and says it failed: the start goes on', starts: true, next: [2, 'done'] },
     { how: 'mute', what: 'and nothing says whether it took it: undone, and not run again', starts: false, next: [2, 'unknown'] },
     { how: 'closed', what: 'its window is closed as it runs, and ah restarted later', starts: true, restart: 'SIGTERM', next: [2, 'unknown'] },
     { how: 'killed', what: 'ah is killed as it runs, and its window closed', starts: false, restart: 'SIGKILL', next: [2, 'unknown'] },
-    { how: 'left', what: 'ah is killed with the line standing there: it’s the next start’s, in a window of its own', starts: false, restart: 'SIGKILL', next: [2, 'done'] },
-    { how: 'left', rc: SLOW, half: true, what: 'and so late that its window stays: brought back there, its setup comes first', starts: false, restart: 'SIGKILL', next: [2, 'done'] },
-    { how: 'left', rc: SLOW, half: true, takenBack: true, what: 'and the setup is taken back meanwhile: it never runs', starts: false, restart: 'SIGKILL', next: [1, null] },
-    { rc: ASKS, what: 'a question of the shell’s own start takes the line: it’s typed again, and only then done', starts: true, next: [2, 'done'] },
+    { how: 'before', what: 'ah is killed before it goes in: it’s the next start’s', starts: false, restart: 'SIGKILL', next: [2, 'done'] },
+    { how: 'before', rc: SLOW, half: ['touch harm \\', 'Enter'], what: 'and a command is left half typed in its window: that never runs, and the setup does in a window of its own', starts: false, restart: 'SIGKILL', next: [2, 'done'] },
+    { how: 'before', rc: SLOW, half: ['touch harm '], takenBack: true, what: 'and the setup is taken back meanwhile: it never runs', starts: false, restart: 'SIGKILL', next: [1, null] },
+    { rc: SLOW, ahead: ['Enter', 'touch harm &&', 'Enter'], what: 'somebody types while its shell starts: that reaches neither the shell nor the agent', starts: true, next: [2, 'done'] },
+    { rc: ASKS_ON, byHand: true, what: 'one that goes on asking: you’re told that too, and what to enter once it’s through', starts: true, next: [2, 'done'] },
+    { rc: ASKS, byHand: true, what: 'a question of its shell’s own start takes the line: nothing of it has run, and you’re told what to enter', starts: true, next: [2, 'done'] },
   ];
   await Promise.all(cases.map((c) => t.test(c.what, { timeout: 200_000 }, async () => {
     const { ah, project, kept } = await bed(oddTmux, c.rc);
     try {
       const out = join(ah.dir, 'ran');
-      await set(ah, project, `echo "$PWD" >>'${out}'`);
+      await set(ah, project, `true; echo "$PWD" >>'${out}'; true`);
       const { uid, row, root } = await open(ah, project, 'Once');
       await up(row);
       await itsCheckoutGone(ah, kept, uid, row, root);
@@ -382,12 +399,36 @@ test('a setup runs once, whatever becomes of the line that was typed for it', { 
         assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
         await until(async () => !(await row()), 10_000, 'ended');
       };
+      const ran = () => readFileSync(out, 'utf8').trim().split('\n').length;
       const found = async (): Promise<[number, string | null]> => {
         const w = await up(row);
-        const lines = readFileSync(out, 'utf8').trim().split('\n');
-        assert.deepEqual([...new Set(lines)], [root]);
-        return [lines.length, w.setup?.state ?? null];
+        assert.deepEqual([...new Set(readFileSync(out, 'utf8').trim().split('\n'))], [root]);
+        return [ran(), w.setup?.state ?? null];
       };
+      if (c.ahead) ah.tmux('send-keys', '-t', (await setting(row)).id, ...c.ahead);
+      if (c.byHand) {
+        const says = (what: RegExp) => until(async () => { const w = await row(); return what.test(w?.setup?.why) ? w : null; }, 30_000, `it says what to do: ${what}`);
+        if (c.rc === ASKS_ON) ah.tmux('send-keys', '-t', (await says(/still starting, or asks you something/)).id, 'Enter');
+        const w = await says(/didn’t reach the window’s shell/);
+        assert.equal(w.setup.state, 'running');
+        const line = w.ask.gate.code;
+        assert.match(line, /^source \S+\/go$/);
+        assert.deepEqual([w.status, w.ask.gate.kind, w.ask.text.endsWith(`:\n\n${line}`), w.setup.why.endsWith(`: ${line}`), w.answerable], ['waiting', 'setup', true, true, false], 'it needs you, wherever that’s said');
+        assert.equal(ran(), 1, 'nothing of it has run');
+        // In any other terminal it does nothing, and says where it belongs.
+        rmSync(slow, { force: true });
+        const other = ah.tmux('new-window', '-d', '-P', '-F', '#{window_id}', '-c', ah.dir).trim();
+        ah.tmux('send-keys', '-t', other, '-l', line);
+        ah.tmux('send-keys', '-t', other, 'Enter');
+        await until(() => ah.tmux('capture-pane', '-p', '-J', '-t', other).includes('\nNothing was run: enter this in the terminal of its own session'), 10_000, 'it says where');
+        ah.tmux('kill-window', '-t', other);
+        assert.deepEqual([ran(), (await row()).setup.state], [1, 'running']);
+        // Entered twice, it runs once.
+        for (const keys of [['-l', line], ['Enter'], ['-l', line], ['Enter']]) ah.tmux('send-keys', '-t', w.id, ...keys);
+        const its = await up(row);
+        assert.equal(ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', its.id).split('READY claude').length, 2, 'one agent');
+        assert.equal(its.ask, null);
+      }
       if (c.restart) {
         if (c.restart === 'SIGTERM') ah.proc.kill(c.restart);
         await gone;
@@ -396,12 +437,22 @@ test('a setup runs once, whatever becomes of the line that was typed for it', { 
         Object.assign(ah, { port: next.port, proc: next.proc });
       } else if (c.starts) {
         assert.deepEqual(await found(), c.next);
+        assert.equal((await row()).setup.why, null);
         rmSync(slow, { force: true });
         await ended();
       }
       if (c.half) {
         const w = await until(row, 10_000, 'its window');
-        ah.tmux('send-keys', '-t', w.id, 'echo half a command', 'Left', 'Left', 'Left');
+        ah.tmux('send-keys', '-t', w.id, ...c.half);
+        await sleep(300);
+        const screen = () => ah.tmux('capture-pane', '-p', '-J', '-t', w.id);
+        const before = screen();
+        const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
+        assert.equal(again.status, 409, again.body);
+        assert.match(again.body, /End the session, then resume it/);
+        await sleep(1000);
+        assert.deepEqual([screen(), ran()], [before, 1], 'nothing is typed there');
+        await ended();
       }
       if (c.takenBack) await set(ah, project, null);
       for (const when of ['the next start', 'the one after']) {
@@ -410,7 +461,68 @@ test('a setup runs once, whatever becomes of the line that was typed for it', { 
         assert.deepEqual(await found(), c.next, when);
         await ended();
       }
+      assert.ok(![root, project, ah.dir, join(ah.dir, 'home')].some((d) => existsSync(join(d, 'harm'))), 'what somebody left half typed never ran');
     } finally {
+      await cleanup(ah);
+    }
+  })));
+});
+
+test('what’s typed while a setup runs is the setup’s, and nothing of it reaches the agent', { timeout: 90_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    await set(ah, project, `printf 'Which harbor? '; read x; echo "$x" >asked; while [ ! -e go ]; do sleep 0.1; done`);
+    const { uid, row, root } = await open(ah, project, 'Asks');
+    const { id } = await setting(row);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('Which harbor?'), 15_000, 'it asks');
+    ah.tmux('send-keys', '-t', id, 'north', 'Enter');
+    await until(() => existsSync(join(root, 'asked')), 10_000, 'it goes on');
+    // Neither words in its box, nor an Enter for whatever it asks first.
+    ah.tmux('send-keys', '-t', id, 'rm -rf build', 'Enter', 'Enter', 'yes');
+    await sleep(500);
+    writeFileSync(join(root, 'go'), '');
+    const w = await up(row);
+    assert.deepEqual([readFileSync(join(root, 'asked'), 'utf8'), w.setup.state], ['north\n', 'done']);
+    await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Count the boats' } });
+    const said = await until(async () => { const all = await transcriptOf(ah, uid); return all?.includes('Got: ') ? all : null; }, 40_000, 'it hears you');
+    await sleep(1000);
+    assert.deepEqual([said.split('Got: ').length, said.includes('Got: Count the boats'), /rm -rf|yes/.test((await transcriptOf(ah, uid))!)], [2, true, false], 'and nothing else');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('whatever a setup does to its checkout, its agent starts, or the session says how to start it', { timeout: 180_000, concurrency: 4 }, async (t) => {
+  const setups = (ah: Ah) => join(ah.dir, 'state', 'ah', 'setups');
+  const cases: Array<{ what: string; line: (ah: Ah) => string; waits?: RegExp; first?: (ah: Ah) => unknown; state?: string }> = [
+    { what: 'takes its .git away at once', line: () => 'rm -f .git' },
+    { what: 'takes its .git away, and ah is restarted meanwhile', line: () => 'rm -f .git; sleep 3', first: async (ah) => { ah.proc.kill('SIGKILL'); const next = await ah.restart(); Object.assign(ah, { port: next.port, proc: next.proc }); } },
+    { what: 'moves its checkout', line: () => 'mv "$PWD" "$PWD-moved"', waits: /^The setup is over, but its shell no longer waits/ },
+    { what: 'leaves ah no room for its files', line: (ah) => `chmod 500 '${setups(ah)}'/*`, waits: /^ah hasn’t heard how the setup ended/, state: 'unknown' },
+  ];
+  await Promise.all(cases.map((c) => t.test(c.what, { timeout: 120_000 }, async () => {
+    const { ah, project } = await bed();
+    try {
+      await set(ah, project, c.line(ah));
+      const { row } = await open(ah, project, 'Odd');
+      const gone = c.first && once(ah.proc, 'exit');
+      if (c.first) await setting(row);
+      await c.first?.(ah);
+      await gone;
+      if (c.state) {
+        // It's said for as long as it's so, and it goes on by itself after that.
+        const w = await until(async () => { const w = await row(); return w?.status === 'waiting' ? w : null; }, 20_000, 'it needs you');
+        assert.match(w.ask.text, /^The agent can’t start yet: ah can’t write the line for it\. .+EACCES/);
+        for (const d of readdirSync(setups(ah))) chmodSync(join(setups(ah), d), 0o700);
+      }
+      if (c.waits) {
+        const w = await until(async () => { const w = await row(); return c.waits!.test(w?.ask?.text) ? w : null; }, 30_000, 'it says how');
+        ah.tmux('send-keys', '-t', w.id, w.ask.gate.code, 'Enter');
+      }
+      const w = await until(async () => { const w = await row(); return w?.agent === 'claude' && w.setup?.state !== 'running' ? w : null; }, 30_000, 'its agent');
+      assert.equal(w.setup.state, c.state ?? 'done');
+    } finally {
+      if (existsSync(setups(ah))) for (const d of readdirSync(setups(ah))) chmodSync(join(setups(ah), d), 0o700);
       await cleanup(ah);
     }
   })));
@@ -458,6 +570,50 @@ test('a setup that fails or is stopped: the agent starts, and is told with its f
     await setting(two.row);
     assert.equal((await http(ah, 'POST', `/api/sessions/${two.uid}/interrupt`)).status, 200);
     assert.deepEqual([(await up(two.row)).setup.state, (await two.row()).setup.exit], ['failed', 130]);
+    const twice = await open(ah, project, 'Stopped twice');
+    const its2 = (await setting(twice.row)).id;
+    await until(() => ah.tmux('capture-pane', '-p', '-t', its2).includes('sleep 600'), 10_000, 'it runs');
+    for (const wait of [250, 250, 0]) { ah.tmux('send-keys', '-t', its2, 'C-c'); await sleep(wait); }
+    assert.deepEqual([(await up(twice.row)).setup.state, (await twice.row()).setup.exit], ['failed', 130], 'pressed more than once, the agent starts all the same');
+
+    // Left with Ctrl-Z it isn't over, and its agent waits: the session says how to start it.
+    const left = await open(ah, project, 'Left');
+    const its3 = (await setting(left.row)).id;
+    await until(() => ah.tmux('capture-pane', '-p', '-t', its3).includes('sleep 600'), 10_000, 'it runs');
+    await sleep(500);
+    ah.tmux('send-keys', '-t', its3, 'C-z');
+    const waits = async () => { const w = await left.row(); return w?.status === 'waiting' && /hasn’t heard how the setup ended/.test(w.setup.why) ? w : null; };
+    const asked = await until(waits, 20_000, 'it says what to do');
+    const line = asked.ask.gate.code as string;
+    assert.match(line, /^source \S+\/next$/);
+    const sent = await http(ah, 'POST', `/api/sessions/${left.uid}/send`, { body: { text: 'Count the oars' } });
+    assert.equal(sent.json().outcome, 'queued', 'a message is no answer to it');
+    assert.equal((await until(async () => (await left.row()).queueHeld, 10_000, 'why it waits')).reason, 'gate');
+    // The line that starts the agent is for its owner's eyes, in a folder of this start. The next ah goes on with it.
+    const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+    const folder = join(ah.dir, 'state', 'ah', 'setups', /setups\/([^/]+)\/next$/.exec(line)![1]);
+    assert.deepEqual([mode(folder), ...readdirSync(folder).sort().map((f) => `${f} ${mode(join(folder, f))}`)], ['700', 'fish 600', 'go 600', 'next 600', 'sh 600']);
+    ah.proc.kill('SIGKILL');
+    const next = await ah.restart();
+    Object.assign(ah, { port: next.port, proc: next.proc });
+    assert.equal((await until(waits, 20_000, 'it says so still')).ask.gate.code, line);
+    ah.tmux('send-keys', '-t', its3, line, 'Enter');
+    assert.deepEqual([(await up(left.row)).setup.state, (await left.row()).setup.exit], ['unknown', null]);
+    await until(() => !existsSync(folder), 10_000, 'used once, and gone');
+    await until(async () => (await transcriptOf(ah, left.uid))?.includes('Got: Count the oars'), 30_000, 'the message went in');
+
+    // Ended instead of answered: that line goes with it, and the start after it has its own.
+    const over = await open(ah, project, 'Ended');
+    const its4 = (await setting(over.row)).id;
+    await until(() => ah.tmux('capture-pane', '-p', '-t', its4).includes('sleep 600'), 10_000, 'it runs');
+    await sleep(500);
+    ah.tmux('send-keys', '-t', its4, 'C-z');
+    await until(async () => (await over.row())?.ask?.gate, 20_000, 'it waits');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${over.uid}/terminate`)).status, 200);
+    await until(async () => !(await over.row()) && !readdirSync(join(ah.dir, 'state', 'ah', 'setups')).length, 10_000, 'nothing of it is left');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${over.uid}/resume`)).status, 201);
+    const anew = await up(over.row);
+    assert.equal(ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', anew.id).split('READY claude').length, 2, 'one agent');
 
     // A shell of its own has no agent to start after it, nor to tell.
     await set(ah, project, `mkdir -p sub && cd sub && sh -c 'sleep 2; exit 4'`);

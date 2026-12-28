@@ -1097,7 +1097,7 @@ export class QueueManager {
         w.queueHeld = since === null ? null : { reason, since };
       };
       if (settingUp(w)) {
-        hold('starting');
+        hold(w.status === 'waiting' ? 'gate' : 'starting');
         continue;
       }
       if (w.status === 'busy') {

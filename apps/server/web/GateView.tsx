@@ -32,7 +32,7 @@ export function GateText({ text, gate }: { text: string; gate: Gate }) {
     <div className="gate-text">
       {lines.map((l, i) =>
         gate.code && l === gate.code ? (
-          <CodeChip key={i} code={gate.code} />
+          <CodeChip key={i} code={gate.code} line={/\s/.test(gate.code)} />
         ) : (
           <p key={i}>
             <Linked text={l} />
@@ -44,11 +44,12 @@ export function GateText({ text, gate }: { text: string; gate: Gate }) {
   );
 }
 
-function CodeChip({ code }: { code: string }) {
+/** `line`: not a code to read off, but a line to enter in the terminal. */
+function CodeChip({ code, line }: { code: string; line: boolean }) {
   const [copied, setCopied] = useBriefly<'Copied'>(1500);
   return (
-    <div className="gate-code">
-      <code aria-label="One-time code">{code}</code>
+    <div className={`gate-code${line ? ' line' : ''}`}>
+      <code aria-label={line ? 'What to enter' : 'One-time code'}>{code}</code>
       <button
         type="button"
         className="btn ghost small"

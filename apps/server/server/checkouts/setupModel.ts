@@ -2,6 +2,7 @@
 // few ignored files, for the copy of a project a session works in. The line may be somebody else's code: a
 // person has to have seen it, all of it, as it will be typed. Pure.
 
+import type { GateRead } from '../agentgate.ts';
 import { quoteArg } from '../launch.ts';
 
 /** A line as it's drawn: what can be read as it is, and in its place what can't be seen, by name. */
@@ -85,61 +86,106 @@ export function stateOf(answered: Answered | null, proposal: string | null): Set
   return answered.command !== null || answered.files.length ? 'set' : 'none';
 }
 
-const POSIX = /^(ba|z|da|k|mk)?sh$/;
+/** A path in one word, as every shell here reads it: no quotes, and a backslash before what could mean something. */
+const word = (path: string) => path.replace(/[\s!-$&-*;<=>?[-^`{-~]/g, '\\$&');
+const inFish = (text: string) => `'${text.replace(/[\\']/g, '\\$&')}'`;
 
 /**
- * A setup's line as it's typed at the prompt of `shell`: its words quoted, to be read by a shell of its own beside that
- * one. So they mean what they say: "!" is no earlier command, a quote left open is an error and doesn't wait for what's
- * typed next, `exit` leaves only that shell. What the line exports, and a folder it goes to, end with it. Null: ah
- * doesn't know the quotes of that shell. Pure.
+ * What was typed while the setup ran was for the setup. Left there, words stand in the agent's box (seen with Codex), and an Enter
+ * could answer the first question of an agent that reads it (Codex, Claude Code and Copilot don't). So it's read away right
+ * before the agent starts, unfinished lines too, wherever the terminal keeps it.
  */
-export function typedLine(shell: string, line: string): string | null {
-  if (POSIX.test(shell)) return ` (eval '${line.replace(/'/g, `'\\''`)}')`;
-  if (shell === 'fish') return ` fish -c '${line.replace(/[\\']/g, '\\$&')}'`;
-  return null;
-}
-
-/** How a shell writes how its last command ended in `file`. Null: ah doesn't know its words. */
-const endIn = (shell: string, file: string): string | null =>
-  POSIX.test(shell) ? `echo $? >${quoteArg(file)}` : /^(fish|t?csh)$/.test(shell) ? `echo $status >${quoteArg(file)}` : shell === 'nu' ? `$env.LAST_EXIT_CODE | save -f ${quoteArg(file)}` : null;
-
-/** The line that has a shell at its prompt write how its last command ended in `file`, and go to `cwd`. `says`: whether it will; only the second, in a shell ah doesn't know the words of. Pure. */
-export function endedLine(shell: string, file: string | null, cwd: string): { line: string; says: boolean } {
-  const there = `cd ${quoteArg(cwd)}`;
-  const how = file && endIn(shell, file);
-  return { line: how ? ` ${how}; ${there}` : ` ${there}`, says: !!how };
-}
+const FORGET = 'trap "" INT; was=$(stty -g) && { stty -icanon -echo min 0 time 0; cat >/dev/null; stty "$was"; }';
+/** Waits in `$1` until ah has put the agent's line there: Ctrl-C meant for the setup, pressed twice, doesn't end that; after ten seconds one does. */
+const WAIT = '[ -s "$1/ended" ] || exit; trap "" INT; n=0; until [ -e "$1/next" ]; do [ -d "$1" ] || exit; [ $n -lt 50 ] || trap - INT; n=$((n + 1)); sleep 0.2; done';
 
 /**
- * All that's typed for a setup. `note`: the file by which it's still to come (copied.ts). The line takes that away first,
- * and only one that did runs the command and writes how that ended, on the same line, so nothing else that's run there is
- * taken for it. `script`: a file of `sh`'s, for a shell whose quotes ah doesn't know; with `text`, what's to be in it. Pure.
+ * How a new window's shell comes to run a setup's line: the files in `dir`, a folder of this start alone, and what's typed
+ * as the window opens, which names one of them and has no part of the setup in it. Nobody knows yet who reads that: a
+ * .bashrc may hand over to fish. So each file is one chain on one line. It goes to `root` and takes `note` away, the file by
+ * which the setup is still to come (copied.ts), and only what took it goes on; a shell it isn't written for runs none of it.
+ *
+ * Then it says the line, and a shell of its own reads that as it was shown: "!" is no earlier command, a quote left open is
+ * an error and doesn't wait for what's typed next, `exit` leaves only that shell. What the line exports, and a folder it
+ * goes to, end with it. Another one around that writes how it ended in `ended`, also after Ctrl-C. In `cwd` it waits for
+ * `next` (`agentLine`), if an `agent` is to start, and runs that: nothing more is typed. A shell ah doesn't know has `sh`
+ * do all this. With a `uid`, all of it is for that session's own window alone: a person may enter the line too, and elsewhere
+ * the agent would start where ah doesn't see it. Pure.
  */
-export function setupTyped(shell: string, line: string, { note, file, cwd }: { note?: string; file: string | null; cwd: string }, script: string): { typed: string; text?: string } {
-  const ended = endedLine(shell, file, cwd);
-  const run = typedLine(shell, line);
-  const there = endedLine(shell, null, cwd).line;
-  // Not whatever `rm` is short for there: `rm -i` asks.
-  const take = note && `command rm ${quoteArg(note)}`;
-  if (!run) {
-    const text = [take && `${take} || exit`, `printf '%s\\n' ${quoteArg(line)}`, typedLine('sh', line)!.trim(), file && endIn('sh', file)];
-    return { typed: ` sh ${quoteArg(script)};${there}`, text: `${text.filter(Boolean).join('\n')}\n` };
+export function setupFiles(shell: string, line: string, { note, dir, root, cwd, agent, uid }: { note: string; dir: string; root: string; cwd: string; agent: boolean; uid?: string }): { typed: string; files: Record<string, string> } {
+  const at = word(dir);
+  const own = uid ? [inIts(uid)] : [];
+  const says = uid ? `${elsewhere(uid)}; ` : '';
+  const sh = (cd: string, end: string) =>
+    [
+      ...own,
+      `${cd} ${quoteArg(root)}`,
+      // Not whatever `rm` is short for there: `rm -i` asks.
+      `command rm ${quoteArg(note)}`,
+      `printf '%s\\n' ${quoteArg(line)}`,
+      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); echo $? >${at}/ended; true )`,
+      `${cd} ${quoteArg(cwd)}`,
+      ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `. ${at}/next`] : []),
+    ].join(' && ') + `; ${end}\n`;
+  // Its own job control, off while it reads a file: without it Ctrl-C and Ctrl-Z go to fish as well.
+  const fish =
+    'status job-control full; ' +
+    [
+      ...own,
+      `builtin cd ${inFish(root)}`,
+      `command rm ${inFish(note)}`,
+      `printf '%s\\n' ${inFish(line)}`,
+      `command sh -c 'trap : INT; fish -c "$1"; echo $? >"$2"; true' sh ${inFish(line)} ${at}/ended`,
+      `builtin cd ${inFish(cwd)}`,
+      ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `source ${at}/next`] : []),
+    ].join(' && ') +
+    '; status job-control interactive; return\n';
+  if (/^(ba|z|fi)sh$/.test(shell)) {
+    // A backslash within single quotes is one to fish and two to the others. No variable is asked: after `set -u` an unset one is an error.
+    const go = `${says}test '\\\\' = "\\\\" && source ${at}/fish; test '\\\\' = "\\\\" || source ${at}/sh; return\n`;
+    return { typed: ` source ${at}/go`, files: { go, fish, sh: sh('builtin cd', 'return') } };
   }
-  if (!take) return { typed: `${run};${ended.line}` };
-  const how = file ? `; ${endIn(shell, file)}` : '';
-  return { typed: shell === 'fish' ? ` ${take}; and begin;${run}${how}; end;${there}` : ` ${take} && {${run}${how}; };${there}` };
+  if (/^(da|a)?sh$/.test(shell)) return { typed: ` . ${at}/sh`, files: { sh: says + sh('command cd', 'return') } };
+  // It reads that itself, so Ctrl-C meant for the setup mustn't end it either.
+  return { typed: ` sh ${at}/sh`, files: { sh: `trap : INT; ${says}${sh('command cd', 'exit')}` } };
 }
 
-/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one. */
+/** Whether this shell is in the session's own window: every window of ah's says whose it is (core.ts, `launch`). */
+const inIts = (uid: string) => `test "$AH_SESSION_UID" = '${uid}'`;
+const elsewhere = (uid: string) => `${inIts(uid)} || echo 'Nothing was run: enter this in the terminal of its own session in Agent House.'`;
+
+/**
+ * What `next` holds: the line that starts the agent of the session `uid`. It takes itself away as it's read, so that's told,
+ * and it's read once. Read by a shell of its own (`sh`), which has nothing to return from, it ends that.
+ */
+export const agentLine = (dir: string, line: string, uid: string): string =>
+  `${elsewhere(uid)}; ${inIts(uid)} && command mv ${word(dir)}/next ${word(dir)}/got || return 1 2>/dev/null || exit 1\ncommand sh -c '${FORGET}'\n${line}\n`;
+/** The line a person enters to have the agent started, where nothing waits for it any more. `typed`: what was typed for its setup. */
+export const nextByHand = (dir: string, typed: string): string => `${typed.trim().split(' ')[0]} ${word(dir)}/next`;
+
+/** What a setup that doesn't go on by itself waits for: words for the person, and the line to `enter` in its window, if one helps. Kept in `ah.setup`. */
+export type Held = { text: string; enter: string | null };
+/**
+ * As the request it is, like any screen in front of an agent (agentgate.ts): "needs you" everywhere, its line there to copy,
+ * and nobody's to answer but yours. An empty row before that line: a client takes two rows for one that a narrow window
+ * broke. Null: it waits for nobody. Pure.
+ */
+export function setupGate(kept: unknown, since: number): GateRead | null {
+  const held = since ? (kept as { held?: Held } | undefined)?.held : undefined;
+  if (!held) return null;
+  return held.enter ? { gate: { kind: 'setup', code: held.enter }, text: `${held.text}\n\n${held.enter}` } : { gate: { kind: 'setup' }, text: held.text };
+}
+
+/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one, or what one that's running waits for you to do. */
 export type RowSetup = { state: 'running' | 'done' | 'failed' | 'unknown' | 'without'; at: number | null; command: string | null; exit: number | null; why: string | null; left: Array<{ path: string; why: string }> };
 
 /** `kept`: the session's `ah.setup`; `since`: when its command was started, while it runs. Pure. */
 export function rowSetup(kept: unknown, since: number): RowSetup | null {
   // By its window alone, too: nothing may be typed there meanwhile.
   if (!since && (!kept || typeof kept !== 'object')) return null;
-  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; ended?: number; left?: RowSetup['left'] };
+  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; ended?: number; held?: Held; left?: RowSetup['left'] };
   const said = { command: k.command ?? null, exit: k.exit ?? null, why: null, left: k.left ?? [] };
-  if (since) return { ...said, state: 'running', at: since, exit: null };
+  if (since) return { ...said, state: 'running', at: since, exit: null, why: k.held ? [k.held.text, k.held.enter].filter(Boolean).join(' ') : null };
   if (k.without) return { ...said, state: 'without', at: null, why: k.without };
   if (!k.command) return { ...said, state: 'done', at: null };
   return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? null };

@@ -7,7 +7,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -105,10 +105,11 @@ export async function setupLine(root: string, note: string): Promise<boolean> {
     },
   );
 }
-/** Whether the setup's line has run, or runs: it took the note. */
-export async function setupBegan(root: string): Promise<boolean> {
-  const dir = await ownGitDir(root);
-  if (!dir || (await notesIn(dir)).length) return false;
+/** Whether the setup's line has run, or runs: it took its `note`. Asked of the note alone, and not of the checkout: the setup may have moved that, or taken its `.git` away. */
+export async function setupBegan(note: string): Promise<boolean> {
+  const dir = dirname(note);
+  // By another name it's another start's.
+  if ((await lstat(note).catch(() => null)) || (await notesIn(dir)).length) return false;
   // Nor is it there again after a power cut, where the disk can promise that.
   const folder = await open(dir).catch(() => null);
   await folder?.sync().catch(() => {});

@@ -18,7 +18,7 @@ import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
-import { rowSetup, type RowSetup } from './checkouts/setupModel.ts';
+import { rowSetup, setupGate, type RowSetup } from './checkouts/setupModel.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
@@ -1261,6 +1261,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A short window (a phone's keyboard up, the card under it) may have scrolled the
       // sign-in's link off the screen, leaving its footer: the scrollback has it.
       if (agent && !gate && mayHaveScrolled(tail)) gate = readGate(tail, gates, (await captureHistory(w.windowId, 40).catch(() => '')).split('\n'), { hooked });
+      // Before there's an agent, its checkout's setup may wait for you.
+      gate ??= setupGate(registry.get(w.uid)?.meta['ah.setup'], w.settingUp);
       // Any other picker drawn at the bottom of a hookless agent's screen is a question
       // too (an update offer, a first-run choice): its rules may not know it, and a
       // message typed into it would be lost the same way.

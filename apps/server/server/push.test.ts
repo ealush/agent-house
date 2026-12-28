@@ -538,6 +538,10 @@ test('a queue held past its wait is told once each time it sticks; never for a q
   push.observe([held('c', 'working', 1300 - 3000, 'busy')], undefined, 600);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /^waiting:c:queue:3 messages have waited 1 h for Tc:p · Its turn is still going$/);
+  // Before its agent, its checkout's setup.
+  sent.length = 0;
+  push.observe([{ ...held('e', 'starting', 1300), setup: { state: 'running', why: null } }], undefined, 600);
+  assert.match(sent.join(), /^[^,]+ · Its checkout is still being set up$/);
   // A wait of 0 never tells.
   sent.length = 0;
   push.observe([held('d', 'agent-gone', -99_999)], undefined, 0);

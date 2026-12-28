@@ -5,7 +5,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { DomainError } from './errors.ts';
@@ -519,11 +519,11 @@ const SET_UP = '@ah-set-up';
 const AFTER_SETUP = '@ah-setup-then';
 
 /**
- * The line that starts the agent ('' in a shell's session), the folder it starts in, the checkout that's set up, and the
- * file the shell says in how the setup ended (null: there's nowhere for one). `note`: the file the setup's line takes away
- * as it runs (copied.ts), of this start alone.
+ * The line that starts the agent ('' in a shell's session), the folder it starts in, and the checkout that's set up.
+ * `typed`: what goes into the window for that; `dir`: the folder with the files it names (setupModel.ts); `note`: the one
+ * by which the setup is still to come, taken away as it runs (copied.ts). All three are of this start alone.
  */
-export type AfterSetup = { line: string; cwd: string; root: string; file: string | null; note?: string };
+export type AfterSetup = { line: string; cwd: string; root: string; note: string; dir: string; typed: string };
 /** As a window's option, from the window's first moment. */
 export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
 export async function afterSetupOf(target: string): Promise<AfterSetup | null> {
@@ -682,31 +682,44 @@ export async function sendStartLine(target: string, text: string): Promise<void>
   await sendKeys(target, 'Enter', ...unset(target, STARTING));
 }
 
-/** Types a line at a shell's prompt to the byte, over what stands there, and Enter. tmux takes a last ";" for its own. */
-export async function sendShellLine(target: string, text: string, ...then: string[]): Promise<void> {
-  // From its end: to the left of the cursor is all that C-u takes away in bash.
-  await sendKeys(target, 'C-e', 'C-u');
-  await sendKeys(target, '-l', '--', text.replace(/;$/, '\\;'));
-  await sendKeys(target, 'Enter', ...then);
-}
-
 /**
- * The setup's line of a window's new checkout: from its Enter on the start isn't one cut short, but one being set up.
- * A tmux that answers too late may have taken that all the same: the window says so, as it's marked in the same step.
+ * The setup's line, into the window just opened for it, whose shell may not have started yet: the terminal keeps it, and
+ * nothing can have been typed before it, for nobody has had the window in front of them. Where somebody has by now, nothing
+ * goes in, and the session says what to enter (setupRun.ts). All of it is one step of tmux's: from that on the start isn't
+ * one cut short, but one being set up. A tmux that answers too late may have done it all the same: the window says so.
  */
 export async function sendSetupLine(target: string, text: string): Promise<void> {
-  const running = [';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', target, SET_UP, '1'];
-  await sendShellLine(target, text, ...running, ...unset(target, STARTING)).catch(async (err) => {
+  const step = (...commands: string[][]) => commands.map((c) => c.map(q).join(' ')).join(' ; ');
+  const marks = [
+    ['set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000))],
+    ['set-option', '-w', '-t', target, SET_UP, '1'],
+    ['set-option', '-w', '-q', '-u', '-t', target, STARTING],
+  ];
+  const line = [['send-keys', '-t', target, '-l', '--', text], ['send-keys', '-t', target, 'Enter']];
+  await tmux('if-shell', '-F', '-t', target, '#{==:#{window_active_clients},0}', step(...line, ...marks), step(...marks)).catch(async (err) => {
     const since = await tmux('display-message', '-p', '-t', target, `#{${SETTING_UP}}`).catch(() => '');
     if (!since.trim()) throw err;
   });
 }
 
-/** The agent's line once its checkout is set up ('': a shell's session has none): it counts from here, as one that had no setup to wait for does. */
-export async function sendLineAfterSetup(target: string, text: string): Promise<void> {
-  const over = ['set-option', '-w', '-t', target, '@ah-created', String(Math.floor(Date.now() / 1000)), ...unset(target, SETTING_UP), ...unset(target, AFTER_SETUP)];
-  if (text) await sendShellLine(target, text, ';', ...over);
-  else await tmux(...over);
+/** Its checkout is set up, and its agent starts ('': a shell's session has none): it counts from here, as one that had no setup to wait for does. */
+export async function setupOver(target: string): Promise<void> {
+  await tmux('set-option', '-w', '-t', target, '@ah-created', String(Math.floor(Date.now() / 1000)), ...unset(target, SETTING_UP), ...unset(target, AFTER_SETUP));
+}
+
+/** The folders of every window's setup that's still to come or isn't over (`AfterSetup.dir`); null when tmux doesn't say. */
+export async function setupDirs(): Promise<Set<string> | null> {
+  const out = (await serverState()) === 'down' ? '' : await tmux('list-windows', '-a', '-F', `#{${AFTER_SETUP}}`).catch(() => null);
+  if (out === null) return null;
+  return new Set(out.split('\n').filter(Boolean).map((l) => (JSON.parse(l) as AfterSetup).dir));
+}
+
+/** The shell a new window gets, by its name; '' for a `default-command` ah can't tell that from. */
+export async function newShell(): Promise<string> {
+  const said = await tmux('show-options', '-g', '-v', 'default-shell', ';', 'show-options', '-g', '-v', 'default-command').catch(() => process.env.SHELL ?? '');
+  const [shell, command = ''] = said.split('\n');
+  const named = (command || shell).split(/\s+/).map((w) => basename(w)).filter((n) => /^(\w{0,3}sh|nu|elvish)$/.test(n));
+  return named.at(-1) ?? '';
 }
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };

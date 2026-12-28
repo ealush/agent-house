@@ -86,7 +86,7 @@ import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
 import { settingUp, setupFailedWords } from './checkouts/setupModel.ts';
 import type { SetUp } from './checkouts/copyIn.ts';
-import { setupBack, setupDue, setupGiven, setupLineNote } from './copied.ts';
+import { setupBack, setupDue } from './copied.ts';
 import { SetupRuns } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
@@ -414,11 +414,12 @@ export class Core {
   readonly viewers: Map<string, string[]>;
   private state: State | null = null;
   /** The setups that run in new checkouts, their agents not started yet. */
-  private setups = new SetupRuns({
+  private setups = new SetupRuns(join(STATE_DIR, 'setups'), {
     withInput: (uid, fn) => this.withInput(uid, fn),
-    command: (uid) => this.setupCommand(uid),
     agreed: async (root, line) => !this.setupNow || (await this.setupNow(root)) === line,
-    over: (w, then, exit) => this.startAfterSetup(w, then, exit),
+    starting: (w, then) => this.startsAfterSetup(w, then),
+    over: async (w, exit) => this.setupEnded(w.uid, exit),
+    held: (w, held) => this.registry.setMeta(w.uid, 'ah.setup', { ...(this.registry.get(w.uid)?.meta['ah.setup'] as object), held: held ?? undefined }),
   });
   /** Which prompt each session was just answered on: one answer per prompt (answers.ts). */
   private answers = new AnswerGuard({
@@ -1147,10 +1148,7 @@ export class Core {
     const setup = o.setup && 'command' in o.setup ? o.setup.command : undefined;
     // A setup is the whole checkout's; its agent goes to its own folder after it.
     const root = o.env?.AH_WORKSPACE_ROOT ?? o.cwd;
-    // Its note and what it says are of this start alone: another one's line, left somewhere, has no part in it.
-    const own = `${uid}-${randomBytes(4).toString('hex')}`;
-    const setupSaid = o.env?.AH_TEMP_DIR ? join(o.env.AH_TEMP_DIR, `setup-ended-${own}`) : null;
-    const note = setup ? await setupLineNote(root, own) : null;
+    const setsUp = setup ? await this.setups.prepare(uid, setup, { root, cwd: o.cwd, agent: o.command }) : null;
     // tmux has the window before ah hears which it is: until its record is written, no pass lists it.
     this.launching.add(uid);
     let windowId: string;
@@ -1169,9 +1167,12 @@ export class Core {
           '@ah-seen': ts,
           ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
           ...(o.command || setup ? { [t.STARTING]: uid } : {}),
-          ...(setup ? t.afterSetup({ line: o.command, cwd: o.cwd, root, file: setupSaid, ...(note ? { note } : {}) }) : {}),
+          ...(setsUp ? t.afterSetup(setsUp) : {}),
         },
       });
+    } catch (err) {
+      if (setsUp) await this.setups.drop(setsUp);
+      throw err;
     } finally {
       this.launching.delete(uid);
     }
@@ -1189,9 +1190,9 @@ export class Core {
         meta: { ...meta, 'ah.launchedAs': o.preset.id, 'ah.launch.space': o.addedSpace ?? undefined },
       });
       // Before the old agent of a relaunch is stopped: refused here, it goes on.
-      if (o.command) await t.readyForLine(windowId, o.command);
+      if (o.command && !setsUp) await t.readyForLine(windowId, o.command);
       await o.beforeCommand?.();
-      if (setup) await this.setups.begin({ id: windowId, uid }, setup);
+      if (setsUp) await this.setups.begin({ id: windowId, uid }, setsUp, setup!);
       else if (o.command) {
         this.launchLine.set(windowId, o.command);
         await t.sendStartLine(windowId, o.command);
@@ -1202,6 +1203,7 @@ export class Core {
       return { uid, windowId };
     } catch (err) {
       await t.killWindow(windowId).catch(() => {});
+      if (setsUp) await this.setups.drop(setsUp);
       // Undo exactly what the start changed: a session being resumed keeps its record,
       // its queue and its links (it used to be deleted here, with all of them).
       if (started) this.registry.abandonStart(started);
@@ -1210,28 +1212,22 @@ export class Core {
     }
   }
 
-  private setupCommand(uid: string): string | null {
-    return (this.registry.get(uid)?.meta['ah.setup'] as { command?: string } | undefined)?.command ?? null;
+  /** Its checkout is set up, or as far as it will be, and its agent about to start. Conversations begun while that ran aren't its own (launch). */
+  private async startsAfterSetup(w: { id: string; uid: string }, then: t.AfterSetup): Promise<void> {
+    this.launchLine.set(w.id, then.line);
+    const { 'ah.knownTranscripts': known, 'ah.launchedAs': harness } = this.registry.get(w.uid)?.meta ?? {};
+    if (!Array.isArray(known)) return;
+    const since = (await discover().catch(() => [])).filter((x) => x.harness === harness).map((x) => x.harnessId);
+    this.registry.setMeta(w.uid, 'ah.knownTranscripts', [...new Set([...known, ...since])]);
   }
 
-  /** Its checkout is set up, or as far as it will be: its agent starts, and is told when that failed. In the input lock. */
-  private async startAfterSetup(w: { id: string; uid: string }, then: t.AfterSetup, exit: number | null): Promise<void> {
-    const meta = this.registry.get(w.uid)?.meta ?? {};
-    // First, so an ah stopped here does the rest again, and knows how it ended.
-    this.registry.setMeta(w.uid, 'ah.setup', { ...(meta['ah.setup'] as object), exit, ended: now(), ...(exit ? { untold: true } : {}) });
-    // Conversations begun while it ran aren't its own (launchNow).
-    const [known, harness] = [meta['ah.knownTranscripts'], meta['ah.launchedAs']];
-    if (Array.isArray(known)) {
-      const since = (await discover().catch(() => [])).filter((x) => x.harness === harness).map((x) => x.harnessId);
-      this.registry.setMeta(w.uid, 'ah.knownTranscripts', [...new Set([...known, ...since])]);
-    }
-    if (this.queues.items(w.uid).length) this.tellSetup(w.uid);
-    if (then.line) {
-      this.launchLine.set(w.id, then.line);
-      await t.readyForLine(w.id, then.line);
-    }
-    await t.sendLineAfterSetup(w.id, then.line);
-    this.tick().catch(() => {});
+  /** How its setup ended (null: nobody can say): kept, and its agent told when it failed. In the input lock. */
+  private setupEnded(uid: string, exit: number | null): void {
+    const setup = this.registry.get(uid)?.meta['ah.setup'] as { ended?: number } | undefined;
+    // Kept by the last ah, which didn't come to the rest.
+    if (setup?.ended !== undefined) return;
+    this.registry.setMeta(uid, 'ah.setup', { ...setup, exit, ended: now(), ...(exit ? { untold: true } : {}) });
+    if (this.queues.items(uid).length) this.tellSetup(uid);
   }
 
   /** Puts in front of what its agent is sent that its checkout's setup failed: once, and with its first message, so nothing begins a turn of its own. `past`: its message goes in at a usage limit, and this with it. Answers whether it did. */
@@ -1251,20 +1247,17 @@ export class Core {
    * any other is somebody's by now, and stays. Answers the uids whose agent never started.
    */
   async undoStartsCutShort(): Promise<string[]> {
+    await this.setups.sweep().catch((err) => console.error('the folders of setups:', err));
     const cut = await t.startsCutShort();
     if (!cut.length) return [];
     const procs = await procTree();
     for (const w of cut) {
-      const runs = !!procs.get(w.panePid)?.length;
-      // The line of its checkout's setup may stand there, not entered: the setup is the next start's, and that line does nothing any more.
+      // Its checkout's setup is the next start's, in a window of its own.
       const setup = await t.afterSetupOf(w.windowId);
       if (setup) await setupBack(setup.root).catch((err) => console.error(`the setup of ${setup.root}:`, err));
       // Something runs in it: as good as printed on.
-      const went = await t.closeUntouched(runs ? { ...w, activity: Infinity } : w).catch((err) => console.error(`start cut short (${w.windowId}):`, err));
-      if (!went) {
-        if (setup && !runs) await t.sendKeys(w.windowId, 'C-u').catch(() => {});
-        continue;
-      }
+      const went = await t.closeUntouched(procs.get(w.panePid)?.length ? { ...w, activity: Infinity } : w).catch((err) => console.error(`start cut short (${w.windowId}):`, err));
+      if (!went) continue;
       // A session it was to resume has an older record: that one stays, ended, as it was.
       const rec = this.registry.get(w.uid);
       if (rec && rec.lifecycle === 'starting' && Math.abs(rec.createdAt - w.created) <= 2) this.registry.remove(w.uid);
@@ -2581,24 +2574,12 @@ export class Core {
     const rec = this.registry.get(uid);
     const w = (await this.tick()).windows.find((x) => x.uid === uid);
     if (!rec?.harnessId || !w || w.agent || settingUp(w) || !/^(ba|z|fi|da|k)?sh$/.test(basename(w.command))) return false;
-    // Its start was cut off before its checkout was set up: that comes first, as it would have; or not at all any more.
+    // Its start was cut off before its checkout was set up, and somebody has been in its window since: what sets it up is typed only into one just opened.
     const cut = await t.afterSetupOf(w.id);
-    if (cut && (await setupDue(cut.root))) {
-      const command = this.setupCommand(uid);
-      if (command !== null && this.setupNow && (await this.setupNow(cut.root)) === command) {
-        await setupGiven(cut.root);
-        await this.setups.begin(w, command).catch(async (err) => {
-          await setupBack(cut.root).catch(() => {});
-          throw err;
-        });
-        return true;
-      }
-      this.registry.setMeta(uid, 'ah.setup', undefined);
-    }
+    if (cut && (await setupDue(cut.root))) throw new CoreError(409, 'Its start was cut off before its project’s setup ran, and something was typed in its window since. End the session, then resume it: it starts in a window of its own, the setup first.', 'window_not_free');
     const preset = await withCatalog(this.preset(rec.harness));
     const plan = buildLaunch(preset, { ...resumeSelection(rec.meta as Record<string, unknown>), resume: rec.harnessId });
-    // Behind whatever stands at that prompt it would be the end of that.
-    await t.sendShellLine(w.id, plan.command);
+    await t.sendLine(w.id, plan.command);
     return true;
   }
 
