@@ -151,8 +151,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   another device first, it goes with one quiet line, never as a failure. **In the web client the same goes for an answer
   given in the Inbox**: its card, every count and its session's row say so as soon as the host took it; the conversation
   itself waits for the host's word. The card goes as part of your own press, however long the host took: what's under it comes up
-  into its place, and an open one that does takes no press for a whole second. For as long, a second press on that spot, or
-  Enter again, opens no line or row that came up there. Pressed something else meanwhile, or scrolled? Then it goes like one that
+  into its place, and an open one that does takes no press for a whole second. For as long, a second press on that spot opens no line or row that
+  came up there, nor does Enter again until a pause of 0.6 s. Pressed something else meanwhile, or scrolled? Then it goes like one that
   goes by itself, and nothing moves under your hand. One that comes back stands in its own place again, but
   never over an open card: there it goes under the others, as what its session asks next always does. A screen in front of the prompt (a sign-in) may ask on after an answer: it goes when the host
   says so. In the web client an answer refused
