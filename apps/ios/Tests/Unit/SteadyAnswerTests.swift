@@ -139,7 +139,7 @@ private final class Page {
 @Test func anAnswerAToastHasJustLeftTakesNoTap() throws {
     let page = try #require(Page(top: 620))
     let scene = SceneModel(sceneID: "steady", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: DeviceDescriptor(name: "Test", client: "test"), allowLoopback: true)))
     let over = UIWindow(windowScene: try #require(page.window.windowScene))
     over.frame = page.window.frame

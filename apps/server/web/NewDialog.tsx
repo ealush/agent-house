@@ -4,6 +4,7 @@ import { bareProject } from './projectPath.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
+import { startedHere } from './sessionOrder.ts';
 import { ApiError, onHost, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
 import { spaceOwner } from './spacePortal.ts';
 import { chiefsInSpace } from './spaceWins.ts';
@@ -268,6 +269,8 @@ const trimmedPath = (p: string) => p.trim().replace(/\/+$/, '');
 
 /** Whether each folder asked about here is a repository a worktree can be made of, by host, machine and path: drawn at once the next time. */
 const trees = new Map<string, boolean>();
+/** The machines, by host and machine, where a session starts in the folder itself unless it's told otherwise (`checkouts.autoIsolate` off). */
+const shares = new Set<string>();
 
 /** How many agents get a button of their own; the rest wait in the menu beside them. */
 const FRONT = 3;
@@ -465,7 +468,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   // The worktree switch: null until touched, then what was chosen. Untouched, a host with
   // Checkouts isolates a coding agent in a repository by itself (CHK-1); an older host doesn't.
   const [worktreeTouched, setWorktree] = useState<boolean | null>(was?.worktree ?? null);
-  const [ownershipConflict, setOwnershipConflict] = useState(false);
+  /** The other way to start, when the host refused this one: in a checkout of its own, or in the folder itself. */
+  const [instead, setInstead] = useState<'own' | 'here' | null>(null);
   // A dangerous mode is picked each time: never as it was left.
   const [mode, setMode] = useState(() => (its?.launch && !preset?.modes?.find((m) => m.id === its.launch!.mode)?.dangerous ? its.launch.mode : 'default'));
   const [pick, setPick] = useState<Pick>({ model: its?.launch?.model, effort: its?.launch?.effort });
@@ -648,6 +652,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
           if (!live) return;
           setOutside(false);
           trees.set(`${where}|${path}`, !!d.git && d.hasHead !== false);
+          shares[d.isolates === false ? 'add' : 'delete'](where);
           setPlace({ host: where, cwd: path, state: d.state, git: d.git, hasHead: d.hasHead });
           setRoot(d.root);
         })
@@ -714,7 +719,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const shown = place?.host === where ? place.state : null;
   const known = place?.host === where && place.cwd === path ? place.state : null;
   const supportsCheckouts = (state.features?.checkouts ?? 0) >= 1;
-  const worktree = worktreeTouched ?? supportsCheckouts;
+  const isolates = supportsCheckouts && !shares.has(where);
+  const worktree = worktreeTouched ?? isolates;
   // The main checkout is shared: say who's already writing in it before adding another.
   const here = trimmedPath(path);
   const itsWindows = state.windows.filter((w) => (w.runsOn?.id ?? '') === machine);
@@ -858,7 +864,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     if (!preset) return;
     setBusy(true);
     setError(null);
-    setOwnershipConflict(false);
+    setInstead(null);
     // From here it's this press's, whatever else is written into the draft meanwhile (an upload that finishes).
     const press = crypto.randomUUID();
     sent.current = press;
@@ -896,9 +902,12 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     try {
       // Pressed Start before the path was checked: if it means a new folder, say so first.
       let dirState = known;
+      /** Whether a worktree can be made of it, as far as the host has said. */
+      let forks = known === null ? null : offersTree;
       if (!dirState) {
         const d = await there.dir(path).catch(() => null);
         dirState = d?.state ?? null;
+        forks = d && !!d.git && d.hasHead !== false;
         if (dirState) setPlace({ host: where, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
         if (dirState === 'new') {
           const own = mineNow();
@@ -927,7 +936,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
           ? forceWorktree
           : create || isShell || resume
             ? false
-            : supportsCheckouts && (worktreeTouched === null || (worktreeTouched && !offersTree))
+            : supportsCheckouts && (worktreeTouched === null || (worktreeTouched && forks === false))
               ? undefined
               : worktree;
       const explicitSpace = selectedSpace.trim() || undefined;
@@ -995,6 +1004,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
       const words = prompt.trim();
       started.current = true;
       if (mineNow()) kept.delete(draftKey);
+      startedHere(uid);
       onCreated(host, id, uid, stillOpen.current);
       if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, machine, onSent);
       // Its message has a place of its own by now.
@@ -1015,7 +1025,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
       back(free && mine ? { ...mine, ...(mine.chosen ? { chosen: { ...mine.chosen, folder } } : {}), again: again.current } : undefined);
       say(why, free);
       setError(why);
-      if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);
+      const code = (err as { code?: string } | null)?.code;
+      setInstead(code === 'checkout_owned' ? 'own' : code === 'git_unanswered' ? 'here' : null);
       setBusy(false);
     }
   }
@@ -1031,7 +1042,23 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const problem = error && (
     <div className="form-error" role="alert">
       <p>{error}</p>
-      {ownershipConflict && !isShell && (
+      {instead === 'here' && (
+        <div className="form-error-ways">
+          <button type="button" className="btn small" disabled={busy} onClick={() => void submitWith()}>Try again</button>
+          <button
+            type="button"
+            className="btn small"
+            disabled={busy}
+            onClick={() => {
+              setWorktree(false);
+              void submitWith(false);
+            }}
+          >
+            Start in the folder itself
+          </button>
+        </div>
+      )}
+      {instead === 'own' && !isShell && (
         <button
           type="button"
           className="btn small"
@@ -1086,7 +1113,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   );
   const switches: { name: string; value: string; own: boolean; title: string; flip: () => void }[] = preset
     ? [
-        ...(offersTree ? [{ name: 'Worktree', value: worktree ? 'Own' : 'Shared', own: worktree !== supportsCheckouts, title: worktree ? 'Works on its own branch, in its own checkout' : 'Works in the main checkout', flip: () => setWorktree(!worktree) }] : []),
+        ...(offersTree ? [{ name: 'Worktree', value: worktree ? 'Own' : 'Shared', own: worktree !== isolates, title: worktree ? 'Works on its own branch, in its own checkout' : 'Works in the main checkout', flip: () => setWorktree(!worktree) }] : []),
         ...(preset.resume ? [{ name: 'Conversation', value: resume ? 'The last one here' : 'New', own: resume, title: on ? 'Start a new conversation, or continue the last one in this folder' : `Start a new conversation, or continue the last one in this folder (${preset.resume})`, flip: () => setResume(!resume) }] : []),
       ]
     : [];

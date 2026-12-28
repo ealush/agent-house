@@ -12,7 +12,8 @@ import { NewButton } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { setGroupList, toggleFolded, useFoldedGroups, useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
-import { blockOf, movedSessionOrders, RECENT_SECTION, saveGroupMove, sidebarSections } from './sessionOrder.ts';
+import { asNow, teamLine, useSteady } from './inboxLayout.ts';
+import { besides, blockOf, chief, movedSessionOrders, PINNED_SECTION, RECENT_SECTION, saveGroupMove, sidebarSections, teamsOf } from './sessionOrder.ts';
 import { commandLabel, runCommand, runCommandSoon, type CommandId } from './shortcuts.ts';
 import { shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
@@ -101,9 +102,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
   // pages it came from don't say it again.
   const needs = needsYou(state);
   const multiHost = (state?.hosts.length ?? 0) > 1;
-  // And how many of them are in each block below: questions, reviews and sessions cut off too, which no row there shows.
-  const inBlock = (x: { project: string; space?: string | null; host: string }) => { const b = blockOf(x, multiHost); return `${b.kind}\n${b.name}`; };
-  const needsThere = state ? needsBy(state, inBlock) : new Map<string, number>();
   const savedGroups = useSavedGroups(multiHost);
   const [drag, setDrag] = useState<{ kind: 'session'; key: string } | { kind: 'group'; id: string } | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
@@ -113,15 +111,24 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
 
   const sort = useSessionSort();
   const order = useSessionOrder();
-  /** Rows are dragged into place only where the order is yours to set: not by the latest message, not in the one list. */
-  const arranging = order === 'manual' && sort !== 'recent';
   const folded = useFoldedGroups();
-  const sections = sidebarSections(windows, multiHost, savedGroups, sort, made, order);
+  // Nothing starts or ends under your hand: the rows stand while you're at them (inboxLayout.ts).
+  const { it, mine, on: holding } = useSteady([sort, order, multiHost, savedGroups, made].join('\n'), () => sidebarSections(windows, multiHost, savedGroups, sort, made, order));
+  const now = asNow(windows);
+  const sections = it.map((s) => ({ ...s, windows: now(s.windows) }));
+  const pinned = sections.find((s) => s.id === PINNED_SECTION);
+  const blocks = sections.filter((s) => s !== pinned);
+  // And how many of them are in each block below: questions, reviews and sessions cut off too, which no row there shows.
+  const up = new Set(pinned?.windows.map((w) => w.key));
+  const inBlock = (x: { project: string; space?: string | null; host: string; key?: string }) => { const b = blockOf(x, multiHost); return x.key && up.has(x.key) ? PINNED_SECTION : `${b.kind}\n${b.name}`; };
+  const needsThere = state ? needsBy(state, inBlock) : new Map<string, number>();
+  /** Those it can be dragged among, only where the order is yours to set: what's pinned and the Chiefs always, the rest when it's ordered as arranged. */
+  const groupOf = (w: Win) => (w.pinned || chief(w) || (order === 'manual' && sort !== 'recent') ? besides(sections.find((s) => s.windows.some((x) => x.key === w.key))?.windows ?? [], w) : []);
   const firstProject = sections.find((s) => s.kind === 'project')?.id;
   const flip = useFlip<HTMLDivElement>(sections.map((s) => `${s.id}:${s.windows.map((w) => w.key).join(',')}`).join('|'), madeRead);
 
   function dropSession(group: Win[], target: Win, after: boolean) {
-    if (drag?.kind !== 'session' || !arranging) return;
+    if (drag?.kind !== 'session') return;
     // Cross-group drags never mutate project/host metadata (F43 v1): ignore them.
     if (!group.some((w) => w.key === drag.key) || drag.key === target.key) return;
     for (const change of movedSessionOrders(group, drag.key, target.key, after)) {
@@ -140,7 +147,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
 
   /** Keyboard reorder (Alt+Shift+↑/↓ on a focused row): one place up or down within its group. */
   function nudgeSession(group: Win[], w: Win, dir: -1 | 1) {
-    if (!arranging) return;
     const at = group.findIndex((x) => x.key === w.key);
     const target = group[at + dir];
     if (!target) return;
@@ -152,21 +158,23 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
 
   function dropGroup(targetId: string, after: boolean) {
     if (drag?.kind !== 'group' || drag.id === targetId) return;
-    setGroupList(multiHost ? 'host' : 'project', saveGroupMove(sections.map((section) => section.id), savedGroups, drag.id, targetId, after));
+    setGroupList(multiHost ? 'host' : 'project', saveGroupMove(blocks.map((section) => section.id), savedGroups, drag.id, targetId, after));
   }
 
   // The rows are memoized (SideRow): a state patch draws the row it changed, not every row.
   // What they do reaches the latest state and props through here.
   const actions = useContext(SessionActionsContext);
   const onMove = actions?.move;
-  const latest = useRef({ arranging, drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession });
-  latest.current = { arranging, drag, sections, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession };
+  const latest = useRef({ groupOf, mine, drag, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession });
+  latest.current = { groupOf, mine, drag, onSelect, onKill, onFork, onMove, onDragSession, dropSession, nudgeSession };
   const rowApi = useMemo<SideRowApi>(() => {
-    const groupOf = (w: Win) => latest.current.sections.find((s) => s.windows.some((x) => x.key === w.key))?.windows ?? [];
+    const mine = () => latest.current.mine();
+    const groupOf = (w: Win) => latest.current.groupOf(w);
     return {
-      setMenuKey,
+      // A menu that closes has done something, or a drag is over: what you do shows at once.
+      setMenuKey: (key) => (key || mine(), setMenuKey(key)),
       select: (key) => latest.current.onSelect(key),
-      kill: (w) => latest.current.onKill(w),
+      kill: (w) => (mine(), latest.current.onKill(w)),
       fork: (w) => latest.current.onFork?.(w),
       move: (w) => latest.current.onMove?.(w),
       dragStart: (w) => {
@@ -175,6 +183,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
         latest.current.onDragSession?.(w);
       },
       dragEnd: () => {
+        mine();
         setDrag(null);
         setOverKey(null);
         setOverGroup(null);
@@ -182,7 +191,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
       groupDrag: () => latest.current.drag?.kind === 'group',
       dragOver: (w, after) => {
         const d = latest.current.drag;
-        if (d?.kind !== 'session' || d.key === w.key || !latest.current.arranging) return false;
+        if (d?.kind !== 'session' || d.key === w.key || !groupOf(w).some((x) => x.key === d.key)) return false;
         setOverKey(w.key);
         setOverAfter(after);
         return true;
@@ -192,17 +201,43 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
         setOverKey(null);
         latest.current.dropSession(groupOf(w), w, after);
       },
-      nudge: (w, dir) => latest.current.nudgeSession(groupOf(w), w, dir),
+      nudge: (w, dir) => (mine(), latest.current.nudgeSession(groupOf(w), w, dir)),
     };
   }, []);
 
-  function row(w: Win) {
+  /** A block's rows: a Chief's workers behind one line until you open it, but for the session on screen. */
+  const rows = (ws: Win[], up = false) =>
+    teamsOf(ws).flatMap(({ w, workers }) => {
+      const id = `side:${w.key}`;
+      const open = folded.has(id);
+      // One of them waits: here nothing else leads to it, so the line says only that. (In the Inbox its card does.)
+      const asks = open ? 0 : workers.filter((x) => x.status === 'waiting').length;
+      return [
+        row(w, false, up),
+        workers.length > 0 && (
+          <button key={id} type="button" className="side-more" aria-expanded={open} onClick={() => toggleFolded(id)}>
+            <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
+            <span>
+              {teamLine(workers, open || asks > 0)}
+              {asks > 0 && <> · <b>{needWords(asks)}</b></>}
+            </span>
+          </button>
+        ),
+        ...workers.filter((x) => open || x.key === selected).map((x) => row(x, true, up)),
+      ];
+    });
+
+  function row(w: Win, under = false, up = false) {
     // The dot pops when the status changes, not every time the sidebar draws it.
     if (shown.current.has(w.key) && shown.current.get(w.key) !== w.status) popped.current.set(w.key, w.status);
-    const over = overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : '';
-    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} there={!!actions?.works(w, SESSION_THERE)} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} spaceName={sort === 'recent' ? w.space || w.project : undefined} />;
+    const over = `${overKey === w.key ? (overAfter ? 'drop-after' : 'drop') : ''}${under ? ' of-team' : ''}`;
+    return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} there={!!actions?.works(w, SESSION_THERE)} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} spaceName={sort === 'recent' || up ? w.space || w.project : undefined} up={up} />;
   }
 
+  const needsHere = (place: string) => {
+    const n = needsThere.get(place) ?? 0;
+    return n > 0 && <span className="side-needs" title={needWords(n)} aria-label={needWords(n)}>{n}</span>;
+  };
   const newSpace = (
     <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={() => onNewSpace()}>
       <Icon name="plus" size={12} />
@@ -218,7 +253,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
   return (
     <nav
       className="sidebar"
-      data-rove="button.nav-item, a.side-session"
+      data-rove="button.nav-item, a.side-session, button.side-more"
       onKeyDown={(e) => {
         // Escape hands the keyboard back to the open session. Slid over the page, it puts the
         // sidebar away instead (useSideSwipe), and focus goes back with it (App).
@@ -291,7 +326,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
       )}
       </div>
 
-      <div className="side-scroll" ref={flip}>
+      <div className="side-scroll" ref={flip} {...holding}>
         <Glide match=".side-session.on" className="side-glide" />
         {/* The groups below are the hosts that have sessions; one that can't be reached is said here. */}
         {multiHost &&
@@ -305,19 +340,27 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
               </div>
             ))}
         {/* Only what's there has a heading: with no Space yet, the projects lead, and New Space is on theirs. */}
+        {pinned && (
+          <>
+            <div className="side-label projects-label">
+              <span className="grow">Pinned</span>
+              {needsHere(PINNED_SECTION)}
+            </div>
+            <section className="side-block">{rows(pinned.windows, true)}</section>
+          </>
+        )}
         {(sort === 'recent' || multiHost || sections.some((s) => s.kind === 'space') || !firstProject) && (
           <div className="side-label projects-label">
             <span className="grow">{sort === 'recent' ? 'All sessions' : multiHost ? 'Sessions' : 'Spaces'}</span>
             {newSpace}
           </div>
         )}
-        {sections.map((section) => {
+        {blocks.map((section) => {
           const group = section.id;
           const ws = section.windows;
           // The latest-active list (Sort sessions → Recent activity) is one block with no header.
-          if (group === RECENT_SECTION) return <section key="recent" className="side-block">{ws.map((w) => row(w))}</section>;
+          if (group === RECENT_SECTION) return <section key="recent" className="side-block">{rows(ws)}</section>;
           const shut = folded.has(group);
-          const waiting = needsThere.get(`${section.kind}\n${section.name}`) ?? 0;
           const dragging = drag?.kind === 'group' && drag.id === group;
           const over = overGroup === group && !dragging;
           return (
@@ -393,7 +436,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
                     draggable={false}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => {
-                      const home = ws.find((w) => !w.worktree) ?? ws[0];
+                      // Its own, also where they're all pinned.
+                      const its = ws.length ? ws : windows.filter((w) => w.space === section.name);
+                      const home = its.find((w) => !w.worktree) ?? its[0];
                       const host = home?.host ?? state?.hostname ?? '';
                       const chiefs = windows.filter((w) => w.host === host && w.supervision?.role === 'chief' && (w.supervision.space ?? w.space) === section.name);
                       // A Space with nothing in it yet: New session finds its folder by its name.
@@ -421,9 +466,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
                 >
                   <Icon name="chevron-down" size={12} />
                 </button>
-                {waiting > 0 && <span className="side-needs" title={needWords(waiting)} aria-label={needWords(waiting)}>{waiting}</span>}
+                {needsHere(`${section.kind}\n${section.name}`)}
               </div>
-              {!shut && ws.map((w) => row(w))}
+              {!shut && rows(ws)}
             </section>
             </Fragment>
           );
@@ -466,10 +511,10 @@ function lowerHalf(e: React.DragEvent<HTMLElement>) {
   return e.clientY >= box.top + box.height / 2;
 }
 
-type SideRowProps = { /** The Space (or project) it's in, when the list doesn't group by it. */ spaceName?: string; w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; /** What its ah does for a session here, it does for this one. */ there: boolean; canMove: boolean; api: SideRowApi };
+type SideRowProps = { /** Under the heading Pinned, which says so for all of them. */ up: boolean; /** The Space (or project) it's in, when the list doesn't group by it. */ spaceName?: string; w: Win; menu: boolean; over: string; dragging: boolean; active: boolean; seen: boolean; pop: boolean; canFork: boolean; /** What its ah does for a session here, it does for this one. */ there: boolean; canMove: boolean; api: SideRowApi };
 
 /** A session in the sidebar: drawn again when it, or how it's shown (open, its menu, a drag over it), changed. */
-const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, there, canMove, api, spaceName }: SideRowProps) {
+const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, pop, canFork, there, canMove, api, spaceName, up }: SideRowProps) {
   // On screen (the focused pane or another): its box is in view, so its draft isn't news here.
   const said = snippet(w, active || seen);
   const handoff = useContext(HandoffContext);
@@ -583,7 +628,7 @@ const SideRow = memo(function SideRow({ w, menu, over, dragging, active, seen, p
 
         <span className="side-text">
           <span className="name" dir="auto">
-            {w.pinned ? '★ ' : ''}
+            {w.pinned && !up ? '★ ' : ''}
             {w.agent ? w.title : w.title === 'shell' ? w.command : w.title}
           </span>
         </span>

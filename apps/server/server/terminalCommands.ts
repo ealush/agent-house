@@ -215,9 +215,11 @@ function promptOn(line: string, kept: Mark[]): string {
  * The newest command run in the window and its output. From the commands ah saw run
  * (newest first, skipping a bare Return at an empty prompt, kept across restarts); without
  * any (typed while ah wasn't watching), at the prompt, the last earlier line that starts
- * with the same prompt.
+ * with the same prompt. `typedIn`: that command and no other, by words
+ * nothing else says; where its line is there no more (scrolled out of the history, or cleared) all there is, as the last part of
+ * what it printed.
  */
-export async function lastCommand(windowId: string): Promise<LastCommand | null> {
+export async function lastCommand(windowId: string, typedIn?: string): Promise<LastCommand | null> {
   const at = await cursor(windowId);
   const lines = await linesTo(windowId, -SCROLLBACK, at.y);
   // At the prompt the cursor's line is the next command's, not output; while a command
@@ -228,7 +230,17 @@ export async function lastCommand(windowId: string): Promise<LastCommand | null>
   let end = at.atPrompt ? lines.length - 1 : lines.length;
   let found: { index: number; lines: number } | null = null;
   let before = end;
-  for (const mark of [...kept].reverse()) {
+  if (typedIn) {
+    // The last that holds it: typed before its shell was at its prompt, the terminal showed it once before.
+    const index = lines.slice(0, end).findLastIndex((l) => l.includes(typedIn));
+    const to = index < 0 ? 0 : lines[index].indexOf(typedIn) + typedIn.length;
+    if (to && to % at.width === 0 && lines[index].length > to) {
+      lines.splice(index, 1, lines[index].slice(0, to), lines[index].slice(to));
+      end++;
+    }
+    found = { index, lines: 1 };
+  }
+  for (const mark of found ? [] : [...kept].reverse()) {
     const index = Math.max(lines.lastIndexOf(mark.line, before - 1), gluedAt(lines, mark.line, before - 1, at.width));
     if (index < 0) break; // scrolled out of the history, or cleared: older ones are too
     if (lines[index] !== mark.line) {
@@ -255,7 +267,7 @@ export async function lastCommand(windowId: string): Promise<LastCommand | null>
   }
   if (!found) return null;
   const first = Math.max(0, found.index - found.lines + 1);
-  const typed = lines.slice(first, found.index + 1);
+  const typed = found.index < 0 ? [typedIn!] : lines.slice(first, found.index + 1);
   let out = lines.slice(found.index + 1, end);
   // A prompt of two lines (a status line naming the folder, then the symbol): its first
   // line is above the next prompt's too, and isn't output. Output that only happens to end
@@ -264,7 +276,7 @@ export async function lastCommand(windowId: string): Promise<LastCommand | null>
   const status = (line: string) => line.includes(folder) || /(^|\s)~/.test(line);
   if (prompt && out.length && first > 0 && status(lines[first - 1]) && (out[out.length - 1] === lines[first - 1] || samePrompt(out[out.length - 1], lines[first - 1]))) out.pop();
   while (out.length && !out[out.length - 1].trim()) out.pop();
-  let truncated = false;
+  let truncated = found.index < 0;
   if (out.length > MAX_LINES) {
     out = out.slice(-MAX_LINES);
     truncated = true;

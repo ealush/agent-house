@@ -289,6 +289,12 @@ def check(port_kit: Path | None) -> list[str]:
                     problems.append(f"{swift.relative_to(ROOT)}:{n}: names {found[0]}, but this file is also built on Linux, where that needs #if canImport(FoundationNetworking) / import FoundationNetworking / #endif")
                     break
 
+    # A folder a test leaves in the system's stays there; on Linux that's memory. TestFolder.swift has one for the run.
+    for part in ("Core", "Unit", "Integration"):
+        for swift in sorted((ROOT / "Tests" / part).rglob("*.swift")):
+            if swift.name != "TestFolder.swift" and re.search(r"\btemporaryDirectory\b|NSTemporaryDirectory", swift.read_text(encoding="utf-8")):
+                problems.append(f"{swift.relative_to(ROOT)}: writes to the system's temporary folder; `testFolder` is removed as the run ends")
+
     print(f"Scanned {len(files)} native workspace files; checked scaffold, links, plist, provenance and 89 command rows.")
     if not skipped:
         print(f"Compared {len(provenance['sourceFiles'])} audited source hashes at {provenance['sourceCommit'][:12]} in this repository's history.")

@@ -13,7 +13,7 @@ import Crypto
 #endif
 
 private func temporaryDatabase() throws -> (AppDatabase, URL) {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = testFolder.appendingPathComponent(UUID().uuidString)
     return (try AppDatabase(directory: root), root)
 }
 
@@ -56,7 +56,7 @@ private func temporaryDatabase() throws -> (AppDatabase, URL) {
 }
 
 @Test func migrationsRunFromTheScaffoldsV1Journal() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = testFolder.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     // A database exactly as the scaffold left it: only v1 applied.

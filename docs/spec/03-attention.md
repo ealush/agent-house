@@ -26,7 +26,8 @@ On the window's own ground beside the page (glass when it slides over one), top 
    with 32 px rows; for a finger 304 with 60. ··· with the session menu's own rows
    (Open, Rename session, Pin, Send to…, Fork session…, Terminate session);
    hover ✕ terminates.
-   Pinned rows lead their group; rows and blocks drag to reorder (SES-13); a row dragged
+   In a group: what's pinned, each Chief with its workers under it, then the rest (ATT-2's order). Rows and blocks drag to
+   reorder (SES-13): what's pinned and the Chiefs always, the rest when it's ordered as arranged; a worker stands by when it was opened. A row dragged
    onto a pane's edge splits there (WS-3).
 5. **New session** (⌃⇧↵), then **Worktrees**, **Usage** and **Settings** as icons.
 
@@ -109,12 +110,31 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   elsewhere"), a line that leads to all of them; and an alert, a link to the Inbox and the
   Home Screen's "3 Need You" open the main Inbox, a question's alert at that question.
 
-- **Group by** Status | Host | Space: at the end of the title's menu, per device
-  (Host only with several hosts), offered while all sessions show. Status is the
+- **Every session has one place, and only you change it.** Nothing a session does, says or asks moves a row, here, in the
+  sidebar, in the switcher or on a Space's page (`standing`, sessionOrder.ts): it's a mark on the row. Under the cards of
+  what needs you stand, in this order: **Pinned**; **Chiefs**, each a card of its own with the sessions it manages under
+  it; and **Sessions**, the rest. Pinned and Chiefs are in your arrangement, one never arranged by when it was opened, as a Chief's
+  workers are. The rest has the one you wrote to last on top, and at its end those you never wrote to, which agents started, by when
+  they were opened: one an agent starts moves nothing over it (SET-2 has two other orders). One you start on this device is yours before you've said a word. Who stands where, the first that fits: pinned
+  by you, a worker too, and a pinned Chief brings its workers along; a Chief, with or without workers; a worker whose Chief is in this
+  list; else the rest, where a worker says whose it is. One that needs you has its card on top wherever its row is, folded away too. When you last wrote to one only ever goes up: a host that starts again
+  hasn't read it yet, and moves nothing.
+- **A session that needs you keeps its row** and has its card besides: a request and its answer each move nothing but the card. The row
+  has the pink ring and says "Needs you" where its last words were; what it asks stands on the card only.
+- **One bar over the lists**, under the cards, counts what they do, over every session of the page: working, finished, held up. Held up is
+  stopped by something other than you: a limit, or a message that hasn't gone in. Three equal parts, always there and always in the same place: what's
+  nought stands there faint and takes no press. A press on a count shows only those, in the same order, each Chief's workers too, and another shows all; one that
+  was shown stays until then, whatever it does next, and one that comes to do the same joins.
+  Where large text leaves no room for the words side by side, each number stands over its word, and where that doesn't fit
+  either, the three stand one under the other. The page's width decides it, never the counts, so the bar is as high for one as for a hundred.
+- **Every row is as high as before whatever its session does**: a line of words under its name, two in a column (below). A
+  name takes a second line for its own length, never for what stands beside it.
+- **Group by** None | Host | Space: at the end of the title's menu, per device
+  (Host only with several hosts), offered while all sessions show. None is the
   default. **Needs you** leads in every grouping. By Space or host the rest of the
-  page is the sidebar's blocks in the sidebar's order (pinned first, then as
-  arranged), one row per session, leaving out the sessions already on top as cards;
-  a block that would be empty is not drawn.
+  page is the sidebar's blocks in the sidebar's order, each with all of its sessions in the order above; a block that would be empty is not drawn.
+- **In the sidebar** what's pinned is one group, **Pinned**, over all Spaces, projects and hosts, each pinned Chief with its workers, and not a second time below. Its rows have no
+  star: the heading says it. A project whose sessions are all up there has no block; a Space keeps its own. Pinning moves no other block (`sidebarSections`).
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
   the first two are open, each as tall as what it asks;
@@ -140,9 +160,9 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   a question you're answering, and after an answer of yours that was refused (above). With another card open, it's a line. Scrolled off the top, the room goes sooner, and
   nothing on the screen moves as it does.
   After an answer the page doesn't scroll by itself: what stood under the card closes up, and nothing above it moves. The keyboard goes to the session's new
-  row, or to the next item when it has none (a worker folded into its Chief's line), also seconds later, and takes the page nowhere.
+  row, or to the next item when it has none (its Chief's workers are folded), also seconds later, and takes the page nowhere.
   Answered by a key, that row is seen whole: once it stands, the page scrolls just as far as it needs, and not at all if it's in view.
-  It is still seen when the lists regroup, 4 s after your last key, and the row goes on to its own place.
+  It is still seen when the lists are let go, 4 s after your last key.
   In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
@@ -151,8 +171,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   another device first, it goes with one quiet line, never as a failure. **In the web client the same goes for an answer
   given in the Inbox**: its card, every count and its session's row say so as soon as the host took it; the conversation
   itself waits for the host's word. The card goes as part of your own press, however long the host took: what's under it comes up
-  into its place, and an open one that does takes no press for a whole second. For as long, a second press on that spot, or
-  Enter again, opens no line or row that came up there. Pressed something else meanwhile, or scrolled? Then it goes like one that
+  into its place, and an open one that does takes no press for a whole second. For as long, a second press on that spot opens no line or row that
+  came up there, nor does Enter again until a pause of 0.6 s. Pressed something else meanwhile, or scrolled? Then it goes like one that
   goes by itself, and nothing moves under your hand. One that comes back stands in its own place again, but
   never over an open card: there it goes under the others, as what its session asks next always does. A screen in front of the prompt (a sign-in) may ask on after an answer: it goes when the host
   says so. In the web client an answer refused
@@ -175,42 +195,49 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
   anywhere on the card, and show while the keyboard is in it). Answering keeps focus on the card (SES-7).
-- **Working**, then **Finished** (ended while nobody looked): a row each, its title
-  over what it last said, and at its end where it is, its one mark and its time.
+- **A row**: its title over what it last said, and at its end where it is, its one mark and its time.
+- **A Chief's workers** stand behind one line under it until you open it, and then all of them do, by when they were opened and never by what they
+  do. The device remembers it. Closed, the line says what they do ("19 workers · 5 working · 2 finished"); open,
+  only how many: a count speaks for what you can't see. The sidebar has the same line, with its own memory; the session on screen is never behind it.
+  There it says instead who waits for you, in the accent ("19 workers · 1 needs you"): in the Inbox its card says so.
+  In a Space its block also has the workers it has in others. A Chief with its workers is a card of its own, under Pinned too; those beside it share one.
 - **What waits on you and is no session** (a review, a job's question, sessions cut off) stands as a session's request does, open or
   a line: its sign on the same ground with the same ring, its words on the same edge. A job's name is under what it asks in both.
 - **A session's mark** in the Inbox is its agent's own logo in its own color, on a quiet round ground. A ring round it says
   what it's at, everywhere the same: pink while it needs you, turning in the working color while it works, none otherwise. A
-  row that works says beside it only for how long, and to a screen reader that it works. Its project's name is in a color of its own, the same on
+  row that works says beside it only for how long, in minutes ("4m": no seconds run in a list), and to a screen reader that it works. One stopped on a limit says so in
+  its own line, in the limit's color, and not again at its end. Its project's name is in a color of its own, the same on
   every device ([its colors](11-design-system.md)). A bold name has something new: it waits on you, or it finished.
-  What a group's heading says isn't drawn again on each of its rows: under Finished none has the green dot (a screen reader has the word).
-  A group's number is of the rows under it; how many of a Chief's workers work, its own line says.
-- **Side by side**: in a window of 1240 px or more, with all sessions shown by status, Needs you stands on the left, always the
-  widest and always in the same place, whether something waits or not. Up to 1680 px Working, Finished and Quiet stand at its
-  right one under the other (3 : 2); from there Working and Finished stand beside each other, Quiet under Finished (2 : 1 : 1).
-  Both widths are for the browser's own text size, and grow with a larger one (77.5em, 105em). Whatever a session does, no
-  other group moves sideways, and what needs you moves none. An empty one says so in a line ("Nothing needs you."). The arrows
-  and a screen reader go Needs you, Working, Finished, Quiet in both. The page's title stands where it does then in every
+  One that finished while nobody looked has a green dot as well.
+- **Side by side**: in a window of 1240 px or more, with all sessions shown and not grouped, Needs you stands on the left, always the
+  widest and always in the same place, whether something waits or not. Up to 1680 px the lists stand at its
+  right one under the other (3 : 2); from there Pinned and Chiefs stand beside Sessions (4 : 3 : 3), if there are any.
+  Both widths are for the browser's own text size, and grow with a larger one (77.5em, 105em). What needs you moves no
+  list. With nothing there it says so in a line ("Nothing needs you."). The arrows
+  and a screen reader go Needs you, Pinned, Chiefs, Sessions in both. The page's title stands where it does then in every
   state of that window, also with nothing running or in another grouping: only what's under it is narrower. In a narrower
-  window, on a phone, in a Space and in the other groupings they stand under each other. A row's words run on under its time;
-  a queue or a pull request has its mark beside those words, so the title keeps its line but for the time, and takes a second one if it needs it.
+  window, on a phone, in a Space and in the other groupings they stand under each other. A row in a column is laid out as on a phone: the time
+  beside the name, and its marks beside the words under it.
 - **The page is never shorter than where you've scrolled to** (`useKeptRoom.ts`): a card that goes near its end pulls nothing
   down under your finger. The room it leaves goes as you scroll up.
-- **"6 quiet"**: the rest (idle and read, or stopped on a limit, which the line
-  counts), closed beside a sidebar, which lists them all already. A click opens
-  it, and the device remembers. Where there is no sidebar (a phone, a hidden sidebar)
-  and on a chosen Space's page it starts open. One line each, unless what it says
-  waits on you (a draft, a limit). With nothing else on the page: "Nothing needs you."
+- **"6 older"**: those of the rest you haven't written to for more than a day and where nothing goes on, closed beside a sidebar, which lists
+  them all already. The first five always show. Which they are is settled as you come to the page (opened, another Space chosen, back from
+  another tab), never while you look: one that starts to work stays there and the line says it ("6 older · 1 working"); one you write to is back
+  at once. A click opens it, and the device remembers. Where there is no sidebar (a phone, a hidden sidebar)
+  and on a chosen Space's page it starts open.
 - **New session** is in the page's header only where the sidebar's isn't in sight,
   or into the chosen Space.
 - Empty: "Nothing running." and the most recent conversations to resume.
-- Rows glide between sections as status changes (P25), but never under you: while the
+- A row that comes, goes or that you moved lets the others glide to their places (P25), but never under you: while the
   pointer moves over the lists, a finger is on them or a key is pressed in them, and 4 s
-  after, each row stays where it is and only its mark changes. An answered card
-  leaves at once. The pointer leaving regroups them. The keyboard's focus follows its
-  session to its new place. What it's
+  after, every row stays where it is, one whose session has ended too. What you do to a session there (pin, close) shows at once. An answered card
+  leaves at once. The keyboard's focus follows its
+  session to its new place, and from its card to its row. What it's
   moved to that way takes Enter or Space only after the pause a new request asks for, so one still being
   pressed opens nothing.
+- **A card over the rows** (a request, decision, interruption or notice) is not held back for the rows' sake. For 0.4 s after one came or went and moved them, a tap
+  or click on a row opens nothing: it was on its way to the row that stood there. Not where the rows stood still (beside the cards on a computer), not after
+  what you folded, pinned or counted yourself, and never for a key.
 - **Searching**: from the field's first focus, or while it holds text, the
   page below it is Search's (ATT-5) and the grouping and Needs you step
   aside. **Cancel** beside the field, Escape on an empty field, or letting go

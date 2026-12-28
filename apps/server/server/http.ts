@@ -247,6 +247,21 @@ export function assertOwner(req: Parameters<typeof askerOf>[0], what: string): v
   if (!ownerAsks(req)) throw new HttpError(403, yoursOnly(what), PERSON_ONLY);
 }
 
+/**
+ * `ownerAsks`, for an answer that has to be somebody's: a hub whose sign-in is off can't say whose it is, so where people do
+ * sign in it's nobody's, and one it says is a person's names their device. With sign-in off here too, whoever asks decides.
+ */
+export const ownerKnown = (req: Parameters<typeof askerOf>[0]): boolean => {
+  const hub = decision.getStore();
+  return ownerAsks(req) && (!hub || callers.get(req)?.kind === 'open' || (hub.person === true && !!hub.device));
+};
+
+/** `assertOwner`, by `ownerKnown`. Read on the hub: "here" is there. */
+export function assertOwnerKnown(req: Parameters<typeof askerOf>[0], what: string): void {
+  if (ownerKnown(req)) return;
+  throw new HttpError(403, askerOf(req).kind === 'open' ? 'sign-in is off here, so that machine can’t tell it’s you: turn it on and sign in here, or agree on that machine itself' : yoursOnly(what), PERSON_ONLY);
+}
+
 /** That person's device, by its name in Settings → Security: what's kept of who said yes. Null when it's no person, or an older hub doesn't say which. */
 export function personDevice(req: { headers: Record<string, string | string[] | undefined> }, caller: Caller | null): string | null {
   if (!byPerson(req, caller)) return null;

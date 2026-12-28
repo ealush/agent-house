@@ -104,7 +104,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
     const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
-    if (tones && /\/rooms-[^/]*\.js$/.test(path) && !(await tones)) return route.abort();
+    if (tones && /\/fittedTones-[^/]*\.js$/.test(path) && !(await tones)) return route.abort();
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
     const json = /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) || api === '/api/prompts' ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
@@ -134,12 +134,9 @@ const inkOf = (at: Locator) => at.evaluate((el) => {
   paint.fillRect(0, 0, 1, 1);
   return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3);
 }).then(hex);
-/** The tone a card has where it stands, however the build wrote it (#fff): the theme's own `--ask` in the Inbox, and on a session's page
- *  that of the room its project's color makes there (web/rooms.ts), once that's in. */
-async function cardTone(page: Page, where: 'inbox' | 'gui' | 'terminal') {
-  const from = page.locator(where === 'inbox' ? ':root' : '[data-colored]');
-  await from.waitFor();
-  const tone = await from.evaluate((el) => getComputedStyle(el).getPropertyValue('--ask').trim());
+/** The tone a card has wherever it stands, however the build wrote it (#fff): the theme's own `--ask`. */
+async function cardTone(page: Page) {
+  const tone = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ask').trim());
   return tone.length === 4 ? tone.replace(/[^#]/g, '$&$&') : tone;
 }
 const size = async (at: Locator) => (await at.boundingBox())!;
@@ -158,7 +155,7 @@ for (const theme of themes) {
     for (const desktop of [false, true]) for (const where of ['inbox', 'gui', 'terminal'] as const) {
       const at = `${theme}, ${desktop ? 'desktop' : 'phone'}, ${where}`;
       const { ctx, page, card } = await open(theme, desktop, where, 'approve');
-      const tone = await cardTone(page, where);
+      const tone = await cardTone(page);
       const [box, band, deny] = [await size(card), await size(card.locator('.ask-band')), await size(card.getByRole('button', { name: 'Deny', exact: true }))];
       const yes = card.getByRole('button', { name: 'Approve', exact: true });
       const approve = await size(yes);
@@ -201,7 +198,7 @@ for (const [theme, kind] of [['dark', 'picker'], ['light', 'question'], ['dark',
     for (const desktop of [false, true]) for (const where of ['inbox', 'gui'] as const) {
       const at = `${kind}, ${desktop ? 'desktop' : 'phone'}, ${where}`;
       const { ctx, page, card } = await open(theme, desktop, where, kind);
-      const tone = await cardTone(page, where);
+      const tone = await cardTone(page);
       const box = await size(card);
       const [ground] = (await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + 5 }])).map(hex);
       assert.equal(ground, tone, at);

@@ -57,6 +57,11 @@ struct ResumeResult: Codable, Equatable, Sendable {
     let id: String
     let uid: String
     let resumed: Bool
+    /// Its shell wasn't free for the agent's line (something half typed): the session went on in a new window, and this is
+    /// the old one, a terminal of its own now.
+    let left: String?
+    /// What to say of it: nothing where it went on in its own window.
+    var said: String? { left == nil ? nil : "Resumed in a new window. Your old terminal is still open beside it." }
 }
 
 struct NewSessionRequest: Encodable, Equatable, Sendable {
@@ -466,6 +471,8 @@ struct DirStatus: Codable, Equatable, Sendable {
     let root: String
     let git: Bool?
     let hasHead: Bool?
+    /// Whether a session starts in a checkout of its own there unless it's told otherwise (`checkouts.autoIsolate`); nil from an older host.
+    var isolates: Bool? = nil
 }
 
 struct HarnessInfo: Codable, Equatable, Sendable, Identifiable {

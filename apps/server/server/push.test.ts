@@ -570,6 +570,23 @@ test('a queue waiting out a usage limit alerts nobody, and its wait after that c
   assert.equal(sent.length, 1, 'a turn that never ends is still told');
 });
 
+test('a message that waits for something in its terminal, which no request told you of, is told as one that sticks', (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const sent: string[] = [];
+  (push as any).send = (_event: string, p: { body: string }) => sent.push(p.body);
+  const held = [{ ...win('a', 'idle'), title: 'A', queued: 1, queueHeld: { reason: 'terminal' as const, since: 1_700_000_000 } }];
+  at(0);
+  push.observe([], undefined, 600);
+  at(300);
+  push.observe(held, undefined, 600);
+  assert.deepEqual(sent, []);
+  at(700);
+  push.observe(held, undefined, 600);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Its terminal may be asking something: look there$/);
+});
+
 test('how long a queue on another host has waited is counted here, whatever its clock says', (t) => {
   const at = clock(t);
   const push = new Push();

@@ -676,7 +676,8 @@ for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENING
 for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed gets the next question's title, on a busy page too, and no digit there until a Tab or an arrow`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
   const next = stateOf({ sessions: { A: 'waiting' } });
   Object.assign(next.windows[0], { askId: 'ask-publish', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Next\n\nDo you want to proceed?', options: ANSWERS.slice(0, 2) } });
-  for (const busy of [false, true]) for (const key of ['Tab', 'ArrowDown']) {
+  // (Down goes to the session's own row, under its card: and up again.)
+  for (const busy of [false, true]) for (const key of ['Tab', 'ArrowUp', ...(busy ? [] : ['ArrowDown ArrowUp'])]) {
     const why = `${busy ? 'busy' : 'calm'}, ${key}`;
     const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting' } }, '', '.need-open .ask-option');
     // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
@@ -706,7 +707,7 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
     assert.deepEqual(sent, ['choose'], `${why}: words and a digit`);
     const digit = () => page.locator('.need-open .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
     assert.equal(await digit(), '0', `${why}: no digit shows that would answer nothing`);
-    await page.keyboard.press(key);
+    for (const k of key.split(' ')) await page.keyboard.press(k);
     await page.waitForTimeout(700);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);

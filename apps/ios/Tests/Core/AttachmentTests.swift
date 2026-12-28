@@ -63,7 +63,7 @@ private func client(_ host: FileHost) -> APIClient {
 }
 
 private func scratch() -> URL {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AttachmentTests-\(UUID().uuidString)", isDirectory: true)
+    let dir = testFolder.appendingPathComponent("AttachmentTests-\(UUID().uuidString)", isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
 }

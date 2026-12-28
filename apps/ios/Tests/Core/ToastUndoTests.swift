@@ -9,7 +9,7 @@ import Testing
 @MainActor
 private func makeTestScene(_ id: String) throws -> SceneModel {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()),
         keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(),

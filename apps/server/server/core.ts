@@ -19,7 +19,7 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { mayAsk, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -30,6 +30,7 @@ import { buildLaunch, customModel, loosens, modelSwitch, resolvePermissionMode, 
 import { withCatalog } from './catalog.ts';
 import { Harnesses, adjust, suggestions } from './harnesses.ts';
 import { boxHolds } from './imagePaths.ts';
+import { freshShell, keepPrompt, notFree, typeAlone } from './freePrompt.ts';
 import * as t from './tmux.ts';
 import { descendants, procTree } from './procs.ts';
 import { settledWithin, stoppingNow } from './stopping.ts';
@@ -46,7 +47,7 @@ import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -84,10 +85,11 @@ import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type Spac
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
-import { settingUp, setupFailedWords } from './checkouts/setupModel.ts';
-import type { SetUp } from './checkouts/copyIn.ts';
+import { sameYes, settingUp, setupFailedWords, type Agreed } from './checkouts/setupModel.ts';
+import { keptSetUp, type GivenSetUp } from './checkouts/copyIn.ts';
 import { setupBack, setupDue } from './copied.ts';
-import { SetupRuns } from './setupRun.ts';
+import type { TypeIn } from './attachedTerminal.ts';
+import { SetupRuns, type Said } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { clipped, namedSession, titleAmong } from './names.ts';
@@ -224,10 +226,12 @@ export type CoreConnections = {
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
   sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
+  /** A session went on in a new window, and its old one stays: whoever watches it there is to be led on. */
+  onWindowLeft?: (windowId: string) => void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
-  /** The command a person has agreed to for the checkouts of the project `root` is in, right now; null: none. */
-  setupNow?: (root: string) => Promise<string | null>;
+  /** The command a person has agreed to for the checkouts of the project `root` is in, right now, with its variables; null: none. */
+  setupNow?: (root: string) => Promise<Agreed | null>;
 };
 
 export type Focus = { key: string; device: string; client: string; at: number };
@@ -241,6 +245,8 @@ export type Focus = { key: string; device: string; client: string; at: number };
  */
 export type SendResult = { outcome: 'delivered' | 'queued'; windowId: string; resumed: boolean; queued: number; queueId?: string; starting?: boolean; trust?: boolean; held?: GateKind | 'picker' };
 
+/** Send now, while its screen asks something. */
+const ANSWER_FIRST = 'answer the prompt on screen first; the message stays queued';
 /** What a send now says when a screen is in front of the prompt. */
 const GATE_FIRST: Record<GateKind, string> = {
   trust: 'answer the folder-trust prompt first',
@@ -325,6 +331,9 @@ const AgentExited = t.ShellBehind;
 const SLOW_START = 120;
 
 export class CoreError extends DomainError {}
+
+/** `left`: the window it was in, still open as a plain terminal, where it goes on in a new one. */
+type Resumed = { uid: string; windowId: string; resumed: boolean; left?: string };
 
 const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 const HIDDEN_FILE = join(STATE_DIR, 'hidden.json');
@@ -416,10 +425,10 @@ export class Core {
   /** The setups that run in new checkouts, their agents not started yet. */
   private setups = new SetupRuns(join(STATE_DIR, 'setups'), {
     withInput: (uid, fn) => this.withInput(uid, fn),
-    agreed: async (root, line) => !this.setupNow || (await this.setupNow(root)) === line,
+    agreed: async (root, yes) => !this.setupNow || sameYes(yes, await this.setupNow(root)),
     starting: (w, then) => this.startsAfterSetup(w, then),
     runs: async (uid) => !!(await this.tick()).windows.find((w) => w.uid === uid)?.agent || (this.agentSession(uid) ? false : null),
-    over: async (w, exit) => this.setupEnded(w.uid, exit),
+    over: (w, then, exit, said, ran) => (then.again ? this.setupRanAgain(w, then.setup, exit, said, ran) : this.setupEnded(w, exit, said)),
     held: (w, held) => this.registry.setMeta(w.uid, 'ah.setup', { ...(this.registry.get(w.uid)?.meta['ah.setup'] as object), held: held ?? undefined }),
   });
   /** Which prompt each session was just answered on: one answer per prompt (answers.ts). */
@@ -444,7 +453,7 @@ export class Core {
   private prompts: Array<{ text: string; at: number }> = [];
   private promptStore: PromptStore;
   private config: Config;
-  private resuming = new Map<string, Promise<{ uid: string; windowId: string; resumed: boolean }>>();
+  private resuming = new Map<string, Promise<Resumed>>();
   private inputs = new Map<string, Promise<unknown>>();
   private sentAt = new Map<string, number>();
   /** When something was last typed into a session (epoch seconds). */
@@ -476,6 +485,7 @@ export class Core {
   private sayElsewhere: CoreConnections['sayElsewhere'] | null = null;
   private onChiefActive: CoreConnections['onChiefActive'] | null = null;
   private setupNow: CoreConnections['setupNow'] | null = null;
+  private onWindowLeft: CoreConnections['onWindowLeft'] | null = null;
   private onChiefInactive: CoreConnections['onChiefInactive'] | null = null;
   private relaunching = new Set<string>();
   /** The id each will go on under, from before that can be seen until what's kept of it has followed. */
@@ -508,6 +518,7 @@ export class Core {
     this.portFn = c.port ?? null;
     this.sayElsewhere = c.sayElsewhere ?? null;
     this.onChiefActive = c.onChiefActive ?? null;
+    this.onWindowLeft = c.onWindowLeft ?? null;
     this.onChiefInactive = c.onChiefInactive ?? null;
     this.setupNow = c.setupNow ?? null;
     this.registry.onEnd = c.ended;
@@ -592,6 +603,14 @@ export class Core {
       withInput: (uid, fn) => this.withInput(uid, fn),
       justSent: (uid) => this.justSent(uid),
       markSent: (uid) => this.markSent(uid),
+      notSent: (uid) => void this.sentAt.delete(uid),
+      asksFirst: async (w) => {
+        if (!(await this.asksFirst(w))) return null;
+        // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
+        return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
+      },
+      words: (windowId) => screenWords(windowId),
+      clearWay: (w) => this.clearWay(w),
       captureTurnStart: (uid, text) => {
         this.clocks.begin(uid);
         return this.snapshots.turnStart(uid, text);
@@ -837,7 +856,15 @@ export class Core {
       this.busyBefore = new Set(windows.filter((w) => w.status === 'busy').map((w) => w.uid));
       this.waitingBefore = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
       this.push.observe([...windows, ...(this.views.elsewhere?.().windows ?? [])], (id) => this.config.presets.find((p) => p.id === id)?.name ?? id, this.config.queue?.maxWait ?? 0);
-      for (const w of windows) if (w.agent) w.recovery = this.views.recoveryOf(w);
+      for (const w of windows) {
+        if (w.agent) w.recovery = this.views.recoveryOf(w);
+        else if (this.agentGone(w)) {
+          // Its agent crashed, and it waits for you: it couldn't be started again, or isn't to be by itself. So the session says why.
+          const { harness, harnessId } = this.registry.get(w.uid)!;
+          const held = this.views.recoveryOf({ uid: w.uid, harness, harnessId: harnessId ?? null });
+          if (held?.reason === 'process_exit' && ['needs_user', 'failed', 'recoverable'].includes(held.state)) w.recovery = held;
+        }
+      }
       for (const w of windows) {
         const space = this.placeSpace(chosenSpace(this.registry.get(w.uid)?.meta), w.projectPath);
         if (space) w.space = space;
@@ -1064,7 +1091,7 @@ export class Core {
     this.stopping = true;
   }
 
-  launch(o: Parameters<Core['launchNow']>[0]): Promise<{ uid: string; windowId: string }> {
+  launch(o: Parameters<Core['launchNow']>[0]): ReturnType<Core['launchNow']> {
     const start = this.launchNow(o).finally(() => this.starts.delete(start));
     this.starts.add(start);
     return start;
@@ -1089,14 +1116,16 @@ export class Core {
     /** The Space whose folder the command gives the agent beside its own, by id (prepareSpaceContext). */
     addedSpace?: string | null;
     /** How the checkout made for this very start is set up. No other start says it: resumed or restarted there, nothing is run again. */
-    setup?: SetUp | null;
+    setup?: GivenSetUp | null;
     /** Runs once the window exists and is registered, just before the command is typed. */
     beforeCommand?: () => Promise<void>;
-  }) {
+    /** The session's window, its agent gone: started there, in a fresh shell. Where that can't be, in a new one, and this stays open as a terminal of its own; unless it's to be `only` there. */
+    into?: Pick<WindowView, 'id' | 'title'> & { only: boolean };
+  }): Promise<{ uid: string; windowId: string; left?: string }> {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
     o.chose?.(uid);
-    let meta = o.setup ? { ...o.meta, 'ah.setup': o.setup } : o.meta;
+    let meta = o.setup ? { ...o.meta, 'ah.setup': keptSetUp(o.setup) } : o.meta;
     // A new agent conversation has no id yet: snapshot the transcript ids that
     // already exist so adoption binds by novelty (session identity), never by
     // recency. Taken before the agent starts, so its own transcript is novel.
@@ -1154,22 +1183,32 @@ export class Core {
     this.launching.add(uid);
     let windowId: string;
     let started: StartUndo | null = null;
+    let left: { id: string; uid: string; back: string[][] } | null = null;
+    let fresh: { prompt: string } | null = null;
     try {
       const ts = String(now());
-      windowId = await t.createWindow({
+      const options = {
+        '@ah-uid': uid,
+        '@ah-agent': o.preset.id,
+        '@ah-created': ts,
+        '@ah-seen': ts,
+        ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
+      };
+      if (o.into) {
+        // What sets a checkout up is typed only into a window just opened.
+        const got = setsUp ? null : await freshShell(o.into.id, o.command, { cwd: o.cwd, env, options });
+        if (got && 'prompt' in got) fresh = got;
+        else if (got && (got.why === 'program' || o.into.only)) throw new CoreError(409, got.text, 'window_not_free');
+        else left = { id: o.into.id, uid: this.registry.freshId(), back: await t.asItStands(o.into.id) };
+      }
+      windowId = fresh ? o.into!.id : await t.createWindow({
         session: o.session,
         cwd: setup ? root : o.cwd,
         name: o.name,
         env,
-        options: {
-          '@ah-uid': uid,
-          '@ah-agent': o.preset.id,
-          '@ah-created': ts,
-          '@ah-seen': ts,
-          ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
-          ...(o.command || setup ? { [t.STARTING]: uid } : {}),
-          ...(setsUp ? t.afterSetup(setsUp) : {}),
-        },
+        options: { ...options, ...(o.command || setup ? { [t.STARTING]: uid } : {}), ...(setsUp ? t.afterSetup(setsUp) : {}) },
+        // In the step the new one opens in: no pass sees two windows of the session, nor none.
+        ...(left ? { leaves: t.asTerminal(left.id, left.uid, `${o.into!.title} (old terminal)`) } : {}),
       });
     } catch (err) {
       if (setsUp) await this.setups.drop(setsUp);
@@ -1193,17 +1232,28 @@ export class Core {
       // Before the old agent of a relaunch is stopped: refused here, it goes on.
       if (o.command && !setsUp) await t.readyForLine(windowId, o.command);
       await o.beforeCommand?.();
-      if (setsUp) await this.setups.begin({ id: windowId, uid }, setsUp, setup!);
-      else if (o.command) {
+      if (setsUp) {
+        await this.setups.begin({ id: windowId, uid }, setsUp, { command: setup!, env: o.setup!.env ?? {} });
+        // The one line ah types there: its agent is started by a file the shell reads.
+        void keepPrompt(windowId, setsUp.typed.trim()).catch(() => {});
+      } else if (o.command) {
         this.launchLine.set(windowId, o.command);
-        await t.sendStartLine(windowId, o.command);
+        const held = fresh ? await typeAlone(windowId, o.command, fresh.prompt) : await t.sendStartLine(windowId, o.command);
+        if (held) throw new CoreError(409, held.text, 'window_not_free');
+        // Known in a window it had before; read again, an agent's last words ("To go on, run codex resume …") could pass for it.
+        if (!fresh) void keepPrompt(windowId, o.command).catch(() => {});
       }
       // Answer with the window already in the state, so the page that asked shows it at once
       // instead of polling for the next scheduled pass.
       await this.tick().catch(() => {});
-      return { uid, windowId };
+      return { uid, windowId, ...(left ? { left: left.id } : {}) };
     } catch (err) {
-      await t.killWindow(windowId).catch(() => {});
+      // One it had before stays, with the shell it has now.
+      await (fresh ? t.renewCutShort(windowId) : t.killWindow(windowId)).catch(() => {});
+      if (left) {
+        await t.together(left.back).catch(() => {});
+        this.registry.remove(left.uid);
+      }
       if (setsUp) await this.setups.drop(setsUp);
       // Undo exactly what the start changed: a session being resumed keeps its record,
       // its queue and its links (it used to be deleted here, with all of them).
@@ -1222,13 +1272,57 @@ export class Core {
     this.registry.setMeta(w.uid, 'ah.knownTranscripts', [...new Set([...known, ...since])]);
   }
 
-  /** How its setup ended (null: nobody can say): kept, and its agent told when it failed. In the input lock. */
-  private setupEnded(uid: string, exit: number | null): void {
-    const setup = this.registry.get(uid)?.meta['ah.setup'] as { ended?: number } | undefined;
+  private setupCommand(uid: string): string | null {
+    return (this.registry.get(uid)?.meta['ah.setup'] as { command?: string } | undefined)?.command ?? null;
+  }
+
+  /** How its setup ended (null: nobody can say) and the end of what it said, for one that didn't go well: kept, and its agent told when it failed. In the input lock. */
+  private async setupEnded(w: { id: string; uid: string }, exit: number | null, said: Said | null): Promise<void> {
+    const setup = this.registry.get(w.uid)?.meta['ah.setup'] as { ended?: number } | undefined;
     // Kept by the last ah, which didn't come to the rest.
     if (setup?.ended !== undefined) return;
-    this.registry.setMeta(uid, 'ah.setup', { ...setup, exit, ended: now(), ...(exit ? { untold: true } : {}) });
-    if (this.queues.items(uid).length) this.tellSetup(uid);
+    if (exit !== 0) await t.keepSetupSaid(w.id, said).catch((err) => console.error(`what the setup in ${w.id} said:`, err));
+    this.registry.setMeta(w.uid, 'ah.setup', { ...setup, exit, ended: now(), ...(exit ? { untold: true } : {}) });
+    if (this.queues.items(w.uid).length) this.tellSetup(w.uid);
+  }
+
+  /**
+   * What a session's setup said when it didn't go well, its last part: null when that's not kept (its window is another by now, or
+   * it had nothing to say). No `command`: it started without a setup, its project's not being answered for, say.
+   */
+  async setupSaid(uid: string): Promise<{ command: string | null; said: string | null; cut: boolean }> {
+    const command = this.setupCommand(uid);
+    if (!this.registry.get(uid)?.meta['ah.setup']) throw new CoreError(404, 'This session has no setup.');
+    if (!command) return { command, said: null, cut: false };
+    const id = this.registry.get(uid)?.tmux?.windowId;
+    const said = id ? await t.setupSaidOf(id) : null;
+    return { command, said: said?.text ?? null, cut: said?.cut ?? false };
+  }
+
+  /** Runs a setup once more for a session, `line` by now. `agreed` throws when it's not the one agreed to, and says with which variables. `open`: has a shell of the session's at its prompt, and calls back to type there, telling whether it's just `opened` for this, and with which environment (attachedTerminal.ts); its agent has the window the first one ran in. */
+  async setUpAgain(uid: string, line: string, top: string, agreed: () => Promise<Record<string, string>>, open: (type: TypeIn) => Promise<unknown>): Promise<void> {
+    const w = (await this.tick()).windows.find((x) => x.uid === uid);
+    if (!this.setupCommand(uid) || !w?.setup) throw new CoreError(404, 'This session has no setup to run again.');
+    if (settingUp(w) || w.setup.again) throw new CoreError(409, 'The setup is running.', 'setup_running');
+    if (this.moving(uid)) throw new CoreError(409, 'it’s being moved to another machine', 'session_moving');
+    await agreed();
+    await open(async (id, opened, env) => {
+      // Its terminal took a while to be ready.
+      const held = await this.setups.again({ id, uid }, { command: line, env: await agreed() }, top, opened ? null : env, agreed);
+      if (held) throw new CoreError(409, held, 'window_not_free');
+    });
+    await this.tick().catch(() => {});
+  }
+
+  /** A setup run once more is over: that line, and how it ended, is how the checkout is set up now. Not `ran`: that's as it was. */
+  private async setupRanAgain(w: { id: string; uid: string }, command: string, exit: number | null, said: Said | null, ran: boolean): Promise<void> {
+    const rec = ran ? this.registry.get(w.uid) : undefined;
+    const { untold, ...kept } = (rec?.meta['ah.setup'] ?? {}) as { untold?: boolean };
+    // Not heard of the first one yet, its agent needn't hear of it at all once it's cured.
+    if (rec) this.registry.setMeta(w.uid, 'ah.setup', { ...kept, command, exit, ended: now(), ...(exit && untold ? { untold } : {}) });
+    if (rec?.tmux) await t.keepSetupSaid(rec.tmux.windowId, exit === 0 ? null : said).catch(() => {});
+    await t.setupAgainOver(w.id);
+    this.tick().catch(() => {});
   }
 
   /** Puts in front of what its agent is sent that its checkout's setup failed: once, and with its first message, so nothing begins a turn of its own. `past`: its message goes in at a usage limit, and this with it. Answers whether it did. */
@@ -1249,6 +1343,7 @@ export class Core {
    */
   async undoStartsCutShort(): Promise<string[]> {
     await this.setups.sweep().catch((err) => console.error('the folders of setups:', err));
+    await t.renewCutShort().catch((err) => console.error('a shell half replaced:', err));
     const cut = await t.startsCutShort();
     if (!cut.length) return [];
     const procs = await procTree();
@@ -1318,7 +1413,7 @@ export class Core {
    * checked once its checkout and Space are ready, right before the launch.
    */
   /** `inPlace`: a live session whose agent has exited gets it started again in its window (asked for: Resume, never a send). */
-  async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean; /** By the move itself, which holds it until it runs. */ moved?: boolean } = {}): Promise<{ uid: string; windowId: string; resumed: boolean }> {
+  async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean; /** By ah itself, after a crash. */ alone?: boolean; /** By the move itself, which holds it until it runs. */ moved?: boolean } = {}): Promise<Resumed> {
     // A Claude subagent runs inside its parent's process: there is nothing of its own to start.
     if (parseClaudeRef(ref)) throw new CoreError(409, "a subagent can't run on its own: its parent agent runs it", 'subagent_read_only');
     if (this.stopping) throw stoppingNow();
@@ -1328,7 +1423,7 @@ export class Core {
     const key = rec?.harnessId ? `${rec.harness}:${rec.harnessId}` : ref;
     const pending = this.resuming.get(key);
     if (pending) return pending;
-    const task = this.resumeOnce(ref, o.stillWanted, o.inPlace);
+    const task = this.resumeOnce(ref, o.stillWanted, o.inPlace, o.alone);
     this.resuming.set(key, task);
     try {
       return await task;
@@ -1345,16 +1440,19 @@ export class Core {
     if (rec && !this.registry.isLocal(rec)) throw new CoreError(501, "that can't be done yet for a session on another host", 'unsupported_on_host');
   }
 
-  private async resumeOnce(ref: string, stillWanted?: () => void, inPlace = false): Promise<{ uid: string; windowId: string; resumed: boolean }> {
+  private async resumeOnce(ref: string, stillWanted?: () => void, inPlace = false, alone = false): Promise<Resumed> {
     const state = await this.tick();
+    let into: (WindowView & { only: boolean }) | undefined;
     const rec = this.registry.get(ref);
     if (rec && (rec.lifecycle === 'live' || rec.lifecycle === 'starting')) {
       const w = state.windows.find((w) => w.uid === rec.id);
       // Its agent gone, its shell left (agent_gone), and Resume asked for: the agent's own resume
       // of this conversation, in that window; what waited queued for it goes in once it's back. A
       // send never does this by itself (an agent quit on purpose stays quit until asked).
-      if (inPlace && w && !settingUp(w) && this.agentGone(w) && (await this.resumeInPlace(rec.id))) return { uid: rec.id, windowId: w.id, resumed: true };
-      if (w) return { uid: rec.id, windowId: w.id, resumed: false };
+      if (inPlace && w && !settingUp(w) && this.agentGone(w)) {
+        into = await this.resumesIn(w, rec, alone);
+      }
+      if (w && !into) return { uid: rec.id, windowId: w.id, resumed: false };
     }
     // The conversation already runs in another window (relaunched under a new uid, or
     // resumed from another device): that's where it is, not a second agent on it.
@@ -1465,6 +1563,7 @@ export class Core {
         cwd: dir,
         session,
         name: title || preset.id,
+        ...(into ? { into } : {}),
         command,
         uid: targetUid,
         harnessId,
@@ -1487,6 +1586,10 @@ export class Core {
       });
       if (resumeSup?.role === 'chief') {
         void Promise.resolve(this.onChiefActive?.({ uid: out.uid, space: resumeSup.space ?? spaceLookup ?? null })).catch(() => {});
+      }
+      if (out.left) {
+        this.onWindowLeft?.(out.left);
+        if (alone) this.registry.setMeta(out.uid, 'ah.wentBeside', true);
       }
       return { ...out, resumed: true };
     } catch (err) {
@@ -1915,7 +2018,9 @@ export class Core {
       const past = owner && !!w?.agent && this.views.limitedUntil(w) !== null ? { past: true as const } : {};
       const told = toAgent && enter && !answering && this.tellSetup(target.uid, past);
       const ready = free && !gone && !refused && !told && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
-      if (ready) {
+      // Looked at before it reads as working, which would be taken back.
+      if (ready && !answering && (await this.asksFirst(w))) held = 'picker';
+      else if (ready) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
         const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now(), ...past };
@@ -2567,21 +2672,23 @@ export class Core {
   }
 
   /**
-   * Starts the session's agent again in its own window, on its conversation: only into a shell
-   * at its prompt, and only the agent's own resume of this conversation. False when it can't
-   * (no conversation id, no window, an agent or a program still in front).
+   * Where a session whose agent is gone goes on: in its own window, in a fresh shell, where that window looks free
+   * (freePrompt.ts); else in a new one, the old left as it stands, half a line and all, a plain terminal. Not where a program is
+   * in front: that can be the agent itself, out of ah's sight (over ssh, in a container), and a second one would write into the
+   * same conversation. Nor again and again by ah `alone`: an agent that crashes at every start would leave a terminal each time.
+   * Undefined: nothing to start. Asked here, before anything is made ready for it, and once more in the step it's done in.
    */
-  async resumeInPlace(uid: string): Promise<boolean> {
-    const rec = this.registry.get(uid);
-    const w = (await this.tick()).windows.find((x) => x.uid === uid);
-    if (!rec?.harnessId || !w || w.agent || settingUp(w) || !/^(ba|z|fi|da|k)?sh$/.test(basename(w.command))) return false;
+  private async resumesIn(w: WindowView, rec: SessionRecord, alone: boolean): Promise<(WindowView & { only: boolean }) | undefined> {
+    if (!rec.harnessId) return undefined;
     // Its start was cut off before its checkout was set up, and somebody has been in its window since: what sets it up is typed only into one just opened.
     const cut = await t.afterSetupOf(w.id);
     if (cut && (await setupDue(cut.root))) throw new CoreError(409, 'Its start was cut off before its project’s setup ran, and something was typed in its window since. End the session, then resume it: it starts in a window of its own, the setup first.', 'window_not_free');
     const preset = await withCatalog(this.preset(rec.harness));
     const plan = buildLaunch(preset, { ...resumeSelection(rec.meta as Record<string, unknown>), resume: rec.harnessId });
-    await t.sendLine(w.id, plan.command);
-    return true;
+    const only = alone && !!rec.meta['ah.wentBeside'];
+    const held = await notFree(w.id, plan.command);
+    if (held && (held.why === 'program' || only)) throw new CoreError(409, held.text, 'window_not_free');
+    return { ...w, only };
   }
 
   /**
@@ -2639,23 +2746,37 @@ export class Core {
     return command !== null && shellPromptCommand(command);
   }
 
+  /** What must hold before a message is typed, looked at now: throws what's in its way. */
+  private async clearWay(w: WindowView, /** You said to: also where its screen may be asking. */ anyway = false): Promise<void> {
+    if (await this.exitedSince(w)) throw new t.ShellBehind();
+    const asks = await this.asksFirst(w);
+    if (asks === 'list' || (asks && !anyway)) throw new t.PromptUp();
+    if (w.agent) await this.clearLeft(w);
+  }
+
+  /**
+   * Its screen, read now, asks something its row doesn't say: a message would be typed into it, and its Enter would
+   * answer it. Any agent's: Codex's hook never says that it asks (codexTurn.ts); Claude Code draws a request 6 s before
+   * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
+   * no hook. `maybe`: it can't be told from its prompt.
+   */
+  private async asksFirst(w: WindowView): Promise<'list' | 'maybe' | null> {
+    if (!w.agent || w.status === 'waiting') return null;
+    const list = hookOnlyEnds(w.agent)
+      ? await promptUp(w.id, this.preset(w.agent), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) })
+      : await requestUp(w.id, this.preset(w.agent));
+    return list ? 'list' : (await mayAsk(w.id)) ? 'maybe' : null;
+  }
+
   /**
    * Types a message into a session's terminal: the one way messages go in (a send, Send Now, a
    * queued delivery), where what must hold before typing is checked.
    */
-  private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string, /** Only while its shell is at its prompt. */ shell = false): Promise<void> {
-    if (await this.exitedSince(w)) throw new t.ShellBehind();
-    // Codex's hook says neither that it asks nor that a turn starts (codexTurn.ts). Its screen is
-    // read once more here: a dialog drawn since the last pass would take the Enter as a yes. And
-    // the last turn's end is forgotten, or it would stand over the turn this message starts.
-    if (hookOnlyEnds(w.agent)) {
-      if (w.status !== 'waiting' && (await promptUp(w.id, this.preset(w.agent!), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) }))) throw new t.PromptUp();
-      if (enter) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
-    } else if (w.agent && w.statusSource === 'hook' && w.status !== 'waiting' && (await requestUp(w.id))) {
-      // Claude Code draws a request 6 s before its hook speaks of it, and a subagent's may come at any time.
-      throw new t.PromptUp();
-    }
-    if (w.agent) await this.clearLeft(w);
+  private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string, /** Only while its shell is at its prompt. */ shell = false, anyway = false): Promise<void> {
+    await this.clearWay(w, anyway);
+    // Codex's hook doesn't say that a turn starts (codexTurn.ts): the last one's end is forgotten, or
+    // it would stand over the turn this message starts.
+    if (enter && hookOnlyEnds(w.agent)) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
       // A message, not an answer: what it asks by then isn't what this was written for.
@@ -2756,7 +2877,10 @@ export class Core {
   private async windowsNow(): Promise<WindowView[]> {
     const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
     // Those the last ah left running, too.
-    for (const w of windows) if (settingUp(w)) this.setups.watch(w);
+    for (const w of windows) {
+      if (settingUp(w)) this.setups.watch(w);
+      else if (w.setup?.again && w.terminal) this.setups.watch({ id: w.terminal.id, uid: w.uid });
+    }
     for (const w of windows) {
       w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
       if (w.ask?.gate?.kind === 'trust' && this.projects.another(this.registry.get(w.uid)?.cwd ?? expandHome(w.cwd))) w.ask = { ...w.ask, gate: { ...w.ask.gate, another: true } };
@@ -3887,7 +4011,7 @@ export class Core {
    * Urgent follow-up: pulls one queued message out and delivers it now,
    * stopping the current turn first. The rest of the queue is untouched.
    */
-  async sendNow(uid: string, itemId: string): Promise<SendResult> {
+  async sendNow(uid: string, itemId: string, /** You ask, and see its screen: it goes in also where ah can't tell whether something there asks first. */ owner: Owner = false): Promise<SendResult> {
     const state = await this.current();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session is not running', 'not_running');
@@ -3920,6 +4044,8 @@ export class Core {
       // in it. It stays first.
       const gate = live.agent && live.status === 'waiting' ? live.ask?.gate : undefined;
       if (gate) throw new CoreError(409, `${GATE_FIRST[gate.kind]}; the message goes in right after`, 'gate_first');
+      // Nor has how to go on with an old conversation: the interrupt key would answer it.
+      if (live.status === 'waiting' && waysToResume(live.ask?.options)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still queued? (Another device may have removed it while the window was read.)
       // Checked last before the interrupt: stopping a turn for a message that's gone
       // would cost the agent its turn for nothing.
@@ -3935,6 +4061,9 @@ export class Core {
         await this.emptyOf(live, next.text);
       }
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
+      // Nothing to stop, and it asks something: said now, before it reads as working.
+      const asks = stopping ? null : await this.asksFirst(live);
+      if (asks === 'list' || (asks && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       let text = next.text;
       let cutOff: QueueItem | null = null;
       // Another message this one could still go in as one with: handed back later than anyone waited.
@@ -4015,7 +4144,7 @@ export class Core {
       if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
       try {
         await this.queues.kept(uid);
-        await this.typeInto(live, text, next.enter, next.id);
+        await this.typeInto(live, text, next.enter, next.id, false, !!owner);
         this.queues.delivered(uid, going, mark);
         if (cutOff) {
           console.log(`send-now: ${live.id}'s stop ended a follow-up's turn before its answer; it's queued again, first`);
@@ -4025,15 +4154,17 @@ export class Core {
         // Nothing reached the window: the follow-up is still owed, so it
         // goes back first in line. Once any text landed it stays delivered
         // (never twice).
-        if (err instanceof t.PasteError && !err.typed) this.queues.requeue(uid, going);
-        else {
+        if (err instanceof t.PasteError && !err.typed) {
+          this.sentAt.delete(uid);
+          this.queues.requeue(uid, going);
+        } else {
           if (next.named) this.queues.noteDelivered(uid, next.id);
           if (live.agent) this.queues.mayBeLeft(uid, text);
         }
         if (mark) this.queues.leave(uid, going);
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
-        if (err instanceof t.PromptUp) throw new CoreError(409, 'answer the prompt on screen first; the message stays queued', 'answer_first');
+        if (err instanceof t.PromptUp) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
         if (err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
         throw err;
       } finally {

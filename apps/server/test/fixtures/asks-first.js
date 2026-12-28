@@ -1,0 +1,99 @@
+// A stand-in for Claude Code going on with an old conversation: its hook says "idle" (SessionStart), and then a list of
+// rows stands on its screen that no hook speaks of. `asks.json` in its folder says which:
+//
+//   { "asks": ["This session is …", ""], "rows": ["Resume from …", …], "foot": "enter to confirm · esc to cancel" }
+//   "hook": false     its hook hasn't spoken (a window just come back)
+//   "plain": true     rows without numbers, picked with the arrows
+//   "marks": "◉○"     what stands before the picked row and before the others ("❯ " as Claude Code's)
+//   "boxless": […]    it has no box: these lines, then what's typed
+//   "late": <file>    at its prompt until that file is there; the list comes then
+//
+// Every key is a line of keys.log (KEY:<json>), what was picked too (PICKED:<label>). Past the list it's at its prompt:
+// a message is written to its transcript and answered.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
+const log = (line) => appendFileSync('keys.log', `${line}\n`);
+// Who it is to ah, for a test that has it speak as itself.
+writeFileSync('session.json', JSON.stringify({ 'x-ah-session': process.env.AH_SESSION_UID, 'x-ah-session-token': process.env.AH_SESSION_TOKEN }));
+
+const id = randomUUID();
+const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
+mkdirSync(dir, { recursive: true });
+let n = 0;
+const said = (type, content) => appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify({ type, uuid: `u-${++n}`, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content } }) + '\n');
+const report = (state) => {
+  if (!hook) return;
+  const set = (name, value) => ['set-option', '-w', '-t', process.env.TMUX_PANE, name, value];
+  execFileSync('tmux', [...set('@ah-harness', tag), ';', ...set('@ah-state', state), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000)))]);
+};
+
+said('user', 'Sort the list in orbit.');
+said('assistant', [{ type: 'text', text: 'The list is sorted.' }]);
+let asking = !late && !boxless;
+let cursor = 0;
+let input = '';
+let pasting = false;
+const words = ['❯ Sort the list in orbit.', '', '● The list is sorted.', ''];
+const draw = () => {
+  const rule = '─'.repeat(process.stdout.columns);
+  const row = (l, i) => `  ${[...marks][i === cursor ? 0 : 1]} ${plain ? '' : `${i + 1}. `}${l}`;
+  const box = input.split('\n').map((l, i) => (i ? `  ${l}` : `❯ ${l}`));
+  const lines = asking ? [...words, rule, ...asks.map((l) => l && `  ${l}`), ...rows.map(row), ...(foot ? ['', `  ${foot}`] : [])] : boxless ? [...words, ...boxless, input] : [...words, rule, ...box, rule, '  ? for shortcuts'];
+  process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}`);
+};
+const pick = (i) => {
+  log(`PICKED:${rows[i]}`);
+  asking = false;
+};
+
+process.stdin.setRawMode(true);
+process.stdout.write('\x1b[?2004h');
+report('idle');
+draw();
+process.stdout.on('resize', draw);
+if (late) {
+  const looking = setInterval(() => {
+    if (!existsSync(late)) return;
+    clearInterval(looking);
+    asking = true;
+    draw();
+  }, 50);
+}
+process.stdin.on('data', (chunk) => {
+  let s = chunk.toString();
+  log(`KEY:${JSON.stringify(s)}`);
+  while (s) {
+    if (s.startsWith('\x1b[200~')) { pasting = true; s = s.slice(6); continue; }
+    if (s.startsWith('\x1b[201~')) { pasting = false; s = s.slice(6); continue; }
+    if (asking) {
+      const arrow = /^\x1b\[([AB])/.exec(s);
+      if (arrow) cursor = Math.min(rows.length - 1, Math.max(0, cursor + (arrow[1] === 'A' ? -1 : 1)));
+      else if (s[0] === '\r') pick(cursor);
+      else if (!plain && !pasting && rows[Number(s[0]) - 1]) pick(Number(s[0]) - 1);
+      s = s.slice(arrow ? arrow[0].length : 1);
+      continue;
+    }
+    const c = s[0];
+    s = s.slice(1);
+    if (pasting) input += c === '\r' ? '\n' : c;
+    else if (c === '\x15') input = '';
+    else if (c === '\r' && input.trim()) {
+      const text = input.trim();
+      input = '';
+      said('user', text);
+      words.push(`❯ ${text}`, '');
+      report('working');
+      setTimeout(() => {
+        said('assistant', [{ type: 'text', text: `Got: ${text}` }]);
+        words.push(`● Got: ${text}`, '');
+        report('done');
+        draw();
+      }, 400);
+    } else if (c >= ' ') input += c;
+  }
+  draw();
+});

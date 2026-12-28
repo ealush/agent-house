@@ -169,8 +169,8 @@ describe('an answer the host took', { concurrency: 4 }, () => {
     await ctx.close();
   });
 
-  for (const phone of [true, false]) for (const by of phone ? ['finger'] : ['mouse', 'key']) for (const others of [true, false]) for (const gap of [200, 600, 850]) test(`${by === 'key' ? 'by key' : `by ${by}`}: pressed again ${gap} ms after the card went, ${others ? 'another in its place' : 'with only rows there'}: nothing is answered and nothing opens`, { skip, timeout: 90_000 }, () => inTime(async () => {
-    const { ctx, page, sent, press: point } = await open(phone, others ? ABC : { A: 'waiting', W: 'busy', X: 'busy', Y: 'busy', Q: 'idle' }, 300);
+  for (const phone of [true, false]) for (const by of phone ? ['finger'] : ['mouse', 'key']) for (const others of [true, false]) for (const gap of [200, 600, 850]) test(`${by === 'key' ? 'by key' : `by ${by}`}: pressed again ${gap} ms after the card went, ${others ? 'another in its place' : 'with only rows there'}: nothing is answered and ${by === 'key' && gap >= 600 ? 'its own row opens, a new press after a pause' : 'nothing opens'}`, { skip, timeout: 90_000 }, () => inTime(async () => {
+    const { ctx, page, sent, press: point } = await open(phone, others ? ABC : { A: 'waiting', W: 'busy', X: 'busy', Y: 'busy', Q: 'idle' }, by === 'key' && gap < 600 ? 50 : 300);
     const press = by === 'key' ? () => page.keyboard.press('Enter') : point;
     if (by === 'key') {
       await page.locator('.need-open .ask-option').first().focus();
@@ -178,16 +178,20 @@ describe('an answer the host took', { concurrency: 4 }, () => {
     }
     const at = page.url();
     await press();
+    const first = await page.evaluate(() => (window as unknown as Seen).came);
     await gone(page);
     await page.waitForFunction((gap) => performance.now() - (window as unknown as Seen).gone >= gap, gap, { polling: 'raf' });
     await press();
     const ms = await sinceGone(page);
+    // On a busy computer the answer took so long that this is no longer the same burst.
+    const late = by === 'key' && gap < 600 && (await page.evaluate(() => (window as unknown as Seen).came)) - first >= 600;
     await page.waitForTimeout(400);
     const [answered, url] = [[...sent], page.url()];
     await ctx.close();
     // (Counted from the frame that shows it gone: the page's own second began a little before.)
-    if (ms >= 950) return false;
-    assert.deepEqual([answered, url], [['A1'], at], `pressed ${ms} ms after`);
+    if (ms >= 950 || late) return false;
+    // (A key is a new press after a pause: for the row that has the keyboard, web/handNear.ts.)
+    assert.deepEqual([answered, url], [['A1'], by === 'key' && gap >= 600 ? `${at}#bbe900A` : at], `pressed ${ms} ms after`);
     return true;
   }));
 

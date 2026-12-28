@@ -6,7 +6,6 @@ import { Toasts } from './toast.tsx';
 import { authStatus, type AuthStatus } from './authStatus.ts';
 import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
-import { installClientLog } from './clientLog.ts';
 import { confirmKey } from './confirm.ts';
 import { installEdges } from './edges.ts';
 import { installHardwareKeyboard } from './hardwareKeyboard.ts';
@@ -22,8 +21,6 @@ const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock
 import { installTabStops } from './rove.ts';
 import { KEYBOARD } from './motion.ts';
 
-// This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
-installClientLog();
 initTheme();
 // The screen's side edges swipe ah's way, never the browser's Back on top of it (edges.ts).
 installEdges();
@@ -130,10 +127,6 @@ function Gate() {
   return <App onLock={check} />;
 }
 
-// The state stream and the sign-in check set off together: the app mounts on the check, and
-// finds its first state already on the way (or here).
-openStateEarly();
-
 // The markdown renderer (notes, files, chats): not on the first screen, fetched once it's up,
 // so opening one doesn't wait.
 whenIdle(() => void loadMarkdown().catch(() => {}));
@@ -151,10 +144,22 @@ whenIdle(() => void loadCommandViews().catch(() => {}));
 if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
   whenIdle(() => void import('./keyboardRide.ts').then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
 
-createRoot(document.getElementById('root')!).render(
-  <Boundary>
-    <AskHost />
-    <Gate />
-    <Toasts />
-  </Boundary>,
-);
+function start() {
+  // The state stream and the sign-in check set off together: the app mounts on the check, and
+  // finds its first state already on the way (or here).
+  openStateEarly();
+  createRoot(document.getElementById('root')!).render(
+    <Boundary>
+      <AskHost />
+      <Gate />
+      <Toasts />
+    </Boundary>,
+  );
+}
+// With this device's developer log on (Settings → System), it's there first, so it sees every request.
+let logged = false;
+try {
+  logged = localStorage.getItem('ah.clientLog') === '1';
+} catch {}
+if (logged) void import('./clientLog.ts').then((m) => m.installClientLog()).catch(() => {}).then(start);
+else start();

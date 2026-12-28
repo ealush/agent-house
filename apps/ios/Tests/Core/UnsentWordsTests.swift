@@ -184,7 +184,7 @@ private struct ToWordsHost: HTTPTransport {
 /// This device: what it wrote down outlives the app, which is `launch`ed as often as it's ended.
 @MainActor
 final class WordsDevice {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("unsent-\(UUID().uuidString)")
+    let directory = testFolder.appendingPathComponent("unsent-\(UUID().uuidString)")
     private(set) var app: AppModel!
     private var life = Life()
 

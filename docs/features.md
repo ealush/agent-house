@@ -11,7 +11,7 @@ What Agent House does, one part at a time. For exact behavior, see the [product 
 
 ## Inbox
 
-Every session, with the ones that need you first. Then the ones working, finished and quiet.
+Every session, with the ones that need you first. Under them each keeps its place, whatever it's doing: what you pinned, each Chief with its workers, then the rest by when you last wrote to them.
 
 - A session that needs you shows the exact command or question, with buttons to answer.
 - An answer is checked first: if the agent has moved on, nothing is typed.

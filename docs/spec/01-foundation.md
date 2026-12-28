@@ -90,6 +90,12 @@ Sources, strongest first; each session records which it used (`statusSource`):
    the end of a subagent's request, and a dialog ah can't read is still one.
    One that comes while words stand in Claude's box is drawn over the box, and
    waits too: until they're sent or cleared, only its terminal answers it.
+   How to go on with a long conversation of hours ago ("Resume from summary",
+   "Resume full session as-is", "Don't ask again") Claude Code asks with no hook:
+   it's read from the screen, whatever the hook said last (in Claude Code's own
+   place for it, never in what you're writing in its box), and its rows are its
+   answers, "Don't ask again" the owner's alone. Send now is refused
+   (`answer_first`) while it stands: the interrupt key would answer it.
    Codex's hook (its `notify` program) runs only as a turn ends, so its `done`
    holds until the screen shows a turn or a prompt, or ah types a message in: a
    turn is its "Working (12s • esc to interrupt)" row, a prompt is read as for
@@ -138,7 +144,7 @@ taglines, the switcher and notifications:
 | `idle` | **idle** | none | 4 |
 | any stopped + limit | **limited** | warning | 2 |
 
-The Inbox has no line of counts: its sections say it (ATT-2). The app's tagline has one
+On the web the line over the Inbox's lists counts who works, who finished and who is held up (ATT-2). The app's tagline has one
 count per word, in this order: "2 sessions need you. 2 working. 1 limited. 1 done. 3 idle."
 or "All quiet."
 

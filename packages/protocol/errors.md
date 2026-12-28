@@ -28,11 +28,13 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `not_a_yes` | 409 | Approving would pick a row that isn't a plain yes ("Yes, and don't ask again", a trust prompt's "No, exit"), or no row can be read. | Pick the row you mean. |
 | `answer_first` | 409 | A prompt is on screen in front of what you asked for. | Show the prompt. |
 | `gate_first` | 409 | A sign-in, trust or setup screen is in front of the agent. | Show the gate. |
+| `setup_running` | 409 | Its checkout's setup is running, for the first time or once more. | Wait for it; the session's `setup` says when it's over. |
+| `setup_nowhere` | 409 | Its setup run again, and the checkout it was for isn't there any more, is another one by now, or another session's. Nothing was run, nowhere. | Show the message; `GET` there says the same (`now.why`). |
 | `busy` | 409 | It's working; this needs it idle (relaunch, fork, restore without interrupt). | Offer to wait or stop. |
 | `did_not_stop` | 409 | It was told to stop and didn't. | Offer Stop again. |
 | `agent_gone` | 409 | Its agent isn't running in its window (it exited, its shell is left); the message stays queued. | Offer Resume: `POST /api/sessions/:uid/resume` starts it again in its window, on its conversation, where the host has `resumeInPlace`; the queued message goes in once it's back. |
+| `window_not_free` | 409 | Resume of a session whose agent exited: a program is in front in its window, or somebody typed there in the same instant. No second agent was started. (Where something is half typed there, it goes on in a new window instead: the answer's `left` names the old one.) Or its setup run again, and its terminal isn't at a free prompt: the setup didn't run. Or Resume of one whose start was cut off before its project's setup ran, with something typed in its window since: nothing was typed. | Show the message: it says what to do in the window. |
 | `shell_not_ready` | 409 | The line that starts its agent is longer than a terminal keeps for a shell that isn't reading yet, and the shell wasn't ready after 10 seconds. Nothing was typed or started; a relaunch leaves the running agent as it was. | Show the message; offer to try again. |
-| `window_not_free` | 409 | Resume of a session whose start was cut off before its project's setup ran, with something typed in its window since. Nothing was typed there. | Show the message: it says what to do. |
 | `running` | 409 | It's running; this needs it ended. | — |
 | `draft_newer` | 409 | A draft saved with `over` would go over one from another window that its writer hasn't seen. Nothing was written; the answer has it (`draft`). | Keep both: show one, the other beside it. Then save over that one. |
 | `queue_item_gone` | 404 | That queued message was sent or removed already, or can't be put back any more. | Refresh the queue. |

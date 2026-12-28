@@ -81,7 +81,7 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 export const digestOf = (command: string): string => digest(bare(words(command))).slice(0, 32) + digest(words(command)).slice(0, 32);
 
 /** The cells a terminal draws it in: two for the wide letters of Chinese, Japanese and Korean and for pictures, none for a mark on the letter before. */
-const cellsIn = (t: string) => [...t].reduce((n, c) => n + (/[\p{M}\u200d]/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}|[\u{20000}-\u{3fffd}]/u.test(c) ? 2 : 1), 0);
+export const cellsIn = (t: string) => [...t].reduce((n, c) => n + (/[\p{M}\u200d]/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}|[\u{20000}-\u{3fffd}]/u.test(c) ? 2 : 1), 0);
 
 /** How many cells of its window each of the command's rows fills, by the screen they stand on; null where they aren't found there. */
 function filled(tail: string[], rows: string[]): number[] | null {
