@@ -111,7 +111,9 @@ function PullCard({ anchor, keys, pull, href, word, onClose }: { anchor: HTMLEle
     const left = Math.max(view.left + 12, Math.min(name.left - 14, view.right - card.offsetWidth - 12));
     const under = name.bottom + 8;
     const fits = under + card.offsetHeight <= seen.bottom;
-    setAt({ left, top: fits ? under : Math.max(seen.top, name.top - 8 - card.offsetHeight), transformOrigin: `${name.left + name.width / 2 - left}px ${fits ? '0%' : '100%'}` });
+    // It grows out of the name's middle (styles.css .opens).
+    const x = Math.max(0, Math.min(1, (name.left + name.width / 2 - left - 14) / (card.offsetWidth - 28)));
+    setAt({ left, top: fits ? under : Math.max(seen.top, name.top - 8 - card.offsetHeight), '--open-x': x, '--open-y': fits ? 0 : 1 } as CSSProperties);
   };
   const latest = useRef({ onClose, place });
   latest.current = { onClose, place };
@@ -164,7 +166,7 @@ function PullCard({ anchor, keys, pull, href, word, onClose }: { anchor: HTMLEle
   return (
     <div
       ref={box}
-      className="pull-card"
+      className="pull-card opens"
       role="dialog"
       aria-label={label}
       style={at}
@@ -173,25 +175,27 @@ function PullCard({ anchor, keys, pull, href, word, onClose }: { anchor: HTMLEle
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== anchor) onClose();
       }}
     >
-      <b dir="auto">{title || label}</b>
-      <span className="pull-card-says">{title ? `${label} · ${words}` : words}</span>
-      {known === 'none' ? (
-        // Nothing to review; what the link is to (an issue, say) is GitHub's to show.
-        <a className="btn small" href={href} target="_blank" rel="noreferrer noopener" onClick={onClose}>
-          Open on GitHub
-        </a>
-      ) : (
-        <button
-          type="button"
-          className="btn small"
-          onClick={() => {
-            onClose();
-            pulls?.open(pull);
-          }}
-        >
-          Review
-        </button>
-      )}
+      <div>
+        <b dir="auto">{title || label}</b>
+        <span className="pull-card-says">{title ? `${label} · ${words}` : words}</span>
+        {known === 'none' ? (
+          // Nothing to review; what the link is to (an issue, say) is GitHub's to show.
+          <a className="btn small" href={href} target="_blank" rel="noreferrer noopener" onClick={onClose}>
+            Open on GitHub
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              onClose();
+              pulls?.open(pull);
+            }}
+          >
+            Review
+          </button>
+        )}
+      </div>
     </div>
   );
 }

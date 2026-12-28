@@ -327,6 +327,16 @@ for (const [name, options] of SCREENS) {
     const opened = page.locator('dialog[open], [role=dialog], [role=menu], .gui-sel-pills');
     const last = page.locator('.gui .msg.agent').last();
     const answers = ['The guide with its pictures', 'The old pages and links', 'The list of all words', 'The page made for print'];
+    // Every answer that lights up (pressLight.ts), by its words.
+    await page.evaluate(() => {
+      const [w, animate] = [window as unknown as { lit: string[] }, Element.prototype.animate];
+      w.lit = [];
+      Element.prototype.animate = function (frames, how) {
+        if (typeof how === 'object' && how.pseudoElement === '::after' && this.matches('.closing-answer')) w.lit.push(this.textContent ?? '');
+        return animate.call(this, frames, how);
+      };
+    });
+    const lit = (now?: string[]) => page.evaluate((now) => { const w = window as unknown as { lit: string[] }; return now ? (w.lit = now) : w.lit; }, now);
     await last.getByRole('button', { name: answers[0]!, exact: true }).waitFor({ timeout: 20_000 });
     const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
     // What one press writes, the question over the answer.
@@ -344,6 +354,7 @@ for (const [name, options] of SCREENS) {
         await until(async () => (await last.locator('.closing-answer[aria-pressed=true]').count()) === 0, 5000, 'none chosen');
         await page.waitForTimeout(700);
         const [at, n] = [await middle(one), await heard.count()];
+        await lit([]);
         await press(at);
         const [on, first] = await heard.after(n);
         assert.equal(on, pick);
@@ -358,6 +369,7 @@ for (const [name, options] of SCREENS) {
       assert.deepEqual(await last.locator('.closing-answer[aria-pressed=true]').allTextContents(), [pick], says);
       assert.equal(await words.inputValue(), once.replace(answers[0]!, pick), says);
       assert.deepEqual([await opened.count(), await page.evaluate(() => getSelection()!.toString())], [0, ''], `${says}: nothing opened, nothing selected`);
+      assert.deepEqual(await lit(), [pick], `${says}: it alone lights up, once`);
     }
     console.log(`PROBE ${name}: under the second press: ${[...under].join(', ')}`);
     assert.ok(name === 'desktop' || [...under].some((what) => what !== 'the page'), `something came under the finger: ${[...under].join(', ')}`);
@@ -393,6 +405,16 @@ for (const [name, options] of SCREENS) {
         await page.waitForTimeout(500);
         assert.ok(was - (await top()) > 60, `it scrolled: ${was} to ${await top()}`);
         assert.equal(await opened.count(), 0);
+        // One that begins on an answer that would count lights none: it isn't given.
+        await page.waitForTimeout(700);
+        await first.scrollIntoViewIfNeeded();
+        await lit([]);
+        const [x1, y1] = await middle(first);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] } as never);
+        for (let y = 10; y <= 200; y += 10) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1, y: y1 + y }] } as never);
+        await finger('touchEnd');
+        await page.waitForTimeout(500);
+        assert.deepEqual(await lit(), [], 'a finger that scrolls lights no answer');
       }
       // And a tap on a message opens its menu, half a second after.
       await fresh();
