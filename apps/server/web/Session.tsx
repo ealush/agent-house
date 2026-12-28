@@ -763,7 +763,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         onToast('Sent the next queued message');
         refresh();
       })().catch(async (e) => {
-        if (!((features?.resumeInPlace ?? 0) > 0 && (await offerResume(e, () => client.resume(w.uid).then(refresh))))) showError(e, "Couldn't send now");
+        if (!((features?.resumeInPlace ?? 0) > 0 && (await offerResume(e, () => client.resume(w.uid).finally(refresh))))) showError(e, "Couldn't send now");
       }),
     active && w.queued > 0,
   );

@@ -347,8 +347,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/resume$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'resume');
       const out = await core.resume(m[1], { inPlace: true });
-      if (out.resumed) audit(req, 'session.resume', { ref: m[1], window: out.windowId });
-      return send(res, out.resumed ? 201 : 200, { id: out.windowId, uid: out.uid, resumed: out.resumed });
+      if (out.resumed) audit(req, 'session.resume', { ref: m[1], window: out.windowId, ...(out.left ? { left: out.left } : {}) });
+      return send(res, out.resumed ? 201 : 200, { id: out.windowId, uid: out.uid, resumed: out.resumed, ...(out.left ? { left: out.left } : {}) });
     }),
     // Fork (F36): what the dialog needs, then the fork itself.
     route('GET', /^\/api\/sessions\/([\w:.-]{1,80})\/fork-info$/, async ({ res, m }) => {

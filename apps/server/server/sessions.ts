@@ -1297,7 +1297,11 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
 
       // Register every window, shells included (F3).
       let uid = w.uid;
-      if (uid && launching.has(uid)) return null;
+      if (uid && launching.has(uid)) {
+        // One that goes on in a new window hasn't ended while that is opened.
+        alive.add(uid);
+        return null;
+      }
       if (!uid) {
         // One a running session is in keeps that session's uid: a new one would end the session,
         // and its conversation and queue with it.

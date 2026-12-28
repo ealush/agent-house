@@ -502,7 +502,29 @@ export async function hasSession(name: string): Promise<boolean> {
   return (await listSessions()).includes(name);
 }
 
-type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string> };
+type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string>; /** Commands for the same step it's opened in, once it is. */ leaves?: string[][] };
+
+/** A window's prompt as it stood before ah's first line, and the last line ah typed in it (freePrompt.ts): on the window, so an ah that starts later has them too. */
+export const PROMPT = '@ah-prompt';
+export const OURS = '@ah-line';
+
+/** What makes a window its agent's: all of it goes when the session goes on in another window. */
+const AGENTS = ['@ah-harness', '@ah-harness-id', '@ah-model', '@ah-detail', '@ah-ask', '@ah-done-at', '@ah-state', '@ah-state-at', '@ah-told', '@ah-wants', PROMPT, OURS];
+/** Makes a window a plain terminal of its own, under an id and a name of its own. */
+export const asTerminal = (windowId: string, uid: string, name: string): string[][] => [
+  ['set-option', '-w', '-t', windowId, '@ah-uid', uid],
+  ['set-option', '-w', '-t', windowId, '@ah-agent', 'shell'],
+  ...AGENTS.map((o) => ['set-option', '-w', '-q', '-u', '-t', windowId, o]),
+  ['rename-window', '-t', windowId, '--', name],
+];
+
+/** What undoes `asTerminal`, read before it. */
+export async function asItStands(windowId: string): Promise<string[][]> {
+  const names = ['@ah-uid', '@ah-agent', ...AGENTS];
+  const [name, ...values] = (await tmux('display-message', '-p', '-t', windowId, ['window_name', ...names].map((o) => `#{${o}}`).join('\n'))).split('\n');
+  return [...names.flatMap((o, i) => (values[i] ? [['set-option', '-w', '-t', windowId, o, values[i]]] : [])), ['rename-window', '-t', windowId, '--', name]];
+}
+export const together = (commands: string[][]) => tmux(...commands.flatMap((c, i) => (i ? [';', ...c] : c)));
 
 /** On a window whose agent's line hasn't gone in yet: the start isn't finished (startsCutShort). */
 export const STARTING = '@ah-starting';
@@ -556,7 +578,7 @@ async function createWindowNow(opts: NewWindow): Promise<string> {
   const options = Object.entries(opts.options ?? {});
   const first = options.length ? `ah-${randomUUID()}` : opts.name;
   const made = `=${opts.session}:=${first}`;
-  const named = options.length ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name] : [];
+  const named = options.length || opts.leaves ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name, ...(opts.leaves ?? []).flatMap((c) => [';', ...c])] : [];
   const newWindow = async () => (await run('new-window', '-d', '-t', `=${opts.session}:`, '-n', first, '-c', opts.cwd, ...fmt, ...named)).trim();
   if (await hasSession(opts.session)) {
     try {

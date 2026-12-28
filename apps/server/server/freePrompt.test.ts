@@ -1,61 +1,79 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onlyPrompt, promptBefore, withoutRight } from './freePrompt.ts';
+import { isFree, promptBefore } from './freePrompt.ts';
 
-test('a prompt is told as it stood, and as it changes by itself', () => {
+const OURS = 'codex resume 1';
+/** A terminal whose last row is the cursor's, the cursor right behind it, or before what stands on the right. */
+const free = (prompt: string | undefined, ...rows: string[]) => {
+  const row = rows[rows.length - 1];
+  const right = row.search(/ {40}/);
+  return isFree({ rows, x: (right < 0 ? row.length : right) + 1, width: right < 0 ? 100 : row.length + 1 }, prompt, OURS);
+};
+const right = (left: string) => `${left}${' '.repeat(80)}10:02:11`;
+
+test('below what ah typed, a prompt is free as it stood, and with another time, branch or git mark in it', () => {
   for (const [row, prompt] of [
     ['$', '$'],
-    ['❯', '❯'],
+    ['>', '>'],
     ['me@studio:~/app$', 'me@studio:~/app$'],
-    ['[10:02:11] ~/app $', '[09:58:40] ~/app $'],
-    ['app (main*) $', 'app (main) $'],
+    ['Tue 10:02 ~/app $', 'Mon 09:58 ~/app $'],
     ['~/app main ✗ ❯', '~/app main ❯'],
-    ['~/app fix/menu ⇡1 ❯', '~/app main ❯'],
-    ['➜  app git:(main) ✗', '➜  app git:(main)'],
-    ['➜  app git:(fix/menu)', '➜  app git:(main) ✗'],
-    ['~/app>', '~/app>'],
-    ['~/app main ❯', '❯'],
-    ['me@studio ~/app (main) [130]>', 'me@studio ~/app (main)>'],
-  ])
-    assert.ok(onlyPrompt(row, prompt), `${row} is ${prompt}`);
+    ['➜  app git:(fix/menu) ✗', '➜  app git:(main)'],
+    [right('~/app %'), '~/app %'],
+  ]) {
+    assert.ok(free(prompt, `${prompt} ${OURS}`, 'Bye', row), `${row} is ${prompt}`);
+    assert.ok(free(prompt, `${prompt} ${OURS}`, row), `${row}, and the agent ended without a word`);
+    assert.ok(free(prompt, `${row.split('    ')[0]} ${OURS}`, 'Bye', row), `${row}, also where ah's line stood behind it`);
+  }
+  assert.ok(free('➜', 'app on main', `➜ ${OURS}`, 'Bye', '', 'app on main', '➜'), 'a prompt of two rows');
+  assert.ok(free('$', '$ touch f &&', '$ x', `$ ${OURS}`, 'Bye', '$'), 'what stands above it is over');
 });
 
-test('what stands behind a prompt, or in its place as the shell asks for more, is never taken for it', () => {
+test('anything else on the row is not free', () => {
   for (const [row, prompt] of [
     ['$ rm -rf build', '$'],
     ['$ echo $', '$'],
-    ['[10:02:11] ~/app $ echo $', '[09:58:40] ~/app $'],
-    ['~/app main ❯ echo ❯', '~/app main ❯'],
+    ['~/app $ echo $', '~/app $'],
     ['➜  app git:(main) *', '➜  app git:(main)'],
-    ['➜  app git:(main) 7', '➜  app git:(main)'],
-    ['➜  app git:(main) rm', '➜  app git:(main) ✗'],
-    ['>', '>'],
-    ['quote>', 'quote>'],
-    ['> cost $', '~/app $'],
-    ['> cost $', '$'],
-    ['~/app> x>', '~/app>'],
-    ['~/app main ❯ echo ❯', '❯'],
-    ['> echo ❯', '❯'],
-    ['~/app main $', '$'],
+    ['~/app main ❯', '❯'],
+    ['… dquote ❯', '❯'],
     ['◀', '▶'],
-    ['me@studio ~/app (main)> x>', 'me@studio ~/app (main)>'],
-    ['quote>', 'me@studio ~/app (main)>'],
-    ['> cost>', 'me@studio ~/app (main)>'],
-    ['~/app/sub>', '~/app>'],
-    ['', '$'],
+    ['>', '$'],
   ])
-    assert.ok(!onlyPrompt(row, prompt), `${row} isn't ${prompt}`);
+    assert.ok(!free(prompt, `${prompt} ${OURS}`, 'Bye', row), `${row} isn't ${prompt}`);
+  assert.ok(!free(undefined, `$ ${OURS}`, 'Bye', '$'), 'a prompt nobody kept');
+  const long = `me@studio:~/${'deep/'.repeat(12)}app$`;
+  assert.ok(isFree({ rows: [`${long} ${OURS}`, 'Bye', long], x: long.length + 1 - 50, width: 50 }, long, OURS), 'a prompt that wraps');
+  assert.ok(!isFree({ rows: [`$ ${OURS}`, 'Bye', '$'], x: 30, width: 100 }, '$', OURS), 'the cursor elsewhere');
 });
 
-test("the prompt is what stood before ah's own line, not before words about it nor behind a command", () => {
-  assert.equal(promptBefore(['Welcome', '~/codex $ codex', 'To go on, run codex resume 1'], 'codex'), '~/codex $');
-  assert.equal(promptBefore(['$ cd app && codex'], 'codex'), undefined);
-  assert.equal(promptBefore(['codex', 'nothing before it'], 'codex'), undefined);
+test('nor is a prompt below any other line typed since: it can be how the shell asks for the rest, whatever a job printed between', () => {
+  for (const [prompt, ...rows] of [
+    ['➜', '➜ touch f &&', '➜'],
+    ['➜', '➜ sleep 2 &', '[1] 12', '', 'app on main', '➜ touch f \\', '[1]  + done       sleep 2', '➜'],
+    ['➜', "➜ touch 'f", '➜ more', '➜', '➜'],
+    ['me@studio:~/app$', 'me@studio:~/app$ touch f &&', 'said by a job', 'me@studio:~/app$'],
+    ['➜', `➜ touch ${'a'.repeat(92)}`, 'b'.repeat(100), 'c &&', '➜'],
+    ['app $', '[130] app $ touch f &&', 'said by a job', 'app $'],
+    ['$', '$ cd app', '$'],
+    ['$', '$ touch f codex resume 1', '$'],
+  ])
+    assert.ok(!free(prompt, `${prompt} ${OURS}`, 'Bye', ...rows), rows.join(' / '));
+  assert.ok(!free('$', 'Bye', '$'), "ah's line cleared away: nothing says what came since");
 });
 
-test("zsh's right-hand prompt isn't something typed", () => {
-  const row = `~/app %${' '.repeat(40)}10:02:11`;
-  assert.equal(withoutRight(row, 8, row.length + 1), '~/app %');
-  assert.equal(withoutRight(row, 30, row.length + 1), row, 'the cursor stands elsewhere');
-  assert.equal(withoutRight('~/app % rm -rf build', 8, 100), '~/app % rm -rf build');
+test('a long line of ah’s is known again, also where the shell broke it itself', () => {
+  const long = `codex resume 1 ${'x'.repeat(150)} end`;
+  const row = `~/app % ${long}`;
+  const rows = [row.slice(0, 60), row.slice(60, 120), row.slice(120), 'Bye', '~/app %'];
+  assert.ok(isFree({ rows, x: 8, width: 60 }, '~/app %', long));
+  assert.equal(promptBefore(rows, long, 60), '~/app %');
+});
+
+test("the prompt is what stood before ah's own line, and once the shell read it", () => {
+  assert.equal(promptBefore(['~/codex $ codex', 'To go on, run codex resume 1'], 'codex', 100), '~/codex $');
+  assert.equal(promptBefore(['Loading nvm... codex', '➜  app codex'], 'codex', 100), '➜  app');
+  assert.equal(promptBefore(['codex', 'nothing before it'], 'codex', 100), undefined);
+  const row = right('~/app % codex');
+  assert.equal(promptBefore([row], 'codex', row.length + 1), '~/app %');
 });

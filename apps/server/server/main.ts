@@ -775,7 +775,7 @@ const recovery = new RecoveryEngine(getDb(), {
     interruptions.pending(uid) && (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? { outcome: 'queued' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' })),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
   restartInPlace: (uid) =>
-    core.resumeInPlace(uid).catch((err) => {
+    core.resume(uid, { inPlace: true, alone: true }).then((out) => out.resumed).catch((err) => {
       if (err instanceof CoreError && err.code === 'window_not_free') return err.message;
       throw err;
     }),

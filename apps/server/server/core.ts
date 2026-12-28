@@ -321,6 +321,9 @@ const SLOW_START = 120;
 
 export class CoreError extends DomainError {}
 
+/** `left`: the window it was in, still open as a plain terminal, where it goes on in a new one. */
+type Resumed = { uid: string; windowId: string; resumed: boolean; left?: string };
+
 const STATE_DIR = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 const HIDDEN_FILE = join(STATE_DIR, 'hidden.json');
 const AH_BIN_PATH = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
@@ -430,7 +433,7 @@ export class Core {
   private prompts: Array<{ text: string; at: number }> = [];
   private promptStore: PromptStore;
   private config: Config;
-  private resuming = new Map<string, Promise<{ uid: string; windowId: string; resumed: boolean }>>();
+  private resuming = new Map<string, Promise<Resumed>>();
   private inputs = new Map<string, Promise<unknown>>();
   private sentAt = new Map<string, number>();
   /** When something was last typed into a session (epoch seconds). */
@@ -820,7 +823,15 @@ export class Core {
       this.busyBefore = new Set(windows.filter((w) => w.status === 'busy').map((w) => w.uid));
       this.waitingBefore = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
       this.push.observe([...windows, ...(this.views.elsewhere?.().windows ?? [])], (id) => this.config.presets.find((p) => p.id === id)?.name ?? id, this.config.queue?.maxWait ?? 0);
-      for (const w of windows) if (w.agent) w.recovery = this.views.recoveryOf(w);
+      for (const w of windows) {
+        if (w.agent) w.recovery = this.views.recoveryOf(w);
+        else if (this.agentGone(w)) {
+          // Its agent crashed and couldn't be started again: what's in the way is yours to clear, so the session says it.
+          const { harness, harnessId } = this.registry.get(w.uid)!;
+          const held = this.views.recoveryOf({ uid: w.uid, harness, harnessId: harnessId ?? null });
+          if (held?.state === 'needs_user') w.recovery = held;
+        }
+      }
       for (const w of windows) {
         const space = this.placeSpace(chosenSpace(this.registry.get(w.uid)?.meta), w.projectPath);
         if (space) w.space = space;
@@ -1073,6 +1084,8 @@ export class Core {
     addedSpace?: string | null;
     /** Runs once the window exists and is registered, just before the command is typed. */
     beforeCommand?: () => Promise<void>;
+    /** The session's window until now, which stays open as a terminal of its own. */
+    leaves?: Pick<WindowView, 'id' | 'title'>;
   }) {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
@@ -1131,6 +1144,7 @@ export class Core {
     this.launching.add(uid);
     let windowId: string;
     let started: StartUndo | null = null;
+    const left = o.leaves && { id: o.leaves.id, uid: this.registry.freshId(), back: await t.asItStands(o.leaves.id) };
     try {
       const ts = String(now());
       windowId = await t.createWindow({
@@ -1146,6 +1160,8 @@ export class Core {
           ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
           ...(o.command ? { [t.STARTING]: uid } : {}),
         },
+        // In the step the new one opens in: no pass sees two windows of the session, nor none.
+        ...(left ? { leaves: t.asTerminal(left.id, left.uid, `${o.leaves!.title} (old terminal)`) } : {}),
       });
     } finally {
       this.launching.delete(uid);
@@ -1177,6 +1193,10 @@ export class Core {
       return { uid, windowId };
     } catch (err) {
       await t.killWindow(windowId).catch(() => {});
+      if (left) {
+        await t.together(left.back).catch(() => {});
+        this.registry.remove(left.uid);
+      }
       // Undo exactly what the start changed: a session being resumed keeps its record,
       // its queue and its links (it used to be deleted here, with all of them).
       if (started) this.registry.abandonStart(started);
@@ -1257,7 +1277,7 @@ export class Core {
    * checked once its checkout and Space are ready, right before the launch.
    */
   /** `inPlace`: a live session whose agent has exited gets it started again in its window (asked for: Resume, never a send). */
-  async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean; /** By the move itself, which holds it until it runs. */ moved?: boolean } = {}): Promise<{ uid: string; windowId: string; resumed: boolean }> {
+  async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean; /** By ah itself, after a crash. */ alone?: boolean; /** By the move itself, which holds it until it runs. */ moved?: boolean } = {}): Promise<Resumed> {
     // A Claude subagent runs inside its parent's process: there is nothing of its own to start.
     if (parseClaudeRef(ref)) throw new CoreError(409, "a subagent can't run on its own: its parent agent runs it", 'subagent_read_only');
     if (this.stopping) throw stoppingNow();
@@ -1267,7 +1287,7 @@ export class Core {
     const key = rec?.harnessId ? `${rec.harness}:${rec.harnessId}` : ref;
     const pending = this.resuming.get(key);
     if (pending) return pending;
-    const task = this.resumeOnce(ref, o.stillWanted, o.inPlace);
+    const task = this.resumeOnce(ref, o.stillWanted, o.inPlace, o.alone);
     this.resuming.set(key, task);
     try {
       return await task;
@@ -1284,16 +1304,21 @@ export class Core {
     if (rec && !this.registry.isLocal(rec)) throw new CoreError(501, "that can't be done yet for a session on another host", 'unsupported_on_host');
   }
 
-  private async resumeOnce(ref: string, stillWanted?: () => void, inPlace = false): Promise<{ uid: string; windowId: string; resumed: boolean }> {
+  private async resumeOnce(ref: string, stillWanted?: () => void, inPlace = false, alone = false): Promise<Resumed> {
     const state = await this.tick();
+    let leaves: WindowView | undefined;
     const rec = this.registry.get(ref);
     if (rec && (rec.lifecycle === 'live' || rec.lifecycle === 'starting')) {
       const w = state.windows.find((w) => w.uid === rec.id);
       // Its agent gone, its shell left (agent_gone), and Resume asked for: the agent's own resume
       // of this conversation, in that window; what waited queued for it goes in once it's back. A
       // send never does this by itself (an agent quit on purpose stays quit until asked).
-      if (inPlace && w && this.agentGone(w) && (await this.resumeInPlace(rec.id))) return { uid: rec.id, windowId: w.id, resumed: true };
-      if (w) return { uid: rec.id, windowId: w.id, resumed: false };
+      if (inPlace && w && this.agentGone(w)) {
+        const how = await this.resumeInPlace(w, rec, alone);
+        if (how === 'typed') return { uid: rec.id, windowId: w.id, resumed: true };
+        if (how === 'beside') leaves = w;
+      }
+      if (w && !leaves) return { uid: rec.id, windowId: w.id, resumed: false };
     }
     // The conversation already runs in another window (relaunched under a new uid, or
     // resumed from another device): that's where it is, not a second agent on it.
@@ -1404,6 +1429,7 @@ export class Core {
         cwd: dir,
         session,
         name: title || preset.id,
+        ...(leaves ? { leaves } : {}),
         command,
         uid: targetUid,
         harnessId,
@@ -1427,7 +1453,7 @@ export class Core {
       if (resumeSup?.role === 'chief') {
         void Promise.resolve(this.onChiefActive?.({ uid: out.uid, space: resumeSup.space ?? spaceLookup ?? null })).catch(() => {});
       }
-      return { ...out, resumed: true };
+      return { ...out, resumed: true, ...(leaves ? { left: leaves.id } : {}) };
     } catch (err) {
       await acquired?.rollback();
       throw err;
@@ -2505,21 +2531,21 @@ export class Core {
   }
 
   /**
-   * Starts the session's agent again in its own window, on its conversation: only at its shell's free prompt
-   * (`typeAtFreePrompt`), and only the agent's own resume of this conversation. False when there's nothing to
-   * start (no conversation id, no window, its agent runs); refused, with why, when the window isn't free for it.
+   * Starts the session's agent again on its conversation, in its own window: only at its shell's free prompt
+   * (`typeAtFreePrompt`). Where that can't be told, `beside`: it goes on in a new window, and the old one stays as it
+   * stands, half a line and all, a plain terminal. Not where a program is in front: that can be the agent itself, out of
+   * ah's sight (over ssh, in a container), and a second one would write into the same conversation. Nor again and again by
+   * ah `alone`: an agent that crashes at every start would leave a terminal each time. Null: nothing to start.
    */
-  async resumeInPlace(uid: string): Promise<boolean> {
-    const rec = this.registry.get(uid);
-    const w = (await this.tick()).windows.find((x) => x.uid === uid);
-    if (!rec?.harnessId || !w || w.agent) return false;
+  private async resumeInPlace(w: WindowView, rec: SessionRecord, alone: boolean): Promise<'typed' | 'beside' | null> {
+    if (!rec.harnessId) return null;
     const preset = await withCatalog(this.preset(rec.harness));
     const plan = buildLaunch(preset, { ...resumeSelection(rec.meta as Record<string, unknown>), resume: rec.harnessId });
-    // One opened before its prompt was kept: found by the line that started the agent in it.
-    const known = [this.launchLine.get(w.id), preset.command].filter((line) => !!line) as string[];
-    const held = await typeAtFreePrompt(w.id, plan.command, { known, again: 'press Resume' });
-    if (held) throw new CoreError(409, held.why === 'unsure' ? `${held.text} If nothing is, start the agent there yourself: ${plan.command}` : held.text, 'window_not_free');
-    return true;
+    const held = await typeAtFreePrompt(w.id, plan.command, { again: 'press Resume' });
+    if (!held) return 'typed';
+    if (held.why !== 'unclear' || (alone && rec.meta['ah.wentBeside'])) throw new CoreError(409, held.text, 'window_not_free');
+    if (alone) this.registry.setMeta(rec.id, 'ah.wentBeside', true);
+    return 'beside';
   }
 
   /**

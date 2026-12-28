@@ -927,7 +927,7 @@ export async function run(cmd, args) {
       const ref = found.live?.uid ?? found.past.ref;
       const out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/resume`);
       if (json) return console.log(JSON.stringify(out, null, 2));
-      console.log(`${out.uid} ${out.id}${out.resumed ? ' (resumed)' : ' (already running)'}`);
+      console.log(`${out.uid} ${out.id}${out.left ? ` (resumed in a new window; the old terminal ${out.left} is still open)` : out.resumed ? ' (resumed)' : ' (already running)'}`);
       return;
     }
     case 'fork': {
