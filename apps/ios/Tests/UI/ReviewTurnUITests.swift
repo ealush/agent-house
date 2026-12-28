@@ -102,7 +102,11 @@ final class ReviewTurnUITests: XCTestCase {
         changes.tap()
         if line > 300 {
             let rest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all'")).firstMatch
-            for _ in 0..<40 where !(rest.exists && rest.isHittable) { app.swipeUp() }
+            // Clear of the bar over the page's foot: under it the button counts as hittable, and the tap marks the layer reviewed.
+            let height = app.windows.firstMatch.frame.height
+            for _ in 0..<60 where !(rest.exists && rest.frame.maxY < height * 0.8) {
+                if rest.exists, rest.frame.minY < height * 1.6 { drag() } else { app.swipeUp() }
+            }
             rest.tap()
         }
         return try onTo(line: line)
