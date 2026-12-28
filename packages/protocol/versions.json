@@ -6,7 +6,7 @@
     "askUser": 2,
     "attachedTerminal": 2,
     "capabilities": 1,
-    "checkoutSetup": 2,
+    "checkoutSetup": 3,
     "checkouts": 1,
     "concurrentCreate": 1,
     "cwdGone": 1,

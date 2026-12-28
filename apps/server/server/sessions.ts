@@ -1508,12 +1508,13 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const v of visible) {
     const terminal = raw.find((w) => w.session === TERMINAL_PREFIX + v.uid);
     v.terminal = terminal ? terminalView(terminal, procs) : null;
+    if (v.setup && terminal?.settingUp) v.setup.again = terminal.settingUp;
   }
   return visible;
 }
 
 export function terminalView(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>): AttachedTerminal {
-  return { id: w.windowId, cwd: shortPath(w.path), command: w.command, busy: !atShellPrompt(w.command, procs, w.panePid, true) };
+  return { id: w.windowId, cwd: shortPath(w.path), command: w.command, busy: w.settingUp > 0 || !atShellPrompt(w.command, procs, w.panePid, true) };
 }
 
 // ---------- transcript adoption (F10): live agent windows without hooks learn their conversation id

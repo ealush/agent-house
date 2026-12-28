@@ -11,7 +11,7 @@ import { changes } from '../git.ts';
 import { marksOf, underSetup } from '../setupSaid.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups, withoutValues } from './setup.ts';
-import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, setupDetail, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered, type Vars } from './setupModel.ts';
+import { agentLine, drawn, LINE_MAX, nextByHand, proposedIn, refusedLine, rowSetup, saidTail, setupDetail, setupFailedWords, setupFiles, setupGate, stateOf, suggested, type Answered, type Vars } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -65,6 +65,15 @@ test('a setup’s file is one chain on one line: its note is taken before anythi
   }
 });
 
+test('of what a failed setup printed its end is kept, in whole lines', () => {
+  assert.deepEqual(saidTail('one\ntwo\n\n'), { text: 'one\ntwo', cut: false });
+  assert.deepEqual(saidTail(''), { text: '', cut: false });
+  const long = saidTail(Array.from({ length: 4000 }, (_, i) => `line ${i} "é"`).join('\n'));
+  assert.ok(long.cut && Buffer.byteLength(JSON.stringify(long.text)) <= 12_000 && long.text.length > 5000);
+  assert.match(long.text, /^line \d+ "é"\n[^]*\nline 3999 "é"$/);
+  assert.match(saidTail('🚢'.repeat(9000)).text, /^(🚢)+$/u, 'no half of a sign');
+});
+
 test('a session’s row says how its setup went', () => {
   const files = { copied: ['.env'], left: [{ path: 'x', why: 'is gone' }] };
   const row = (kept: unknown, since = 0) => {
@@ -78,7 +87,7 @@ test('a session’s row says how its setup went', () => {
   assert.deepEqual(row({ ...files, command: 'make', exit: 0, ended: 9 }), ['done', 9, 0, null, 1]);
   assert.deepEqual(row({ ...files, command: 'make', exit: 2, ended: 9 }), ['failed', 9, 2, null, 1]);
   assert.deepEqual(row({ ...files, command: 'make', exit: null, ended: 9 }), ['unknown', 9, null, null, 1], 'its shell couldn’t say');
-  assert.deepEqual(row({ ...files, command: 'make' }), ['unknown', null, null, null, 1], 'its window was closed meanwhile');
+  assert.deepEqual(row({ ...files, command: 'make', began: 5 }), ['unknown', 5, null, null, 1], 'its window was closed meanwhile');
   assert.deepEqual(row(undefined, 7), ['running', 7, null, null, 0], 'its record lost: nothing is typed there all the same');
   const held = { text: 'Enter this there:', enter: 'source /s/go' };
   assert.deepEqual(row({ command: 'make', held }, 7), ['running', 7, null, 'Enter this there: source /s/go', 0], 'it waits for you');

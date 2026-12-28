@@ -55,6 +55,7 @@ import {
 import { keptSetUp, type GivenSetUp, type SetUp } from './copyIn.ts';
 import { noteSetupDue, setupBack, setupDue, setupGiven, setupHad } from '../copied.ts';
 import { titleAsSender } from '../names.ts';
+import { sameFolder, whichFolder } from '../knownProjects.ts';
 
 /** Whether `path` is `top` or in it. */
 const isIn = (top: string, path: string) => path === top || path.startsWith(top + '/');
@@ -81,6 +82,9 @@ export type SessionRecordFact = {
   lifecycle: string;
   lastActivityAt: number;
   worktree?: Worktree;
+  /** The checkout its setup was for, and which folder that was (`setupIn`). */
+  setupRoot?: string;
+  setupRootId?: string | null;
 };
 
 export type CheckoutsDeps = {
@@ -273,6 +277,28 @@ export class CheckoutsService {
     return base;
   }
 
+  /**
+   * Where a session's setup may be run again: the checkout it was given, by the session's own record, never the folder its
+   * window stands in, which a `cd` moves to another session's or to the main checkout. Its place, its port and its variables
+   * are that one's. `why`: not there any more, another one by now, or another session's; `main` is its project all the same.
+   */
+  async ofSetup(uid: string): Promise<{ main: string; top: string; env: (agreed: Record<string, string>) => Promise<Record<string, string>>; why: null } | { main: string | null; top: null; why: string }> {
+    const rec = this.deps.records().find((r) => r.id === uid);
+    const root = rec?.setupRoot ?? rec?.worktree?.path;
+    if (!rec || !root) return { main: null, top: null, why: 'This session has no checkout of its own.' };
+    const row = await this.db.checkout.findUnique({ where: { path: await this.knownAs(resolve(root)) } });
+    const not = (why: string) => ({ main: row?.repoRoot ?? rec.worktree?.repo ?? null, top: null, why });
+    if (!existsSync(resolve(root)) || row?.lifecycle === 'reclaimed') return not('Its checkout is gone, so its setup runs nowhere.');
+    if (row?.kind !== 'worktree') return not('ah doesn’t know its checkout any more, so its setup runs nowhere.');
+    const real = (p: string) => realpath(p).catch(() => resolve(p));
+    const id = await repoIdentity(row.path).catch(() => null);
+    const its = !!id?.isWorktree && !!id.checkoutRoot && !!id.repoRoot && (await real(id.checkoutRoot)) === (await real(row.path)) && (await real(id.repoRoot)) === (await real(row.repoRoot));
+    if (!its || (rec.setupRootId && !sameFolder(rec.setupRootId, whichFolder(row.path)))) return not('Another checkout is in the place of its own by now, so its setup runs nowhere.');
+    if (rec.worktree && (await real(rec.worktree.path)) !== (await real(row.path))) return not('It has another checkout by now than the one its setup was for, so nothing runs there.');
+    if (row.ownerUid && row.ownerUid !== uid) return not('Another session works in its checkout now, so its setup isn’t run there.');
+    return { main: row.repoRoot, top: row.path, env: (agreed) => this.buildEnv(row, agreed), why: null };
+  }
+
   private settingUp = new Map<string, Promise<unknown>>();
   /**
    * The setup of a checkout that's still to have it (copied.ts), for the session that starts there: `made` just now, or
@@ -286,13 +312,15 @@ export class CheckoutsService {
     const [main, root] = [resolve(repoRoot), resolve(checkoutRoot)];
     const task = (this.settingUp.get(root) ?? Promise.resolve()).then(async () => {
       if (!made && !(await setupDue(root))) return none;
-      const setup = await this.deps.setUp!(main, root);
+      const given = await this.deps.setUp!(main, root);
+      const place = resolve(await this.knownAs(root));
+      const setup = given && { ...given, ...('command' in given ? { began: Math.floor(Date.now() / 1000) } : {}), root: place, rootId: whichFolder(place) };
       // One with a command has been had once that runs (setupRun.ts).
       const runs = !!setup && 'command' in setup;
       try {
         if (runs) await setupGiven(root);
-        const tops = [root, resolve(await this.knownAs(root))];
-        const others = this.deps.records().filter((r) => tops.some((top) => isIn(top, resolve(r.cwd)) || (r.worktree && resolve(r.worktree.path) === top)));
+        // By the checkout each was given, never by the folder its window stands in: that one may be on a visit.
+        const others = this.deps.records().filter((r) => [root, place].includes(resolve(r.setupRoot ?? r.worktree?.path ?? '/')));
         await this.deps.told?.(new Map([...others.map((r) => [r.id, null] as const), [uid, setup && keptSetUp(setup)]]));
         if (!runs) await setupHad(root);
       } catch (err) {

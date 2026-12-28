@@ -88,7 +88,8 @@ import type { CheckoutsState } from './checkouts/model.ts';
 import { sameYes, settingUp, setupFailedWords, type Agreed } from './checkouts/setupModel.ts';
 import { keptSetUp, type GivenSetUp } from './checkouts/copyIn.ts';
 import { setupBack, setupDue } from './copied.ts';
-import { SetupRuns } from './setupRun.ts';
+import type { TypeIn } from './attachedTerminal.ts';
+import { SetupRuns, type Said } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { clipped, namedSession, titleAmong } from './names.ts';
@@ -425,7 +426,7 @@ export class Core {
     agreed: async (root, yes) => !this.setupNow || sameYes(yes, await this.setupNow(root)),
     starting: (w, then) => this.startsAfterSetup(w, then),
     runs: async (uid) => !!(await this.tick()).windows.find((w) => w.uid === uid)?.agent || (this.agentSession(uid) ? false : null),
-    over: async (w, exit) => this.setupEnded(w.uid, exit),
+    over: (w, then, exit, said, ran) => (then.again ? this.setupRanAgain(w, then.setup, exit, said, ran) : this.setupEnded(w, exit, said)),
     held: (w, held) => this.registry.setMeta(w.uid, 'ah.setup', { ...(this.registry.get(w.uid)?.meta['ah.setup'] as object), held: held ?? undefined }),
   });
   /** Which prompt each session was just answered on: one answer per prompt (answers.ts). */
@@ -1261,13 +1262,57 @@ export class Core {
     this.registry.setMeta(w.uid, 'ah.knownTranscripts', [...new Set([...known, ...since])]);
   }
 
-  /** How its setup ended (null: nobody can say): kept, and its agent told when it failed. In the input lock. */
-  private setupEnded(uid: string, exit: number | null): void {
-    const setup = this.registry.get(uid)?.meta['ah.setup'] as { ended?: number } | undefined;
+  private setupCommand(uid: string): string | null {
+    return (this.registry.get(uid)?.meta['ah.setup'] as { command?: string } | undefined)?.command ?? null;
+  }
+
+  /** How its setup ended (null: nobody can say) and the end of what it said, for one that didn't go well: kept, and its agent told when it failed. In the input lock. */
+  private async setupEnded(w: { id: string; uid: string }, exit: number | null, said: Said | null): Promise<void> {
+    const setup = this.registry.get(w.uid)?.meta['ah.setup'] as { ended?: number } | undefined;
     // Kept by the last ah, which didn't come to the rest.
     if (setup?.ended !== undefined) return;
-    this.registry.setMeta(uid, 'ah.setup', { ...setup, exit, ended: now(), ...(exit ? { untold: true } : {}) });
-    if (this.queues.items(uid).length) this.tellSetup(uid);
+    if (exit !== 0) await t.keepSetupSaid(w.id, said).catch((err) => console.error(`what the setup in ${w.id} said:`, err));
+    this.registry.setMeta(w.uid, 'ah.setup', { ...setup, exit, ended: now(), ...(exit ? { untold: true } : {}) });
+    if (this.queues.items(w.uid).length) this.tellSetup(w.uid);
+  }
+
+  /**
+   * What a session's setup said when it didn't go well, its last part: null when that's not kept (its window is another by now, or
+   * it had nothing to say). No `command`: it started without a setup, its project's not being answered for, say.
+   */
+  async setupSaid(uid: string): Promise<{ command: string | null; said: string | null; cut: boolean }> {
+    const command = this.setupCommand(uid);
+    if (!this.registry.get(uid)?.meta['ah.setup']) throw new CoreError(404, 'This session has no setup.');
+    if (!command) return { command, said: null, cut: false };
+    const id = this.registry.get(uid)?.tmux?.windowId;
+    const said = id ? await t.setupSaidOf(id) : null;
+    return { command, said: said?.text ?? null, cut: said?.cut ?? false };
+  }
+
+  /** Runs a setup once more for a session, `line` by now. `agreed` throws when it's not the one agreed to, and says with which variables. `open`: has a shell of the session's at its prompt, and calls back to type there, telling whether it's just `opened` for this, and with which environment (attachedTerminal.ts); its agent has the window the first one ran in. */
+  async setUpAgain(uid: string, line: string, top: string, agreed: () => Promise<Record<string, string>>, open: (type: TypeIn) => Promise<unknown>): Promise<void> {
+    const w = (await this.tick()).windows.find((x) => x.uid === uid);
+    if (!this.setupCommand(uid) || !w?.setup) throw new CoreError(404, 'This session has no setup to run again.');
+    if (settingUp(w) || w.setup.again) throw new CoreError(409, 'The setup is running.', 'setup_running');
+    if (this.moving(uid)) throw new CoreError(409, 'it’s being moved to another machine', 'session_moving');
+    await agreed();
+    await open(async (id, opened, env) => {
+      // Its terminal took a while to be ready.
+      const held = await this.setups.again({ id, uid }, { command: line, env: await agreed() }, top, opened ? null : env, agreed);
+      if (held) throw new CoreError(409, held, 'window_not_free');
+    });
+    await this.tick().catch(() => {});
+  }
+
+  /** A setup run once more is over: that line, and how it ended, is how the checkout is set up now. Not `ran`: that's as it was. */
+  private async setupRanAgain(w: { id: string; uid: string }, command: string, exit: number | null, said: Said | null, ran: boolean): Promise<void> {
+    const rec = ran ? this.registry.get(w.uid) : undefined;
+    const { untold, ...kept } = (rec?.meta['ah.setup'] ?? {}) as { untold?: boolean };
+    // Not heard of the first one yet, its agent needn't hear of it at all once it's cured.
+    if (rec) this.registry.setMeta(w.uid, 'ah.setup', { ...kept, command, exit, ended: now(), ...(exit && untold ? { untold } : {}) });
+    if (rec?.tmux) await t.keepSetupSaid(rec.tmux.windowId, exit === 0 ? null : said).catch(() => {});
+    await t.setupAgainOver(w.id);
+    this.tick().catch(() => {});
   }
 
   /** Puts in front of what its agent is sent that its checkout's setup failed: once, and with its first message, so nothing begins a turn of its own. `past`: its message goes in at a usage limit, and this with it. Answers whether it did. */
@@ -2806,7 +2851,10 @@ export class Core {
   private async windowsNow(): Promise<WindowView[]> {
     const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
     // Those the last ah left running, too.
-    for (const w of windows) if (settingUp(w)) this.setups.watch(w);
+    for (const w of windows) {
+      if (settingUp(w)) this.setups.watch(w);
+      else if (w.setup?.again && w.terminal) this.setups.watch({ id: w.terminal.id, uid: w.uid });
+    }
     for (const w of windows) {
       w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
       if (w.ask?.gate?.kind === 'trust' && this.projects.another(this.registry.get(w.uid)?.cwd ?? expandHome(w.cwd))) w.ask = { ...w.ask, gate: { ...w.ask.gate, another: true } };

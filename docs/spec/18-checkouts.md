@@ -335,6 +335,30 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   line its setup printed: a hub can't tell which line that is.
 - **That line works in the session's own terminal alone, and once.** In any other it runs nothing and says where it
   belongs: the agent would start where ah doesn't see it. Entered again it finds its note gone, or the agent's line.
+- **One that didn't go well says what it said.** `GET /api/sessions/:uid/setup` gives a person the end of what it printed (`said`;
+  `cut` when there was more, also when the terminal no longer has all of it). It can hold a key: it's kept by tmux with the
+  session's window and goes with it, never in ah's files, its log or its state, and an agent isn't given it by this
+  route. It does stand in the terminal, which an agent on this machine can read, as any other. One whose window went while
+  it ran is `unknown`, its words gone with it: `setup.at` says when it began.
+- **And it can be run again**: the command you agree to at that moment, a corrected one too, with the variables agreed to
+  with it. `GET` names both (`now`: `command` and `env`, or `why` there's none), a client shows them beside its button, and
+  `POST` there names them back. If they aren't exactly the ones agreed to by then (changed, taken away, the trust taken back),
+  nothing runs: 409 `setup_changed`, with the reason. **It runs in the checkout the setup was given for**, which is kept with
+  what it came to (its place, and which folder that was): never in the one the session's window stands in, that a `cd` makes
+  another session's, or the project's main checkout, where no setup runs. That one's port and variables go with it, and `now`
+  says which it is (`root`), and whose setup it is (`project`), also for a session that started without one: it can be answered from there. Gone, moved, another one at its place or another session's by now: `root` is null, `why` says it,
+  and nothing runs (409 `setup_nowhere`); looked at once more right before the line is typed. It runs from its top, in the session's own terminal (09), as its agent has the window by
+  then: `setup.again` says since when, no other command is taken there meanwhile (`terminal_busy`), a second press is
+  refused (`setup_running`), and how it ends is how the checkout is set up. Cured before its agent heard of the failure,
+  it isn't told. Its line goes into a terminal opened for that press, once its shell reads: nobody had that
+  one in front of them, so nobody typed there. In one that's open already its shell is replaced by a fresh one first, with
+  those variables and none of the old ones, what stood there kept in its history (`freshShell`). That's done only at a free prompt,
+  below the line ah typed there last: after any command of yours, behind something half typed, in one you opened
+  yourself, or with a program in front, nothing is touched and it says so (`409 window_not_free`). And should what looked like a
+  free prompt have been the rest of a half entered command, that's gone with its shell and never runs. Closing that terminal
+  always helps: a new one opens for it. Where something else takes the line all the
+  same, it hasn't run, doesn't run later, and the setup is what it was. Meanwhile the session isn't moved (`session_busy`):
+  half of what it makes would go along. For a session on another machine both are asked there, on that machine's own page.
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
 - It runs once for each checkout, with the first session that starts in it, and only that start carries it: resumed or
   restarted there, with another model or none, nothing is run again, whatever is agreed to by then. An ah that's stopped

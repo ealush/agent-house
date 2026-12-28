@@ -92,6 +92,7 @@ import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { CheckoutSetups } from './checkouts/setup.ts';
 import { setUpInto } from './checkouts/copyIn.ts';
+import { setupIn } from './checkouts/setupModel.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
@@ -238,6 +239,7 @@ const checkouts = new CheckoutsService(getDb(), {
       lifecycle: r.lifecycle,
       lastActivityAt: r.lastActivityAt,
       worktree: r.meta['ah.worktree'] as Worktree | undefined,
+      ...setupIn(r.meta['ah.setup']),
     })),
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
