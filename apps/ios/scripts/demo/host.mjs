@@ -21,6 +21,10 @@
 // a command of forty lines, German answers, 1,284 changed files and a folder that's gone, to see
 // what each screen does with them (scripts/demo/worst.mjs).
 //
+// DEMO_LONG_FILE=1 adds a file of ninety lines to the third pull request, most of them wrapping on a
+// phone: somewhere to be in when it's turned (ReviewTurnUITests). One of some 430 goes to the first, last but
+// for a short one, and two to the second.
+//
 // Stack review has three stacked pull requests in orbit-api, behind a stand-in `gh`
 // (scripts/demo/gh.mjs) and a bare repository as their GitHub, and a scripted model
 // (scripts/demo/model.mjs) answers briefings, the reviewer thread and side chat.
@@ -126,6 +130,24 @@ function seed() {
   git(infra, 'add', '-A');
   git(infra, 'commit', '-qm', 'Infra scripts');
 }
+/** So many limits, of nine lines each. */
+function longFile(count = 10) {
+  const names = ['read', 'write', 'search', 'upload', 'export', 'import', 'invite', 'delete', 'share', 'print'];
+  return Array.from({ length: count }, (_, i) => names[i % 10] + (i < 10 ? '' : Math.floor(i / 10)))
+    .map((name, i) => {
+      const Name = name[0].toUpperCase() + name.slice(1);
+      return `// ${Name}: counted per person, never per device.
+export const ${name}Limit = { per: '${i % 2 ? 'minute' : 'hour'}', most: ${30 + 15 * i}, wait: ${i % 2 === 1} };
+export function may${Name}(taken: number[], now = Date.now()): boolean {
+  const since = now - (${name}Limit.per === 'minute' ? 60_000 : 3_600_000);
+  const recent = taken.filter((at) => at > since);
+  if (recent.length < ${name}Limit.most) return true;
+  return ${name}Limit.wait && now - recent[0] > 1_000;
+}
+`;
+    })
+    .join('\n');
+}
 /**
  * Three stacked pull requests on orbit-api (cache the users query, then invalidate it, then
  * measure it), pushed to a bare repository that plays GitHub for `gh` and `git fetch`.
@@ -172,6 +194,11 @@ function seedPullRequests(api) {
       },
     },
   ];
+  if (process.env.DEMO_LONG_FILE) {
+    layers[0].files['src/zones.ts'] = longFile(48);
+    for (const name of ['many', 'quotas']) layers[1].files[`src/routes/${name}.ts`] = longFile(48);
+    layers[2].files['src/routes/limits.ts'] = longFile();
+  }
   const prs = [];
   let base = 'main';
   for (const layer of layers) {

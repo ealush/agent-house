@@ -532,3 +532,54 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     #expect(said(.approved, .closed, .skipped, .unreviewed) == "1 of 2 reviewed")
     #expect(said(.closed) == "No open layers")
 }
+
+/// Turned, a page's lines wrap elsewhere: the first one in sight is the first again, as far down the page.
+@Test func theFirstLineInSightIsTheFirstAgainAsThePageTurns() {
+    // Upright every third line takes two rows; the name pinned over the lines is 45 points high.
+    let upright = (0..<86).reduce(into: [0.0]) { tops, i in tops.append(tops[i] + (i % 3 == 0 ? 35 : 18)) }
+    let scrolled = 700.0
+    let line = ReviewModel.Place.firstLine(upright, from: scrolled + 45)
+    #expect(line.map { upright[$0] >= scrolled + 45 && upright[$0 - 1] < scrolled + 45 } == true)
+    var place = ReviewModel.Place()
+    place.line = line
+    place.standsAt = upright[line!] - scrolled
+    // Sideways no line wraps, and there's less of the page to see. The anchor is the same part of both.
+    for (tall, seen) in [(18.0, 640.0), (35.0, 1000.0), (18.0, 300.0)] {
+        let anchor = place.anchor(line: tall, seen: seen)
+        #expect(abs((anchor * seen - anchor * tall) - place.standsAt) < 0.001)
+    }
+    // Half a point is rounding, not another line; past the last line there's none; a line as high as the page is at its top.
+    #expect(ReviewModel.Place.firstLine([0, 18, 36], from: 18.4) == 1)
+    #expect(ReviewModel.Place.firstLine([0, 18, 36], from: 40) == nil)
+    #expect(place.anchor(line: 640, seen: 640) == 0)
+}
+
+/// Coming back to a page, the way goes on until the line stands where it stood, however late its file is laid out.
+@Test func theWayBackEndsWhereTheLineStood() {
+    // Laid out after a second; then a scroll that takes two looks to show.
+    var way = ReviewModel.WayBack(to: 61)
+    for _ in 0..<20 { #expect(way.next(from: nil) == .file) }
+    #expect(way.next(from: 1400) == .line)
+    #expect(way.next(from: 1400) == .line)
+    #expect(way.next(from: 61.3) == .line)
+    #expect(way.next(from: 61) == .line)
+    #expect(way.next(from: 61) == .there)
+    // Laid out anew on the way: from the start.
+    way = ReviewModel.WayBack(to: 61)
+    _ = way.next(from: 61); _ = way.next(from: 61)
+    #expect(way.next(from: nil) == .file)
+    #expect(way.next(from: 61) == .line)
+    // Too near the page's end to stand there: where it stays, not on and on.
+    way = ReviewModel.WayBack(to: 61)
+    #expect((0..<7).map { _ in way.next(from: 300) } == Array(repeating: .line, count: 6) + [.there])
+    // A file that's never laid out, and a line that never comes to rest: over after sixty looks.
+    way = ReviewModel.WayBack(to: 61)
+    #expect((0..<61).map { _ in way.next(from: nil) } == Array(repeating: .file, count: 60) + [.there])
+    way = ReviewModel.WayBack(to: 61)
+    #expect((0..<61).map { way.next(from: Double($0 * 40)) }.firstIndex(of: .there) == 60)
+    // Held for half a second though it stands already; and no way to a file the page isn't past.
+    way = ReviewModel.WayBack(to: 61, least: 10)
+    #expect((0..<10).map { _ in way.next(from: 61) } == Array(repeating: .line, count: 9) + [.there])
+    way = ReviewModel.WayBack(to: 61, least: 10)
+    #expect((0..<10).map { _ in way.next(from: nil, past: false) } == Array(repeating: .line, count: 9) + [.there])
+}

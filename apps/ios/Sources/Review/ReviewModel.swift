@@ -670,6 +670,50 @@ final class ReviewModel {
         /// The file at the top of the page, and how far down it: the part of what can be scrolled through.
         var file: String?
         var down: Double = 0
+        /// The first line wholly in sight, among the file's, and how far down the page it stands: `down` is of a page
+        /// of one height, whose lines wrap in one place.
+        var line: Int?
+        var standsAt: Double = 0
+
+        /// The first of a file's lines to begin at `edge` or under it, `tops` being where each begins (half a point
+        /// is the page's own rounding).
+        static func firstLine(_ tops: [Double], from edge: Double) -> Int? {
+            tops.firstIndex { $0 >= edge - 0.5 }
+        }
+
+        /// Where to anchor a line `tall` points high, in a page that shows `seen`, for it to stand there again: an
+        /// anchor is the same part of the line and of the page.
+        func anchor(line tall: Double, seen: Double) -> Double {
+            seen > tall ? min(1, max(0, standsAt / (seen - tall))) : 0
+        }
+    }
+
+    /// The way back to a line, a look at a time: its file until that's laid out, then the line until it stands where it
+    /// stood. Near a page's end it can't: then where it no longer moves. After sixty looks (three seconds) it's over
+    /// either way, so a file that's never laid out keeps nobody.
+    struct WayBack {
+        enum Step { case file, line, there }
+        private let goal: Double
+        private var last: Double?
+        private var still = 0, looks = 0
+        private let least: Int
+        /// `least`: not over before so many looks, for a page that's laid out more than once.
+        init(to goal: Double, least: Int = 0) { (self.goal, self.least) = (goal, least) }
+
+        /// `at` is where the line stands now, nil before it's laid out; `past`, that the page stands further down than its file.
+        mutating func next(from at: Double?, past: Bool = true) -> Step {
+            looks += 1
+            guard looks <= 60 else { return .there }
+            let step = look(at, past)
+            return step == .there && looks < least ? .line : step
+        }
+
+        private mutating func look(_ at: Double?, _ past: Bool) -> Step {
+            guard let at else { (last, still) = (nil, 0); return past ? .file : .there }
+            still = last.map { abs($0 - at) <= 1 } == true ? still + 1 : 0
+            last = at
+            return still >= (abs(at - goal) <= 1 ? 2 : 6) ? .there : .line
+        }
     }
 
     /// Per layer at its commit, as the Viewed boxes. Kept while the app runs.
