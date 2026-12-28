@@ -471,6 +471,8 @@ struct DirStatus: Codable, Equatable, Sendable {
     let root: String
     let git: Bool?
     let hasHead: Bool?
+    /// Whether a session starts in a checkout of its own there unless it's told otherwise (`checkouts.autoIsolate`); nil from an older host.
+    var isolates: Bool? = nil
 }
 
 struct HarnessInfo: Codable, Equatable, Sendable, Identifiable {

@@ -2952,6 +2952,8 @@ struct QueueTrayView: View {
         }
     }
 
+    /// What a row's buttons show. Each takes steady taps only: the rows stand on the message box, so one that joins
+    /// or leaves the queue moves the others, and a finger on its way to Remove met the next message's.
     private func queueGlyph(_ symbol: String) -> some View {
         Image(systemName: symbol).frame(width: 34, height: 34).contentShape(Rectangle())
     }
@@ -3007,9 +3009,11 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt") }
                             .accessibilityLabel("Send Now")
                             .accessibilityHint("Stops the current turn and sends it now")
+                            .takesSteadyTaps()
                     }
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Remove")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3054,11 +3058,14 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("paperplane") }
                             .accessibilityLabel("Send Again")
                             .accessibilityHint("Types it in again and sends it")
+                            .takesSteadyTaps()
                     }
                     Button { Task { await queue.edit(item, into: composer) } } label: { queueGlyph("pencil") }
                         .accessibilityLabel("Edit")
+                        .takesSteadyTaps()
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Let Go")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3097,11 +3104,14 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt.fill") }
                             .accessibilityLabel("Send Now")
                             .accessibilityHint("Stops the current turn and sends this now")
+                            .takesSteadyTaps()
                     }
                     Button { Task { await queue.edit(item, into: composer) } } label: { queueGlyph("pencil") }
                         .accessibilityLabel("Edit")
+                        .takesSteadyTaps()
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Remove")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3247,8 +3257,8 @@ struct AttachPickers: ViewModifier {
                     }
                     continue
                 }
-                // Named for what it is (a HEIC stays a HEIC), so the agent reads it right.
-                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                // Named for what it is; the box makes a HEIC a JPEG, which an agent can read.
+                let ext = Self.photoExtension(item.supportedContentTypes)
                 Task {
                     await composer.attach(name: "photo.\(ext)", image: true) {
                         guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileNoSuchFile) }
@@ -3280,6 +3290,13 @@ struct AttachPickers: ViewModifier {
         }
     }
 
+    /// A picked photo's file extension: its HEIC's wherever that is in the list, else its first
+    /// picture's. A Live Photo comes with a bundle too, which is no picture.
+    static func photoExtension(_ types: [UTType]) -> String {
+        let type = types.first { $0.conforms(to: .heic) || $0.conforms(to: .heif) } ?? types.first { $0.conforms(to: .image) }
+        return type?.preferredFilenameExtension ?? "jpg"
+    }
+
     /// A picked item's file extension if it's a video (a Live Photo is a photo).
     private static func videoExtension(_ item: PhotosPickerItem) -> String? {
         let types = item.supportedContentTypes
@@ -3288,8 +3305,8 @@ struct AttachPickers: ViewModifier {
     }
 
     static func pasteImage(into composer: ComposerModel) {
-        guard let image = UIPasteboard.general.image, let data = image.pngData() else { return }
-        Task { await composer.attach(name: "paste.png", data: data, image: true, thumbnail: data) }
+        guard let first = UIPasteboard.general.itemProviders.first(where: { $0.canLoadObject(ofClass: UIImage.self) }) else { return }
+        AttachPaste.attach([first], to: composer)
     }
 }
 
@@ -3594,9 +3611,16 @@ enum AttachPaste {
                 continue
             }
             #endif
-            if types.contains(where: { $0.conforms(to: .image) }) {
+            if !composer.isShell, let photo = types.first(where: { $0.conforms(to: .heic) || $0.conforms(to: .heif) }) {
+                // A photo copied in Photos: its own file, which the box makes a JPEG. As a PNG it
+                // was many times the size.
+                provider.loadDataRepresentation(for: photo) { data, _ in
+                    guard let data else { return }
+                    Task { @MainActor in await composer.attach(name: "paste.heic", data: data, image: true) }
+                }
+            } else if types.contains(where: { $0.conforms(to: .image) }) {
                 // Loaded as it comes: a screenshot handed over from a Mac (Universal Clipboard)
-                // arrives a moment later, and a photo may be HEIC.
+                // arrives a moment later.
                 provider.loadObject(ofClass: UIImage.self) { object, _ in
                     guard let data = (object as? UIImage)?.pngData() else { return }
                     Task { @MainActor in await composer.attach(name: "paste.png", data: data, image: true, thumbnail: data) }

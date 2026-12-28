@@ -358,15 +358,20 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         view.font = AhType.terminalFont(size)
     }
 
-    /// Uploads to the machine it's on, then types the paths (quoted when they need it) where the cursor is.
+    /// Uploads to the machine it's on, then types the paths (quoted when they need it) where the
+    /// cursor is. An agent's terminal gets a HEIC as a JPEG, as its box does; a shell, the file itself.
     func upload(files: [(name: String, data: Data)]) {
         guard !files.isEmpty else { return }
         if let why = session.reach.noFiles { return session.notify(why) }
         let api = session.filesAPI
+        let shell = attached || session.isShell
         Task { [weak self] in
             do {
                 var paths: [String] = []
-                for file in files { paths.append(try await api.upload(name: file.name, data: file.data)) }
+                for file in files {
+                    let sent = try await AgentPicture.dropped(file.name, file.data, onShell: shell)
+                    paths.append(try await api.upload(name: sent.name, data: sent.data))
+                }
                 self?.send(Uploads.typed(paths))
                 _ = self?.view.becomeFirstResponder()
             } catch {

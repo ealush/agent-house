@@ -2552,6 +2552,8 @@ final class SceneModel {
         } catch {
             let error = APIError.wrap(error)
             failed?(error)
+            // Said where it was asked for, beside the other way to start.
+            if case .gitUnanswered = error, failed != nil { return nil }
             toast(LaunchAttempt.words(error, for: request), error: true)
             return nil
         }

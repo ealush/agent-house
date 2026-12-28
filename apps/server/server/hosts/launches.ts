@@ -13,6 +13,12 @@ export type LaunchRow = { requestId: string; uid: string; hostId: string; state:
 /** It wasn't asked of anyone: nothing to remember, and asking again is a first time. */
 export class NotAsked extends DomainError {}
 
+/**
+ * Refused for the moment, with nothing started: git gave no answer. It's kept for whoever asks what became of it, since the answer
+ * may have been lost, and asked for again it's a first time.
+ */
+const passed = (row: LaunchRow) => row.state === 'failed' && row.result.code === 'git_unanswered';
+
 /** Long after anyone would ask again: forgotten, a name would start a second session, and a host would say it never heard of one it runs. */
 const KEEP_S = 365 * 24 * 3600;
 const now = () => Math.floor(Date.now() / 1000);
@@ -89,11 +95,12 @@ export class Launches {
 
   private async attempt(o: { requestId: string; uid: string; hostId: string; fingerprint: string }, run: () => Promise<Record<string, unknown>>, settle: (row: LaunchRow) => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
     const known = await this.get(o.requestId);
-    if (known) {
+    if (known && !passed(known)) {
       if (known.fingerprint !== o.fingerprint) throw new DomainError(409, 'that requestId was used for a different session', 'request_reused');
       return known.state === 'started' || known.state === 'failed' ? answerOf(known) : await settle(known);
     }
     if (this.stopping) throw stoppingNow();
+    if (known) await this.db.launch.deleteMany({ where: { requestId: o.requestId } });
     await this.db.launch.create({ data: { requestId: o.requestId, uid: o.uid, hostId: o.hostId, state: 'pending', fingerprint: o.fingerprint, createdAt: now(), updatedAt: now() } });
     let result: Record<string, unknown>;
     try {

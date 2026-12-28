@@ -3,11 +3,11 @@ import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
+import { isQuestionDialog, takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
 import { agyQuota, noticeOn, noticeSince, resetTime, screenLimit } from './limitWords.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { DEFAULT_PRESETS, loadConfig } from './config.ts';
-import { approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
+import { asksHowToResume, approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
 import { PART_NOTE, toldOf } from './permission.ts';
 import { guarded } from './supervision.ts';
 import { ownBoxUp } from './agentgate.ts';
@@ -982,4 +982,23 @@ test("a message's words are its own only in the field, and what a request may sh
     ['a picture before it', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ', `[Image #1] ${quote}`)], `/up/a.png ${quote}`, false],
     ["only the field's end in sight: it can't be told", 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ').slice(3)], quote, true],
   ] as const) assert.equal(takesEnter([...now], DEFAULT_PRESETS.find((p) => p.id === id)!, text, before.map((l) => l.trimEnd())), held, what);
+});
+
+test('Claude Code asks how to go on with an old conversation: known by its rows, last on its screen, at a phone\u2019s width too', () => {
+  const rule = '─'.repeat(40);
+  const words = ['  This session is 4h 15m old and 332.3k', '  tokens.', '  Resuming the full session uses a lot of', '  your usage limits. Resuming from a', '  summary uses less.'];
+  const rows = ['  ❯ 1. Resume from summary (instant,', '       recommended)', '    2. Resume full session as-is', "    3. Don't ask again"];
+  const foot = '  enter to confirm · esc to cancel';
+  const up = ['● The list is sorted.', rule, ...words, ...rows, foot];
+  assert.equal(asksHowToResume(up), true);
+  assert.equal(isQuestionDialog(up), false, 'not a question of its own, whose answers are read another way');
+  // A pane too short for its first row: no request, but a message still waits.
+  const short = ['    2. Resume full session as-is', "  ❯ 3. Don't ask again", foot];
+  assert.deepEqual([asksHowToResume(short), takesEnter(short, {})], [false, true]);
+  // Told of in the conversation, its input box under it.
+  assert.equal(asksHowToResume([...up, rule, '❯ ', rule, '  ? for shortcuts']), false);
+  // Another list in the same dress, and the agent's own question with such an answer.
+  assert.equal(asksHowToResume([rule, '  Switch model?', '  ❯ 1. Yes', '    2. No', foot]), false);
+  const own = [rule, ' Ask · Session', '  How shall I go on?', '  ❯ 1. Resume from summary', '    2. Start over', '    3. Type something else', '  ↑/↓ to navigate · enter to select · esc to cancel'];
+  assert.equal(isQuestionDialog(own), true);
 });

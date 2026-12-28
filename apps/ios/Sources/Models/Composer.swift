@@ -619,6 +619,10 @@ final class QueueModel {
     }
 
     private var loadRevision = 0
+    /// Moves the host hasn't answered. Until it has, the order shown is yours, and a read says only
+    /// who is there: one that set out before the last move has the order from before it, and rows that
+    /// jumped back put another message under a finger on its way to Remove.
+    private var moving = 0
 
     var isEmpty: Bool { items.isEmpty && pendingRows.isEmpty && unsent.isEmpty }
     /// Nothing waits, only what wasn't seen to arrive: the queue's line speaks of that, and its rows needn't.
@@ -632,7 +636,8 @@ final class QueueModel {
             let list = hostShowsUnsent() ? try await api.queueAndUnsent(uid) : try await api.queue(uid)
             guard revision == loadRevision, !isDragging else { return }
             unsent = list.filter { $0.unsent == true }
-            listed = list.filter { $0.unsent != true }
+            let queued = list.filter { $0.unsent != true }
+            listed = moving == 0 ? queued : listed.compactMap { mine in queued.first { $0.id == mine.id } } + queued.filter { new in !listed.contains { $0.id == new.id } }
             outbox.retireQueued(key: key, fetchStarted: started)
             unreadable = nil
         } catch {
@@ -720,7 +725,23 @@ final class QueueModel {
               let from = listed.firstIndex(where: { $0.id == id }), let onto = listed.firstIndex(where: { $0.id == shown[to].id }) else { return }
         let item = listed.remove(at: from)
         listed.insert(item, at: onto)
-        await act("reorder the queue") { listed = try await api.moveQueued(uid, item: id, to: to) }
+        moving += 1
+        await act("reorder the queue") {
+            defer { moving -= 1 }
+            // Not shown from its answer: that may be from before a message you've removed since. The read after it is newer.
+            _ = try await api.moveQueued(uid, item: id, to: to)
+        }
+    }
+
+    /// A row let go of in the panel: the one at `from` in `rows`, the list as it was drawn there, before the one at
+    /// `to`. By their ids: the queue may have changed under the drag, where a place is another message's, or nobody's.
+    func drop(_ from: Int, before to: Int, of rows: [QueueItem]) async {
+        guard rows.indices.contains(from), to != from, to != from + 1 else { return }
+        let id = rows[from].id, shown = items
+        guard let at = shown.firstIndex(where: { $0.id == id }) else { return }
+        // Before the next one there that still waits; with none, at the end.
+        let next = rows.dropFirst(to).lazy.compactMap { row in row.id == id ? nil : shown.firstIndex { $0.id == row.id } }.first ?? shown.count
+        await move(id, to: next > at ? next - 1 : next)
     }
 
     /// How long between looks for a message in its conversation, where it takes a moment to be written.
@@ -2027,6 +2048,8 @@ final class ComposerModel {
             }
             return
         }
+        // Made a JPEG first, as a photo on its way from the library is.
+        if AgentPicture.jpegName(for: name) != nil { return await attach(name: name, image: image) { data } }
         nextAttachment += 1
         let id = nextAttachment
         // The tile shows (and holds Send) at once; its picture follows.
@@ -2039,19 +2062,23 @@ final class ComposerModel {
 
     /// A photo still coming from the library (from iCloud, that takes a while): its tile shows
     /// at once, so Send waits for it, rather than the message going without it and the photo
-    /// turning up after in an empty box.
+    /// turning up after in an empty box. A HEIC goes up as a JPEG, and is called one from the
+    /// start: no agent reads a HEIC (`AgentPicture`). A shell gets the file as it is.
     func attach(name: String, image: Bool, load: @escaping @Sendable () async throws -> Data) async {
         guard !isShell else {
             if let data = try? await load() { await attach(name: name, data: data, image: image) }
             return
         }
+        let jpeg = AgentPicture.jpegName(for: name)
+        let name = jpeg ?? name
         nextAttachment += 1
         let id = nextAttachment
         let copy = newCopy
         attachments.append(Attachment(id: id, name: name, image: image, path: nil, copy: copy))
         placeToken(id)
         begin(id, name: name) { [weak self, unsent = outbox.unsent, api = api.on(machine)] progress in
-            let data = try await load()
+            var data = try await load()
+            if jpeg != nil { data = try await AgentPicture.jpeg(data) }
             if let copy { await unsent.keep(.data(data), as: copy) }
             if image { await self?.setThumbnail(Self.tile(data), id) }
             return try await api.upload(name: name, data: data, progress: progress)

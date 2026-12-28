@@ -2,7 +2,7 @@ import { contrast, mix } from './statusColors.ts';
 
 // A project has a color of its own, by its name (projectColor.ts), the same on every device: it says at a glance which sessions
 // belong together. No pink (what needs you), no cyan (at work), no green (finished) and no red. Worked out from the theme that's on:
-// ah's own two have the names' in tokens.css, as worked out here; a palette's are worked out as it's put on (rooms.ts).
+// ah's own two have the names' in tokens.css, as worked out here; a palette's are worked out as it's put on (fittedTones.ts).
 const HUES = [48, 72, 100, 242, 264, 288, 312];
 
 /** An oklch color as the screen shows it; null when no screen can. */
@@ -12,19 +12,6 @@ function hex(l: number, c: number, hue: number): string | null {
   const rgb = [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z];
   if (rgb.some((v) => v < -0.001 || v > 1.001)) return null;
   return '#' + rgb.map((v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * Math.max(v, 0) : 1.055 * Math.min(v, 1) ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0')).join('');
-}
-
-/** `tone` in a project's color: as light as it is, and only as colorful as `c` (or as a screen can so light). */
-export function inHue(tone: string, project: number, c: number): string {
-  const light = (t: string) => contrast(t, '#000000') - 1;
-  let l = Math.cbrt(light(tone) / 20);
-  let out = tone;
-  for (let i = 0; i < 3; i++) {
-    let part = c;
-    while (!(out = hex(l, part, HUES[project])!)) part -= 0.001;
-    l *= Math.cbrt(light(tone) / light(out));
-  }
-  return out;
 }
 
 /** What a project's name can stand on: a card, on a phone's light page the surface, and either with the mouse over it. */

@@ -240,6 +240,33 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("refused")
     }
 
+    /// 6c. A message that joins the queue moves the others up: a finger on its way to one's Remove takes out no other.
+    func test06cRemoveTakesNoTapWhereAnotherRowJustStood() async throws {
+        try await host.send(Self.main, ["/stream 400", "First follow-up", "Second follow-up"])
+        app.terminate()
+        app.launchArguments += ["-AHAnswerMoment", "30"]
+        app.launch()
+        open(Self.main)
+        let removes = tray.buttons.matching(identifier: "Remove")
+        XCTAssertTrue(removes.element(boundBy: 1).waitForExistence(timeout: 15), "no queue of two")
+        settle(1.5)
+        let first = removes.element(boundBy: 0).frame, point = CGPoint(x: first.midX, y: first.midY)
+        try await host.send(Self.main, ["Third follow-up"])
+        for _ in 0..<60 where !removes.element(boundBy: 1).frame.contains(point) { settle(0.25) }
+        XCTAssertTrue(removes.element(boundBy: 1).frame.contains(point), "the second row isn't where the first one stood")
+        let there = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
+        there.tap()
+        settle(2)
+        var left = try await host.queued(Self.main)
+        XCTAssertEqual(left, ["First follow-up", "Second follow-up", "Third follow-up"], "it took out the one that slid there")
+        // Where it has stood, it's that one's Remove.
+        settle(32)
+        there.tap()
+        settle(4)
+        left = try await host.queued(Self.main)
+        XCTAssertEqual(left, ["First follow-up", "Third follow-up"])
+    }
+
     /// 7. Folding the queue doesn't move the box.
     func test07CollapseQueueKeepsBox() async throws {
         try await host.send(Self.main, ["/stream 400"] + Self.queued(12))
@@ -2366,6 +2393,12 @@ struct DemoHost {
     }
 
     func dismiss(notice id: String) async throws { _ = try await call("POST", "/api/notices/dismiss", ["ids": [id]]) }
+
+    /// What waits in its queue, in order.
+    func queued(_ title: String) async throws -> [String] {
+        let rows = try await call("GET", "/api/sessions/\(try await uid(title))/queue") as? [[String: Any]] ?? []
+        return rows.compactMap { $0["text"] as? String }
+    }
 
     func emptyQueue(_ uid: String) async throws { _ = try await call("DELETE", "/api/sessions/\(uid)/queue") }
 

@@ -1,0 +1,40 @@
+   The list is sorted. You could +
+
+  ┃
+  ┃  Sort the list please
+  ┃
+
+     The list is sorted. You could go on with:
+
+     1. Add a test for it
+     2. Write the notes
+     3. Open a pull request
+
+     Build · orbit-1 · 150ms · 500.0 tok/s
+
+  ┃
+  ┃  Show me the CHECKLIST
+  ┃
+
+     Done so far:
+
+     - ☑ Sorted the list
+     - ☐ Wrote the notes
+
+     Build · orbit-1 · 137ms · 500.0 tok/s
+
+  ┃
+  ┃  Just PLAIN words
+  ┃
+
+     The list is sorted. All tests pass.
+
+     Build · orbit-1 · 105ms · 666.7 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · orbit-1 Local
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /home/me/code/studio:master          20 (0%)
+

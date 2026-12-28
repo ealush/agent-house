@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
 import { QueueManager, boxHolds, boxHoldsOnly, holdWords, type QueueItem, type QueueRuntime, leftStands, showsEnd } from './queue.ts';
-import { PasteError } from './tmux.ts';
+import { BoxHeld, PasteError, PromptUp } from './tmux.ts';
 import { wrapMessage, type MessageFrom } from './envelope.ts';
 import { findLanded, markConversation } from './feed/landed.ts';
 
@@ -50,6 +50,61 @@ test('a follow-up whose paste typed nothing stays first in line', async () => {
   });
   await q.deliverDue([win()]);
   assert.deepEqual(q.items('u1').map((i) => i.id), ['a', 'b']);
+});
+
+test('what stands in its way is looked at before a message leaves the queue: nothing of the try is ever seen', async () => {
+  const told: string[] = [];
+  const way = { asks: true, blocked: false };
+  const { q, win } = await setup(async () => void told.push('typed'), {
+    asksFirst: async () => (way.asks ? 'terminal' : null),
+    clearWay: async () => { if (way.blocked) throw new PromptUp(); },
+    captureTurnStart: async () => void told.push('snapshot'),
+    markSent: () => void told.push('working'),
+    notSent: () => void told.push('not working'),
+    moved: () => void told.push('moved'),
+  });
+  told.length = 0;
+  const w = win();
+  for (let pass = 0; pass < 3; pass++) await q.deliverDue([w]);
+  assert.deepEqual([told, w.queueHeld?.reason, w.status], [[], 'terminal', 'idle'], 'not even begun');
+  // It comes up while the turn's snapshot is taken.
+  Object.assign(way, { asks: false, blocked: true });
+  await q.deliverDue([w]);
+  assert.deepEqual([told, q.items('u1').map((i) => i.id)], [['snapshot'], ['a', 'b']]);
+  way.blocked = false;
+  await q.deliverDue([w]);
+  assert.deepEqual(told.filter((t) => t !== 'moved'), ['snapshot', 'snapshot', 'working', 'typed']);
+  assert.deepEqual([w.queueHeld?.reason, w.status], ['working', 'busy']);
+});
+
+test('after one failed try there is none until its screen has changed; where tmux failed, one a while later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  for (const [why, later] of [[() => new PromptUp(), false], [() => new BoxHeld(), false], [() => new PasteError('tmux went away', false), true]] as const) {
+    let tries = 0;
+    let screen = 'one';
+    const { q, win } = await setup(async () => { tries++; throw why(); }, { words: async () => screen });
+    const pass = () => q.deliverDue([win()]);
+    for (let i = 0; i < 4; i++) await pass();
+    assert.equal(tries, 1, String(why()));
+    screen = 'two';
+    for (let i = 0; i < 4; i++) await pass();
+    assert.equal(tries, 2, 'another screen, another try');
+    t.mock.timers.tick(31_000);
+    await pass();
+    assert.equal(tries, later ? 3 : 2);
+    // Another message is first in line: not known to be refused.
+    q.clear('u1', q.items('u1')[0].id);
+    await pass();
+    assert.equal(tries, later ? 4 : 3);
+  }
+});
+
+test('a message tmux refused at the last moment leaves its session as it was', async () => {
+  const told: string[] = [];
+  const { q, win } = await setup(async () => { throw new PasteError('tmux went away', false); }, { markSent: () => void told.push('working'), notSent: () => void told.push('not working') });
+  const w = win();
+  await q.deliverDue([w]);
+  assert.deepEqual([told, w.status], [['working', 'not working'], 'idle']);
 });
 
 test('one taken out by hand comes back by Undo: the same message, behind those it stood behind', async () => {

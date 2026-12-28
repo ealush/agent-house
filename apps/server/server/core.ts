@@ -19,7 +19,7 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { mayAsk, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -47,7 +47,7 @@ import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -245,6 +245,8 @@ export type Focus = { key: string; device: string; client: string; at: number };
  */
 export type SendResult = { outcome: 'delivered' | 'queued'; windowId: string; resumed: boolean; queued: number; queueId?: string; starting?: boolean; trust?: boolean; held?: GateKind | 'picker' };
 
+/** Send now, while its screen asks something. */
+const ANSWER_FIRST = 'answer the prompt on screen first; the message stays queued';
 /** What a send now says when a screen is in front of the prompt. */
 const GATE_FIRST: Record<GateKind, string> = {
   trust: 'answer the folder-trust prompt first',
@@ -601,6 +603,14 @@ export class Core {
       withInput: (uid, fn) => this.withInput(uid, fn),
       justSent: (uid) => this.justSent(uid),
       markSent: (uid) => this.markSent(uid),
+      notSent: (uid) => void this.sentAt.delete(uid),
+      asksFirst: async (w) => {
+        if (!(await this.asksFirst(w))) return null;
+        // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
+        return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
+      },
+      words: (windowId) => screenWords(windowId),
+      clearWay: (w) => this.clearWay(w),
       captureTurnStart: (uid, text) => {
         this.clocks.begin(uid);
         return this.snapshots.turnStart(uid, text);
@@ -2008,7 +2018,9 @@ export class Core {
       const past = owner && !!w?.agent && this.views.limitedUntil(w) !== null ? { past: true as const } : {};
       const told = toAgent && enter && !answering && this.tellSetup(target.uid, past);
       const ready = free && !gone && !refused && !told && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
-      if (ready) {
+      // Looked at before it reads as working, which would be taken back.
+      if (ready && !answering && (await this.asksFirst(w))) held = 'picker';
+      else if (ready) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
         const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now(), ...past };
@@ -2734,23 +2746,37 @@ export class Core {
     return command !== null && shellPromptCommand(command);
   }
 
+  /** What must hold before a message is typed, looked at now: throws what's in its way. */
+  private async clearWay(w: WindowView, /** You said to: also where its screen may be asking. */ anyway = false): Promise<void> {
+    if (await this.exitedSince(w)) throw new t.ShellBehind();
+    const asks = await this.asksFirst(w);
+    if (asks === 'list' || (asks && !anyway)) throw new t.PromptUp();
+    if (w.agent) await this.clearLeft(w);
+  }
+
+  /**
+   * Its screen, read now, asks something its row doesn't say: a message would be typed into it, and its Enter would
+   * answer it. Any agent's: Codex's hook never says that it asks (codexTurn.ts); Claude Code draws a request 6 s before
+   * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
+   * no hook. `maybe`: it can't be told from its prompt.
+   */
+  private async asksFirst(w: WindowView): Promise<'list' | 'maybe' | null> {
+    if (!w.agent || w.status === 'waiting') return null;
+    const list = hookOnlyEnds(w.agent)
+      ? await promptUp(w.id, this.preset(w.agent), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) })
+      : await requestUp(w.id, this.preset(w.agent));
+    return list ? 'list' : (await mayAsk(w.id)) ? 'maybe' : null;
+  }
+
   /**
    * Types a message into a session's terminal: the one way messages go in (a send, Send Now, a
    * queued delivery), where what must hold before typing is checked.
    */
-  private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string, /** Only while its shell is at its prompt. */ shell = false): Promise<void> {
-    if (await this.exitedSince(w)) throw new t.ShellBehind();
-    // Codex's hook says neither that it asks nor that a turn starts (codexTurn.ts). Its screen is
-    // read once more here: a dialog drawn since the last pass would take the Enter as a yes. And
-    // the last turn's end is forgotten, or it would stand over the turn this message starts.
-    if (hookOnlyEnds(w.agent)) {
-      if (w.status !== 'waiting' && (await promptUp(w.id, this.preset(w.agent!), { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) }))) throw new t.PromptUp();
-      if (enter) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
-    } else if (w.agent && w.statusSource === 'hook' && w.status !== 'waiting' && (await requestUp(w.id))) {
-      // Claude Code draws a request 6 s before its hook speaks of it, and a subagent's may come at any time.
-      throw new t.PromptUp();
-    }
-    if (w.agent) await this.clearLeft(w);
+  private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string, /** Only while its shell is at its prompt. */ shell = false, anyway = false): Promise<void> {
+    await this.clearWay(w, anyway);
+    // Codex's hook doesn't say that a turn starts (codexTurn.ts): the last one's end is forgotten, or
+    // it would stand over the turn this message starts.
+    if (enter && hookOnlyEnds(w.agent)) await t.setWindowOption(w.id, '@ah-state', '').catch(() => {});
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
       // A message, not an answer: what it asks by then isn't what this was written for.
@@ -3985,7 +4011,7 @@ export class Core {
    * Urgent follow-up: pulls one queued message out and delivers it now,
    * stopping the current turn first. The rest of the queue is untouched.
    */
-  async sendNow(uid: string, itemId: string): Promise<SendResult> {
+  async sendNow(uid: string, itemId: string, /** You ask, and see its screen: it goes in also where ah can't tell whether something there asks first. */ owner: Owner = false): Promise<SendResult> {
     const state = await this.current();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session is not running', 'not_running');
@@ -4018,6 +4044,8 @@ export class Core {
       // in it. It stays first.
       const gate = live.agent && live.status === 'waiting' ? live.ask?.gate : undefined;
       if (gate) throw new CoreError(409, `${GATE_FIRST[gate.kind]}; the message goes in right after`, 'gate_first');
+      // Nor has how to go on with an old conversation: the interrupt key would answer it.
+      if (live.status === 'waiting' && waysToResume(live.ask?.options)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still queued? (Another device may have removed it while the window was read.)
       // Checked last before the interrupt: stopping a turn for a message that's gone
       // would cost the agent its turn for nothing.
@@ -4033,6 +4061,9 @@ export class Core {
         await this.emptyOf(live, next.text);
       }
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
+      // Nothing to stop, and it asks something: said now, before it reads as working.
+      const asks = stopping ? null : await this.asksFirst(live);
+      if (asks === 'list' || (asks && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       let text = next.text;
       let cutOff: QueueItem | null = null;
       // Another message this one could still go in as one with: handed back later than anyone waited.
@@ -4113,7 +4144,7 @@ export class Core {
       if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
       try {
         await this.queues.kept(uid);
-        await this.typeInto(live, text, next.enter, next.id);
+        await this.typeInto(live, text, next.enter, next.id, false, !!owner);
         this.queues.delivered(uid, going, mark);
         if (cutOff) {
           console.log(`send-now: ${live.id}'s stop ended a follow-up's turn before its answer; it's queued again, first`);
@@ -4123,15 +4154,17 @@ export class Core {
         // Nothing reached the window: the follow-up is still owed, so it
         // goes back first in line. Once any text landed it stays delivered
         // (never twice).
-        if (err instanceof t.PasteError && !err.typed) this.queues.requeue(uid, going);
-        else {
+        if (err instanceof t.PasteError && !err.typed) {
+          this.sentAt.delete(uid);
+          this.queues.requeue(uid, going);
+        } else {
           if (next.named) this.queues.noteDelivered(uid, next.id);
           if (live.agent) this.queues.mayBeLeft(uid, text);
         }
         if (mark) this.queues.leave(uid, going);
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
-        if (err instanceof t.PromptUp) throw new CoreError(409, 'answer the prompt on screen first; the message stays queued', 'answer_first');
+        if (err instanceof t.PromptUp) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
         if (err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
         throw err;
       } finally {

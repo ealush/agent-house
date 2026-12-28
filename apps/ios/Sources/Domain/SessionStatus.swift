@@ -112,7 +112,7 @@ enum Uploads {
     }
 
     /// The web's pictures, and what an iPhone's camera and a Mac's screenshots save as besides
-    /// (a photo from the library stays a HEIC): all drawn here.
+    /// (a HEIC sent before the box made it a JPEG, or from elsewhere): all drawn here.
     private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "bmp"]
 
     static func split(_ text: String) -> (uploads: [Upload], rest: String) {

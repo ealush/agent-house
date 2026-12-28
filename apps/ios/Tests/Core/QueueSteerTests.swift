@@ -105,6 +105,14 @@ private final class GoneTransport: HTTPTransport, @unchecked Sendable {
     #expect(quiet.notices.isEmpty, "in its window: nothing to say")
 }
 
+/// docs/spec/18-checkouts.md, CHK-1: New Session offers the other way to start on this one alone.
+@Test func gitThatDidNotAnswerIsItsOwnRefusalAndOther503sStayTheServers() {
+    let quiet = APIError(status: 503, body: Data(#"{"error":"Git didn’t answer","code":"git_unanswered"}"#.utf8))
+    #expect(quiet == .gitUnanswered("Git didn’t answer") && quiet.message == "Git didn’t answer" && quiet.isTransient)
+    #expect(APIError(status: 503, body: Data(#"{"error":"Try again","code":"look_again"}"#.utf8)) == .server(status: 503, message: "Try again"))
+    #expect(!LaunchAttempt.mayHaveStarted(quiet), "nothing was started: the next Send is a new one")
+}
+
 @Test func agentGoneIsItsOwnRefusalAndOther409sStayConflicts() {
     let gone = APIError(status: 409, body: Data(#"{"error":"its agent isn't running","code":"agent_gone"}"#.utf8))
     #expect(gone == .agentGone("its agent isn't running"))

@@ -375,23 +375,7 @@ html {
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--room-edge, var(--reading)) !important;
-}
-
-/* A session's room there (rooms.ts), on each of the three: what's inherited would have the whole page styled anew. */
-@property --room-edge {
-  syntax: '*';
-  inherits: false;
-}
-
-/* A session's page has a little of its project's color: rooms.ts puts the ground and what lies on it here. */
-[data-colored] {
-  --canvas: var(--room);
-  /* A pane has no ground of its own otherwise. */
-  background: var(--canvas);
-  --link: var(--read-link);
-  --chip-fill: var(--read-chip);
-  --chip-ink: var(--read-chip-ink);
+  background: var(--reading) !important;
 }
 
 .page {
@@ -3721,6 +3705,12 @@ a.btn {
   margin: 0;
   color: var(--danger);
   font-size: var(--type-13);
+}
+
+.form-error-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .actions {
