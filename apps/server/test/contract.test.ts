@@ -147,6 +147,18 @@ async function ofAHouse(house: House, take: (file: string, path: string, value: 
   await until(async () => (await row(jots))?.reply?.text?.includes('forty one'), 20_000, 'jots answered');
   take('house-move-prepare.json', 'House POST /api/sessions/:uid/move (preview, prepare)', await ask('POST', `/api/sessions/${jots}/move`, { hostId: home, preview: true, prepare: true }));
   take('house-moved.json', 'House POST /api/sessions/:uid/move', await ask('POST', `/api/sessions/${goes}/move`, { hostId: home, cwd: house.project, acceptWarnings: true }));
+  // Jobs that asked a session there: one answered together with a message that came in the same turn, and one whose turn was stopped.
+  for (const [name, text] of [['Checks', 'SLOW 300 JOINED Run the checks'], ['Docs', 'SLOW 300 STOPPED Run the docs checks']]) {
+    // At rest, so it's typed in at once: a run whose message waited says so by other fields.
+    await until(async () => !['busy', 'waiting'].includes((await row(stays))?.status), 20_000, 'at rest');
+    const { id } = await ask('POST', '/api/jobs', { name, action: { kind: 'send', target: stays, text }, trigger: { kind: 'manual' } });
+    await ask('POST', `/api/jobs/${id}/run`);
+    await until(async () => ['succeeded', 'uncertain'].includes((await ask('GET', `/api/jobs/${id}`)).runs[0]?.state), 30_000, `${name} is over`);
+  }
+  take('house-jobs.json', 'House GET /api/jobs', await until(async () => {
+    const all = await ask('GET', '/api/jobs');
+    return all.jobs.some((j: { lastRun: { outcome: { shared?: true } } | null }) => j.lastRun?.outcome.shared) && all.state.uncertain[0]?.why && all;
+  }, 10_000, 'one answered, one not sure'));
 }
 
 /** A captured answer as the fixtures keep it: no paths, names or ports of this machine.
@@ -346,5 +358,5 @@ test('the shapes clients read are still all there', async () => {
   }
   assert.deepEqual(broken, []);
   // What this scenario has to cover, or the manifest pins less than it claims.
-  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/state.jobs.over[].from.event', 'GET /api/state.jobs.over[].text', 'GET /api/state.jobs.waiting[].from.uid', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId', 'House GET /api/state.jobs.next[].at']) assert.ok(seen.has(p), `not covered: ${p}`);
+  for (const p of ['House GET /api/jobs.jobs[].lastRun.outcome.shared', 'House GET /api/jobs.state.uncertain[].why', 'GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/state.jobs.over[].from.event', 'GET /api/state.jobs.over[].text', 'GET /api/state.jobs.waiting[].from.uid', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId', 'House GET /api/state.jobs.next[].at']) assert.ok(seen.has(p), `not covered: ${p}`);
 });

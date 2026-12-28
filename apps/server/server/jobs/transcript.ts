@@ -1,13 +1,108 @@
 // What a scheduled run needs from a session's transcript: the messages typed and the
 // replies written after a mark (the byte length before the run spoke). Bounded: a long
 // turn can write megabytes, so only the head of what's new (where the message lands)
-// and its tail (where the latest reply is) are read.
+// and its tail (where the latest reply is) are read. Whose answer a reply is, its place
+// says (`ownAfter`), which misses nothing in between.
 import { open, stat } from 'node:fs/promises';
 import { ADAPTERS } from '../feed/feed.ts';
+import { turnMark } from '../recovery/classify.ts';
+import { brokenOff, follow, seek, wordsOf, type Following, type Own, type OwnAsk, type Place, type Sought } from './turn.ts';
 
 const SPAN = 2 * 1024 * 1024;
 
-export type AfterMark = { size: number; user: string[]; replies: Array<{ text: string; at: number }> };
+/** `gone`: its agent isn't in its window any more. */
+export type AfterMark = { size: number; user: string[]; replies: Array<{ text: string; at: number }>; gone?: true };
+
+/** How far each message asked about was followed, so a long turn is read once. The latest used are kept. */
+const followed = new Map<string, Following & { pos: number }>();
+const FOLLOWED = 100;
+/** How much before its line is read, for whether it came into a turn at work. */
+const BEFORE = 256 * 1024;
+
+async function ownIn(file: string, adapter: string, from: number, o: Sought): Promise<Own | null> {
+  const parse = ADAPTERS[adapter];
+  const size = (await stat(file).catch(() => null))?.size;
+  const start = o.at ?? from;
+  // Not a conversation with that line in it any more.
+  if (!parse || size === undefined || start > size) return o.at === undefined ? null : { at: null, turn: 'taken' };
+  const key = JSON.stringify([file, adapter, start, o]);
+  const was = followed.get(key);
+  let f: Following & { pos: number } = was && was.pos <= size ? was : { own: null, pos: start };
+  if (f.pos < size) {
+    const fh = await open(file, 'r');
+    const take = (line: string, at: number): boolean => {
+      if (!line.trim()) return true;
+      let d: unknown;
+      try {
+        d = JSON.parse(line);
+      } catch {
+        return false;
+      }
+      const e = parse(d, 1);
+      const mark = turnMark(adapter, d);
+      if (e || mark) f = { ...f, ...follow(f, e ?? { role: 'system', parts: [], at: 0 }, at, o, mark) };
+      return true;
+    };
+    try {
+      if (f.pos === start && !f.own && start > 0) {
+        const from = Math.max(0, start - BEFORE);
+        const lines = (await slice(file, from, start - from)).split('\n');
+        // The first is cut, unless the file begins there. Its own isn't among them.
+        for (const line of from ? lines.slice(1) : lines) take(line, -1);
+      }
+      for (let length = SPAN; f.pos < size; ) {
+        const buf = Buffer.alloc(Math.min(length, size - f.pos));
+        const { bytesRead } = await fh.read(buf, 0, buf.length, f.pos);
+        if (!bytesRead) break;
+        const { pos } = f;
+        let at = 0;
+        for (let end = buf.indexOf(0x0a); end >= 0 && end < bytesRead; end = buf.indexOf(0x0a, at)) {
+          take(buf.toString('utf8', at, end), pos + at);
+          at = end + 1;
+        }
+        // The last line may still be being written: from its start the next time, unless it's whole.
+        const last = pos + bytesRead >= size;
+        if (last && at < bytesRead && take(buf.toString('utf8', at, bytesRead), pos + at)) at = bytesRead;
+        f = { ...f, pos: pos + at };
+        if (last) break;
+        length = at ? SPAN : length * 2;
+      }
+    } finally {
+      await fh.close();
+    }
+  }
+  if (o.gone !== undefined && f.pos >= o.gone) f = { ...f, ...brokenOff(f) };
+  followed.delete(key);
+  followed.set(key, f);
+  if (followed.size > FOLLOWED) followed.delete(followed.keys().next().value!);
+  return f.own;
+}
+
+/** The conversation a message was typed into, which its session has left since: its file, once ah has found it, and when that was. */
+export type Left = { file: string | null; at: number };
+
+/**
+ * Where the message `own` stands in a session's conversation (null: it isn't in it), and what came after it. `file`: the
+ * one it's in now; null: it was cleared, and has none yet. `left`: the one it was typed into, when that's another.
+ */
+export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place, left: Left | null = null): Promise<(AfterMark & { own: Own | null }) | null> {
+  const o = seek(own, place);
+  if (o && !o.sure && left && ADAPTERS[adapter]) {
+    const size = async (f: string | null) => (f ? ((await stat(f).catch(() => null))?.size ?? 0) : 0);
+    // First where it was typed in; or it waited in the agent's own hands, and went into the new one.
+    const there = left.file && (await ownIn(left.file, adapter, from, o));
+    if (there && there.at !== null) return { size: await size(file), user: [], replies: [], own: { ...there, moved: true } };
+    const here = file && (await ownIn(file, adapter, 0, { ...o, since: left.at }));
+    const either = here && here.at !== null ? here : there ? { ...there, moved: true as const } : here || null;
+    return { size: await size(file), user: [], replies: [], own: either };
+  }
+  // In the file it was found in: the session may have begun another conversation since.
+  const where = o?.sure && place && typeof place === 'object' ? place.file : file;
+  const size = where === null ? undefined : (await stat(file ?? where).catch(() => null))?.size;
+  if (where === null || size === undefined || !ADAPTERS[adapter]) return null;
+  const found = o && (await ownIn(where, adapter, from, o));
+  return { size, user: [], replies: [], own: found && where !== file ? { ...found, moved: true } : found };
+}
 
 async function slice(file: string, from: number, length: number): Promise<string> {
   const fh = await open(file, 'r');
@@ -42,10 +137,9 @@ export async function readAfter(file: string, adapter: string, from: number): Pr
       }
       const e = parse(d, ++seq);
       if (!e) continue;
-      const text = e.parts.map((p) => (p.type === 'text' ? p.text : '')).filter(Boolean).join('\n').trim();
+      const text = wordsOf(e);
       if (!text) continue;
-      // What ah said about a question is known by its run: an answer can be one short word.
-      if (e.role === 'user') user.push(e.from?.run ? `${text}\n${e.from.run}` : text);
+      if (e.role === 'user') user.push(text);
       else if (e.role === 'assistant') replies.push({ text, at: e.at });
     }
   }

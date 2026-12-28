@@ -12,8 +12,9 @@ import type { Entry } from './schema.ts';
  * Where a conversation ended the moment before ah typed into it: a line transcript's
  * `size`, a document's last entry `seq`. `file` is null when the agent hasn't written one
  * yet (a new session's first prompt): then whatever it writes from `at` on is after the mark.
+ * `conversation`: its agent's own id for it, where ah knew that: its file is found by it later on.
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string };
 
 /** Adapters whose conversations can be read: every harness with a feed. */
 export const confirms = (adapter: string | undefined): adapter is string => !!adapter && (!!ADAPTERS[adapter] || !!DOC_ADAPTERS[adapter]);
@@ -53,12 +54,16 @@ export type Landing = {
   landed: 'yes' | 'unsure' | 'no';
   /** The turn it's in, for `Sought.taken`. */
   turn?: number;
+  /** The conversation that turn is in. */
+  file?: string;
   /**
    * For a `no`: the agent wrote down that it has it and gives it to its model later (Claude Code's
    * own queue, ENQUEUED). Not in the conversation yet, and a stop can still throw it away; while
    * its turn runs it's never typed again.
    */
   held?: boolean;
+  /** For an `unsure`: it was typed into a conversation the session has left since, and is in neither as far as ah has found their files. */
+  elsewhere?: true;
   /** For a `no`: how many times the agent went on after a tool call since. One that takes what it was given at each (Preset.midTurnInput) hasn't got it any more. */
   steps?: number;
 };
@@ -116,7 +121,7 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     };
     const one = open.find((i) => (messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i));
     const are = one !== undefined ? [one] : joined(said, open, messages, sought);
-    for (const i of are) found[i] = { landed: 'yes', turn: turn.key };
+    for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
     if (!are.length) others.push({ turn, open: open.filter((i) => !said.words || besides[i]?.words !== said.words) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));

@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import { settleDrafts } from './useDraftSync.ts';
 import { unsent } from './unsent.ts';
+import { otherBuild } from './newBuild.ts';
 
 /**
  * A page open for days (the home-screen app, an iPad) outlives the build it loaded: after a
@@ -14,23 +15,10 @@ import { unsent } from './unsent.ts';
  * host waits for those too (reloadWhenKept.ts), and says so here. None in dev, where Vite serves what's on disk.
  */
 
-/** This page's build; null in dev. */
-const BUILD = typeof document === 'undefined' ? null : (document.querySelector<HTMLMetaElement>('meta[name="ah-build"]')?.content ?? null);
 /** Back to the page more often than this asks only once. */
 const SHOW_EVERY_MS = 10_000;
 /** In front all along: still asked now and then. */
 const POLL_EVERY_MS = 15 * 60_000;
-
-/** The build the host serves now; null when that can't be read (offline, mid-deploy, dev). */
-async function servedBuild(): Promise<string | null> {
-  try {
-    const res = await fetch('/', { cache: 'no-cache', signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    return /<meta name="ah-build" content="([^"]+)"/.exec(await res.text())?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
 
 export const UpdateOffer = memo(function UpdateOffer() {
   const [updated, setUpdated] = useState(false);
@@ -50,7 +38,6 @@ export const UpdateOffer = memo(function UpdateOffer() {
   }, []);
 
   useEffect(() => {
-    if (!BUILD) return;
     let asked = 0;
     let asking = false;
     let reloading = false;
@@ -67,9 +54,9 @@ export const UpdateOffer = memo(function UpdateOffer() {
       if (updatedRef.current || asking || (!often && Date.now() - asked < SHOW_EVERY_MS)) return;
       asking = true;
       asked = Date.now();
-      const served = await servedBuild();
+      const other = await otherBuild();
       asking = false;
-      if (!served || served === BUILD) return;
+      if (!other) return;
       updatedRef.current = true;
       setUpdated(true);
       void reloadUnseen();

@@ -291,6 +291,14 @@ const UNSEEN_RETRIES = 1;
 
 /** A message its conversation has, and the turn it's in. */
 type Found = { id: string; text: string; turn: number };
+/** Where messages their senders named stand in a conversation (`ah.landed` in the session's record), oldest first. */
+type Landings = { file: string; at: Array<[id: string, turn: number]> };
+/**
+ * Messages their senders named that were typed in, or were about to be as ah stopped (`ah.into` in the session's
+ * record), oldest first: into which conversation (its agent's id for it, null until ah knows one), when, and how
+ * long that was. One that's known not to have gone in after all isn't among them.
+ */
+type Into = Array<[id: string, conversation: string | null, at: number, size: number]>;
 
 /** `u` with the turns that were other messages of ah's, where they'd be taken for one that holds it. */
 function without<T extends { item: QueueItem; taken?: number[] }>(u: T, turns: Found[]): T {
@@ -501,6 +509,7 @@ export class QueueManager {
     // Typed again into the same conversation: the first one, written late, is this message too.
     const { since, ...typed } = item;
     const from = mark && since && since.mark.file === mark.file ? since : { mark };
+    if (mark) this.noteInto(uid, item, mark);
     if (from.mark) this.unconfirmed.set(uid, { item: typed, at: Date.now(), ...from, mark: from.mark });
     else this.unconfirmed.delete(uid);
     if (item.named) this.noteDelivered(uid, item.id);
@@ -514,6 +523,7 @@ export class QueueManager {
   join(uid: string, item: QueueItem, mark: ConversationMark, along: Record<string, unknown> = {}): void {
     const { since, ...typed } = item;
     const from = since && since.mark.file === mark.file ? since : { mark };
+    this.noteInto(uid, item, mark);
     const one: Watched = { item: typed, at: Date.now(), ...from };
     const [first, ...after] = [...unseen(this.unconfirmed.get(uid)).filter((u) => u.item.id !== item.id), one];
     this.unconfirmed.set(uid, { ...first, ...(after.length ? { after } : {}) }, along);
@@ -535,6 +545,7 @@ export class QueueManager {
 
   /** `item` never reached the window: not watched. */
   leave(uid: string, item: QueueItem): void {
+    this.neverIn(uid, item.id);
     const pending = this.unconfirmed.get(uid);
     if (!pending) return;
     if (pending.item.id !== item.id) return this.unconfirmed.set(uid, { ...pending, after: pending.after?.filter((a) => a.item.id !== item.id) });
@@ -562,6 +573,65 @@ export class QueueManager {
   wasDelivered(uid: string, id: string): boolean {
     this.unconfirmed.get(uid);
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);
+  }
+
+  /** The conversation has a message its sender named, in the turn it was found in. Kept for the conversation it's in now, as many as `noteDelivered` keeps. */
+  private noteLanded(uid: string, { id, named }: QueueItem, { file, turn }: Landing): void {
+    const r = this.registry.get(uid);
+    if (!r || !named || !file || turn === undefined) return;
+    const was = r.meta['ah.landed'] as Landings | undefined;
+    const at: Landings['at'] = was?.file === file ? was.at : [];
+    if (at.some(([i, t]) => i === id && t === turn)) return;
+    this.registry.setMeta(uid, 'ah.landed', { file, at: [...at.filter(([i]) => i !== id), [id, turn] as Landings['at'][number]].slice(-DELIVERED_KEEP) } satisfies Landings);
+  }
+
+  /** A message its sender named goes into the conversation there is now: that may go on in another before ah has found this one's file. Typed in again, the first time stays: it may be there still. */
+  private noteInto(uid: string, { id, named }: QueueItem, mark: ConversationMark): void {
+    const was = this.intoAll(uid);
+    if (named && !was.some(([i]) => i === id)) this.registry.setMeta(uid, 'ah.into', [...was, [id, mark.conversation ?? null, mark.at, mark.size] satisfies Into[number]].slice(-DELIVERED_KEEP));
+  }
+
+  private intoAll(uid: string): Into {
+    return (this.registry.get(uid)?.meta['ah.into'] as Into | undefined) ?? [];
+  }
+
+  /** It never reached the agent after all: nothing of it was typed, or its words were taken back out of the box. */
+  private neverIn(uid: string, id: string): void {
+    const was = this.intoAll(uid);
+    const left = was.filter(([i]) => i !== id);
+    if (left.length !== was.length) this.registry.setMeta(uid, 'ah.into', left.length ? left : undefined);
+  }
+
+  /** Which conversation message `id` was typed into, when, and how long that was then; null: none, as far as ah knows. */
+  intoOf(uid: string, id: string): { conversation: string | null; at: number; size: number } | null {
+    const known = this.intoAll(uid).find(([i]) => i === id);
+    if (!known) return null;
+    let [, conversation, at, size] = known;
+    const now = this.registry.get(uid)?.harnessId;
+    // Begun by it, very likely: an agent says which conversation it's in once it has a message.
+    if (!conversation && now) {
+      conversation = now;
+      this.registry.setMeta(uid, 'ah.into', this.intoAll(uid).map((x): Into[number] => (x === known ? [id, now, at, size] : x)));
+    }
+    return { conversation, at, size };
+  }
+
+  /**
+   * Whether message `id` may have reached the agent: typed in, or about to be as ah stopped. Not one that waits
+   * in the queue and was never typed, or whose words were taken back out of the box. One typed in and not found
+   * in its conversation, back in line for that, may have.
+   */
+  wentIn(uid: string, id: string): boolean {
+    const queued = this.items(uid).find((q) => q.id === id);
+    if (this.intoAll(uid).some(([i]) => i === id) || this.inHand(uid, id) || queued?.retyped) return true;
+    return !queued && this.wasDelivered(uid, id);
+  }
+
+  /** Where message `id` stands in the session's conversation; null when it wasn't seen there. */
+  placeOf(uid: string, id: string): { file: string; turn: number } | null {
+    const known = this.registry.get(uid)?.meta['ah.landed'] as Landings | undefined;
+    const at = known?.at.find(([i]) => i === id);
+    return at ? { file: known!.file, turn: at[1] } : null;
   }
 
   /** Where a message its sender named is: not typed in yet, typed in, or neither (taken out of the queue). */
@@ -612,6 +682,7 @@ export class QueueManager {
     const found = await this.rt.landed(uid, all.map(sought)).catch(() => all.map(() => UNSURE));
     // Seen there once, it is there, however much its turn has written since.
     if (pending?.seen && found[0].landed !== 'yes') found[0] = { landed: 'yes' };
+    all.forEach((u, i) => this.noteLanded(uid, u.item, found[i]));
     const there = new Set(shown.filter((_, i) => found[typed.length + i].landed === 'yes').map((u) => u.item.id));
     this.outOfBox(uid, all.flatMap((u, i) => (found[i].landed === 'yes' ? [u.item.text] : [])));
     const turns = all.flatMap((u, i): Found[] => (found[i].landed === 'yes' && found[i].turn !== undefined ? [{ id: u.item.id, text: u.item.text, turn: found[i].turn! }] : []));
@@ -744,7 +815,10 @@ export class QueueManager {
         if (await this.holds(w)) return;
         // A turn has it with more around it: whether that's this one, only you can tell. Not typed
         // again, no Enter pressed, once nothing it holds can still go in.
-        if (item.landed === 'unsure') {
+        // One its conversation went on without, in another file, isn't in either while its words stand in the box.
+        const box = await this.rt.inputBox(w.id).catch(() => null);
+        const inBox = !!box && boxHolds(box, pending.item.text);
+        if (item.landed === 'unsure' && !(item.elsewhere && inBox)) {
           if (!(await this.rt.still(w.id).catch(() => false))) return;
           this.doubt(w.uid, pending);
           this.unconfirmed.delete(w.uid);
@@ -752,13 +826,12 @@ export class QueueManager {
           w.unsent = this.unsent(w.uid).length;
           return;
         }
-        const box = await this.rt.inputBox(w.id).catch(() => null);
         // A first message (no conversation when it went in, none now): whether it was taken can't
         // be read from one. Only what shows counts: still in a box ah reads (typed again, below), or
         // one more Enter where it can't read the box (Grok's start screen took the first). Past
         // that it was delivered, never typed again or "not sent" on no evidence (an agent whose
         // conversation ah can't find).
-        if (pending.mark.file === null && !(box !== null && box !== '' && boxHolds(box, pending.item.text)) && !(box === null && !pending.nudged)) {
+        if (pending.mark.file === null && !inBox && !(box === null && !pending.nudged)) {
           this.unconfirmed.delete(w.uid);
           this.stuck.delete(pending.item.id);
           devlog.event('queue', { action: 'confirmed', uid: w.uid, item: pending.item.id, afterMs: Date.now() - pending.at, unread: true });
@@ -766,12 +839,13 @@ export class QueueManager {
         }
         if (box !== '') {
           const tries = this.stuck.get(pending.item.id) ?? 0;
-          if (box !== null && boxHolds(box, pending.item.text) && tries < STUCK_RETRIES && (await this.rt.clearInput(w.id).catch(() => false))) {
+          if (inBox && tries < STUCK_RETRIES && (await this.rt.clearInput(w.id).catch(() => false))) {
             this.stuck.set(pending.item.id, tries + 1);
             devlog.event('queue', { action: 'requeued', uid: w.uid, item: pending.item.id, why: 'sat in the input box unsent', retry: tries + 1 });
             console.warn(`queue: ${w.uid}'s follow-up sat in the input box unsent (Enter didn't take); taken back out and queued first again (${tries + 1}/${STUCK_RETRIES})`);
             this.requeue(w.uid, pending.item);
             this.unconfirmed.delete(w.uid);
+            this.neverIn(w.uid, pending.item.id);
             w.queued += 1;
             return;
           }
@@ -854,6 +928,7 @@ export class QueueManager {
       // Not sure is no reason to hold it back: sending it again is your word.
       if (found[0].landed === 'yes') {
         const turn = found[0].turn;
+        this.noteLanded(uid, one.item, found[0]);
         this.setNotSent(uid, turn === undefined ? left : left.map((u) => without(u, [{ id: itemId, text: one.item.text, turn }])));
         devlog.event('queue', { action: 'landed-after-all', uid, item: itemId });
         return 'landed';
@@ -940,6 +1015,7 @@ export class QueueManager {
       if (box === null || (box && !(inBox && (await this.rt.clearInput(w.id).catch(() => false))))) return false;
       // Taken out of the box, it was never sent: typed again even when typing it had failed halfway.
       for (const u of [...gone].reverse()) this.owe(w.uid, u === inBox ? { ...u, half: false } : u);
+      if (inBox) this.neverIn(w.uid, inBox.item.id);
       Object.assign(w, { queued: this.items(w.uid).length, unsent: this.unsent(w.uid).length });
       return true;
     });
@@ -1108,8 +1184,10 @@ export class QueueManager {
   private async wroteLate(w: WindowView, item: QueueItem): Promise<boolean> {
     if (!item.since) return false;
     const was = { item, ...item.since };
-    const [{ landed }] = await this.rt.landed(w.uid, [sought(was)]).catch(() => [UNSURE]);
+    const [found] = await this.rt.landed(w.uid, [sought(was)]).catch(() => [UNSURE]);
+    const { landed } = found;
     if (landed === 'no') return false;
+    this.noteLanded(w.uid, item, found);
     // Let go of meanwhile: gone, not brought back.
     if (!this.items(w.uid).some((q) => q.id === item.id)) return true;
     if (landed === 'unsure') this.doubt(w.uid, was);
