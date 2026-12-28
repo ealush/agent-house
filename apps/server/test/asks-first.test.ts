@@ -124,7 +124,8 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
       ah.tmux('send-keys', '-t', s.id, 'Enter');
       await gone(s.uid);
       await got(s, 'Add a test for it');
-      assert.equal((await view(s.uid)).queueHeld, null, what);
+      // Told at the end of the pass that typed it.
+      await until(async () => (await view(s.uid)).queueHeld === null, 10_000, `${what}: held no more`);
       assert.deepEqual(s.picked(), [UNKNOWN.rows[0]], what);
       assert.equal(s.keys().filter((k) => k.includes('Add a test for it')).length, 1, `${what}: once`);
     }),
