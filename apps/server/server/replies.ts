@@ -89,9 +89,11 @@ function entriesOf(lines: string[], adapter: string, after: string[] = []): Entr
 }
 
 const NEWLINE = 10;
+/** A line longer than this is nobody's message (an agent takes no request that long): passed over, not kept in memory. */
+const MAX_LINE = 32 * 1024 * 1024;
 
-/** The last message in the final `TAIL_BYTES` of a line transcript, and where its last whole line ends (the next may still be being written). */
-async function readTail(file: string, size: number, adapter: string): Promise<{ reply: LastReply | null; upTo: number }> {
+/** The last message in the final `TAIL_BYTES` of a line transcript, and where the last line that ends in there does; null where none does. */
+async function readTail(file: string, size: number, adapter: string): Promise<{ reply: LastReply | null; end: number | null }> {
   const start = Math.max(0, size - TAIL_BYTES);
   const fh = await open(file, 'r');
   try {
@@ -101,7 +103,8 @@ async function readTail(file: string, size: number, adapter: string): Promise<{ 
     const lines = got.toString('utf8').split('\n');
     // A read from the middle starts inside a line.
     if (start > 0) lines.shift();
-    return { reply: lastSaid(entriesOf(lines, adapter)), upTo: start + got.lastIndexOf(NEWLINE) + 1 };
+    const cut = got.lastIndexOf(NEWLINE);
+    return { reply: lastSaid(entriesOf(lines, adapter)), end: cut < 0 ? null : start + cut + 1 };
   } finally {
     await fh.close();
   }
@@ -114,34 +117,61 @@ export async function readLastSaid(file: string, size: number, adapter: string):
   return doc ? lastSaid((await doc(file)) ?? []) : null;
 }
 
-/** The whole lines of a file's first `size` bytes, from the last back to `from` (a line begun before that was read before), a piece at a time. Throws when the file is shorter by now. */
+/** A piece of a file, whole. Throws when the file is shorter by now. */
+async function piece(fh: FileHandle, start: number, end: number): Promise<Buffer> {
+  const buf = Buffer.alloc(end - start);
+  if ((await fh.read(buf, 0, buf.length, start)).bytesRead < buf.length) throw new Error('shorter than it was');
+  return buf;
+}
+
+/** The lines of a file from `size` back to `from`, where one begins, a piece at a time. */
 async function* linesBack(fh: FileHandle, size: number, from: number): AsyncGenerator<string[]> {
   // The end of a line whose start is further up. Pieces are cut at line ends before they're read as text: no letter is.
   let rest: Buffer[] = [];
+  let held = 0;
   for (let end = size; end > from; ) {
     const start = Math.max(from, end - TAIL_BYTES);
-    const buf = Buffer.alloc(end - start);
-    if ((await fh.read(buf, 0, buf.length, start)).bytesRead < buf.length) throw new Error('shorter than it was');
+    const buf = await piece(fh, start, end);
     end = start;
     const cut = start > from ? buf.indexOf(NEWLINE) : -1;
     if (start > from && cut < 0) {
-      rest.unshift(buf);
+      held += buf.length;
+      rest = held > MAX_LINE ? [] : [buf, ...rest];
       continue;
     }
-    yield Buffer.concat([buf.subarray(cut + 1), ...rest]).toString('utf8').split('\n');
+    // Without the line that was too long, if one ends here.
+    const upTo = held > MAX_LINE ? buf.lastIndexOf(NEWLINE) + 1 : buf.length;
+    yield Buffer.concat([buf.subarray(cut + 1, upTo), ...rest]).toString('utf8').split('\n');
     rest = [buf.subarray(0, Math.max(0, cut))];
+    held = rest[0].length;
   }
 }
 
-/** The last message in what a transcript held from `from` to `size`, however far back the person's is: read backwards, up to that one. */
-async function readBack(file: string, id: string, size: number, from: number, adapter: string): Promise<LastReply | null> {
+/** Where the last line that ends between `from` and `size` does, or null. */
+async function lastEnd(fh: FileHandle, size: number, from: number): Promise<number | null> {
+  for (let end = size; end > from; ) {
+    const start = Math.max(from, end - TAIL_BYTES);
+    const cut = (await piece(fh, start, end)).lastIndexOf(NEWLINE);
+    if (cut >= 0) return start + cut + 1;
+    end = start;
+  }
+  return null;
+}
+
+/**
+ * The last message in what a transcript held from `upTo` to `size`, however far back the person's is: read backwards, up to that
+ * one. `end`: where the last line in there ends; null where none does, and nothing more was read than what's new since `open`.
+ */
+async function readBack(file: string, { id, size, upTo, open: seen, adapter }: Known): Promise<{ reply: LastReply | null; end: number | null }> {
   const fh = await open(file, 'r');
   try {
     if (String((await fh.stat()).ino) !== id) throw new Error('another file by now');
+    const end = await lastEnd(fh, size, seen);
+    if (end === null) return { reply: null, end };
     let found: LastReply | null = null;
     let after: string[] = [];
     let began = performance.now();
-    for await (const lines of linesBack(fh, size, from)) {
+    for await (const lines of linesBack(fh, size, upTo)) {
       found = lastSaid(entriesOf(lines, adapter, after), found);
       if (found?.userAt !== undefined) break;
       after = lines;
@@ -149,7 +179,7 @@ async function readBack(file: string, id: string, size: number, from: number, ad
       await pause(Math.min(100, performance.now() - began));
       began = performance.now();
     }
-    return found;
+    return { reply: found, end };
   } finally {
     await fh.close();
   }
@@ -178,12 +208,13 @@ type Known = {
   size: number;
   version: string;
   reply: LastReply | null;
-  /** All before this byte is told by `reply`: it's never read again. Less than where the tail begins: there's a part nobody looked at yet. */
+  /** All before this byte is told by `reply`, and never read again: a place right behind a line's end that was seen, or the start. */
   upTo: number;
-  /** The size at which looking further back failed: not tried again before the file changes. */
-  failed?: number;
+  /** No line ends between `upTo` and this byte: one still being written, however long, isn't read again and again. */
+  open: number;
+  /** Lines behind `upTo` that no tail showed whole: to be looked through. */
+  unseen: boolean;
 };
-const unseen = (k: Known) => k.upTo < k.size - TAIL_BYTES && k.failed !== k.size;
 
 /** Conversations remembered beyond the live sessions': one that comes back (a restarted agent's) isn't looked through again. */
 const KEEP = 1000;
@@ -243,22 +274,26 @@ export class LastReplies {
   private async read({ file, adapter }: ReplyTarget, v: { id: string; size: number; version: string }): Promise<void> {
     const lines = !!ADAPTERS[adapter];
     const last = this.known.get(file);
-    const got = await (lines ? readTail(file, v.size, adapter) : readLastSaid(file, v.size, adapter).then((reply) => ({ reply, upTo: v.size }))).catch(() => null);
+    const got = await (lines ? readTail(file, v.size, adapter) : readLastSaid(file, v.size, adapter).then((reply) => ({ reply, end: 0 }))).catch(() => null);
     const before = this.known.get(file);
     // Read by somebody else meanwhile, and further.
     if (before && before !== last && before.id === v.id && before.size >= v.size) return;
     // Only grown since: what was read then still holds.
     const grown = before && lines && before.id === v.id && before.size <= v.size ? before : undefined;
+    const { upTo, open } = grown ?? { upTo: 0, open: 0 };
     if (!got) {
-      this.known.set(file, { adapter, ...v, reply: before?.reply ?? null, upTo: grown?.upTo ?? 0, failed: v.size });
+      this.known.set(file, { adapter, ...v, reply: before?.reply ?? null, upTo, open, unseen: false });
       return;
     }
     const start = lines ? Math.max(0, v.size - TAIL_BYTES) : 0;
-    // The person's last message, or all there is, stands in what was read; or nobody looked at a part before it.
-    const all = got.reply?.userAt !== undefined || !start || (!!grown && start <= grown.upTo);
     const said = got.reply ?? grown?.reply ?? null;
     const userAt = got.reply?.userAt ?? (start ? grown?.reply?.userAt : undefined);
-    this.known.set(file, { adapter, ...v, reply: said && withUserAt(said, userAt), upTo: all ? got.upTo : (grown?.upTo ?? 0) });
+    const now = { adapter, ...v, reply: said && withUserAt(said, userAt) };
+    // The person's last message stands in what was read, or every line that's new does.
+    if (got.reply?.userAt !== undefined || upTo >= start) this.known.set(file, { ...now, upTo: got.end ?? upTo, open: v.size, unseen: false });
+    // Still the one line that was being written.
+    else if (got.end === null && open >= start) this.known.set(file, { ...now, upTo, open: v.size, unseen: false });
+    else this.known.set(file, { ...now, upTo, open, unseen: true });
   }
 
   /**
@@ -271,21 +306,23 @@ export class LastReplies {
     this.looking = true;
     try {
       for (;;) {
-        const way = (file: string) => { const k = this.known.get(file); return k && unseen(k) ? k.size - k.upTo : Infinity; };
+        const way = (file: string) => { const k = this.known.get(file); return k?.unseen ? k.size - k.open : Infinity; };
         const file = [...new Set(this.files.values())].sort((a, b) => way(a) - way(b))[0];
         const was = file ? this.known.get(file) : undefined;
-        if (!was || !unseen(was)) return;
-        const got = await readBack(file, was.id, was.size, was.upTo, was.adapter).then((reply) => ({ reply }), () => null);
+        if (!was?.unseen) return;
+        const got = await readBack(file, was).catch(() => null);
         const now = this.known.get(file);
-        // Another file by now, or a shorter one: what was read isn't about it.
-        if (!now || now.id !== was.id || now.size < was.size) continue;
-        if (!got) now.failed = now.size;
-        else if (unseen(now)) {
-          // The tail held words of somebody's, or `now` still says what stood before this part.
-          const said = got.reply && !(now.reply && now.reply.at >= got.reply.at) ? got.reply : now.reply;
-          now.reply = said && withUserAt(said, got.reply?.userAt ?? now.reply?.userAt);
-          now.upTo = was.size - TAIL_BYTES;
-        }
+        // Another file by now, or a shorter one: what was read isn't about it. Or its tail told all meanwhile.
+        if (!now || now.id !== was.id || now.size < was.size || !now.unseen) continue;
+        // Not tried again before the file changes.
+        now.unseen = !!got && now.size > was.size;
+        if (!got) continue;
+        now.open = was.size;
+        if (got.end === null) continue;
+        now.upTo = got.end;
+        // The tail held words of somebody's, or `now` still says what stood before this part.
+        const said = got.reply && !(now.reply && now.reply.at >= got.reply.at) ? got.reply : now.reply;
+        now.reply = said && withUserAt(said, got.reply?.userAt ?? now.reply?.userAt);
       }
     } finally {
       this.looking = false;

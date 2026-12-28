@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFile, mkdtemp, open, rename, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LastReplies, lastSaid, plain, readLastSaid } from './replies.ts';
@@ -197,6 +198,64 @@ test('lines and letters cut where two pieces meet are read whole, and a line lon
   const replies = new LastReplies();
   await replies.refresh(claude(file));
   assert.equal(await until(() => replies.peek('u')?.userAt, 'a long line'), Date.parse(day(2)));
+});
+
+test('a message still being written as ah looks, a big picture in it, is found once it is whole', async () => {
+  const mine = line('user', [{ type: 'text', text: 'like this' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(1_000_000) } }], 3);
+  for (const looked of [true, false]) {
+    const file = await fresh();
+    await writeFile(file, line('user', 'before', 1) + line('assistant', [{ type: 'text', text: 'Yes?' }], 2));
+    const replies = new LastReplies();
+    // `looked`: the search is through before the next part comes.
+    const look = async () => { await replies.refresh(claude(file)); if (looked) await settled(); };
+    for (const [from, to] of [[0, 400_000], [400_000, 800_000], [800_000, undefined]] as const) {
+      await look();
+      assert.equal(replies.peek('u')?.text, 'Yes?', 'half a line says nothing, and hides nothing');
+      await appendFile(file, mine.slice(from, to));
+    }
+    await look();
+    await appendFile(file, work(600));
+    await look();
+    await until(() => replies.peek('u')?.userAt === Date.parse(day(3)), `found (${looked})`);
+    assert.equal(replies.peek('u')?.text, 'like this');
+  }
+  // Seen for the first time while it's half written, commands before it.
+  const file = await fresh();
+  await writeFile(file, line('user', 'before', 1) + work(600) + mine.slice(0, 700_000));
+  const replies = new LastReplies();
+  await replies.refresh(claude(file));
+  assert.equal(await until(() => replies.peek('u')?.userAt, 'the one before'), Date.parse(day(1)));
+  await appendFile(file, mine.slice(700_000) + work(600));
+  await replies.refresh(claude(file));
+  await until(() => replies.peek('u')?.userAt === Date.parse(day(3)), 'then this one');
+});
+
+test('a line of 80 MB without an end costs each look only what is new, and no memory', { skip: !existsSync('/proc/self/io') && 'needs /proc' }, async () => {
+  const read = () => Number(/^rchar: (\d+)/.exec(readFileSync('/proc/self/io', 'utf8'))![1]);
+  const file = await fresh();
+  const mb = 'x'.repeat(1024 * 1024);
+  await writeFile(file, line('user', 'before', 1) + work(300) + '{"type":"user","message":"');
+  for (let i = 0; i < 80; i++) await appendFile(file, mb);
+  const replies = new LastReplies();
+  const memory = process.memoryUsage().arrayBuffers;
+  let most = 0;
+  const every = setInterval(() => (most = Math.max(most, process.memoryUsage().arrayBuffers - memory)), 2);
+  await replies.refresh(claude(file));
+  await until(() => replies.peek('u')?.userAt === Date.parse(day(1)), 'what stands before it');
+  await settled();
+  for (let i = 0; i < 5; i++) {
+    await appendFile(file, mb);
+    const from = read();
+    await replies.refresh(claude(file));
+    await settled();
+    assert.ok(read() - from < 3 * 1024 * 1024, `look ${i} read ${read() - from} bytes`);
+  }
+  clearInterval(every);
+  assert.ok(most < 64 * 1024 * 1024, `${most} bytes held`);
+  // It ends: nobody's message, and what comes behind it counts.
+  await appendFile(file, '"}\n' + line('user', 'after', 7) + work(600, 8));
+  await replies.refresh(claude(file));
+  await until(() => replies.peek('u')?.userAt === Date.parse(day(7)), 'behind it');
 });
 
 test("a mail with a picture isn't yours that far back either, where the line that tells it is in another piece", async () => {
