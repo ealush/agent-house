@@ -17,6 +17,8 @@ struct WidgetView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: Int?
     @State private var asTable = false
+    /// Over its heading or question and under it, more than between paragraphs; a phone's column has no room to spare.
+    private static var air: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 0 : 8 }
 
     var body: some View {
         if answered || picked != nil, case .choices(let prompt, let options) = model {
@@ -24,7 +26,7 @@ struct WidgetView: View {
         } else {
             // On the page, as the words around it: what's raised is what waits for you.
             // Titles and figures name no color of their own: the theme's, not the device's black or white.
-            content.foregroundStyle(theme.text).padding(.vertical, MacCheck.on ? 8 : 0).frame(maxWidth: .infinity, alignment: .leading)
+            content.foregroundStyle(theme.text).padding(.vertical, Self.air).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -118,7 +120,7 @@ struct WidgetView: View {
                 HStack {
                     if !title.isEmpty { Text(title).font(.ah(.headline)) }
                     Spacer()
-                    Button(asTable ? "Chart" : "Table") { asTable.toggle() }.font(.ah(.caption)).buttonStyle(.bordered)
+                    Button(asTable ? "Chart" : "Table") { asTable.toggle() }.font(.ah(.caption)).buttonStyle(.bordered).tint(theme.text2)
                 }
                 if asTable {
                     tableView(title: "", columns: ["", unit.isEmpty ? "Value" : unit], rows: data.map { [$0.label, $0.value.plainString] })

@@ -362,9 +362,12 @@ struct Theme: Hashable, Sendable {
     var quote: (ground: UIColor, words: UIColor, cross: UIColor) { (UIColor(reading(\.quote)), UIColor(reading(\.quoteWords)), UIColor(reading(\.quoteCross))) }
     /// What that box says while it's empty: a word to read, not a trace of one (the system's was 2.4:1 on it, and 1.8:1 in light).
     var placeholder: UIColor {
-        let tones = HexColors.shared.reading(of:)
-        return followsSystem ? .dynamic(dark: tones(dark).placeholder, light: tones(light).placeholder) : .cached(hex: tones(palette).placeholder)
+        UIColor(reading(MacCheck.on ? \.glassPlaceholder : \.placeholder))
     }
+    /// What the Mac's search field says while it's empty.
+    var searchPlaceholder: Color { reading(\.searchPlaceholder) }
+    /// A small button beside a session's name: in a room, in its color; the theme's own tile without one.
+    var tag: (ground: Color, words: Color) { room == nil ? (tile, text2) : (reading(\.tag), reading(\.tagWords)) }
     /// This theme for what's read on a card of a list's page: its `code` stands off the card by measure.
     var onCard: Theme {
         var theme = self
