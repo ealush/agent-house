@@ -112,7 +112,7 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   assert.match((await busy.locator('.status-mark').textContent()) ?? '', /^working/);
   assert.equal(await busy.locator('.pill').count(), 0);
   // The count is in the line over the lists, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
-  await page.locator('.inbox-counts button', { hasText: /^1 working$/ }).waitFor();
+  await page.locator('.inbox-counts button', { hasText: /^Working 1$/ }).waitFor();
   assert.equal(await page.locator('.page-head .tagline').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -401,7 +401,7 @@ test('phone: an old link to History opens the Inbox searching, which lists every
   await page.getByText('No matches.').waitFor();
   assert.equal(await page.getByText('Nothing said matches.').count(), 0, 'one "No matches", not one per section');
   await page.getByRole('button', { name: 'Cancel' }).tap();
-  await page.locator('.inbox-counts button', { hasText: 'working' }).waitFor();
+  await page.locator('.inbox-counts button', { hasText: 'Working' }).waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

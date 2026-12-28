@@ -180,33 +180,33 @@ test('desktop: needs you, then every session in its own place; the old ones are 
   await ctx.close();
 });
 
-test('the bar over the lists counts who works, who finished and who is held up; a press shows only those, and they stay while they change', { skip, timeout: 120_000 }, async () => {
+test('the chips over the lists count who works, who finished and who is held up; a press shows only those, and they stay while they change', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors, push } = await open(browser, dist, desktop, all, { wrote, limits: { Sleeps: 'Weekly limit' } });
   const counts = page.locator('.inbox-counts');
   const said = async (want: string) => { for (const end = Date.now() + 8000; ; await page.waitForTimeout(50)) { const got = (await counts.innerText()).replace(/\s+/g, ' ').trim(); if (got === want || Date.now() > end) return assert.equal(got, want); } };
-  await said('1 working 1 finished 1 held up');
-  await counts.getByRole('button', { name: '1 working' }).click();
+  await said('All Working 1 Finished 1 Held up 1');
+  await counts.getByRole('button', { name: 'Working 1' }).click();
   await reads(page, ['Needs you', 'Asks', 'Sessions', 'Works'], 'only who works; what needs you stays');
   assert.equal(await counts.locator('[aria-pressed="true"]').count(), 1);
   await push({ ...all, Works: 'attention', Rests: 'busy' }, { wrote, limits: { Sleeps: 'Weekly limit' } });
-  await said('1 working 2 finished 1 held up');
+  await said('All Working 1 Finished 2 Held up 1');
   // (A hand on the lists holds them; this one is on the bar over them.)
   await reads(page, ['Needs you', 'Asks', 'Sessions', 'Works', 'Rests'], 'one that is done stays, one that starts joins');
   await push({ ...all, Works: 'idle' }, { wrote });
-  await said('0 working 1 finished 0 held up');
-  await counts.locator('[aria-pressed="true"]').click();
+  await said('All Working Finished 1 Held up');
+  await counts.getByRole('button', { name: 'All' }).click();
   await reads(page, ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps'], 'all again');
-  await said('0 working 1 finished 0 held up');
-  const place = async () => (await counts.getByRole('button', { name: /finished/ }).boundingBox())!.x;
+  await said('All Working Finished 1 Held up');
+  const place = async () => (await counts.getByRole('button', { name: /Finished/ }).boundingBox())!.x;
   const stood = await place();
   await push({ ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`More ${i}`, 'busy'])), ...all, Works: 'idle' }, { wrote });
-  await said('11 working 1 finished 0 held up');
+  await said('All Working 11 Finished 1 Held up');
   assert.equal(await place(), stood, 'a count stays in its place, whatever the one before it says');
-  assert.equal(await counts.getByRole('button', { name: '0 held up' }).isDisabled(), true, 'a nought stands there, and takes no press');
+  assert.equal(await counts.getByRole('button', { name: 'Held up' }).isDisabled(), true, 'a nought stands there, and takes no press');
   const high = () => counts.evaluate((e) => e.getBoundingClientRect().height);
   const was = await high();
   await push({ Rests: 'idle', Sleeps: 'idle' }, { wrote });
-  await said('0 working 0 finished 0 held up');
+  await said('All Working Finished Held up');
   assert.equal(await high(), was, 'it keeps its room');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1199,7 +1199,7 @@ for (const size of [{ width: 1240, height: 900 }, wide, { width: 1679, height: 9
     const command = page.locator('.need-open .ask-command');
     await command.waitFor();
     const [needs, pinned, rest] = await cols();
-    assert.deepEqual([needs!.head, pinned!.head, rest!.head], ['Needs you', 'Pinned', 'Sessions']);
+    assert.deepEqual([needs!.head, pinned!.head, rest!.head], ['Needs you', undefined, 'Sessions']);
     const seen = JSON.stringify([needs, pinned, rest]);
     assert.ok(Math.abs(needs!.width / pinned!.width - (three ? 4 / 3 : 1.5)) < 0.02 && rest!.width === pinned!.width, `their widths: ${seen}`);
     assert.ok(pinned!.x > needs!.x + needs!.width && pinned!.y === needs!.y, `at its side: ${seen}`);
@@ -1247,7 +1247,7 @@ for (const size of [{ width: 1240, height: 900 }, wide, { width: 1679, height: 9
     }
     assert.deepEqual(went, ['Asks', 'Works', 'Rests', 'Asks', 'Done']);
     const said = await page.locator('.inbox-lists').ariaSnapshot();
-    const order = ['Needs you', 'Pinned', 'Sessions'].map((w) => said.indexOf(w));
+    const order = ['Needs you', 'img "Pinned"', 'Sessions'].map((w) => said.indexOf(w));
     assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `read out in that order: ${order}`);
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -1259,7 +1259,7 @@ test('wider: the lists stand side by side, whatever their sessions do, and words
   const { ctx, page, errors, push } = await open(browser, dist, wider, all, pins);
   const heads = () => page.locator('.inbox-col').evaluateAll((cols) => cols.map((c) => [c.querySelector('.section-name')?.textContent, Math.round(c.getBoundingClientRect().left), Math.round(c.getBoundingClientRect().top)]));
   const three = await heads();
-  assert.deepEqual(three.map((h) => h[0]), ['Needs you', 'Pinned', 'Sessions']);
+  assert.deepEqual(three.map((h) => h[0]), ['Needs you', undefined, 'Sessions']);
   assert.equal(new Set(three.map((h) => h[2])).size, 1, 'on one line');
   assert.ok((three[0]![1] as number) < (three[1]![1] as number) && (three[1]![1] as number) < (three[2]![1] as number));
   await push({ ...all, Asks: 'busy', Works: 'attention', Done: 'idle' }, pins);
@@ -1273,7 +1273,7 @@ test('wider: the lists stand side by side, whatever their sessions do, and words
   assert.ok(sub.x + sub.width >= time.x + time.width - 1 && sub.y >= time.y + time.height - 2, `under it: ${JSON.stringify({ sub, time })}`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), wider.width);
   await push(all);
-  await page.locator('.section-name', { hasText: 'Pinned' }).waitFor({ state: 'detached' });
+  await page.locator('.inbox-lists .pin-mark').waitFor({ state: 'detached' });
   assert.deepEqual((await heads()).map((h) => h[0]), ['Needs you', 'Sessions']);
   assert.equal(await page.locator('.inbox-none').count(), 0);
   assert.deepEqual(errors, []);
@@ -1381,9 +1381,9 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what a 
 });
 
 test('a session at its limit is counted once, as held up', { skip, timeout: 60_000 }, async () => {
-  for (const [rests, says] of [[['Stops'], '1 held up'], [['Rests'], '0 held up'], [['Rests', 'Stops', 'Sleeps'], '1 held up']] as const) {
+  for (const [rests, says] of [[['Stops'], 'Held up 1'], [['Rests'], 'Held up'], [['Rests', 'Stops', 'Sleeps'], 'Held up 1']] as const) {
     const { ctx, page } = await open(browser, dist, { width: 1440, height: 900 }, { Works: 'busy', ...Object.fromEntries(rests.map((r) => [r, 'idle'])) }, { limits: { Stops: 'Resets at 5 pm' } });
-    assert.deepEqual((await page.locator('.inbox-counts button').allInnerTexts()).map((t) => t.trim()), ['1 working', '0 finished', says]);
+    assert.deepEqual((await page.locator('.inbox-counts button').allInnerTexts()).map((t) => t.trim()), ['All', 'Working 1', 'Finished', says]);
     await ctx.close();
   }
 });
@@ -1401,7 +1401,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
   assert.equal(themes.length, 41);
   const yes = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
   const { ctx, page, errors } = await open(browser, dist, phone ? { width: 393, height: 852 } : wide, { Asks: 'waiting', Waits: 'waiting', Third: 'waiting', Works: 'busy', Done: 'attention', Writes: 'attention', Stops: 'attention' }, {
-    drafts: { Writes: 'Then tag it' }, limits: { Stops: 'Resets at 5 pm' },
+    pins: ['Done'], drafts: { Writes: 'Then tag it' }, limits: { Stops: 'Resets at 5 pm' },
     requests: { Asks: { kind: 'command', text: 'Bash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: false, options: yes } as Ask }, told: { Asks: './keys/rotate.sh', Works: './keys/check.sh' },
   });
   const faults: string[] = [];
@@ -1442,11 +1442,17 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
         put('an answer\'s line', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
         put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
       }
-      for (const el of lists.querySelectorAll('.inbox-counts')) put('the bar\'s edge', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
+      for (const el of lists.querySelectorAll<HTMLButtonElement>('.inbox-counts > [aria-pressed=false]')) {
+        el.disabled = true;
+        put(`"${el.innerText}" at nought`, el, getComputedStyle(el).color, el, 4.5);
+        el.disabled = false;
+      }
+      for (const el of lists.querySelectorAll('.inbox-counts > [aria-pressed=true]')) put('the picked chip\'s edge', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
+      for (const el of lists.querySelectorAll('.pin-mark')) put('the pin', el, getComputedStyle(el).color, el, 3);
       for (const el of lists.querySelectorAll('.ask-band')) put('the command\'s band', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.14);
       return out;
     });
-    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .held', '.rows .asks', '.inbox-counts button']) assert.ok(await page.locator(part).count(), part);
+    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .held', '.rows .asks', '.inbox-counts button', '.pin-mark']) assert.ok(await page.locator(part).count(), part);
     assert.ok(found.filter((f) => f.what.startsWith('an answer')).length >= 6 && found.some((f) => f.what.startsWith('the command')), `${found.map((f) => f.what)}`);
     // (Painted in whole steps of color: a hundredth is nobody's.)
     for (const { what, of, on, least } of found) if (contrast(of, on) < least - 0.01) faults.push(`${id}: ${what} is ${contrast(of, on).toFixed(2)}:1, ${of} on ${on}`);
