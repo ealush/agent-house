@@ -34,6 +34,26 @@ private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .d
         #expect(words >= 7, "\(name): its words \(words)")
         #expect(code >= 4.5, "\(name): code in it \(code)")
         #expect(ThemePalette.contrast(palette.text, tones.otherCode) >= 4.5, "\(name): code in another session's")
+        for (grey, ground) in [(tones.bubbleMuted, tones.bubble), (tones.bubbleFaint, tones.bubble), (tones.wideBubbleMuted, palette.raised), (tones.wideBubbleFaint, palette.raised)] {
+            #expect(ThemePalette.contrast(grey, ground) >= 4.5, "\(name): greys in it, a table's headings")
+        }
+    }
+}
+
+/// The box you write in floats over the page. What you write there reads, what it says while it's empty (and the Mac's, on
+/// glass, and its search field), and a quote's card, a step off the box: never the darkest thing there.
+@Test func whatTheMessageBoxSaysReadsInEveryPalette() {
+    for (name, palette) in palettes {
+        let tones = ReadingTones(palette), dark = palette.isDark, box = palette.platter
+        let glass = ThemePalette.mix(box, dark ? "#ffffff" : "#000000", ReadingTones.glass(dark: dark))
+        #expect(ThemePalette.contrast(tones.placeholder, box) >= 4.5, "\(name): the empty box")
+        #expect(ThemePalette.contrast(tones.glassPlaceholder, glass) >= 4.5 && ThemePalette.contrast(tones.glassPlaceholder, box) >= 4.5, "\(name): a Mac's, on glass")
+        for part in [0.06, ReadingTones.searchGround] {
+            #expect(ThemePalette.contrast(tones.searchPlaceholder, ThemePalette.mix(palette.background, palette.text, part)) >= 4.5, "\(name): the Mac's empty search")
+        }
+        #expect(ThemePalette.contrast(palette.text, box) >= 4.5 && ThemePalette.contrast(palette.text, tones.quote) >= 4.5, "\(name): what you write")
+        #expect(ThemePalette.contrast(tones.quote, box) >= 1.14 && (ThemePalette.luminance(tones.quote) > ThemePalette.luminance(box)) == dark, "\(name): a quote")
+        #expect(ThemePalette.contrast(tones.quoteWords, tones.quote) >= 4.5 && ThemePalette.contrast(tones.quoteCross, tones.quote) >= 4.5, "\(name): a quote's words")
     }
 }
 

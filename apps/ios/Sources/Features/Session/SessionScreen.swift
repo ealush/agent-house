@@ -80,9 +80,6 @@ struct SessionScreen: View {
     static let gutter: CGFloat = 12
     #endif
 
-    /// Its page in its project's color (`ProjectRoom`), under the bars too; not a panel beside it.
-    private var room: Theme { theme.inRoom(of: session.project) }
-
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -113,9 +110,9 @@ struct SessionScreen: View {
                 ZStack { surface }
                     .animation(.smooth(duration: 0.18), value: session.surface)
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
-                    .overlay(alignment: .top) { if inNavigationBar, !terminalUnderBar { UnderTitle(ground: room.readingPage) } }
+                    .overlay(alignment: .top) { if inNavigationBar, !terminalUnderBar { UnderTitle(ground: theme.readingPage) } }
             }
-            .environment(\.theme, room.forReading)
+            .environment(\.theme, theme.forReading)
             if !narrow, let panel = session.panel {
                 PanelEdge(scene: scene)
                 // Its comment box and fields stay above the keyboard, as the conversation's does.
@@ -150,7 +147,7 @@ struct SessionScreen: View {
         // terminal, it's the terminal's own color: the navigation bar over it is styled for the
         // terminal (light title and buttons over a dark one, `SessionHostController.updateBar`),
         // and over the page's light surface that read as white on white.
-        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : room.readingPage).ignoresSafeArea() }
+        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : theme.readingPage).ignoresSafeArea() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         // A panel beside the conversation in an iPad's portrait left it a column a few words
         // wide, with the sidebar beside it: the sidebar makes way while the panel is out.
@@ -637,7 +634,7 @@ private struct SessionHeader: View {
                     .font(.ah(.caption).weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(theme.tag.ground, in: Capsule())
+                    .background(theme.tile, in: Capsule())
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -684,8 +681,8 @@ private struct SessionHeader: View {
                 .font(.ah(.caption).weight(.medium))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(theme.tag.ground, in: Capsule())
-                .foregroundStyle(theme.tag.words)
+                .background(theme.tile, in: Capsule())
+                .foregroundStyle(theme.text2)
             }
             .buttonStyle(.plain)
             .ahHover(mac: Capsule())
@@ -769,8 +766,8 @@ private struct SessionHeader: View {
                         .font(.ah(.caption).weight(.rests))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(theme.tag.ground, in: Capsule())
-                        .foregroundStyle(theme.tag.words)
+                        .background(theme.tile, in: Capsule())
+                        .foregroundStyle(theme.text2)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)

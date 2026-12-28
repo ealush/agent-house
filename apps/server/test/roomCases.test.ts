@@ -1,5 +1,5 @@
-// A project's color is the same in both clients: packages/protocol/room-cases.json, which the app's ProjectRoomTests.swift
-// reads too. (Its `rooms` are the app's alone: on the web a conversation looks the same in every project.)
+// A project's color is the same in both clients: packages/protocol/room-cases.json, which the app's
+// ProjectColorTests.swift reads too.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

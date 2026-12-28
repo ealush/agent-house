@@ -87,8 +87,9 @@ ground, pink cursor) use the same values.
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
   surface too.
-- **One look for every conversation** (web; the app's follows): the theme's own ground and one color for your messages, whatever the
-  project, in every theme, dark and light. A project's color is in its small name in lists, nowhere else.
+- **One look for every conversation**, on the web, iPhone, iPad and Mac: the theme's own ground and one color for your messages, whatever the
+  project, in every theme, dark and light. A project's color is for its small name in lists, nowhere else (`projectColor.ts`; the app
+  holds the same rule, `ProjectColor`, and paints nothing with it yet).
 - **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
@@ -107,16 +108,8 @@ ground, pink cursor) use the same values.
   stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
-- **In the app a session stands in its project's room**, on iPhone, iPad and Mac: the ground of its page, under the bars too, has 11 % of its
-  project's color in a dark theme and 3 % in a light one, and your own messages up to 30 % and 12 %; less where words, or the
-  colors of what works and what waits, would read worse: your own words keep 7:1 on your message wherever they have it
-  without a room. Your message keeps its lightness and takes the project's hue, as much of it for all seven, so a warm color doesn't
-  turn grey on a blue ground (`ProjectColor.inHue`). The color is one of seven, by the project's name alone, the same on
-  the web ([`room-cases.json`](../../packages/protocol/room-cases.json)). Greys, links and signs are worked out anew for that
-  ground. The box you write in and a request's card have as much of it as the ground, and in dark stand off it as raised does, less where
-  words there would read worse (Everforest); a quote in the box is a step off the box,
-  lighter in dark. Code, the terminal and the agents' marks have none of it, and a session in no project (the home folder is
-  none) keeps the theme's own ground, as the list and a panel beside it do. In a split each session has its own. It's there from the first frame and never moves or fades (`ThemePalette.inRoom`).
+- **In the app** the greys in your message, a table's headings among them, read at 4.5:1 on it. A quote in the box you write
+  in is a step off the box, lighter in dark.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
   request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between

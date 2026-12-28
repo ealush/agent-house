@@ -333,13 +333,6 @@ final class SessionModel: Identifiable {
 
     var row: SessionRow? { slot.row }
     var history: HistoryRow? { child != nil ? nil : hub.history.first { $0.id == key || $0.dto.ref == ref } }
-    /// The project it's in, if any; a subagent's is that of the session it works for.
-    var project: String? {
-        // Live first: History is read off the whole hub.
-        if let row { return row.dto.project }
-        if let child { return rootSlot(host: child.host)?.row?.dto.project }
-        return history?.dto.project
-    }
     /// "Moving to studio…" while it's on its way to another machine: it runs on neither, and there's
     /// nothing to resume until it's there, or the move failed.
     var onItsWay: String? { row == nil ? history?.dto.moving?.words : nil }

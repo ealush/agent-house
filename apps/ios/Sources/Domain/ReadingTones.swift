@@ -9,9 +9,11 @@ struct ReadingTones: Hashable, Sendable {
     let words: String
     /// `code` in your message.
     let bubbleCode: String
-    /// And its greys: a room's bubble (`ProjectRoom`) lies further off the page than any other.
+    /// Its greys, a table's headings among them; and on an iPad and a Mac, where your message is `raised`.
     let bubbleMuted: String
     let bubbleFaint: String
+    let wideBubbleMuted: String
+    let wideBubbleFaint: String
     /// A quote's card in the box you write in: a step off the box, lighter in dark; its words and its ✕.
     let quote: String
     let quoteWords: String
@@ -21,9 +23,6 @@ struct ReadingTones: Hashable, Sendable {
     let glassPlaceholder: String
     /// What the Mac's search field says while it's empty: its ground is the sidebar's with `searchGround` of the text on it.
     let searchPlaceholder: String
-    /// A small button beside a session's name, and its words: a step off the page, in the room's color as the page is.
-    let tag: String
-    let tagWords: String
     /// `code`, and what's small and lifted.
     let raised: String
     /// A control in a row of them (the sub-sessions' strip): the palette's own raised tone.
@@ -54,9 +53,7 @@ struct ReadingTones: Hashable, Sendable {
         let lifted = { (own: String, rise: Double) -> String in
             lifts(own) && off(own) >= rise ? own : Self.step(lifts(own) ? own : page, toward: far) { off($0) >= rise }
         }
-        if let room = palette.room {
-            bubble = Self.bubble(on: page, in: palette, of: room.color, Double(room.bubble) / 100) { ProjectColor.inHue($0, room.hue, room.bubbleHue) }
-        } else if dark {
+        if dark {
             bubble = lifted(palette.raised, Self.bubbles.dark)
         } else {
             // The lists' ground is the natural one; no darker than it must be, for the links on it.
@@ -77,8 +74,11 @@ struct ReadingTones: Hashable, Sendable {
         let strong = Self.step(palette.text2, toward: palette.text) { ThemePalette.contrast($0, lies) >= Self.read }
         words = ThemePalette.contrast(strong, lies) >= Self.read ? strong : Self.step(palette.text, toward: far) { ThemePalette.contrast($0, lies) >= Self.read }
         bubbleCode = Self.step(lies, toward: dark ? "#000000" : "#ffffff") { ThemePalette.contrast($0, lies) >= Self.small }
-        bubbleMuted = GreyTones.grey(palette.muted, on: [lies], text: palette.text)
-        bubbleFaint = GreyTones.grey(palette.faint, on: [lies], text: palette.text)
+        let grey = { (own: String, ground: String) in GreyTones.grey(own, on: [ground], text: palette.text) }
+        bubbleMuted = grey(palette.muted, lies)
+        bubbleFaint = grey(palette.faint, lies)
+        wideBubbleMuted = grey(palette.muted, palette.raised)
+        wideBubbleFaint = grey(palette.faint, palette.raised)
         let box = palette.platter
         let quoted = Self.step(box, toward: palette.text) { ThemePalette.contrast($0, box) >= RequestTones.boxes.least }
         quote = quoted
@@ -90,19 +90,6 @@ struct ReadingTones: Hashable, Sendable {
         glassPlaceholder = Self.step(GreyTones.grey(palette.faint, on: [box, glass], text: palette.text), toward: far) { ThemePalette.contrast($0, glass) >= LinkTones.read }
         let field = ThemePalette.mix(palette.background, palette.text, Self.searchGround)
         searchPlaceholder = GreyTones.grey(palette.muted, on: [palette.background, field], text: palette.text)
-        let small = Self.step(page, toward: palette.text) { off($0) >= Self.small }
-        tag = small
-        tagWords = GreyTones.grey(palette.text2, on: [small], text: palette.text)
-    }
-
-    /// Your message as the web paints it: so much of a color over the page, and as far off it as that is off the background.
-    /// `end`: what's made of it before it's put there.
-    static func bubble(on page: String, in palette: ThemePalette, of color: String, _ part: Double, end: (String) -> String = { $0 }) -> String {
-        let mine = { ThemePalette.mix($0, color, part) }, off = { ThemePalette.contrast($0, page) }
-        let far = max(palette.isDark ? bubbles.dark : bubbles.light, ThemePalette.contrast(mine(palette.background), palette.background), off(mine(page)))
-        var tone = end(mine(page))
-        for part in 1...100 where off(tone) < far { tone = end(ThemePalette.mix(page, palette.text, Double(part) / 100)) }
-        return tone
     }
 
     /// The first color on the way from one to another that will do; the last where none does.
