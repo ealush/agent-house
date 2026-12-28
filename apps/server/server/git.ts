@@ -8,6 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
 import { butCopied, copiedChanged, copiedHere, copiedStaged, noteSetupDue } from './copied.ts';
+import { metHalfMade, pastHalfMade } from './halfMade.ts';
 import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -28,7 +29,7 @@ const gitEnvironment = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
 
 /** A file's name comes as it's written, in any script: git's default spells out 請 as "\350\253\213". */
 export async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await exec('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() });
+  const { stdout } = await pastHalfMade(cwd, args, () => exec('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() }));
   return stdout;
 }
 
@@ -173,8 +174,32 @@ async function leadsTo(path: string, own: string): Promise<boolean> {
   return !!leads && (await real(resolve(path, leads))) === (await real(own));
 }
 
-/** What was begun of it goes, and nothing else: no folder that was there before, nor another's worktree at the same path. */
-async function takeBack(m: Making): Promise<void> {
+/**
+ * Whether nobody can be on `branch`, by the files of the project's checkouts: git can't say while one is broken. Any doubt is a no:
+ * one that can't be read or is still being made, or in the middle of a rebase or a bisect, which keep the name of theirs elsewhere.
+ */
+async function nobodyOn(main: string, branch: string): Promise<boolean> {
+  try {
+    const common = (await git(main, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim();
+    const trees = await readdir(join(common, 'worktrees'));
+    for (const own of [common, ...trees.map((name) => join(common, 'worktrees', name))]) {
+      if (!(await lstat(join(own, 'HEAD'))).isFile() || ['rebase-merge', 'rebase-apply', 'BISECT_LOG'].some((f) => existsSync(join(own, f)))) return false;
+      const head = (await readFile(join(own, 'HEAD'), 'utf8')).trim();
+      const on = /^ref: refs\/heads\/(.+)$/.exec(head)?.[1];
+      // On a Mac `Tidy` and `tidy` are one file.
+      if (on ? on === '.invalid' || on.toLowerCase() === branch.toLowerCase() : !/^[0-9a-f]{40,64}$/.test(head) || /^0+$/.test(head)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What was begun of it goes, and nothing else: no folder that was there before, nor another's worktree at the same path. Answers
+ * its branch when that stays: somebody has gone on there, or may be on it.
+ */
+async function takeBack(m: Making): Promise<string | null> {
   const own = await ownTree(m);
   if (own) {
     if (await leadsTo(m.path, own)) await rm(m.path, { recursive: true, force: true });
@@ -183,9 +208,16 @@ async function takeBack(m: Making): Promise<void> {
     await rm(own, { recursive: true, force: true });
   }
   // Its branch, when nothing was added to it.
-  if (m.branch && m.start && (await tipOf(m.main, m.branch)) === m.start) await git(m.main, 'branch', '-D', m.branch).catch(() => {});
+  if (m.branch && m.start && (await tipOf(m.main, m.branch)) === m.start) {
+    await git(m.main, 'branch', '-D', m.branch).catch(async (err) => {
+      // It refuses where somebody is on it, and that stands. It also gives up on a checkout that's broken, whoever is on what:
+      // `update-ref` doesn't look at any, so that's done first, and it only takes the branch as it was.
+      if (metHalfMade(err) && (await nobodyOn(m.main, m.branch!))) await git(m.main, 'update-ref', '-d', `refs/heads/${m.branch}`, m.start);
+    }).catch(() => {});
+  }
   // The folders all of a project's go in: neither goes with anything in it.
   if (m.first) await rmdir(dirname(m.path)).then(() => rmdir(dirname(dirname(m.path)))).catch(() => {});
+  return m.branch && (await tipOf(m.main, m.branch)) ? m.branch : null;
 }
 const tipOf = (main: string, branch: string) => git(main, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`).then((x) => x.trim(), () => null);
 
@@ -234,9 +266,16 @@ async function makeWorktree(main: string, path: string, o: NewTree, limitMs: num
     }
     await mkdir(dirname(path), { recursive: true });
     let noted = Promise.resolve();
-    const { code, late, said } = await gitFor(main, limitMs, ['worktree', 'add', '--lock', '--reason', reasonOf(m), ...(o.detach ? ['--detach'] : []), path, ...(o.newBranch ? [o.newBranch] : o.at ? [o.at] : [])], (pid) => {
+    const until = Date.now() + limitMs;
+    const args = ['worktree', 'add', '--lock', '--reason', reasonOf(m), ...(o.detach ? ['--detach'] : []), path, ...(o.newBranch ? [o.newBranch] : o.at ? [o.at] : [])];
+    // The limit is for all the tries together.
+    const make = () => gitFor(main, until - Date.now(), args, (pid) => {
       noted = processStarted(pid).then((started) => writeMaking(Object.assign(m, { pid, started }))).catch((err) => console.error('git: the checkout being made:', err));
     });
+    // Again only when git gave up before it made anything: with a checkout there, the project's hook has run, and it may be the hook that said so.
+    const nothingYet = async () => Date.now() < until && !existsSync(path) && !(await ownTree(m));
+    const asked = () => make().then((r) => (r.code === 0 || r.late ? r : Promise.reject(Object.assign(new Error(r.said), { stderr: r.said, ended: r }))));
+    const { code, late, said } = await pastHalfMade(main, args, asked, nothingYet).catch((err) => err.ended ?? Promise.reject(err));
     await noted;
     const unlock = async () => {
       await setupToCome(path);
@@ -254,7 +293,8 @@ async function makeWorktree(main: string, path: string, o: NewTree, limitMs: num
     const words = said.replace(/^Preparing worktree.*\n?/m, '').split('\n').slice(-6).join('\n').trim();
     throw new GitError(hook ? `the project’s hook ${hook} ${what}, so the new checkout was taken back${words ? `: ${words}` : ''}` : late ? `git ${what} while it made the checkout` : words || `git worktree add ${what}`);
   } catch (err) {
-    await takeBack(m).catch((e) => console.error(`git: what was begun at ${path}:`, e));
+    const stays = await takeBack(m).catch((e) => (console.error(`git: what was begun at ${path}:`, e), null));
+    if (stays && err instanceof Error) err.message += `\nIts branch ${stays} stays: it may be in use.`;
     throw err;
   } finally {
     await forgetMaking(m).catch((err) => console.error('git: the checkout that was being made:', err));
@@ -308,8 +348,8 @@ async function settleOne(m: Making, sessionIn: (path: string) => Promise<boolean
     await git(m.main, 'worktree', 'unlock', m.path);
     console.warn(`git: ${m.path} was being made as ah stopped, and is in use since: it stays`);
   } else {
-    await takeBack(m);
-    console.warn(`git: ah was stopped while it made ${m.path}: taken back`);
+    const stays = await takeBack(m);
+    console.warn(`git: ah was stopped while it made ${m.path}: taken back${stays ? `, but its branch ${stays} stays: it may be in use` : ''}`);
   }
   await forgetMaking(m);
 }
@@ -711,6 +751,13 @@ function gitMessage(err: unknown): string {
  * branch (checked out with tracking), or a brand-new branch. A dirty tree that
  * the switch would overwrite fails with git's own message.
  */
+/** Asked again only while it's still on the branch it was on: on the new one the project's hook has run. */
+async function switchTo(root: string, name: string, ...args: string[]): Promise<void> {
+  const on = () => git(root, 'symbolic-ref', '--quiet', 'HEAD').then((s) => s.trim(), () => '');
+  const from = await on();
+  await pastHalfMade(root, args, () => git(root, 'switch', ...args), async () => !!from && from !== `refs/heads/${name}` && (await on()) === from);
+}
+
 export async function switchBranch(dir: string, name: string): Promise<{ branch: string }> {
   const root = await toplevel(dir);
   const fail = (err: unknown, branch = name): never => {
@@ -734,7 +781,7 @@ export async function switchBranch(dir: string, name: string): Promise<{ branch:
     const holder = (await otherWorktreesByBranch(root)).get(name);
     if (holder) throw new GitError(friendlyWorktreeError(name, holder));
     try {
-      await git(root, 'switch', name);
+      await switchTo(root, name, name);
     } catch (err) {
       fail(err);
     }
@@ -748,14 +795,14 @@ export async function switchBranch(dir: string, name: string): Promise<{ branch:
   if (matches.length > 1) throw new GitError(`branch ${name} exists on several remotes (${matches.join(', ')}); be more specific`);
   if (matches.length === 1) {
     try {
-      await git(root, 'switch', '--track', matches[0]);
+      await switchTo(root, name, '--track', matches[0]);
     } catch (err) {
       fail(err);
     }
     return { branch: name };
   }
   try {
-    await git(root, 'switch', '--create', name);
+    await switchTo(root, name, '--create', name);
   } catch (err) {
     fail(err);
   }

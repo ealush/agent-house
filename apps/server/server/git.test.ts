@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, writeFile, readFile, rm, utimes } from 'node:fs/promises';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setupDue } from './copied.ts';
-import { addWorktree, createWorktree, endUnfinished, listWorktrees, leftoverSettled, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
+import { addWorktree, createWorktree, endUnfinished, git, listWorktrees, leftoverSettled, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
 import { recreateWorktree } from './checkouts/git.ts';
 import { keepMakingIn, newMark, reasonOf, unfinished, writeMaking, type Making } from './making.ts';
 import { sameRemote } from './migrate/paths.ts';
@@ -295,6 +295,168 @@ test('two made at one path at once: the first is whole, the second is refused, a
   await addWorktree(dir, at('quick'), { newBranch: 'quick' });
   assert.ok(slow, 'the other one is still being made');
   await first;
+});
+
+test('twelve checkouts begun at once in one project, each of its own, are all made', async () => {
+  const dir = await bigRepo();
+  for (let round = 0; round < 3; round++) {
+    const all = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => createWorktree(dir, `r${round} n${i}`)));
+    assert.deepEqual(all.flatMap((r) => (r.status === 'rejected' ? [r.reason.message] : [])), []);
+  }
+});
+
+/** One that's being made: git has written its folder's files but for what's in `commondir`. */
+function halfMade(dir: string) {
+  const own = join(dir, '.git', 'worktrees', 'half');
+  mkdirSync(own, { recursive: true });
+  for (const [name, text] of [['locked', 'initializing\n'], ['gitdir', `${join(dir, '..', 'half', '.git')}\n`], ['HEAD', 'ref: refs/heads/half\n'], ['commondir', '']]) writeFileSync(join(own, name), text);
+  return () => writeFileSync(join(own, 'commondir'), '../..\n');
+}
+
+test('another checkout half made that moment: a session’s own is made all the same, and lists hold what’s there', async () => {
+  const dir = await repo();
+  const old = await createWorktree(dir, 'old');
+  const more = halfMade(dir);
+  assert.throws(() => execFileSync('git', ['-C', dir, 'worktree', 'list'], { stdio: 'pipe' }), /commondir/, 'git gives up on it');
+  setTimeout(more, 300);
+  const [made, trees, branches] = await Promise.all([createWorktree(dir, 'mine'), listWorktrees([dir]), listBranches(dir)]);
+  assert.ok(existsSync(join(made.path, '.git')));
+  assert.ok(trees.some((t) => t.path === old.path), JSON.stringify(trees));
+  assert.ok(JSON.stringify(branches).includes(old.branch));
+});
+
+test('one that stays half made is said, in git’s words, and nothing is left of what was begun', async () => {
+  const dir = await repo();
+  halfMade(dir);
+  const refs = () => execFileSync('git', ['-C', dir, 'for-each-ref'], { encoding: 'utf8' });
+  const before = refs();
+  const from = performance.now();
+  await assert.rejects(createWorktree(dir, 'mine'), /worktrees\/half\/commondir/);
+  assert.ok(performance.now() - from < 20_000);
+  assert.deepEqual([refs(), readdirSync(join(dir, '.git', 'worktrees')), existsSync(join(dir, '..', '.worktrees'))], [before, ['half'], false]);
+  // Broken for good, as a power cut leaves it: nobody waits for it, at every look.
+  utimesSync(join(dir, '.git', 'worktrees', 'half', 'commondir'), 1, 1);
+  const look = performance.now();
+  await listWorktrees([dir]);
+  await assert.rejects(createWorktree(dir, 'mine'), /worktrees\/half\/commondir/);
+  assert.ok(performance.now() - look < 1000, `${performance.now() - look} ms`);
+  assert.equal(refs(), before);
+});
+
+test('a project’s hook runs once for each checkout and each switch, though it says what git says of a half made one', async () => {
+  const dir = await repo();
+  const words = 'echo "fatal: failed to read .git/worktrees/x/commondir: Success" >&2';
+  const ran = join(dir, '..', 'ran');
+  const times = () => (existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n').length : 0);
+  execFileSync('git', ['-C', dir, 'branch', 'next']);
+  await hook(dir, `echo ran >> "${ran}"; ${words}; exit 1`);
+  await assert.rejects(createWorktree(dir, 'mine'), /the project’s hook .* failed/);
+  assert.equal(times(), 1);
+  await assert.rejects(switchBranch(dir, 'next'));
+  assert.equal(times(), 2);
+  await hook(dir, `echo ran >> "${ran}"; ${words}`);
+  assert.ok(existsSync((await createWorktree(dir, 'mine')).path));
+  assert.equal(times(), 3);
+  // One on refs too: a branch and a fetch are asked for once.
+  await writeFile(join(dir, '.git', 'hooks', 'reference-transaction'), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\necho ran >> "${ran}"; ${words}; exit 1\n`);
+  await chmod(join(dir, '.git', 'hooks', 'reference-transaction'), 0o755);
+  await assert.rejects(git(dir, 'branch', 'another'));
+  assert.equal(times(), 4);
+});
+
+test('a hook on refs that refuses is run once, for a switch and a checkout too, and one named in the config is seen', async () => {
+  const dir = await repo();
+  execFileSync('git', ['-C', dir, 'branch', 'next']);
+  const ran = join(dir, '..', 'ran');
+  // Each call of git by its own process: one command may ask the hook more than once.
+  const script = `#!/bin/sh\n[ "$1" = prepared ] || exit 0\necho $PPID >> "${ran}"; echo "fatal: failed to read .git/worktrees/x/commondir: Success" >&2; exit 1\n`;
+  const by = async (what: () => Promise<unknown>) => {
+    await rm(ran, { force: true });
+    await assert.rejects(what());
+    return existsSync(ran) ? new Set(readFileSync(ran, 'utf8').trim().split('\n')).size : 0;
+  };
+  const file = join(dir, '.git', 'hooks', 'reference-transaction');
+  await writeFile(file, script);
+  await chmod(file, 0o755);
+  assert.equal(await by(() => switchBranch(dir, 'next')), 1);
+  // Older gits don't ask it of the HEAD of a new checkout.
+  assert.ok((await by(() => addWorktree(dir, join(dir, '..', 'one'), { at: 'next' }).then(() => Promise.reject(new Error('made'))))) <= 1);
+  const [major, minor] = execFileSync('git', ['--version'], { encoding: 'utf8' }).match(/\d+/g)!.map(Number);
+  if (major! * 100 + minor! < 254) return;
+  await rename(file, join(dir, '..', 'refs.sh'));
+  for (const [key, value] of [['command', join(dir, '..', 'refs.sh')], ['event', 'reference-transaction']]) execFileSync('git', ['-C', dir, 'config', `hook.refs.${key}`, value!]);
+  assert.equal(await by(() => git(dir, 'branch', 'another')), 1);
+});
+
+/** Where the person's own checkout stands: its branch, that branch's commit, and what git calls changed. */
+const stands = (dir: string) => ['symbolic-ref HEAD', 'rev-parse --verify HEAD', 'status --porcelain'].map((c) => execFileSync('git', ['-C', dir, ...c.split(' ')], { encoding: 'utf8', stdio: 'pipe' }).trim());
+
+test('the branch of a checkout that’s taken back stays under whoever switched to it, at a start and meanwhile', async () => {
+  const dir = await repo();
+  const start = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  keepMakingIn(await mkdtemp(join(tmpdir(), 'ah-making-')));
+  // ah was stopped right after it made the branch, and the person switched to it.
+  execFileSync('git', ['-C', dir, 'switch', '-q', '-c', 'ah/tidy']);
+  await writeMaking({ mark: newMark(), main: dir, path: join(dir, '..', '.worktrees', 'proj', 'tidy'), start, first: true, branch: 'ah/tidy' });
+  await endUnfinished(await unfinished(), async () => false);
+  assert.deepEqual(stands(dir), ['refs/heads/ah/tidy', start, '']);
+  // In the moment between the branch and the checkout.
+  const file = join(dir, '.git', 'hooks', 'reference-transaction');
+  await writeFile(file, `#!/bin/sh\n[ "$1" = committed ] && grep -q refs/heads/ah/mine && [ ! -e "${dir}/../went" ] || exit 0\ntouch "${dir}/../went"\ngit symbolic-ref HEAD refs/heads/ah/mine\n`);
+  await chmod(file, 0o755);
+  await assert.rejects(addWorktree(dir, join(dir, '..', 'mine'), { newBranch: 'ah/mine' }), /\nIts branch ah\/mine stays: it may be in use\.$/);
+  assert.deepEqual(stands(dir), ['refs/heads/ah/mine', start, '']);
+});
+
+test('with another checkout broken, the branch goes only where the files say that nobody can be on it', async () => {
+  const dir = await repo();
+  const start = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  keepMakingIn(await mkdtemp(join(tmpdir(), 'ah-making-')));
+  const two = join(dir, '..', 'two');
+  execFileSync('git', ['-C', dir, 'worktree', 'add', '-q', '-b', 'two', two], { stdio: 'pipe' });
+  halfMade(dir);
+  const half = join(dir, '.git', 'worktrees', 'half');
+  utimesSync(join(half, 'commondir'), 1, 1);
+  const own = join(dir, '.git', 'worktrees', 'two');
+  /** Whether the branch is still there after ah has taken a checkout on it back. */
+  const stays = async () => {
+    const branch = `ah/${newMark()}`;
+    execFileSync('git', ['-C', dir, 'update-ref', `refs/heads/${branch}`, start]);
+    return { branch, after: async () => {
+      await writeMaking({ mark: newMark(), main: dir, path: join(dir, '..', 'gone'), start, first: false, branch });
+      await endUnfinished(await unfinished(), async () => false);
+      return execFileSync('git', ['-C', dir, 'for-each-ref', `refs/heads/${branch}`], { encoding: 'utf8' }) !== '';
+    } };
+  };
+  const cases: Array<[string, boolean, (branch: string) => () => void]> = [
+    ['nobody on it', false, () => () => {}],
+    ['the project’s own checkout', true, (b) => (writeFileSync(join(dir, '.git', 'HEAD'), `ref: refs/heads/${b}\n`), () => writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n'))],
+    ['another checkout', true, (b) => (writeFileSync(join(own, 'HEAD'), `ref: refs/heads/${b}\n`), () => writeFileSync(join(own, 'HEAD'), 'ref: refs/heads/two\n'))],
+    ['another in a rebase', true, () => (mkdirSync(join(own, 'rebase-merge')), () => rmSync(join(own, 'rebase-merge'), { recursive: true }))],
+    ['one that can’t be read', true, () => (renameSync(join(own, 'HEAD'), join(own, 'H')), () => renameSync(join(own, 'H'), join(own, 'HEAD')))],
+    ['one that isn’t on anything yet', true, () => (writeFileSync(join(half, 'HEAD'), `${'0'.repeat(40)}\n`), () => writeFileSync(join(half, 'HEAD'), 'ref: refs/heads/half\n'))],
+    ['nobody on it, again', false, () => () => {}],
+  ];
+  for (const [what, kept, begin] of cases) {
+    const { branch, after } = await stays();
+    const end = begin(branch);
+    try {
+      assert.equal(await after(), kept, what);
+    } finally {
+      end();
+    }
+  }
+});
+
+test('a branch is switched to, and fetched, while another checkout is half made', async () => {
+  const dir = await repo();
+  execFileSync('git', ['-C', dir, 'branch', 'next']);
+  const from = await repo();
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'far', from]);
+  const more = halfMade(dir);
+  setTimeout(more, 300);
+  await Promise.all([switchBranch(dir, 'next'), git(dir, 'fetch', '--quiet', 'far')]);
+  assert.equal(execFileSync('git', ['-C', dir, 'branch', '--show-current'], { encoding: 'utf8' }).trim(), 'next');
 });
 
 test('a worktree an ah that’s gone had made and nobody answered for goes at the next start, unless it was worked in since', async () => {

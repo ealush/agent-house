@@ -8,6 +8,7 @@ import { readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/pro
 import { dirname, join, resolve } from 'node:path';
 import { butCopied } from '../copied.ts';
 import { addWorktree, mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { pastHalfMade } from '../halfMade.ts';
 import { beingMade } from '../making.ts';
 import { lsof, lsofNames } from '../procs.ts';
 import type { IntegrationStatus } from './model.ts';
@@ -16,11 +17,11 @@ const exec = promisify(execFile);
 const gitEnv = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await exec('git', ['-C', cwd, ...args], {
+  const { stdout } = await pastHalfMade(cwd, args, () => exec('git', ['-C', cwd, ...args], {
     maxBuffer: 16 * 1024 * 1024,
     timeout: 20_000,
     env: gitEnv(),
-  });
+  }));
   return stdout;
 }
 
