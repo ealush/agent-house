@@ -1137,6 +1137,12 @@
   box-decoration-break: clone;
 }
 
+/* A link's color is made to read on what it stands on (readingTones.ts), not on code's fill: it has code's edge instead. */
+.gui .md a code {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
 .gui .md pre,
 .gui .code-block {
   margin: 0.5em 0;

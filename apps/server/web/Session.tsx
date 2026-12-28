@@ -212,7 +212,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const touch = touchScreen && !hw;
   const surface = useRef<SurfaceHandle>(null);
   const body = useRef<HTMLDivElement>(null);
-  useRoom(body, w.project, narrow);
+  const room = useRoom(body, w.project, narrow);
   // On a joined host, what its ah is new enough to do there.
   const works = useWorks(w);
   const reviewable = works(REVIEW_THERE);
@@ -1357,7 +1357,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
 
       <ChiefSubsessions w={w} hostWindows={hostWindows} onOpenKey={onOpenKey} onMention={view === 'gui' ? (uid) => composer.current?.insert(`#${uid}`) : undefined} />
       </MobileOverlay>
-      <div className="session-body" ref={body}>
+      <div className="session-body" id={room} ref={body}>
         <div className={`session-main${floatGlass ? ' mobile-chat' : ''}`} {...fileDrop.handlers}>
           <Suspense fallback={<div className="surface" />}>
             <Surface

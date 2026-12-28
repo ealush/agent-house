@@ -533,7 +533,7 @@ for (const [name, options] of SCREENS) {
     await page.evaluate(() => void (location.hash = ''));
     await page.locator('.mission-inbox').waitFor();
     assert.equal(await page.locator('[data-colored]').count(), 0);
-    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--room') + [...document.querySelectorAll<HTMLElement>('.main, .pane')].map((e) => e.style.getPropertyValue('--read-bubble')).join('')), '', 'nothing of it stays behind');
+    assert.equal(await page.evaluate(() => [document.documentElement, document.body, document.getElementById('root')!].map((e) => e.style.getPropertyValue('--room-edge')).join('') + [...document.querySelectorAll<HTMLElement>('.main, .pane')].map((e) => e.style.getPropertyValue('--read-bubble')).join('')), '', 'nothing of it stays behind');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
