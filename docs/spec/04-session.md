@@ -181,7 +181,8 @@ older pages on demand). Same live session; switching views restarts nothing.
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
   full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
   it where both fit on a line, else under it. An empty cell isn't there, nor its name, and a column without a name has
-  only its values. A screen reader says each name once.
+  only its values. A screen reader says each name once. In an agent's answer in a browser there's one way for all of
+  them: each value under its column's name, all from one edge, numbers too.
 - **Quoting a reply** in the app: a brief tap on a message shows its actions,
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code
