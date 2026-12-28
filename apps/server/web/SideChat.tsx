@@ -1,6 +1,7 @@
+import { CopyButton } from './CopyButton.tsx';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChatMsg, Followup, HostApi, SendResult, Subscription, Win } from './api.ts';
-import { askConfirm, showError, showNotice } from './ask.tsx';
+import { askConfirm, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
 import { webHref } from './webHref.ts';
@@ -229,14 +230,6 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
     }
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard?.writeText(text);
-    } catch {
-      showNotice('Copy failed', 'Select the text and copy it yourself.');
-    }
-  }
-
   async function clear() {
     if (!messages.length) return;
     if (!(await askConfirm({ title: 'Clear this side chat?', body: 'The agent never saw it.', confirm: 'Clear', danger: true }))) return;
@@ -325,9 +318,7 @@ export function SideChat({ client, w, onSent }: { client: HostApi; w: Win; onSen
               )}
               {m.state === 'sent' && (
                 <div className="msg-actions">
-                  <button className="btn ghost small" onClick={() => copy(m.text)}>
-                    Copy
-                  </button>
+                  <CopyButton text={m.text} className="btn ghost small" />
                   {m.role === 'assistant' && (
                     <button className="btn ghost small" onClick={() => sendToSession(m.text)} title="Send this to the session (queued if it's busy)">
                       Send to session

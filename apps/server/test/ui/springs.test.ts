@@ -58,7 +58,7 @@ async function open(options: BrowserContextOptions, theme = 'dark') {
 }
 type Open = Awaited<ReturnType<typeof open>>;
 
-type Look = { t: number; top: number; bottom: number; left: number; right: number; round: number; first: number[]; seen: string; wrong: string[] };
+type Look = { t: number; top: number; bottom: number; left: number; right: number; round: number; first: number[]; seen: string; wrong: string[]; cut: string[] };
 /** Its way, stopped every 10 ms of it: where its ground is, how round, where its first line stands, and which lines a press on them doesn't reach. */
 const way = (frame: Locator) =>
   frame.evaluate((el): Look[] => {
@@ -67,6 +67,13 @@ const way = (frame: Locator) =>
     all.forEach((a) => a.pause());
     const rows = [...el.querySelectorAll<HTMLElement>('button, [role^="menuitem"], [role="option"], b')].filter((r) => r.offsetHeight > 8);
     const row = rows[0];
+    // Every word in it, where it stands.
+    const words: Array<[string, DOMRect]> = [];
+    for (const all = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); all.nextNode(); ) {
+      const range = document.createRange();
+      range.selectNodeContents(all.currentNode);
+      if (all.currentNode.textContent!.trim()) words.push([all.currentNode.textContent!, range.getBoundingClientRect()]);
+    }
     return Array.from({ length: Math.ceil(end / 10) + 1 }, (_, i) => Math.min(i * 10, end - 0.01)).map((t) => {
       all.forEach((a) => (a.currentTime = t));
       const [f, g, r] = [el.getBoundingClientRect(), getComputedStyle(el, '::before'), row.getBoundingClientRect()];
@@ -78,6 +85,7 @@ const way = (frame: Locator) =>
         round: parseFloat(g.borderTopLeftRadius),
         first: [r.x, r.y, r.width, r.height],
         seen: `${inner.opacity} ${inner.transform} ${inner.scale} ${inner.filter}`,
+        cut: words.filter(([, w]) => w.width > 1 && (w.left < on.left - 0.5 || w.right > on.right + 0.5)).map(([text]) => text),
         wrong: rows.flatMap((line) => {
           const b = line.getBoundingClientRect();
           const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
@@ -174,13 +182,14 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     await on.ctx.close();
   });
 
-test('desktop: a menu, a pull request’s card and the reactions grow out of what was pressed too', T, async () => {
+test('desktop: a menu, a pull request’s card and the reactions grow out of what was pressed too, and no word is cut off at a side', T, async () => {
   const on = await open(desktop);
   const { page } = on;
   const words = page.locator('.gui .msg.agent li.point').first();
+  // How big each sets out; 0 is as wide as it gets, so that no word in it is cut off at a side on its way.
   const cases: Array<[string, Locator, Locator, [number, number], (() => Promise<void>)?]> = [
-    ['menu', page.locator('.session-head').getByRole('button', { name: 'More', exact: true }), page.locator('.ah-menu-popover'), [28, 28]],
-    ['card', page.locator('.gui a.pull-chip').first(), page.locator('.pull-card'), [28, 28]],
+    ['menu', page.locator('.session-head').getByRole('button', { name: 'More', exact: true }), page.locator('.ah-menu-popover'), [0, 28]],
+    ['card', page.locator('.gui a.pull-chip').first(), page.locator('.pull-card'), [0, 28]],
     ['reactions', page.locator('.block-acts').getByRole('button', { name: 'React' }), page.locator('.reaction-bar'), [46, 46], () => words.hover({ position: { x: 24, y: 8 } })],
   ];
   for (const [what, button, frame, start, ready] of cases) {
@@ -190,11 +199,13 @@ test('desktop: a menu, a pull request’s card and the reactions grow out of wha
     stands(seen, what);
     const [first, rest] = [seen[0], lastOf(seen)];
     const [w, h] = [first.right - first.left, first.bottom - first.top];
-    assert.ok(Math.abs(w - start[0]) < 1 && Math.abs(h - start[1]) < 1, `${what} sets out small: ${w} × ${h}`);
+    assert.ok(Math.abs(w - (start[0] || rest.right - rest.left)) < 1 && Math.abs(h - start[1]) < 1, `${what} sets out small: ${w} × ${h}`);
+    if (!start[0]) for (const s of seen) assert.deepEqual(s.cut, [], `${what}, ${s.t} ms: cut off at a side`);
     // Beside what was pressed: no further from it than the gap between them.
     const away = Math.max(first.left - b.x - b.width, b.x - first.right, first.top - b.y - b.height, b.y - first.bottom);
     assert.ok(away <= 14, `${what} sets out at its button, ${away} px away`);
-    passes((Math.max(...seen.map((s) => s.right - s.left)) - (rest.right - rest.left)) / (rest.right - rest.left - w), what);
+    const long = (s: Look) => (start[0] ? s.right - s.left : s.bottom - s.top);
+    passes((Math.max(...seen.map(long)) - long(rest)) / (long(rest) - long(first)), what);
     await film(on, frame, `desktop-${what}`);
     await page.keyboard.press('Escape');
     await frame.waitFor({ state: 'detached' });

@@ -7,11 +7,11 @@ import type { CommandId } from './shortcuts.ts';
 // headings over its lists, and its New button. ListRow.tsx has the rows, states.tsx their marks.
 
 /** The heading over a list: small, semibold, quiet. `first`: nothing above it on the page. `action` sits at the row's end. */
-export function SectionLabel({ children, count, first = false, flip, action }: { children: ReactNode; count?: ReactNode; first?: boolean; /** Its key, in a list that moves its rows (useFlip.ts). */ flip?: string; action?: ReactNode }) {
+export function SectionLabel({ children, count, first = false, flip, action, rolls }: { children: ReactNode; count?: ReactNode; /** Of what, for a count that rolls as it changes (rollDigits.ts). */ rolls?: string; first?: boolean; /** Its key, in a list that moves its rows (useFlip.ts). */ flip?: string; action?: ReactNode }) {
   const heading = (
     <h2 className={`section-label${first ? ' first' : ''}`} data-flip={flip}>
       <span className="section-name" dir="auto">{children}</span>
-      {count !== undefined && count !== null && <span className="count">{count}</span>}
+      {count !== undefined && count !== null && <span className="count" data-rolls={rolls}>{count}</span>}
     </h2>
   );
   if (!action) return heading;

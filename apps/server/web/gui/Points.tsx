@@ -111,9 +111,7 @@ function PullCard({ anchor, keys, pull, href, word, onClose }: { anchor: HTMLEle
     const left = Math.max(view.left + 12, Math.min(name.left - 14, view.right - card.offsetWidth - 12));
     const under = name.bottom + 8;
     const fits = under + card.offsetHeight <= seen.bottom;
-    // It grows out of the name's middle (styles.css .opens).
-    const x = Math.max(0, Math.min(1, (name.left + name.width / 2 - left - 14) / (card.offsetWidth - 28)));
-    setAt({ left, top: fits ? under : Math.max(seen.top, name.top - 8 - card.offsetHeight), '--open-x': x, '--open-y': fits ? 0 : 1 } as CSSProperties);
+    setAt({ left, top: fits ? under : Math.max(seen.top, name.top - 8 - card.offsetHeight), '--open-y': fits ? 0 : 1 } as CSSProperties);
   };
   const latest = useRef({ onClose, place });
   latest.current = { onClose, place };

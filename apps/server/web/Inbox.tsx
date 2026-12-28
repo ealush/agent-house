@@ -569,7 +569,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
-                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
+                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
                 <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
               </>
             )}

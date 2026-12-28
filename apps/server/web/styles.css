@@ -138,6 +138,30 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* A count on its way to the next (rollDigits.ts): a picture of its digits over them, each in its own place. */
+[data-rolls] {
+  position: relative;
+}
+.rolling,
+.rolling > span,
+.rolling > span::after {
+  position: absolute;
+  inset: 0;
+}
+.rolling > span {
+  overflow: hidden;
+}
+.rolling > span::before {
+  display: block;
+  content: attr(data-now);
+}
+.rolling > span::after {
+  content: attr(data-was);
+}
+.rolling > span[data-was='']::after {
+  content: none;
+}
+
 /* Code reads as typed: no programming ligatures (=> ≠ ⇒). A `font:` shorthand
    resets this, so every one that sets var(--mono) repeats it. */
 .mono,
@@ -3269,7 +3293,6 @@ a.btn {
 /* AhMenu (AhMenu.tsx, React Aria): the same menu (the .menu rules take its items too), in a
    popover React Aria places against the button. The popover is only a frame for it. */
 .ah-menu-popover {
-  --open-x: 1;
   --open-ground: var(--glass-bar-fill);
   display: flex;
   flex-direction: column;
@@ -3293,16 +3316,32 @@ a.btn {
   --open-y: 1;
 }
 
-.ah-menu-popover:is([data-align='start'], [data-placement='right']) {
-  --open-x: 0;
-}
-
 /* The current item, however it got there: the pointer over it, arrows, typeahead. Not for a
    finger (a sheet focuses its first row as it opens, which isn't a choice): pressed instead. */
 :where(:root:not([data-touch])) .menu .ah-item[data-focused],
 .menu .ah-item[data-focus-visible],
 .menu .ah-item[data-pressed] {
   background: var(--line);
+}
+
+/* The highlight on its way from line to line with a mouse (menuGlide.ts): under the words of both. Only a line it has gone to
+   has one, so a menu opens with nothing more in it. */
+.ah-menu:not(.sheet) {
+  isolation: isolate;
+}
+.ah-item[data-glides] {
+  position: relative;
+}
+.ah-item[data-glides]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--line);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .menu .ah-item[data-disabled] {
@@ -7060,7 +7099,6 @@ ul.queue-items {
 }
 
 :is(.message-box, .queue-tray) .popover.up {
-  --open-w: 100%;
   --open-h: 0px;
   /* The box itself, taller: its ground goes on down behind the words as far as the box's corners are round. */
   --open-tail: var(--corner-composer);
@@ -9572,7 +9610,6 @@ ul.queue-items {
 }
 
 .popover.right {
-  --open-x: 1;
   left: auto;
   right: 0;
 }
@@ -12498,7 +12535,8 @@ li:first-child > .palette-section {
 
 /* What opens is one shape, grown out of what was pressed (a menu, a popover, what stands on the message box, a pull request's
    card, the reactions). Its ground, ::before, has the fill, the edge and the shadow, and uncovers what's in it, which stands
-   where it stays. `--open-x`, `--open-y`: where along it that was, 0 to 1; `--open-w`, `--open-h`: how big it is there.
+   where it stays. `--open-x`, `--open-y`: where along it that was, 0 to 1; `--open-w`, `--open-h`: how big it is there:
+   as wide as it gets, so that no word in it is ever cut off at a side, but for the reactions, which have none.
    `--open-shut`: how much of the way is left; a little under 0 as it goes past its place. It's asked for by the two that need
    it and goes no further down, or every line in there would be styled anew in every frame. */
 @property --open-shut {
@@ -12511,7 +12549,7 @@ li:first-child > .palette-section {
 :where(.opens) {
   --open-x: 0;
   --open-y: 0;
-  --open-w: 28px;
+  --open-w: 100%;
   --open-h: 28px;
   --open-tail: 0px;
   --open-rim: transparent;
@@ -17453,7 +17491,6 @@ select.space-select {
   position: static;
 }
 .ns-where .popover {
-  --open-x: 0;
   left: 0;
 }
 .ns-prompt .icon-btn[aria-disabled='true'] {

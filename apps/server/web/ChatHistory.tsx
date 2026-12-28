@@ -1,6 +1,6 @@
+import { CopyButton } from './CopyButton.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { ChatMsg, ChatSummary, HostApi } from './api.ts';
-import { showNotice } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
 import { SheetBar } from './sheet.tsx';
@@ -71,14 +71,6 @@ export function ChatHistory({ client, jump }: { client: HostApi; jump?: { uid: s
     }
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard?.writeText(text);
-    } catch {
-      showNotice('Copy failed', 'Select the text and copy it yourself.');
-    }
-  }
-
   if (open) {
     return (
       <div className="panel-body sidechat">
@@ -96,9 +88,7 @@ export function ChatHistory({ client, jump }: { client: HostApi; jump?: { uid: s
             <div key={i} className={`sidechat-msg ${m.role}`} ref={jump && m.id === jump.msgId ? jumpRef : undefined}>
               <div className={`sidechat-bubble ${jump && m.id === jump.msgId ? 'jump-flash' : ''}`}>{m.role === 'assistant' ? <Markdown text={m.text} /> : m.text}</div>
               <div className="msg-actions">
-                <button className="btn ghost small" onClick={() => copy(m.text)}>
-                  Copy
-                </button>
+                <CopyButton text={m.text} className="btn ghost small" />
               </div>
             </div>
           ))}
