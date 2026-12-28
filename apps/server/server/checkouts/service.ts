@@ -53,7 +53,7 @@ import {
   type RepoIdentity,
 } from './git.ts';
 import type { SetUp } from './copyIn.ts';
-import { noteSetupDue, setupDue, setupHad } from '../copied.ts';
+import { noteSetupDue, setupDue, setupGiven, setupHad } from '../copied.ts';
 import { titleAsSender } from '../names.ts';
 
 /** Whether `path` is `top` or in it. */
@@ -290,7 +290,8 @@ export class CheckoutsService {
         const tops = [root, resolve(await this.knownAs(root))];
         const others = this.deps.records().filter((r) => tops.some((top) => isIn(top, resolve(r.cwd)) || (r.worktree && resolve(r.worktree.path) === top)));
         await this.deps.told?.(new Map([...others.map((r) => [r.id, null] as const), [uid, setup]]));
-        await setupHad(root);
+        // One with a command has been had once that's typed (setupRun.ts).
+        await (setup && 'command' in setup ? setupGiven(root) : setupHad(root));
       } catch (err) {
         console.error(`checkouts: what the setup of ${root} came to:`, err);
       }

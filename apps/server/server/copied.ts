@@ -6,7 +6,6 @@
 // The names are kept in the worktree's own git folder, which git removes with it.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -14,6 +13,8 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 const LIST = 'ah-copied';
 const DUE = 'ah-setup-due';
+/** In that note, once a start of this very ah has the setup's command to run: any other ah finds it still to come. */
+const MINE = randomBytes(8).toString('hex');
 /** What a copy is called, beside its own name, until all of it is there. One that's cut off stays under it, on the list like any. */
 const PART = /(?:^|\/)\.ah-copying-[0-9a-f]{12}$/;
 export const partName = () => `.ah-copying-${randomBytes(6).toString('hex')}`;
@@ -71,7 +72,13 @@ export async function noteSetupDue(root: string): Promise<void> {
 }
 export async function setupDue(root: string): Promise<boolean> {
   const dir = await ownGitDir(root).catch(() => null);
-  return !!dir && existsSync(join(dir, DUE));
+  const said = dir && (await readFile(join(dir, DUE), 'utf8').catch(() => null));
+  return typeof said === 'string' && said !== MINE;
+}
+/** A start has its command, and hasn't typed it yet: nobody else here gets it, and an ah that's stopped before leaves it to the next one. */
+export async function setupGiven(root: string): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (dir) await writeFile(join(dir, DUE), MINE, { mode: 0o600 });
 }
 export async function setupHad(root: string): Promise<void> {
   const dir = await ownGitDir(root);

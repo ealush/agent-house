@@ -1135,6 +1135,8 @@ export class Core {
       ...(told?.managedBy ? { AH_MANAGED_BY: told.managedBy } : {}),
     };
     const setup = o.setup && 'command' in o.setup ? o.setup.command : undefined;
+    // A setup is the whole checkout's; its agent goes to its own folder after it.
+    const root = o.env?.AH_WORKSPACE_ROOT ?? o.cwd;
     const setupSaid = o.env?.AH_TEMP_DIR ? join(o.env.AH_TEMP_DIR, 'setup-ended') : null;
     // tmux has the window before ah hears which it is: until its record is written, no pass lists it.
     this.launching.add(uid);
@@ -1144,8 +1146,7 @@ export class Core {
       const ts = String(now());
       windowId = await t.createWindow({
         session: o.session,
-        // A setup is the whole checkout's; its agent goes to its own folder after it.
-        cwd: setup ? (o.env?.AH_WORKSPACE_ROOT ?? o.cwd) : o.cwd,
+        cwd: setup ? root : o.cwd,
         name: o.name,
         env,
         options: {
@@ -1155,7 +1156,7 @@ export class Core {
           '@ah-seen': ts,
           ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
           ...(o.command || setup ? { [t.STARTING]: uid } : {}),
-          ...(setup ? t.afterSetup({ line: o.command, cwd: o.cwd, file: setupSaid }) : {}),
+          ...(setup ? t.afterSetup({ line: o.command, cwd: o.cwd, root, file: setupSaid }) : {}),
         },
       });
     } finally {

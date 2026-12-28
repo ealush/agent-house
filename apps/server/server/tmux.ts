@@ -518,8 +518,8 @@ const SET_UP = '@ah-set-up';
 /** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
 
-/** The line that starts the agent ('' in a shell's session), the folder it starts in, and the file the shell says in how the setup ended (null: there's nowhere for one). */
-export type AfterSetup = { line: string; cwd: string; file: string | null };
+/** The line that starts the agent ('' in a shell's session), the folder it starts in, the checkout that's set up, and the file the shell says in how the setup ended (null: there's nowhere for one). */
+export type AfterSetup = { line: string; cwd: string; root: string; file: string | null };
 /** As a window's option, from the window's first moment. */
 export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
 export async function afterSetupOf(target: string): Promise<AfterSetup | null> {

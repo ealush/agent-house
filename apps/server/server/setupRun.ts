@@ -8,6 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { endedLine, typedLine } from './checkouts/setupModel.ts';
+import { setupHad } from './copied.ts';
 import { quoteArg } from './launch.ts';
 import { procTree } from './procs.ts';
 import { atShellPrompt, shellPromptCommand } from './sessions.ts';
@@ -109,6 +110,8 @@ export class SetupRuns {
   private async toItsEnd(w: Window, from?: string): Promise<void> {
     const then = await t.afterSetupOf(w.id);
     if (!then) return;
+    // It's typed, by this ah or the one before: from now on this checkout has had it.
+    await setupHad(then.root).catch((err) => console.error(`the setup of ${then.root}:`, err));
     const begun = Date.now();
     let [calm, asks, asked] = [0, 0, 0];
     while (!this.stopped) {

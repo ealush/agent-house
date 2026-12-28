@@ -261,6 +261,46 @@ for (const goesOn of [true, false])
     }
   });
 
+test('ah killed before it typed a setup’s line: the session’s next start runs it, once', { timeout: 120_000 }, async () => {
+  const { ah, project, kept } = await bed();
+  try {
+    const out = join(ah.dir, 'ran');
+    await set(ah, project, `echo "$PWD" >>'${out}'`);
+    const ran = () => readFileSync(out, 'utf8').trim().split('\n');
+    const { uid, row, root } = await open(ah, project, 'Cut short');
+    await up(row);
+    await say(ah, uid, 'hello');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+    await until(async () => !(await row()), 10_000, 'ended');
+    const [{ id }] = kept<{ id: string }>('SELECT id FROM "Checkout" WHERE path = ?', root);
+    assert.equal((await http(ah, 'DELETE', `/api/checkouts/${id}`)).status, 200);
+
+    // Its window is there, and its shell isn't ready for the line yet.
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "until [ -e ~/go ]; do :; done\nPS1='$ '\n");
+    const back = http(ah, 'POST', `/api/sessions/${uid}/resume`).catch(() => null);
+    const opened = () => ah.tmux('list-windows', '-a', '-F', '#{@ah-uid}').split('\n').includes(uid);
+    await until(opened, 20_000, 'its window');
+    const gone = once(ah.proc, 'exit');
+    ah.proc.kill('SIGKILL');
+    await Promise.all([gone, back]);
+    const next = await ah.restart();
+    Object.assign(ah, { port: next.port, proc: next.proc });
+    writeFileSync(join(ah.dir, 'home', 'go'), '');
+    await until(() => !opened(), 10_000, 'the window nothing was typed in is closed');
+    assert.deepEqual(ran(), [root]);
+
+    for (const what of ['its next start', 'and the one after']) {
+      const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
+      assert.equal(again.status, 201, again.body);
+      assert.deepEqual([(await up(row)).setup.state, ran()], ['done', [root, root]], what);
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+      await until(async () => !(await row()), 10_000, 'ended');
+    }
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a session in a folder of its project: the setup runs at the top of the checkout, and its agent starts in that folder', { timeout: 60_000 }, async () => {
   const { ah, project } = await bed();
   try {
