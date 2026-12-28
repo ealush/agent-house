@@ -91,7 +91,7 @@ const LISTS: Record<string, Record<string, unknown>> = {
   'arrows, a foot of its own': { plain: true, foot: '[space] pick  [q] leave' },
   'numbers, an agent of your own': { preset: 'atlas', hook: false, foot: '[q] leave' },
   'arrows, an agent of your own': { preset: 'atlas', hook: false, plain: true, marks: '▸ ', foot: '[q] leave' },
-  'circles, an agent of your own': { preset: 'atlas', hook: false, plain: true, marks: '◉○', foot: '' },
+  'circles, an agent of your own': { preset: 'atlas', hook: false, plain: true, marks: '◉○', foot: '[space] pick  [q] leave' },
 };
 test("a list ah doesn't know: the message waits for it, nothing is typed into it, and the session never reads as working", { timeout: 90_000 }, async () => {
   await Promise.all(
@@ -132,8 +132,20 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
   );
 });
 
-test("an agent without a box whose answer ends in a list: ah can't tell, so a message waits, and your Send now puts it in", { timeout: 60_000 }, async () => {
-  const s = await open({ ...UNKNOWN, hook: false, preset: 'atlas', boxless: ['  1. orbit', '  2. atlas'] }, '2. atlas');
+test('an answer that ends in a list asks nothing: the next message goes in, to an agent whose box ah has never seen too', { timeout: 60_000 }, async () => {
+  await Promise.all(
+    [['  1. orbit', '  2. atlas'], ['  [x] orbit', '  [ ] atlas']].map(async (boxless) => {
+      const s = await open({ ...UNKNOWN, hook: false, preset: 'atlas', boxless }, boxless[1].trim());
+      await sleep(8000);
+      await send(s.uid, 'Take the first');
+      await got(s, 'Take the first');
+      assert.equal(s.keys().filter((k) => k.includes('Take the first')).length, 1, 'once');
+    }),
+  );
+});
+
+test("where ah can't tell an answer from a list, a message waits, and your Send now puts it in", { timeout: 60_000 }, async () => {
+  const s = await open({ ...UNKNOWN, hook: false, preset: 'atlas', boxless: ['> orbit', '  atlas'] }, 'atlas');
   await sleep(8000);
   assert.equal((await send(s.uid, 'Take the first')).outcome, 'queued');
   await until(async () => (await view(s.uid)).queueHeld?.reason === 'terminal', 10_000, 'it waits, and says so');

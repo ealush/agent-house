@@ -547,23 +547,40 @@ test("what tmux looks for before the Enter: the row of the sign-in's own above i
   for (const none of [['Enter API key: sk secret words'], ['sk secret words', ' enter submit • esc exit'], []]) assert.equal(at(...none), undefined);
 });
 
-test('what may be a list, whatever its foot, and what is no list', () => {
+test('what may be a list is one with a cursor on a row, or with the keys to pick one', () => {
   const head = ['● The list is sorted.', '', '  Orbit has a new home for its notes.', ''];
-  const feet = [[], ['', '  enter to go on'], ['', '  [space] pick  [q] leave'], ['  Notes stay private.', '  Read more at orbit.', '  [q] leave']];
-  const lists = [['  ❯ 1. Move them now', '    2. Keep them here'], ['  1) Move them now', '  2) Keep them here'], ['  ❯ Move them now', '    Keep them here'], ['    Move them now', '  ▸ Keep them here'], ['> Move them now', '  Keep them here'], ['│ ◉ Move them now │', '│ ○ Keep them here │'], ['  [x] Move them now', '  [ ] Keep them here'], ['  (m) Move them now', '  (k) Keep them here']];
-  for (const rows of lists) for (const foot of feet) assert.equal(mayBeAsking([...head, ...rows, ...foot]), true, [...rows, ...foot].join('\n'));
+  const keys = [['', '  enter to go on'], ['', '  [space] pick  [q] leave'], ['  esc to leave'], ['', '  ↑↓ move']];
+  const none = [[], ['', '  [q] leave'], ['  Notes stay private.', '  Read more at orbit.', '  [q] leave']];
+  const pointed = [['  ❯ 1. Move them now', '    2. Keep them here'], ['  ❯ Move them now', '    Keep them here'], ['    Move them now', '  ▸ Keep them here'], ['> Move them now', '  Keep them here']];
+  const bare = [['  1. Move them now', '  2. Keep them here'], ['  1) Move them now', '  2) Keep them here'], ['│ ◉ Move them now │', '│ ○ Keep them here │'], ['  [x] Move them now', '  [ ] Keep them here'], ['  (m) Move them now', '  (k) Keep them here']];
+  for (const rows of pointed) for (const foot of [...keys, ...none]) assert.equal(mayBeAsking([...head, ...rows, ...foot]), true, [...rows, ...foot].join('\n'));
+  for (const rows of bare) for (const foot of keys) assert.equal(mayBeAsking([...head, ...rows, ...foot]), true, [...rows, ...foot].join('\n'));
+  for (const rows of bare) for (const foot of [...none, ['', '› Ask anything', '  ⏎ send   ⌃C quit'], ['', '> ', '  enter to send']]) assert.equal(mayBeAsking([...head, ...rows, ...foot]), false, [...rows, ...foot].join('\n'));
   for (const l of ['Move them now? (y/n)', 'Move them now? [Y/n]', 'Move them now? [yes/no]: ']) assert.equal(mayBeAsking([...head, l]), true, l);
-  const rule = '─'.repeat(40);
   for (const at of [
-    [], ['READY'], head, ['> Sort the list', '', 'Sorted.'], ['1. orbit', '2. atlas', '', '> '], ['1. orbit', '2. atlas', '$ '],
-    ['1. orbit', '2. atlas', rule, '❯ ', rule, '  ? for shortcuts'], ['- orbit', '- atlas'], ['● Sorted.', '● Tested.'], ['It took 2. seconds', 'and 3. more'],
+    [], ['READY'], head, ['> Sort the list', '', 'Sorted.'], ['- orbit', '- atlas'], ['● Sorted.', '● Tested.'], ['It took 2. seconds', 'and 3. more'],
     ['Signed in', '› Ask anything', '  ⏎ send   ⌃C quit'], ['> Write here', '  ~/code/orbit'], ['❯ Write here', '  atlas-2 · 40% left'],
-    ['1. orbit', '2. atlas', ...Array.from({ length: 12 }, (_, i) => `and then line ${i}`)],
   ]) assert.equal(mayBeAsking(at), false, at.join('\n'));
 });
 
-test("the agents' real pickers may be asking, and their real prompts are not", () => {
+test("the agents' real pickers are held, and their real prompts take a message, whatever list the answer over them ends in", () => {
   const at = (f: string) => readFileSync(new URL(`./fixtures/gates/${f}.txt`, import.meta.url), 'utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd());
-  for (const f of ['agy-0-color-scheme', 'agy-0-terms', 'crush-1-model-picker', 'hermes-1-no-provider', 'muse-2-login-picker', 'pi-2-login-method']) assert.equal(mayBeAsking(at(f)), true, f);
-  for (const f of ['copilot-2-prompt-signed-out', 'hermes-4-prompt-after-cancel', 'opencode-1-prompt-no-signin', 'pi-1-prompt-no-models']) assert.equal(mayBeAsking(at(f)), false, f);
+  const held = (f: string) => {
+    const shown = at(f).filter((l) => l.trim()).slice(-40);
+    const preset = DEFAULT_PRESETS.find((p) => f.includes(p.id) || (p.id === 'antigravity' && f.includes('agy')));
+    return mayBeAsking(at(f)) || pickerLast(shown) || pickerAtBottom(shown) || !!readGate(shown, compileGates(preset ?? {}));
+  };
+  const pickers = ['agy-0-color-scheme', 'agy-0-terms', 'agy-1-login-method', 'claude-1-theme', 'claude-2-login-method', 'crush-1-model-picker', 'hermes-1-no-provider', 'muse-2-login-picker', 'pi-2-login-method', ...readdirSync(new URL('./fixtures/gates/', import.meta.url)).filter((f) => f.startsWith('trust-')).map((f) => f.replace('.txt', ''))];
+  for (const f of pickers) assert.equal(held(f), true, f);
+  // Where the box begins, and an answer in the place of what stood over it.
+  const prompts: Record<string, RegExp> = { 'copilot-2-prompt-signed-out': /^─{20}/, 'hermes-4-prompt-after-cancel': /^ ⚕ unknown/, 'opencode-1-prompt-no-signin': /^\s*┃$/, 'pi-1-prompt-no-models': /^─{20}/ };
+  for (const [f, begins] of Object.entries(prompts)) {
+    const lines = at(f);
+    assert.equal(mayBeAsking(lines), false, f);
+    const ends = lines.findLastIndex((l) => l.trim());
+    const from = begins.source.startsWith('^─') ? lines.slice(0, lines.findLastIndex((l) => begins.test(l))).findLastIndex((l) => begins.test(l)) : lines.findIndex((l) => begins.test(l));
+    assert.ok(from > 0 && from < ends, f);
+    for (const answer of [['  1. orbit', '  2. atlas', '  3. studio'], ['  [x] orbit', '  [ ] atlas', '  [ ] studio'], ['  ○ orbit', '  ◉ atlas']]) for (const gap of [[], ['']])
+      assert.equal(mayBeAsking(['  Three are left:', '', ...answer, ...gap, ...lines.slice(from, ends + 1)]), false, `${f} under ${answer[0]}`);
+  }
 });

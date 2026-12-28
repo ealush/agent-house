@@ -326,6 +326,13 @@ export function ownBoxUp(tail: string[]): boolean {
   const round = lines.findLastIndex((l) => /^\s*╰.*╯\s*$/.test(l));
   const lid = round < 0 ? -1 : lines.slice(0, round).findLastIndex((l) => /^\s*╭.*╮\s*$/.test(l));
   if (lid >= 0 && /^\s*│\s*[❯›>](?:\s|$)/.test(lines[lid + 1])) return quiet(round + 1);
+  // OpenCode's: a bar down its side, closed below. Pi's: two rules, its status under them. Both draw what they ask in the same place.
+  const picks = (from: number, to: number) => lines.slice(from, to).some((l) => POINTED.test(l) || PICK_KEYS.test(l) || /\besc\b/i.test(l));
+  const bar = lines.findLastIndex((l) => /^\s*╹▀{8,}/.test(l));
+  if (bar > 0 && /^\s*┃/.test(lines[bar - 1])) return !picks(lines.slice(0, bar).findLastIndex((l) => !/^\s*┃/.test(l)) + 1, bar) && quiet(bar + 1);
+  const lower = lines.findLastIndex((l) => RULE.test(l));
+  const upper = lines.slice(0, Math.max(lower, 0)).findLastIndex((l) => RULE.test(l));
+  if (upper >= 0 && /%\/\d+/.test(lines.at(-1)!)) return !picks(upper + 1, lower) && quiet(lower + 1);
   // Its line over its status line. A picker's "›" is on a numbered row.
   const bare = lines.findLastIndex((l) => /^›\s/.test(l));
   return bare >= 0 && bare === lines.findLastIndex((l) => /^\S/.test(l)) && /^\s+\S.* · \S/.test(lines.at(-1)!) && bare < lines.length - 1 && !/^›\s*\d{1,2}[.)]\s/.test(lines[bare]) && quiet(bare + 1);
@@ -522,9 +529,8 @@ export function pickerLast(tail: string[]): boolean {
   return under.length <= 2 && !under.some((l) => /^\s*[›❯>]\s|\binterrupt\b/i.test(l));
 }
 
-/** A mark a list draws before each of its rows, at least one of them not picked: "○ Keep them", "[ ] Notes". */
+/** A mark a list draws before each of its rows: "○ Keep them", "[ ] Notes". */
 const MARKED = /^\s*[│┃|]?\s*(?:\w\s+)?(?:[○◯◉◎●]|\[[ xX✓✔*]\]|\([ xX*•●○◯]\))\s+\S/;
-const UNPICKED = /^\s*[│┃|]?\s*(?:\w\s+)?(?:[○◯]|\[ \]|\([ ○◯]\))\s+\S/;
 /** "1. Move them", "2) Keep them", "(k) Keep them", with a cursor before it or none. */
 const LETTERED = /^\s*[│┃|]?\s*(?:[❯›>▸▶►➜➤→]\s*)?(?:\d{1,2}[.)]|[([][a-z\d]{1,2}[)\]]|[a-z]\))\s+\S/i;
 /** A cursor before a row, and where the row's words begin. */
@@ -535,12 +541,15 @@ const EMPTY_FIELD = /^\s*(?:[│┃|]\s*)?[❯›>»$%#]\s*(?:[│┃|]\s*)?$/;
 const UNDER_PROMPT = /[⏎↵⌃⇧⌥⌘]|\b(?:ctrl|shift|alt|cmd)[+-]|\b(?:esc|tab|enter)\b|\? for\b| · |^\s*[~/]/i;
 /** The keys that pick a row, named under a list: "↑/↓ choose • enter confirm", "Enter to choose". */
 const PICK_KEYS = /(?:↑\s*[/·]?\s*↓|↓\s*[/·]?\s*↑)\s*(?:to\s+)?(?:navigate|select|choose|move|pick)|\b(?:enter|return|space)\]?\s*(?:to\s+)?(?:select|choose|confirm|pick|toggle)\b/i;
+/** A key named at a list, whatever it does there: "[space] pick  [q] leave". */
+const LIST_KEY = /\b(?:enter|return|esc|escape|space)\b|[↑↓⏎↵]/i;
 const YES_NO = /[([]\s*y(?:es)?\s*\/\s*no?\b[^)\]]*[)\]]\s*[:?]?\s*$/i;
 
 /**
  * Something at the end of an agent's screen that may be a list to pick from, or a yes or no, and no box to write in
  * to be seen: whether what's typed now is a message or an answer can't be told. For what no other reader here knows
- * (another agent's list, its next version's). `lines`: with the empty ones, since a list's rows stand together.
+ * (another agent's list, its next version's). Numbers or marks alone ask nothing, many an answer ends in them: it takes
+ * a cursor on a row, or the keys to pick one. `lines`: with the empty ones, since a list's rows stand together.
  */
 export function mayBeAsking(lines: string[]): boolean {
   const shown = lines.filter((l) => l.trim());
@@ -550,9 +559,14 @@ export function mayBeAsking(lines: string[]): boolean {
   // Under a list stand its keys, seldom more than a few lines.
   const from = lines.lastIndexOf(shown.at(-9) ?? shown[0]!);
   const near = lines.slice(from);
+  const listed = (l: string) => MARKED.test(l) || LETTERED.test(l);
   return near.some((l, i) => {
     const next = near[i + 1] ?? '';
-    if ((MARKED.test(l) && MARKED.test(next) && (UNPICKED.test(l) || UNPICKED.test(next))) || (LETTERED.test(l) && LETTERED.test(next))) return true;
+    // Its keys right under it. Past anything else they're a prompt's ("⏎ send").
+    if (listed(l) && !listed(next)) {
+      const under = near.slice(i + 1).find((o) => o.trim());
+      if (under && !POINTED.test(under) && LIST_KEY.test(under) && listed(near[i - 1] ?? '')) return true;
+    }
     const words = POINTED.exec(l)?.[1]!.length;
     return words !== undefined && [next, near[i - 1] ?? ''].some((o) => o.search(/\S/) === words && !UNDER_PROMPT.test(o));
   });
