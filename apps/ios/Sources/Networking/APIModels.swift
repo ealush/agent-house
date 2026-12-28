@@ -180,6 +180,8 @@ struct Changes: Codable, Equatable, Sendable {
     struct File: Codable, Equatable, Sendable, Hashable {
         let code: String
         let path: String
+        /// ah copied it in from the project's main checkout, and the agent staged it: named, its contents never here.
+        var copied: Bool? = nil
     }
     let root: String
     let branch: String

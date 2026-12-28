@@ -46,6 +46,19 @@ final class SessionModel: Identifiable {
     var restoreRequest: String?
     /// A rename in progress (⌃⌥N): Return saves, Escape cancels.
     var renaming: String?
+    /// How its setup went, asked for: under its header until it's hidden (`SetupBanner`).
+    var showsSetup = false
+    /// Its project's setup page has just gone from over it: a tap now was for that page's Save, not for Send or Stop under it.
+    private(set) var settles = false
+    @ObservationIgnored private var settled: Task<Void, Never>?
+    func setupPageWent() {
+        settles = true
+        settled?.cancel()
+        settled = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SetupWords.rest))
+            if !Task.isCancelled { self?.settles = false }
+        }
+    }
     private(set) var busy: Set<String> = []
     /// The agent as the screen shows it (`AgentHold`), kept from this session's row.
     private(set) var hold = AgentHold()
@@ -940,6 +953,18 @@ final class SessionModel: Identifiable {
             }
         }
         return ok
+    }
+
+    /// Runs the setup again in this session's terminal, `command` being the line you were shown: its agent goes on
+    /// meanwhile. The host's words when it won't: another line is agreed to by now, or none.
+    func setUpAgain(_ command: String, env: String?) async -> String? {
+        do {
+            try await api.setUpAgain(ref, command: command, env: env)
+            hub.refresh(host: host)
+            return nil
+        } catch {
+            return APIError.wrap(error).message
+        }
     }
 
     /// Resume an ended session in place; returns its live key.

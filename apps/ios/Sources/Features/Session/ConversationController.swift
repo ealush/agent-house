@@ -554,6 +554,7 @@ struct ComposerDock: View {
             // A subagent takes no messages of its own: where its box would be, whose it is and the way up.
             if session.acceptsInput {
                 ComposerView(session: session, composer: session.composer, scene: scene, room: room)
+                    .allowsHitTesting(!session.settles)
             } else {
                 SubagentFooter(session: session, scene: scene)
             }

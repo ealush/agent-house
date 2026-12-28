@@ -224,6 +224,10 @@ struct APIClient: Sendable {
     private struct TypedCommand: Encodable { let command: String; let run: Bool }
     func terminalText(_ uid: String) async throws -> AttachedTerminalText { try await call("GET", "\(s(uid))/terminal/text") }
     func closeTerminal(_ uid: String) async throws { try await perform("DELETE", "\(s(uid))/terminal") }
+    /// What a session's setup said when it failed (`checkoutSetup`), and running it again, in its terminal.
+    func setupSaid(_ uid: String) async throws -> SetupSaidDTO { try await call("GET", "\(s(uid))/setup") }
+    /// `command`, `env`: the line you were shown and the variables with it. Refused when they aren't the ones you agree to by then.
+    func setUpAgain(_ uid: String, command: String, env: String?) async throws { try await perform("POST", "\(s(uid))/setup", json: ["command": command, "env": env].compactMapValues(\.self)) }
     func capture(_ uid: String, lines: Int = 3000) async throws -> String {
         String(decoding: try await send(await request("GET", "\(s(uid))/capture", query: [URLQueryItem(name: "lines", value: String(lines))])), as: UTF8.self)
     }

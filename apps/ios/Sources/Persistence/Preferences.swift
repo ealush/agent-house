@@ -153,6 +153,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var notifications = Notifications()
     /// Agents chosen recently in New session, newest first.
     var recentAgents: [String] = []
+    /// What you put away of how a session's setup went (`SessionSetupDTO.name`), the newest last.
+    var setupsHidden: [String] = []
     /// With a trackpad or mouse, hovering over a pane focuses it.
     var focusFollowsPointer = true
     /// Which key sends from a message box with a keyboard attached: Return (the other makes a
@@ -237,7 +239,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", openTeams, sidebarTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing, summaryUsed }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, setupsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", openTeams, sidebarTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing, summaryUsed }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible, sessionOrder }
 
@@ -256,6 +258,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         inboxGrouping = (try? c.decode(InboxGrouping.self, forKey: .inboxGrouping)) ?? .status
         notifications = (try? c.decode(Notifications.self, forKey: .notifications)) ?? Notifications()
         recentAgents = (try? c.decode([String].self, forKey: .recentAgents)) ?? []
+        setupsHidden = (try? c.decode([String].self, forKey: .setupsHidden)) ?? []
         focusFollowsPointer = (try? c.decode(Bool.self, forKey: .focusFollowsPointer)) ?? true
         sendKey = (try? c.decode(SendKey.self, forKey: .sendKey)) ?? .return
         appTextSize = min(Self.appTextSizes.upperBound, max(Self.appTextSizes.lowerBound, (try? c.decode(Int.self, forKey: .appTextSize)) ?? 0))
@@ -299,6 +302,11 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     mutating func notePalette(_ key: String) {
         recentPalette = Array(([key] + recentPalette.filter { $0 != key }).prefix(12))
+    }
+
+    /// Out of sight until that session's setup goes wrong anew.
+    mutating func hideSetup(_ name: String) {
+        setupsHidden = Array((setupsHidden.filter { $0 != name } + [name]).suffix(100))
     }
 
     mutating func noteAgent(_ id: String) {

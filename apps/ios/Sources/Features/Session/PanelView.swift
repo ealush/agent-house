@@ -100,7 +100,7 @@ private struct DiffPanel: View {
         ScrollViewReader { proxy in
             List {
                 Group {
-                if model.changes != nil, model.files.isEmpty, model.untracked.isEmpty {
+                if model.changes != nil, model.files.isEmpty, model.untracked.isEmpty, model.copied.isEmpty {
                     // Nothing changed is one line: no totals of nothing, no keys with nothing to walk.
                     Text("No uncommitted changes.").foregroundStyle(theme.muted)
                         .listRowSeparator(.hidden)
@@ -110,6 +110,15 @@ private struct DiffPanel: View {
                         if changes.truncated { Text("The diff is long; showing the start.").font(.ah(.caption)).foregroundStyle(theme.limited) }
                         if commentable {
                             Text(scene.hardwareKeyboard ? "↑↓ walk the lines; Return comments for the agent." : "Tap a line to comment for the agent.").font(.ah(.caption)).foregroundStyle(theme.muted)
+                        }
+                    }
+                    if !model.copied.isEmpty {
+                        AhSection {
+                            ForEach(model.copied, id: \.self) { Text($0).font(.ahMono(.caption)) }
+                        } header: {
+                            Label("Copied files about to be committed", systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited)
+                        } footer: {
+                            Text("ah copied these into the checkout. They may hold secrets, so their contents aren’t shown.")
                         }
                     }
                     ForEach(Array(model.files.enumerated()), id: \.element.id) { fileIndex, file in

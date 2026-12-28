@@ -148,6 +148,7 @@ struct TerminalScreen: View {
                 } paste: {
                     controller?.paste()
                 }
+                .allowsHitTesting(!session.settles)
             }
         }
         .background(ground)
