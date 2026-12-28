@@ -212,6 +212,29 @@ private func family() throws -> [SessionRow] {
     #expect(tap(160.1))
 }
 
+/// Its "Yes" comes to stand where a row was: a finger that was going for the row approved a command nobody had read.
+@MainActor @Test func anAnswerOfACardThatHasJustComeOverTheListRestsAsTheRowsDo() {
+    let moves = RowMoves()
+    #expect(moves.answers("a", came: 1), "in no list")
+    moves.stands(["a"], now: 100)
+    #expect(moves.answers("a", came: 100.1), "it stood there as the page was opened")
+    moves.stands(["b", "a"], now: 110)
+    for after in [-0.05, 0, 0.45, 0.6, 0.74] { #expect(!moves.answers("b", came: 110 + after), "\(after) s after it came") }
+    #expect(moves.answers("b", came: 110.76) && moves.answers("b", came: 111))
+    // The one that was there is judged by where it stands (`AnswerStanding`), and so is the next when one is answered.
+    #expect(moves.answers("a", came: 110.1))
+    moves.stands(["a"], now: 110.3)
+    #expect(moves.answers("a", came: 110.4))
+    // Gone and back, it comes anew; what comes meanwhile counts for itself alone.
+    moves.stands(["b", "a"], now: 120)
+    moves.stands(["c", "b", "a"], now: 120.5)
+    #expect(!moves.answers("b", came: 120.7) && moves.answers("b", came: 120.8) && !moves.answers("c", came: 121.2) && moves.answers("c", came: 121.3))
+    // Another Space's cards came by your own doing.
+    moves.stands(["x"], now: 130)
+    moves.forget()
+    #expect(moves.answers("x", came: 130.1))
+}
+
 @Test func whatYouWroteIsRememberedWhenTheHostForgetsIt() throws {
     var times = YourTimes()
     func keep(_ reply: [String: Any]?, sends: Bool = true) throws -> Double {

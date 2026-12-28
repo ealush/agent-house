@@ -59,6 +59,7 @@ struct MacInbox: View {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
+                    .environment(\.overList, "notices")
                 }
                 if !lists.everyone.isEmpty {
                     StandingBar(counts: sections.counts, picked: page.pick?.standing) { standing in
@@ -235,6 +236,7 @@ struct MacInbox: View {
                             line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
                         }
                     }
+                    .environment(\.overList, request.id)
                     .opacity(ended ? 0.4 : 1).disabled(ended).accessibilityHidden(ended)
                 }
                 ForEach(inbox.reviews, id: \.self) { alert in

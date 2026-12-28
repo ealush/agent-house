@@ -470,7 +470,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   keyboard's cursor until an arrow puts it there, and each request starts without one.
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
-  answers at once. (Keys: half a second, and never one that was down before.) In the app the moment starts when
+  answers at once. (Keys: half a second, and never one that was down before.) In the app one that comes in over a list while
+  you look at it takes no finger or click for 0.75 s, as long as the list's rows take none: its Yes comes where a row was, and
+  the finger was going for that. Keys and VoiceOver answer it as any other. In the app the moment starts when
   the card is on screen, and a finger, a click or a key counts from when it came down, however late a busy app
   hears of it. **The button itself asks**, as it's pressed and before anything is felt, shown or sent
   (`AnswerDoor`): what lies over the answers can be passed by, as the system looks once for what's under a

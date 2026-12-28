@@ -85,8 +85,12 @@ final class UnderFinger<Lists: Sendable> {
 final class RowMoves {
     /// The list takes its rows there (InboxView's own animation).
     static let way: TimeInterval = 0.35
+    /// From something coming in over the list to a finger that has seen it.
+    static let rest: TimeInterval = way + AnswerStanding.usual
     private var over: [String]?
     private var until: TimeInterval = 0
+    /// What came in over the list while it was looked at, and when.
+    private var since: [String: TimeInterval] = [:]
     /// The finger that's down, or was a moment ago: whether it missed, and when it went.
     private var finger: (missed: Bool, up: TimeInterval?)?
 
@@ -94,11 +98,20 @@ final class RowMoves {
     func stands(_ ids: [String], now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         defer { over = ids }
         guard let over, over != ids else { return }
-        until = now + Self.way + AnswerStanding.usual
+        until = now + Self.rest
+        since = since.filter { ids.contains($0.key) }
+        for id in ids where !over.contains(id) { since[id] = now }
     }
 
     /// Another Space, or the page opened anew: the rows are others, none was moved.
-    func forget() { until = 0 }
+    func forget() {
+        until = 0
+        since = [:]
+    }
+
+    /// Whether an answer of `id`, which stands over the list, takes a finger that came down then. One that has just come
+    /// in stands where a row was, and the finger was going for that: it rests for as long as the rows do.
+    func answers(_ id: String, came: TimeInterval) -> Bool { since[id].map { came - $0 >= Self.rest } ?? true }
 
     /// `came`: when it touched the glass, which a busy app hears of later.
     func down(came: TimeInterval, now: TimeInterval) { finger = (min(came, now) < until, nil) }

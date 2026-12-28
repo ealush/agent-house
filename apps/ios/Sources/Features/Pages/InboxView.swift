@@ -279,6 +279,7 @@ struct InboxView: View {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
+                    .environment(\.overList, "notices")
                 }
                 if !drawn.everyone.isEmpty { lists(drawn, now: inbox, space: space?.name, project: project, needs: waits) }
                 if hub.awaitingState {
@@ -759,7 +760,7 @@ private struct NeedsYouSection: View {
             ForEach(shown) { need in
                 let index = shown.firstIndex { $0.id == need.id } ?? 0
                 if need.id == open {
-                    card(need).environment(\.decisionRoom, room(index, of: shown.count)).environment(\.stands, shown.prefix(index).map(\.id).joined(separator: " "))
+                    card(need).environment(\.overList, need.id).environment(\.decisionRoom, room(index, of: shown.count)).environment(\.stands, shown.prefix(index).map(\.id).joined(separator: " "))
                         .onAppear { standing.card(need.id, inSight: true) }
                         .onDisappear { standing.card(need.id, inSight: false) }
                 } else {
