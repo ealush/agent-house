@@ -15,6 +15,7 @@ struct UsageView: View {
     @Environment(\.theme.inRow) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         NavigationStack {
@@ -168,7 +169,7 @@ struct UsageView: View {
                     }
                     .chartXAxis {
                         AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                            AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                            AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(scaleInk)
                         }
                     }
                     .frame(height: 180)
@@ -188,11 +189,8 @@ struct UsageView: View {
         }
     }
 
-    /// The numbers beside the bars: the theme's grey, named for light or for dark. A chart draws its scale's words again
-    /// only when they change, so one color that follows the device stayed as it was when the device switched.
-    private var scaleInk: Color {
-        Color(uiColor: UIColor(theme.muted).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)))
-    }
+    /// The numbers beside the bars and the dates under them.
+    private var scaleInk: Color { theme.chartWords(scheme, contrast) }
 
     /// Quiet bars on a Mac, the day pointed at in full ink; the accent's elsewhere.
     private func bar(_ day: Date) -> Color {

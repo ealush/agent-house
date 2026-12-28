@@ -77,4 +77,26 @@ private func pixels(_ window: UIWindow) throws -> Data {
     }
     #expect(try await drawn(.light) == drawn(.dark))
 }
+
+/// Named for one look, so the device's switch gives them another color; and somebody who asks for more contrast gets more, in every theme.
+@Test func aChartsWordsAreNamedForTheLookAndStrongerWithIncreaseContrast() {
+    func hex(_ color: Color, _ style: UIUserInterfaceStyle) -> String {
+        var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return "#" + [r, g, b].map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined()
+    }
+    let looks: [(String, Theme, ThemePalette)] = [("system, dark", .system, .dark), ("system, light", .system, .light), ("ah-dark", dark, .dark), ("ah-light", light, .light)]
+        + BuiltinPalette.all.map { ($0.id, Theme(palette: $0.palette, followsSystem: false), $0.palette) }
+    #expect(looks.count == 19)
+    for (name, theme, palette) in looks {
+        let scheme: ColorScheme = palette.isDark ? .dark : .light
+        // On the page, as in a conversation, and on a card, as in Usage.
+        for (place, words, ground) in [("page", theme, palette.background), ("card", theme.inRow, CardTones(palette).card)] {
+            let grey = words.chartWords(scheme, .standard), strong = words.chartWords(scheme, .increased)
+            for ink in [grey, strong] { #expect(hex(ink, .dark) == hex(ink, .light), "\(name), \(place): it follows the device") }
+            let (reads, more) = (ThemePalette.contrast(hex(grey, .light), ground), ThemePalette.contrast(hex(strong, .light), ground))
+            #expect(reads >= 4.5 && more >= reads * 1.2, "\(name), \(place): \(reads), with Increase Contrast \(more)")
+        }
+    }
+}
 #endif
