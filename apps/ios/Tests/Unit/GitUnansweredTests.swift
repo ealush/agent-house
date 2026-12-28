@@ -50,6 +50,8 @@ func aStartGitDoesNotAnswerForOffersBothWaysOn() async throws {
     draft.newTmux = "main"
     draft.text = "Fix the login page"
     let before = scene.toasts.count
+    // Only what was kept of the host is here yet, and it says enough.
+    #expect(hub.hub.state == nil && draft.worktree)
 
     await draft.start(animated: false)
     #expect(draft.gitUnanswered && draft.text == "Fix the login page" && scene.toasts.count == before, "said there, not twice")

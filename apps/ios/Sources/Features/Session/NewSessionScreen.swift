@@ -42,7 +42,8 @@ final class NewSessionDraft {
         get { worktreeChosen ?? (hostIsolates && isolates != false) }
         set { worktreeChosen = newValue }
     }
-    private var hostIsolates: Bool { hub?.state(host: host)?.supports("checkouts") == true }
+    /// By what was kept of it until its state is here: opened right after the app, it's no older host.
+    private var hostIsolates: Bool { (hub?.state(host: host) ?? (host == nil ? hub?.shownState : nil))?.supports("checkouts") == true }
     /// What the machine says of that itself: false where `checkouts.autoIsolate` is off, and a session starts in the folder.
     private var isolates: Bool?
     var resume = false
@@ -507,11 +508,9 @@ final class NewSessionDraft {
         let chosenModel = LaunchState.chosenModel(listed: model, typed: customModel, preset: preset)
         let chosenEffort = effort != nil && (effort != preset.defaultEffort || chosenModel != nil) ? effort : nil
         let extra = extraArgs.trimmingCharacters(in: .whitespaces)
-        // Untouched on a Checkouts host: the host decides (a repository, a coding agent). Otherwise the switch.
-        let worktreeChoice: Bool? =
-            create || preset.isShell || resume
-                ? false
-                : hostIsolates && worktreeChosen == nil ? nil : worktree
+        // Untouched, the host decides (a repository, a coding agent), and an older one makes none it isn't asked for. Said as
+        // "no" where this didn't know yet that it has Checkouts, it started in the project's own folder.
+        let worktreeChoice: Bool? = create || preset.isShell || resume ? false : worktreeChosen
         let explicitSpace = spaceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanExplicitSpace = (explicitSpace?.isEmpty == false && explicitSpace?.contains("/") == false) ? explicitSpace : nil
         let resolvedSpace: String? = {
