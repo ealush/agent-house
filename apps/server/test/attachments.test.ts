@@ -9,13 +9,13 @@ import type { HostApi } from '../web/api.ts';
 import { until } from './helpers.ts';
 
 let vite: ViteDevServer;
-let page: typeof import('../web/attachments.tsx');
+let page: typeof import('../web/attachments.tsx') & typeof import('../web/findAttachments.ts');
 let api: typeof import('../web/api.ts');
 const fetched = globalThis.fetch;
 before(async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   vite = await createServer({ root, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
-  page = (await vite.ssrLoadModule('/web/attachments.tsx')) as typeof page;
+  page = { ...(await vite.ssrLoadModule('/web/attachments.tsx')), ...(await vite.ssrLoadModule('/web/findAttachments.ts')) } as typeof page;
   api = (await vite.ssrLoadModule('/web/api.ts')) as typeof api;
 });
 after(() => ((globalThis.fetch = fetched), vite?.close()));

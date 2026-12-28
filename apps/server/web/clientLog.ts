@@ -48,14 +48,6 @@ export function within(list: readonly ClientEntry[], w: Window): ClientEntry[] {
   });
 }
 
-/** The window "the last `minutes` minutes" names at `now` (null minutes: everything kept). Pure. */
-export const lastMinutes = (minutes: number | null, now = Date.now()): Window => (minutes === null ? {} : { from: now - minutes * 60_000, to: now });
-
-/** One JSON line per entry, as the host keeps a bundle, after a header saying what's in it. Pure. */
-export function asJsonl(list: readonly ClientEntry[], header: Record<string, unknown>): string {
-  return [{ kind: 'bundle', ...header, entries: list.length }, ...list].map((e) => JSON.stringify(e)).join('\n') + '\n';
-}
-
 /** Entries still kept at `now`: the last three days, the newest MAX_ENTRIES. Pure. */
 export function kept(list: readonly ClientEntry[], now: number, max = MAX_ENTRIES): ClientEntry[] {
   const from = now - KEEP_MS;

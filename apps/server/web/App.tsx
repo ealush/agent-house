@@ -74,7 +74,6 @@ import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { blockingMoves } from './touchMoves.ts';
-import { SLIDERS } from './slide.ts';
 import { refreshers } from './pull.ts';
 import { useReading } from './reading.ts';
 import { haptic } from './haptic.ts';
@@ -89,7 +88,7 @@ import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useComma
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { cutOff, errorText } from './errors.ts';
-import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
+import { backToList, SECTION_NAMES, sectionHash, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewCalls.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
@@ -101,6 +100,9 @@ import { useGoneAnswers } from './goneAnswers.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
 import { handPlace, isSessionKey, readHash } from './place.ts';
+
+/** The controls a finger slides along to pick (slide.ts): their direct child buttons are the segments. */
+export const SLIDERS = '.seg, .seg-tabs, .view-toggle, .side-panel .tabs-scroll, .settings-nav';
 
 // Pages and dialogs most visits never open load on first use.
 const Workspace = lazyPage(() => import('./Workspace.tsx').then((m) => ({ default: m.Workspace })));
@@ -1980,7 +1982,7 @@ export function App({ onLock }: { onLock: () => void }) {
         {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features).length > 0) && (
           <div className="stale-banner">
             <span className="grow">This page is newer than the running ah server. Restart the server to finish updating; sessions keep running.</span>
-            <button className="btn small" onClick={() => void restartServer()}>
+            <button className="btn small" onClick={() => void import('./restartServer.ts').then((m) => m.restartServer())}>
               Restart
             </button>
           </div>
@@ -2172,7 +2174,7 @@ export function App({ onLock }: { onLock: () => void }) {
           className="settings-sheet"
           onClose={() => goBack({ page: sheetBase.current }, { still: true })}
           // A section is a page you went into, as in iOS Settings: its name, and Back to the list.
-          title={settingsPart ? SECTIONS.find((s) => s.id === settingsPart)?.label : undefined}
+          title={settingsPart ? SECTION_NAMES[settingsPart] : undefined}
           onBack={settingsPart ? backToList : undefined}
           backLabel="Settings"
         >

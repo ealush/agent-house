@@ -1,37 +1,9 @@
-import { useLayoutEffect, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode, type Ref } from 'react';
+import type { HostApi, QueueItem } from './api.ts';
 import { Icon } from './icons.tsx';
-import { heldLine } from './queueHeld.ts';
-
-const FOLDED = 'ah.queueFolded';
-/** Whether the tray's rows are folded away, on this device. */
-export function queueFolded(): boolean {
-  try {
-    return localStorage.getItem(FOLDED) === '1';
-  } catch {
-    return false;
-  }
-}
-export function keepQueueFolded(to: boolean) {
-  try {
-    localStorage.setItem(FOLDED, to ? '1' : '0');
-  } catch {
-    /* Private mode: open again next time. */
-  }
-}
-
-/** The rows shown before "more", and how many it takes for that. */
-export const QUEUE_SHOWN = 2;
-export const queueTrimmed = (count: number) => count > 3;
-
-export const HEIGHTS = 'ah.queueRows';
-type Heights = Array<[uid: string, width: number, rows: number[]]>;
-export const heights = (): Heights => {
-  try {
-    return JSON.parse(localStorage.getItem(HEIGHTS) ?? '[]');
-  } catch {
-    return [];
-  }
-};
+import { heldBy, heldLine } from './queueHeld.ts';
+import type { Outgoing } from './outbox.ts';
+import { uploadSummary } from './uploads.ts';
 
 /** Under a message that was typed in and never seen in the conversation. */
 export function UnsentNote() {
@@ -42,18 +14,18 @@ export function UnsentNote() {
   );
 }
 
-/** The tray's head: its mark, how many wait with the arrow that folds them, and under that what's said of them. */
-export function QueueTitle({ title, line, folded, folds = true }: { title: string; line: string; folded: boolean; folds?: boolean }) {
+/** What waits, in one line of the box: the next one's words and how many are behind it; opened, when they go. `line`: what they wait for, when it's not this turn.
+ *  `added`: these are the words you've just sent, which go in after others. */
+export function QueueLine({ next, behind, line, open = false, added = false }: { next: ReactNode; behind: number; line?: string; open?: boolean; added?: boolean }) {
   return (
     <>
-      <span className="queue-mark"><Icon name="up-next" size={18} /></span>
+      {!open && <span className="queue-label">{added ? 'Queued' : 'Next'}</span>}
       <span className="queue-said">
-        <span className="queue-title">
-          <bdi>{title}</bdi>
-          {folds && <Icon name="chevron-down" size={12} />}
-        </span>
-        {(line || folded) && <span className="queue-line">{line || '\u00a0'}</span>}
+        {!open && <bdi className="queue-words">{next || '\u00a0'}</bdi>}
+        {line && <span className="queue-line">{line}</span>}
       </span>
+      {!open && behind > 0 && <span className="queue-behind">+{behind}<span className="sr-only"> more</span></span>}
+      <Icon name="chevron-down" size={14} />
     </>
   );
 }
@@ -71,54 +43,68 @@ type Props = {
   unsent: number;
   heldReason?: string;
   heldSince?: number;
+  /** The words you've just sent, one of the `queued` (`added`: behind others): they stand here until the messages do. */
+  sent?: string;
+  added?: boolean;
   /** What stands there when it couldn't be read. */
   children?: ReactNode;
 };
 
 /**
- * The queue's place while its messages are read: its head, which is known already, and as many empty
- * rows as it will have, each as tall as it was here last, or of a middling height. The conversation over it
- * hardly moves when they come, or not at all.
+ * The queue's place while its messages are read: its line, as high as it will be however many wait, and an empty row
+ * for each that may not have arrived. The conversation over it hardly moves when they come, or not at all.
  */
-export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, children }: Props) {
+export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, sent, added, children }: Props) {
   useLayoutEffect(() => {
     if (stands.uid !== uid) stands = { uid, since: performance.now() };
     // Taken away for the messages, or by another page: the next one stands anew.
     return () => queueMicrotask(() => !document.querySelector('.queue-tray.waiting') && (stands = { uid: '', since: 0 }));
   }, [uid]);
-  const folded = queueFolded();
-  const trimmed = queueTrimmed(queued);
-  const line = folded ? '' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
-  const count = unsent + (trimmed ? QUEUE_SHOWN : queued);
-  const [, width, seen] = heights().find(([u]) => u === uid) ?? [];
-  // Of as many rows, on a screen as wide: the queue is most likely the same.
-  const known = width === innerWidth && seen?.length === count ? seen : null;
-  const row = (at: number, words: ReactNode, unseen = false) => (
-    <div key={at} className={`queue-row ${unseen ? 'unsent' : ''}`} style={known ? { height: known[at], minHeight: 0, overflow: 'hidden' } : undefined}>
-      <span className="queue-grip-slot"><span className="queue-number" /></span>
-      {words}
-      <span className="queue-acts">
-        <span className="icon-btn small" />
-        <span className="icon-btn small" />
-        <span className="icon-btn small" />
-      </span>
-    </div>
-  );
   return (
-    <div ref={ref} className={`queue-tray waiting ${folded ? 'folded' : ''}`} role="status">
+    <div ref={ref} className="queue-tray waiting" role="status" data-behind={Math.min(queued - 1, 2)}>
       <span className="sr-only">{children ? '' : 'Loading the queue…'}</span>
-      {queued > 0 && (
-        <div className="queue-head" aria-hidden="true">
-          <span className="queue-fold">
-            <QueueTitle title={`Up next · ${queued}`} line={line} folded={folded} />
-          </span>
-          <span className="queue-now"><Icon name="bolt" size={12} /> Send now</span>
+      {Array.from({ length: unsent }, (_, i) => (
+        <div key={i} className="queue-row unsent" aria-hidden="true">
+          <span className="queue-grip-slot" />
+          <span className="queue-body"><span className="queue-text">&nbsp;</span><UnsentNote /></span>
+        </div>
+      ))}
+      {children ? <div className="queue-fold">{children}</div> : queued > 0 && (
+        <div className="queue-fold" aria-hidden="true">
+          <QueueLine next={sent && uploadSummary(sent)} added={added} behind={queued - 1} line={heldBy(heldReason) ? heldLine({ reason: heldReason!, since: heldSince ?? Infinity }) : ''} />
         </div>
       )}
-      {Array.from({ length: unsent }, (_, i) => row(i, <span className="queue-body"><span className="queue-text">&nbsp;</span><UnsentNote /></span>, true))}
-      {!folded && Array.from({ length: count - unsent }, (_, i) => row(unsent + i, <span className="queue-text">&nbsp;</span>))}
-      {!folded && trimmed && <div className="queue-more"><span className="queue-all">&nbsp;</span></div>}
-      {children && <div className="queue-unread">{children}</div>}
     </div>
   );
+}
+
+/** A session's queue as the host listed it, asked `at` that time. */
+export type Listed = { items: QueueItem[]; at: number };
+/** The one a stand-in has read, for the tray that takes its place: it begins with that. */
+export const handedOn = new Map<string, Listed>();
+const has = (items: QueueItem[], o: Outgoing) => items.some((q) => q.id === (o.queueId ?? o.id));
+/** Yours that wait, by that list: one the host had before it was asked and doesn't list has gone in already. */
+export const waitStill = (mine: Outgoing[], { items, at }: Listed) => mine.filter((o) => has(items, o) || o.confirmedAt === undefined || o.confirmedAt > at);
+
+/**
+ * In the queue's place while its own part is still on its way. It reads the list itself: so what you've just sent counts once,
+ * by its id, whichever the page hears of first, the host's answer or the session list, and whatever else comes or goes with it.
+ */
+export function QueueStandIn({ client, mine, ...room }: Pick<Props, 'uid' | 'queued' | 'unsent' | 'heldReason' | 'heldSince'> & { client: HostApi; mine: Outgoing[] }) {
+  const { uid, queued, unsent } = room;
+  const [list, setList] = useState<Listed | null>(null);
+  const known = mine.map((o) => o.queueId).join();
+  useEffect(() => {
+    let gone = false;
+    const at = Date.now();
+    client.queueAndUnsent(uid).then((items) => gone || (handedOn.set(uid, { items, at }), setList({ items, at })), () => {});
+    return () => void (gone = true);
+  }, [client, uid, queued, unsent, known]);
+  useEffect(() => () => void handedOn.delete(uid), [uid]);
+  const items = list?.items.filter((q) => !q.unsent) ?? [];
+  const yours = list ? waitStill(mine, list) : mine;
+  const waits = list ? items.length + yours.filter((o) => !has(items, o)).length : Math.max(queued, mine.length);
+  const last = yours.at(-1);
+  if (!waits && !unsent) return null;
+  return <QueueRoom {...room} queued={waits} sent={last?.text} added={!!last && waits > 1 && (!items.length || !has(items.slice(0, 1), last))} />;
 }

@@ -104,7 +104,12 @@ test('desktop: the words and the box share both edges; a message’s actions and
   // Code in a table's smaller words is still 12 px: nothing you read is under that.
   const code = await answer.locator('.md-table code').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   assert.ok(code >= 12, `code in a table: ${code}px`);
-  const layout = () => page.evaluate(() => [...document.querySelectorAll('.gui-feed > *')].map((e) => Math.round(e.getBoundingClientRect().top)));
+  // Where each stands from the first: anything the stand-in's terminal prints makes the host say "Working" for a second or two,
+  // and that line moves all of them together, by itself (seen once in this row).
+  const layout = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll('.gui-feed > :not(.working)')].map((e) => e.getBoundingClientRect());
+    return all.map((r) => [Math.round(r.top - all[0].top), Math.round(r.height)]);
+  });
   const yours = page.locator('.gui-feed > .msg.user').first();
   await page.mouse.move(5, 5);
   assert.equal(await yours.locator('.msg-time').isVisible(), false, 'at rest, no time under your message');

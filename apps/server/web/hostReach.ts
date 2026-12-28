@@ -26,7 +26,7 @@ async function hostAnswers(): Promise<boolean> {
 }
 
 /** Asked again this often while the host is away; at once when the device or the stream is back. */
-const AGAIN_MS = 5000;
+export const AGAIN_MS = 5000;
 
 /** Resolves once the host answers again. */
 export async function hostBack(): Promise<void> {
@@ -61,6 +61,12 @@ let ahead = 0;
 /** Pages nobody has opened yet are loading: one that's missing is no reason to reload (main.tsx). */
 export const fetchingAhead = () => ahead > 0;
 
+/** `load`, for what the page does without: missing, it's never a reason to load the page again. */
+export const quietly = <M,>(load: () => Promise<M>): Promise<M> => {
+  ahead++;
+  return load().finally(() => ahead--);
+};
+
 /**
  * A part nobody asks for by name (tooltips): `load` runs now and, while it fails, again as you go on, five seconds
  * apart at least. It's never a reason to load the page again.
@@ -70,10 +76,7 @@ export function untilHere(load: () => Promise<unknown>) {
   const attempt = () => {
     if (performance.now() < next) return;
     next = Infinity;
-    ahead++;
-    void load()
-      .then(() => STEPS.forEach((step) => removeEventListener(step, attempt, true)), () => void (next = performance.now() + AGAIN_MS))
-      .finally(() => ahead--);
+    void quietly(load).then(() => STEPS.forEach((step) => removeEventListener(step, attempt, true)), () => void (next = performance.now() + AGAIN_MS));
   };
   STEPS.forEach((step) => addEventListener(step, attempt, true));
   attempt();
@@ -112,10 +115,7 @@ export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ def
   const Lazy = lazyRetry(get);
   // One or the other for as long as it's up: changing which would start the page over.
   const Page = (props: ComponentProps<T>) => createElement(useState(() => here ?? Lazy)[0] as ComponentType<any>, props);
-  const fetch = () => {
-    ahead++;
-    void get().catch(() => {}).finally(() => ahead--);
-  };
+  const fetch = () => void quietly(get).catch(() => {});
   const wait = () => loadRetry(get, (m) => !!m?.default).then(() => {});
   return Object.assign(Page, { fetch, wait, here: () => !!here });
 }

@@ -258,11 +258,12 @@ test("words on a tint of a green or a red are in that colour's tone for it", () 
   assert.ok(tinted >= 10, `${tinted} found`);
 });
 
-test("the queue's card is off its ground in every theme, and what's written on it reads: its words, greys, reds, and the accent on its own tint", () => {
+test("what waits reads in the box you type in, in every theme: its words, its greys and its reds, pointed at too, with the caret in the box and without", () => {
   for (const { id, vars } of themes) {
     const t = readingTones(vars);
-    assert.ok(contrast(t['--queue'], t['--reading']) >= 1.06, `${id}: the card`);
-    for (const [words, ground] of [[vars['--text'], '--queue'], [t['--queue-muted'], '--queue'], [t['--queue-danger'], '--queue'], [t['--queue-ink'], '--queue'], [t['--queue-ink'], '--queue-tint'], [t['--queue-ink'], '--queue-tint-over']])
-      assert.ok(contrast(words, t[ground]) >= 4.5, `${id}: ${words} on ${ground}, ${contrast(words, t[ground])}`);
+    for (const box of ['--read-box', '--read-box-focus', '--phone-box', '--phone-box-focus']) for (const part of [0.08, 0.13]) for (const words of [vars['--text'], t['--queue-muted'], t['--queue-danger']]) {
+      const row = mix(t[box], vars['--text'], part);
+      assert.ok(contrast(words, row) >= 4.5, `${id}: ${words} on ${row} (${box}), ${contrast(words, row)}`);
+    }
   }
 });

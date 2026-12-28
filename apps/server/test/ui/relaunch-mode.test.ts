@@ -58,7 +58,7 @@ test('YOLO picked while the agent works: stop and relaunch in it, and the agent 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   await page.goto(`http://localhost:${ah.port}/#${s.uid}`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await page.getByRole('button', { name: /^Session settings(:|$)/ }).click();
   await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Permissions/ }).click();
   await page.getByRole('button', { name: /YOLO/ }).click();
   // No mode cycle to try first: the relaunch's confirm, which says what happens to the turn under way.
@@ -90,10 +90,9 @@ for (const saved of [true, false])
     await ctx.route('**/api/sessions/*/send', (r) => r.abort('internetdisconnected'));
     await box.fill('never arrived');
     await box.press('Enter');
-    // Something else begun, or a message that fails comes back into the empty box.
     await until(async () => (await box.inputValue()) === '', 5000, 'sent');
     await box.fill('half');
-    const notSent = page.locator('.failed-draft:not(.other-words)');
+    const notSent = page.locator('.msg.not-sent');
     await notSent.getByText('never arrived').waitFor({ timeout: 30_000 });
     await ctx.unroute('**/api/sessions/*/send');
     // Words from another device, and yours typed over them.
@@ -111,7 +110,7 @@ for (const saved of [true, false])
     }
     const words = saved ? 'half written' : 'half written, and on';
     await page.waitForTimeout(1200);
-    await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+    await page.getByRole('button', { name: /^Session settings(:|$)/ }).click();
     await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Permissions/ }).click();
     await page.getByRole('button', { name: /YOLO/ }).click();
     await page.getByRole('dialog').filter({ hasText: /elaunch with YOLO mode/ }).getByRole('button', { name: /elaunch$/ }).click();
@@ -196,7 +195,7 @@ for (const [name, order] of [
       await go;
       await (order === 'no answer' ? r.abort('internetdisconnected') : r.fulfill({ response: said }));
     });
-    await page.getByRole('button', { name: 'Session settings', exact: true }).first().click();
+    await page.getByRole('button', { name: /^Session settings(:|$)/ }).first().click();
     await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Permissions/ }).click();
     await page.getByRole('button', { name: /YOLO/ }).click();
     const confirm = page.getByRole('dialog').filter({ hasText: /elaunch with YOLO mode/ }).getByRole('button', { name: /elaunch$/ });

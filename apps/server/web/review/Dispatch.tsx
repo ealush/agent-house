@@ -18,7 +18,8 @@ import type { Method } from './stackMerge.ts';
 import type { HostApi } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { clipboardFiles } from '../clipboard.ts';
-import { AttachmentTiles, moveAttachments, uploadAttachments, type Attachment } from '../attachments.tsx';
+import { AttachmentTiles } from '../AttachmentTiles.tsx';
+import { moveAttachments, uploadAttachments, type Attachment } from '../attachments.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, useComposerMic } from '../composerCore.tsx';
 import { toast } from '../toast.tsx';
 

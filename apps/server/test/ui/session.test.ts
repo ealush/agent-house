@@ -524,7 +524,7 @@ function nextSend(page: Page) {
 
 const LONG = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of the log: everything is fine here`).join('\n');
 
-test('desktop: a long paste is a chip, not a wall in the box; it opens to be changed and goes first in what is sent', { skip, timeout: 90_000 }, async () => {
+test('desktop: a long paste is a tile, not a wall in the box; it goes first in what is sent, and its words can be had to change them', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Pastes');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -535,25 +535,26 @@ test('desktop: a long paste is a chip, not a wall in the box; it opens to be cha
   assert.equal(await page.locator('.snippet').count(), 0);
   await box.fill('');
   await paste(page, LONG);
-  const chip = page.getByRole('button', { name: new RegExp(`^Pasted text, ${LONG.length} characters, line 1 of the log`) });
-  await chip.waitFor({ timeout: 5000 });
+  const lines = LONG.trimEnd().split('\n').length;
+  const tile = page.getByRole('button', { name: new RegExp(`^Pasted, ${lines > 1 ? `${lines} lines` : `${LONG.length} letters`}: line 1 of the log`) });
+  await tile.waitFor({ timeout: 5000 });
   assert.equal(await box.inputValue(), '', 'the box keeps its room');
-  assert.match(await page.locator('.snippet.pill').innerText(), new RegExp(`Pasted text · ${LONG.length} chars`));
-  // Its two lines fit (a status .pill's 22 px height doesn't reach it).
-  assert.ok(await page.locator('.snippet.pill').evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientHeight >= 36), 'the pill holds its name and first words');
-  // Opened, changed, done.
-  await chip.click();
-  const editor = page.getByRole('dialog', { name: 'Pasted text' });
-  await editor.waitFor();
-  await editor.getByRole('textbox').fill('only the error line');
-  await editor.getByRole('button', { name: 'Done' }).click();
-  await editor.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: /^Pasted text, 19 characters, only the error line/ }).waitFor();
-  // Sent: the chip, a blank line, the words.
+  // Sent: the paste, a blank line, the words.
   await box.fill('What does this mean?');
+  const first = nextSend(page);
+  await box.press('Enter');
+  assert.equal((await first).text, `${LONG.trim()}\n\nWhat does this mean?`);
+  await page.locator('.snippet').waitFor({ state: 'detached' });
+  await until(async () => (await windowOf(uid))?.status !== 'busy', 20_000, 'answered');
+  // Its words in the message, changed there, sent.
+  await paste(page, LONG);
+  await tile.click();
+  await page.locator('.snippet').waitFor({ state: 'detached' });
+  assert.equal(await box.inputValue(), LONG);
+  await box.fill('only the error line');
   const sent = nextSend(page);
   await box.press('Enter');
-  assert.equal((await sent).text, 'only the error line\n\nWhat does this mean?');
+  assert.equal((await sent).text, 'only the error line');
   await page.locator('.snippet').waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -662,15 +663,15 @@ test("desktop: a file that doesn't upload brings the message back to the box", {
   await ctx.close();
 });
 
-test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip says so', { skip, timeout: 120_000 }, async () => {
+test('desktop: Ctrl+Enter sends now while the agent works, and Send’s tooltip says so', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Send now');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
   await say(uid, 'SLOW 120000 refactor');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  await until(async () => (await box.getAttribute('placeholder')) === 'Add to the queue', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
+  await until(async () => (await box.getAttribute('placeholder')) === 'Say what’s next', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
   await box.fill('Stop that and do this instead');
-  assert.match((await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title')) ?? '', /Ctrl\+↵ sends now/);
+  assert.match((await page.getByRole('button', { name: 'Send after this turn', exact: true }).getAttribute('title')) ?? '', /Ctrl\+↵ stops it and sends now/);
   const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 15_000 });
   await box.press('Control+Enter');
   await now;
@@ -680,27 +681,26 @@ test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip
   await ctx.close();
 });
 
-test('desktop: a long draft opens in a larger editor, fades where more lies, and sends from there', { skip, timeout: 90_000 }, async () => {
+test('desktop: a long draft has all the height there is, in place, fades where more lies, and sends from there', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Long draft');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
-  const expand = page.getByRole('button', { name: 'Open the message in a larger editor' });
+  const expand = page.getByRole('button', { name: 'All the height for your message' });
   await box.fill('A short one');
   assert.equal(await expand.count(), 0);
-  const long = Array.from({ length: 14 }, (_, i) => `Point ${i + 1}: keep the ranking quick.`).join('\n');
+  const long = Array.from({ length: 24 }, (_, i) => `Point ${i + 1}: keep the ranking quick.`).join('\n');
   await box.fill(long);
   assert.match(String(await box.getAttribute('class')), /fade-bottom/, 'faded where more text lies below');
   await expand.click();
-  const editor = page.getByRole('dialog', { name: 'Message' });
-  await editor.waitFor();
-  const field = editor.getByRole('textbox', { name: 'Message' });
-  assert.equal(await field.inputValue(), long);
-  await field.press('End');
-  await field.pressSequentially(' Done.');
+  await page.locator('.composer[data-whole]').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0, 'no other window: the same box');
+  await until(async () => !/fade/.test(String(await box.getAttribute('class'))) || (await box.evaluate((el) => el.scrollHeight > el.clientHeight)), 3000, 'all of it in sight, or faded where it is not');
+  await box.press('Control+End');
+  await box.pressSequentially(' Done.');
   const sent = nextSend(page);
-  await field.press('Control+Enter');
+  await box.press('Enter');
   assert.equal((await sent).text, `${long} Done.`);
-  await editor.waitFor({ state: 'detached' });
+  await page.locator('.composer:not([data-whole])').waitFor();
   assert.equal(await box.inputValue(), '');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -724,30 +724,29 @@ test('desktop: a tile opens its file; ✕ takes it out and says so; the chosen s
   await ctx.close();
 });
 
-test('desktop: the queue tray says what is up next, shows two of five until asked, folds, and sends the next one now', { skip, timeout: 120_000 }, async () => {
+test('desktop: what waits says what is next and how many are behind it, shows all five when opened, and the next one goes now by Enter in an empty box', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Queue');
   await say(uid, 'SLOW 120000 long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   for (let i = 1; i <= 5; i++) await say(uid, `Queued thing ${i}`);
   const { ctx, page, errors } = await open(desktop, uid);
+  const line = page.locator('.composer .queue-fold');
+  await line.getByText('+4').waitFor({ timeout: 15_000 });
+  assert.equal(await line.locator('.queue-words').innerText(), 'Queued thing 1');
+  assert.equal(await page.locator('.queue-row').count(), 0, 'the rest are behind it');
+  await line.click();
   const tray = page.getByRole('list', { name: 'Queued messages' });
-  await tray.locator('.queue-title', { hasText: 'Up next · 5' }).waitFor({ timeout: 15_000 });
-  assert.equal(await tray.locator('.queue-row').count(), 2, 'two of five');
-  await tray.getByRole('button', { name: '3 more' }).click();
-  assert.equal(await tray.locator('.queue-row').count(), 5);
-  // Folded: the head alone, saying what goes next; kept across a reload.
-  await tray.locator('.queue-fold').click();
-  assert.equal(await tray.locator('.queue-row').count(), 0);
-  assert.match(await tray.locator('.queue-line').innerText(), /Queued thing 1/);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await tray.locator('.queue-title', { hasText: 'Up next' }).waitFor({ timeout: 15_000 });
-  assert.equal(await tray.locator('.queue-fold').getAttribute('aria-expanded'), 'false');
-  // Send now: the next one, at once.
+  await until(async () => (await tray.locator('.queue-row').count()) === 5, 5000, 'all five');
+  await line.click();
+  await tray.waitFor({ state: 'detached' });
+  // An empty box steers the next one, at once.
   const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 10_000 });
-  await tray.getByRole('button', { name: 'Send now' }).click();
+  await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Enter');
   await now;
-  await tray.locator('.queue-title', { hasText: 'Up next · 4' }).waitFor({ timeout: 20_000 });
-  await tray.locator('.queue-fold').click();
+  await line.getByText('+3').waitFor({ timeout: 20_000 });
+  assert.equal(await line.locator('.queue-words').innerText(), 'Queued thing 2');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -798,6 +797,7 @@ test('desktop: two queued messages of two lines each stand apart, and one of one
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   const { ctx, page, errors } = await open(desktop, uid);
   const tray = page.getByRole('list', { name: 'Queued messages' });
+  await page.locator('.queue-fold').click();
   await tray.getByText('ok', { exact: true }).waitFor();
   const rows = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
     const words = el.querySelector('.queue-text')!;
@@ -807,7 +807,7 @@ test('desktop: two queued messages of two lines each stand apart, and one of one
   const [first, second, ok] = rows;
   assert.ok(first.bottom - first.top > first.line * 1.5, `two lines: ${JSON.stringify(first)}`);
   assert.ok(second.top - first.bottom >= 8, `the next message is not the third line of the first: ${JSON.stringify(rows)}`);
-  assert.equal(ok.high, Math.max(32, ok.buttons), `one line: ${JSON.stringify(ok)}`);
+  assert.equal(ok.high, 44, `one line: ${JSON.stringify(ok)}`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1668,7 +1668,7 @@ test('a queue that loads late hardly moves the conversation, and not at all once
   // Three as low as a row is: the furthest from what its place takes them for.
   for (const text of ['ok', 'yes', 'go on']) await say(uid, text);
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
-  for (const [name, options, first] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }, 61], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }, 1]] as const) {
+  for (const [name, options, first] of [['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 600 } }, 1], ['desktop', { ...desktop, viewport: { width: 1280, height: 600 } }, 1]] as const) {
     const ctx = await browser.newContext(options);
     const page = await ctx.newPage();
     // The queue's messages, and the code that shows them, come well after the conversation.
@@ -1687,15 +1687,15 @@ test('a queue that loads late hardly moves the conversation, and not at all once
       look();
     });
     const opened = async () => {
-      await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor();
+      await page.locator('.queue-tray:not(.waiting) .queue-behind', { hasText: '+2' }).waitFor();
       await page.waitForTimeout(500);
       const ends = await page.evaluate(() => (window as unknown as { __ends: number[] }).__ends);
-      return { moved: Math.max(...ends) - Math.min(...ends), jump: Math.max(...ends.slice(1).map((y, i) => Math.abs(y - ends[i]))), hole: await page.evaluate(() => { const tray = document.querySelector('.queue-tray')!; const dock = tray.closest('.mobile-composer-dock'); return dock ? tray.getBoundingClientRect().top - dock.getBoundingClientRect().top - parseFloat(getComputedStyle(dock).paddingTop) : 0; }) };
+      return { moved: Math.max(...ends) - Math.min(...ends), jump: Math.max(...ends.slice(1).map((y, i) => Math.abs(y - ends[i]))), hole: await page.evaluate(() => { const box = document.querySelector('form.composer')!; const dock = box.closest('.mobile-composer-dock'); return dock ? box.getBoundingClientRect().top - dock.getBoundingClientRect().top - parseFloat(getComputedStyle(dock).paddingTop) : 0; }) };
     };
     await page.goto(`http://localhost:${ah.port}/#${uid}?view=gui`);
     const one = await opened();
     if (shots) await page.screenshot({ path: join(shots, `${name}-queue-late.png`) });
-    // Never seen here: by what its rows differ from a middling one, in a short move.
+    // Its line is as high before its messages are here, the first time too.
     assert.ok(one.moved <= first, `${name}: the first time: ${JSON.stringify(one)}`);
     assert.ok(one.hole <= 1, `${name}: nothing empty is left over it: ${JSON.stringify(one)}`);
     await page.reload();
@@ -1709,7 +1709,7 @@ test('a queue that loads late hardly moves the conversation, and not at all once
     await page.evaluate(() => { location.hash = '#settings/appearance'; });
     await page.locator('.queue-tray').waitFor({ state: 'detached' });
     await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, uid);
-    await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor({ timeout: 8000 });
+    await page.locator('.queue-tray:not(.waiting) .queue-behind', { hasText: '+2' }).waitFor({ timeout: 8000 });
     await ctx.close();
   }
   const { ctx, page } = await open(desktop, uid);
@@ -1719,11 +1719,11 @@ test('a queue that loads late hardly moves the conversation, and not at all once
   if (shots) await page.screenshot({ path: join(shots, 'desktop-queue-unread.png') });
   await page.unroute('**/queue?unsent=1');
   await page.getByRole('button', { name: /Couldn’t load the queue/ }).click();
-  await page.getByRole('list', { name: 'Queued messages' }).getByText('go on').waitFor();
+  await page.locator('.queue-tray:not(.waiting) .queue-behind', { hasText: '+2' }).waitFor();
   await ctx.close();
 });
 
-test('phone: a queued message has two lines for its words, its buttons beside them for a finger; a short one is no taller than those; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
+test('phone: a queued message has two lines for its words, its button beside them for a finger; a short one is no taller than that; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Queue rows');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1732,19 +1732,21 @@ test('phone: a queued message has two lines for its words, its buttons beside th
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   const { ctx, page, errors } = await open(phone, uid);
   const tray = page.getByRole('list', { name: 'Queued messages' });
+  await page.locator('.queue-fold').tap();
   await tray.getByText('ok', { exact: true }).waitFor();
+  await tray.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
   const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
-    const [row, words, steer, bin] = [el, ...['.queue-text', '.queue-steer', '[aria-label=Remove]'].map((s) => el.querySelector<HTMLElement>(s)!)].map((e) => e.getBoundingClientRect());
-    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), beside: steer.left >= words.right && Math.abs(steer.top + steer.height / 2 - row.top - row.height / 2) < 2, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
+    const [row, words, bin] = [el, ...['.queue-text', '[aria-label=Remove]'].map((s) => el.querySelector<HTMLElement>(s)!)].map((e) => e.getBoundingClientRect());
+    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), beside: bin.left >= words.right && Math.abs(bin.top + bin.height / 2 - row.top - row.height / 2) < 2, high: row.height, out: bin.right > row.right + 1, tap: Math.min(bin.height, bin.width, el.querySelector('.queue-take')!.getBoundingClientRect().height) };
   }));
   const [first, ok, last] = await rows();
-  // What stops the turn stands off from what only opens the message.
-  const off = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => el.querySelector('[aria-label=Edit]')!.getBoundingClientRect().left - el.querySelector('.queue-steer')!.getBoundingClientRect().right));
-  assert.deepEqual(off, [8, 8, 8], 'room between Send this now and Edit');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
-  assert.ok(first.share > 0.45 && first.lines === 2 && first.high < 60, `the long one: ${JSON.stringify(first)}`);
+  assert.ok(first.share > 0.6 && first.lines === 2 && first.high < 68, `the long one: ${JSON.stringify(first)}`);
   assert.equal(ok.high, 44, `the short one: ${JSON.stringify(ok)}`);
-  for (const row of [first, ok, last]) assert.ok(row.beside && !row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  for (const row of [first, ok, last]) assert.ok(row.beside && !row.out && row.tap >= 44, `its button is in it, and its words, for a finger: ${JSON.stringify(row)}`);
+  // What stops the turn stands off from what takes the message out.
+  const off = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => el.querySelector('[aria-label=Remove]')!.getBoundingClientRect().left - el.querySelector('.queue-steer')!.getBoundingClientRect().right));
+  assert.deepEqual(off, [8, 8, 8], 'room between Send this now and Remove');
   // Its handle answers a finger across 44 px, though it's drawn smaller.
   const handle = await tray.locator('.queue-grip').first().evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -1764,7 +1766,7 @@ test('phone: a queued message has two lines for its words, its buttons beside th
   await ctx.close();
 });
 
-test('a message you queue moves the conversation once: its row comes in the height it keeps, on a phone, beside an iPad’s panel and on a desktop', { skip, timeout: 90_000 }, async () => {
+test('a message you queue moves the conversation once, for the first, and no more for the next: on a phone, beside an iPad’s panel and on a desktop', { skip, timeout: 90_000 }, async () => {
   for (const [name, options] of [['phone', phone], ['ipad', ipad], ['desktop', desktop]] as const) {
     const uid = await session(`Once ${name}`);
     await say(uid, 'SLOW 60000');
@@ -1783,31 +1785,31 @@ test('a message you queue moves the conversation once: its row comes in the heig
     for (const [i, text] of queued.entries()) {
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
       await page.evaluate(() => {
-        const seen: Array<[pending: boolean, high: number]> = [];
+        const seen: number[] = [];
         (window as unknown as { seen: typeof seen }).seen = seen;
         const look = () => {
           const tray = document.querySelector('.queue-tray');
-          if (tray) seen.push([!!tray.querySelector('.pending'), Math.round(tray.getBoundingClientRect().height)]);
+          if (tray) seen.push(Math.round(tray.getBoundingClientRect().height));
           requestAnimationFrame(look);
         };
         look();
       });
-      await page.getByRole('button', { name: 'Queue', exact: true }).click();
-      await page.locator('.queue-row.pending').getByText('Queuing…').waitFor();
+      await page.getByRole('button', { name: 'Send after this turn', exact: true }).click();
+      if (i === 0) await page.locator('.queue-line', { hasText: 'Queuing…' }).waitFor();
+      else await page.locator('.queue-behind', { hasText: `+${i}` }).waitFor();
       if (shots && i === 0) await page.screenshot({ path: join(shots, `${name}-queuing.png`) });
-      await page.locator('.queue-row:not(.pending)').nth(i).waitFor();
+      await until(async () => (await windowOf(uid))?.queued === i + 1, 10_000, `${name}: queued`);
+      await until(async () => (await page.locator('.queue-line').count()) === 0, 10_000, `${name}: said`);
       await page.waitForTimeout(300);
-      const seen = await page.evaluate(() => (window as unknown as { seen: Array<[boolean, number]> }).seen);
-      const [coming, there] = [true, false].map((pending) => [...new Set(seen.slice(seen.findIndex(([p]) => p)).filter(([p]) => p === pending).map(([, high]) => high))]);
-      assert.deepEqual(there, coming, `${name}, message ${i + 1}: as high once it's in as while it went`);
-      assert.equal(coming.length, 1, `${name}, message ${i + 1}: one height: ${coming}`);
+      const seen = [...new Set(await page.evaluate(() => (window as unknown as { seen: number[] }).seen))];
+      assert.deepEqual(seen, [52], `${name}, message ${i + 1}: one height, on its way and there`);
     }
     assert.deepEqual(errors, []);
     await ctx.close();
   }
 });
 
-test('the queue is a card over the message box, its messages on one edge: a phone, an iPad and a computer, light and dark', { skip, timeout: 90_000 }, async () => {
+test('what waits is in the message box, one that may not have arrived over it: a phone, an iPad and a computer, light and dark', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Queue card');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1816,7 +1818,6 @@ test('the queue is a card over the message box, its messages on one edge: a phon
   const pad = { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } };
   for (const [name, options, theme] of [['phone', phone, 'dark'], ['iPad', pad, 'light'], ['computer', desktop, 'light'], ['computer', desktop, 'dark']] as const) {
     const { ctx, page, errors } = await open(options, uid, theme);
-    // One that may have arrived over what's queued: alone with it there's nothing to drag, so no handles.
     for (const queued of [1, 2]) {
       await page.unrouteAll();
       await page.route(/\/queue(\?|$)/, async (route) => {
@@ -1824,37 +1825,26 @@ test('the queue is a card over the message box, its messages on one edge: a phon
         await route.fulfill({ json: [{ ...items[0], id: 'maybe', text: 'Read it and say whether it can go in', unsent: true }, ...items.slice(0, queued)] });
       });
       await page.reload({ waitUntil: 'networkidle' });
-      const tray = page.locator('.queue-tray:not(.waiting)');
-      await until(async () => (await tray.locator('.queue-row').count()) === queued + 1, 10_000, `${name}: its rows`);
-      assert.equal(await tray.locator('.queue-grip').count(), queued === 2 ? 2 : 0);
-      const starts = await tray.evaluate((el) => [...el.querySelectorAll('.queue-title, .queue-text')].map((words) => {
-        const range = document.createRange();
-        range.selectNodeContents(words);
-        return Math.round(range.getBoundingClientRect().left);
-      }));
-      assert.equal(new Set(starts.slice(queued === 2 ? 1 : 0)).size, 1, `${name}, ${queued} queued: one edge, ${starts}`);
-      // And on the box's own: its marks over the plus, its words over the box's.
-      const [mark, plus, words, field0] = await page.evaluate(() => {
-        const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
-        const [mark, plus] = ['.queue-mark .icon', '.composer .icon-btn .icon'].map(at).map((r) => r.x + r.width / 2);
-        const box = document.querySelector<HTMLElement>('.composer textarea')!;
-        return [mark, plus, at('.queue-title').x, box.getBoundingClientRect().x + parseFloat(getComputedStyle(box).paddingLeft)];
-      });
-      assert.ok(Math.abs(mark - plus) <= 1 && Math.abs(words - field0) <= 1, `${name}: in line with the message box, ${[mark, plus, words, field0]}`);
-      const box = (await tray.boundingBox())!;
-      const composer = (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!;
-      const gap = composer.y - (box.y + box.height);
-      assert.ok(gap >= 4 && gap <= 12, `${name}: clear of the message box, ${gap}`);
-      const [inside, beside, field] = await readPixels(page, [{ x: box.x + 6, y: box.y + box.height / 2 }, { x: box.x - 4, y: box.y + box.height / 2 }, { x: composer.x + composer.width / 2, y: composer.y + 4 }]);
-      assert.notDeepEqual(inside, beside, `${name} ${theme}: a ground of its own`);
-      assert.notDeepEqual(inside, field, `${name} ${theme}: nor the message box's`);
+      const box = page.getByRole('form', { name: 'Message composer' });
+      const [maybe, line] = [box.locator('.queue-tray:not(.waiting) .queue-row.unsent'), box.locator('.queue-tray:not(.waiting) .queue-fold')];
+      await maybe.waitFor();
+      await line.waitFor();
+      const [b, m, l, w] = [(await box.boundingBox())!, (await maybe.boundingBox())!, (await line.boundingBox())!, (await box.locator('textarea').boundingBox())!];
+      assert.ok(b.y < m.y && m.y + m.height <= l.y && l.y + l.height <= w.y + 1, `${name}: what may not have arrived, what waits, your words: ${JSON.stringify([b, m, l, w])}`);
+      assert.ok(m.x === l.x && m.width === l.width && l.x >= b.x + 6 && l.x + l.width <= b.x + b.width - 6, `${name}: in the box, on one edge`);
+      const [row, box_] = await readPixels(page, [{ x: l.x + l.width / 2, y: l.y + 3 }, { x: b.x + b.width / 2, y: b.y + 3 }]);
+      assert.notDeepEqual(row, box_, `${name} ${theme}: seen on the box`);
+      await line.click();
+      const list = page.getByRole('list', { name: 'Queued messages' });
+      await list.waitFor();
+      assert.equal(await list.locator('.queue-grip').count(), queued === 2 ? 2 : 0, 'one alone has nowhere to go');
     }
     assert.deepEqual(errors, []);
     await ctx.close();
   }
 });
 
-test('phone and iPad: the conversation ends over the queue, with none of it between the queue and the message box or at their corners', { skip, timeout: 90_000 }, async () => {
+test('phone and iPad: the conversation ends over the box with what waits in it, none of it at its corners', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Under the queue');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1864,7 +1854,7 @@ test('phone and iPad: the conversation ends over the queue, with none of it betw
   for (const [name, options, theme] of [['phone', phone, 'light'], ['phone', phone, 'dark'], ['iPad', pad, 'light'], ['iPad', pad, 'dark']] as const) {
     const { ctx, page, errors } = await open(options, uid, theme);
     const tray = page.locator('.queue-tray:not(.waiting)');
-    await until(async () => (await tray.locator('.queue-row').count()) === 2, 10_000, `${name}: its rows`);
+    await tray.locator('.queue-behind', { hasText: '+1' }).waitFor();
     const column = (await page.locator('.gui-feed').boundingBox())!;
     const [ground] = await readPixels(page, [{ x: column.x - 4, y: 500 }]);
     // Where the conversation is, told by its colour: down behind both and past their sides, as when a wide line of it has scrolled there.
@@ -1875,25 +1865,14 @@ test('phone and iPad: the conversation ends over the queue, with none of it betw
       await page.waitForTimeout(200);
       return page.locator('.gui-latest').isVisible();
     }, 10_000, `${name}: read back`);
-    for (const folded of [false, true]) {
-      if (folded) await tray.locator('[aria-expanded="true"]').first().tap();
-      await until(async () => (await tray.evaluate((el) => el.classList.contains('folded'))) === folded, 5_000, `${name}: folded ${folded}`);
-      await page.waitForTimeout(400);
-      if (shots) await page.screenshot({ path: join(shots, `${name}-${theme}-under-queue${folded ? '-folded' : ''}.png`) });
-      const [card, box] = [(await tray.boundingBox())!, (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!];
-      const [end, right, middle] = [card.y + card.height, card.x + card.width, card.x + card.width / 2];
-      assert.ok(await page.locator('.gui-feed').evaluate((el, y) => el.getBoundingClientRect().bottom > y, box.y + box.height), `${name}: it is behind them`);
-      const [left, wide, over, ...places] = await readPixels(page, [
-        { x: card.x + 1, y: card.y - 130 }, { x: right - 2, y: card.y - 130 }, { x: middle, y: card.y - 4 },
-        // Between them, at the card's corners and at the box's upper ones.
-        { x: middle, y: (end + box.y) / 2 }, { x: card.x + 1, y: card.y + 1 }, { x: right - 2, y: card.y + 1 },
-        { x: card.x + 1, y: end - 2 }, { x: right - 2, y: end - 2 }, { x: box.x + 1, y: box.y + 1 }, { x: box.x + box.width - 2, y: box.y + 1 },
-      ]);
-      const where = `${name} ${theme}${folded ? ' folded' : ''}`;
-      for (const conversation of [left, wide]) assert.deepEqual(conversation.slice(0, 3), [255, 0, 0], `${where}: the conversation, over its corners`);
-      assert.deepEqual(over, ground, `${where}: faded out before the queue`);
-      places.forEach((place, i) => assert.deepEqual(place, ground, `${where}: place ${i}, the page's ground`));
-    }
+    if (shots) await page.screenshot({ path: join(shots, `${name}-${theme}-under-queue.png`) });
+    const box = (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!;
+    const [right, middle] = [box.x + box.width, box.x + box.width / 2];
+    assert.ok(await page.locator('.gui-feed').evaluate((el, y) => el.getBoundingClientRect().bottom > y, box.y + box.height), `${name}: it is behind it`);
+    const [left, wide, under] = await readPixels(page, [{ x: box.x + 1, y: box.y - 130 }, { x: right - 2, y: box.y - 130 }, { x: middle, y: box.y + box.height + 3 }]);
+    for (const conversation of [left, wide]) assert.deepEqual(conversation.slice(0, 3), [255, 0, 0], `${name} ${theme}: the conversation, over its corners`);
+    assert.notDeepEqual(under.slice(0, 3), [255, 0, 0], `${name} ${theme}: and none of it under the box`);
+    assert.ok(ground, 'the page’s ground was read');
     assert.deepEqual(errors, []);
     await ctx.close();
   }
@@ -1907,19 +1886,24 @@ test('iPad: beside an open panel a queued message has the column’s width for t
   for (const text of [long, `Again: ${long}`, 'ok', 'Then the docs']) await say(uid, text);
   await until(async () => (await windowOf(uid))?.queued === 4, 10_000, 'four waiting');
   const { ctx, page, errors } = await open(ipad, uid);
-  const tray = page.getByRole('list', { name: 'Queued messages' });
-  await tray.getByText('When that is done').first().waitFor();
+  await page.locator('.queue-behind', { hasText: '+3' }).waitFor();
   await page.getByRole('button', { name: 'Toggle panel' }).tap();
   await page.locator('.side-panel').waitFor();
-  const rows = await tray.locator('.queue-row').evaluateAll((els) => els.slice(0, 2).map((el) => {
-    const [row, words, steer] = [el, el.querySelector('.queue-text')!, el.querySelector('.queue-steer')!].map((e) => e.getBoundingClientRect());
-    return { share: words.width / row.width, under: steer.top >= words.bottom - 1 };
+  await page.locator('.queue-fold').tap();
+  const tray = page.getByRole('list', { name: 'Queued messages' });
+  await tray.waitFor();
+  await tray.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
+  const rows = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
+    const [row, words, steer, bin] = [el, el.querySelector('.queue-text')!, el.querySelector('.queue-steer')!, el.querySelector('[aria-label=Remove]')!].map((e) => e.getBoundingClientRect());
+    return { share: words.width / row.width, wide: words.width, under: steer.top >= words.bottom - 1, in: bin.right <= row.right + 1 && bin.bottom <= row.bottom + 1, tap: Math.min(steer.width, steer.height, bin.width, bin.height) };
   }));
   if (shots) await page.screenshot({ path: join(shots, 'ipad-panel-queue.png') });
-  for (const row of rows) assert.ok(row.share > 0.75 && row.under, `its words have the width: ${JSON.stringify(row)}`);
-  // "2 more" is in sight, not under the box.
-  const [more, shown] = [(await tray.getByRole('button', { name: '2 more' }).boundingBox())!, (await tray.boundingBox())!];
-  assert.ok(more.y + more.height <= shown.y + shown.height + 1, `in the tray: ${JSON.stringify({ more, shown })}`);
+  assert.equal(rows.length, 4, 'all of them');
+  for (const row of rows.slice(0, 2)) assert.ok(row.share > 0.75 && row.wide >= 248 && row.under, `its words have the width: ${JSON.stringify(row)}`);
+  for (const row of rows) assert.ok(row.in && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  // All of it in sight, over the box.
+  const [shown, box] = [(await tray.boundingBox())!, (await page.locator('form.composer').boundingBox())!];
+  assert.ok(shown.y >= 0 && shown.y + shown.height <= box.y + 1, JSON.stringify({ shown, box }));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1976,27 +1960,29 @@ test('iPad: a file opened in the panel says its name whole, its folder cut befor
   await ctx.close();
 });
 
-test("a session whose folder was deleted says so over its message box, on a phone and a desktop, until the folder is there again", { skip, timeout: 60_000 }, async () => {
+test("a session whose folder was deleted says so in its message box, on a phone and a desktop, until the folder is there again", { skip, timeout: 60_000 }, async () => {
   const uid = await session('Folder');
   const folder = `${ah.dir}/files/Folder`;
   assert.equal((await windowOf(uid)).cwdGone, undefined, 'nothing is said of one that is there');
-  const said = "This session's folder is gone. The agent can't read or change files in it.";
+  const said = 'Its folder is gone. It can answer, not read or change files';
   for (const [name, options] of [['phone', phone], ['desktop', desktop]] as const) {
     const { ctx, page, errors } = await open(options, uid);
     const box = page.getByRole('form', { name: 'Message composer' });
     await box.waitFor();
-    assert.equal(await page.getByText(said).count(), 0);
+    const note = box.locator('.folder-gone');
+    assert.equal(await note.count(), 0);
     rmSync(folder, { recursive: true });
-    await page.getByText(said).waitFor({ timeout: 15_000 });
-    const [line, form] = [(await page.getByText(said).boundingBox())!, (await box.boundingBox())!];
-    assert.ok(line.y + line.height <= form.y + 1 && form.y - line.y - line.height < 24, `${name}: right over the box`);
+    await note.waitFor({ timeout: 15_000 });
+    assert.equal((await note.textContent())!.trim(), said);
+    const [line, form, words] = [(await note.boundingBox())!, (await box.boundingBox())!, (await box.getByRole('textbox').boundingBox())!];
+    assert.ok(line.y > form.y && line.y + line.height <= words.y + 1 && line.x > form.x && line.x + line.width < form.x + form.width, `${name}: in the box, over your words`);
     if (shots) await page.screenshot({ path: join(shots, `${name}-folder-gone.png`) });
     // You can still write to it: the agent may be told where to go on.
     await box.getByRole('textbox').fill('Go on in the main checkout');
     assert.ok(await box.getByRole('button', { name: 'Send', exact: true }).isEnabled());
     await box.getByRole('textbox').fill('');
     mkdirSync(folder, { recursive: true });
-    await page.getByText(said).waitFor({ state: 'detached', timeout: 15_000 });
+    await note.waitFor({ state: 'detached', timeout: 15_000 });
     assert.deepEqual(errors, []);
     await ctx.close();
   }

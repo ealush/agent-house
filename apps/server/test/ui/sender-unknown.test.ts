@@ -112,7 +112,7 @@ for (const [name, options] of [
       assert.equal(await mine.inputValue(), 'Mention the search', 'never in the place of yours');
       await until(async () => (await host()) === 'Mention the search', 10_000, 'yours is the draft again');
       await shot('beside');
-      await beside.getByRole('button', { name: 'Use' }).click();
+      await beside.getByRole('button', { name: 'Swap' }).click();
       await until(async () => (await mine.inputValue()) === 'Delete the old tags', 10_000, 'used');
       await page.locator('.composer').getByText('Sender unknown · read it before you send', { exact: true }).waitFor();
       await mine.fill('Delete the old tags, but keep v2');
@@ -143,6 +143,7 @@ for (const [name, options] of [
       await until(async () => (await host()) === null, 10_000, 'cleared');
 
       await page.goto(`http://localhost:${ah.port}/#${busy}`);
+      await page.locator('.queue-fold[aria-expanded=false]').click({ timeout: 20_000 });
       const queued = page.locator('.queue-row.theirs', { hasText: 'Then delete the old index' });
       await queued.waitFor({ timeout: 20_000 }).catch(async (e) => {
         throw new Error(`${e.message}\n${JSON.stringify((await http(ah, 'GET', `/api/sessions/${busy}/queue`)).json()).slice(0, 400)}\n${(await page.locator('body').innerText()).slice(0, 600)}`);

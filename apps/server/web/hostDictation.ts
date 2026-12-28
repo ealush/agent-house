@@ -23,6 +23,8 @@ export type HostDictationEvents = {
   level?(l: number): void;
   /** The words are in the box; `edited`: what went in as you spoke was yours by then, and stays as you left it. */
   written?(edited: boolean): void;
+  /** They went in tidied: where they stand, and what you said. */
+  tidied?(at: LiveSpan, said: string): void;
   /** Something to tell (a toast); `retry` when the words can still be written down. */
   notice(text: string, tone?: 'error', retry?: () => void): void;
 };
@@ -174,7 +176,10 @@ export function hostDictation({ client, settings, ctx, stream, box, live, on }: 
     }
     if (cancelled) return;
     const after = span.finish(box.get(), text);
-    if (after) box.set(after);
+    if (after) {
+      box.set(after);
+      if (text !== raw) on.tidied?.(LiveSpan.standing(text, after.caret - text.length), raw);
+    }
     on.written?.(!after);
     on.phase('idle');
     // Edited while it was being tidied: yours stays.

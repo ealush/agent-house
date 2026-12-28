@@ -27,7 +27,7 @@ export type Outgoing = {
   base?: string;
 };
 /** What's kept with a message on this device: its host, whether that one knows it by its id, the machine, the files not uploaded yet. */
-export type Kept = { base: string; named: boolean; on?: string; lost?: string[]; /** The words without those files. */ text?: string };
+export type Kept = { base: string; named: boolean; on?: string; lost?: string[]; /** The words without those files. */ text?: string } & Pick<Words, 'was' | 'before'>;
 
 const EMPTY: Outgoing[] = [];
 export let items: Outgoing[] = [];
@@ -47,7 +47,7 @@ export function set(next: Outgoing[]) {
 export function addOutgoing(uid: string, text: string, state: Outgoing['state'], id = sendId(), kept?: Kept): string {
   const at = Date.now();
   // On this device before its box is emptied (words.ts), until the host has it.
-  if (kept) keepWords({ kind: 'send', base: kept.base, uid, id, text: kept.text ?? text, at, named: kept.named, ...(kept.on ? { on: kept.on } : {}), ...(kept.lost?.length ? { lost: kept.lost } : {}) });
+  if (kept) keepWords({ kind: 'send', base: kept.base, uid, id, text: kept.text ?? text, at, named: kept.named, ...(kept.on ? { on: kept.on } : {}), ...(kept.lost?.length ? { lost: kept.lost } : {}), ...(kept.was?.length ? { was: kept.was } : {}), before: kept.before });
   set([...items, { id, uid, text, at, state, ...(kept ? { base: kept.base } : {}) }]);
   return id;
 }
@@ -81,13 +81,55 @@ const notices = new Map<string, number>();
 export function failSend(base: string, uid: string, m: { id: string; text: string; named: boolean; maybe?: boolean; asked?: boolean; on?: string; notice?: number }) {
   const { notice, ...kept } = m;
   if (notice !== undefined) notices.set(m.id, notice);
-  keepWords({ kind: 'send', base, uid, ...kept, failed: true });
+  const { was, before } = wordsOf('send', base, uid, m.id) ?? ({} as Partial<Words>);
+  keepWords({ kind: 'send', base, uid, was, before, ...kept, failed: true });
 }
 /** Its words are in the box because ah put them there (`Words.boxed`), or were, until you typed. */
 export function setBoxed(w: Words, boxed: boolean) {
   if (!!w.boxed !== boxed && wordsOf('send', w.base, w.uid, w.id)) keepWords({ ...w, boxed });
 }
-export const failedSends = (base: string, uid: string) => sendsOf(base, uid).filter((w) => w.failed);
+/** Being looked for on the host (`endWas`): they stand nowhere until it has answered. */
+const sought = new Set<string>();
+export const failedSends = (base: string, uid: string) => sendsOf(base, uid).filter((w) => w.failed && !w.taken && !sought.has(w.id));
+/**
+ * What the words in a session's box were before you took them to change, each message by its own id: it may have
+ * reached the host after all. Whoever asks has them from here on, to keep where the words go: in the box again
+ * (`giveWas`), beside it, or with the message they become (`asWas`).
+ */
+export function takeWas(base: string, uid: string): Words[] {
+  const all = sendsOf(base, uid).filter((w) => w.taken);
+  for (const w of all) dropWords('send', base, uid, w.id);
+  return all.flatMap(({ was = [], ...w }) => [w, ...was]);
+}
+export const giveWas = (base: string, uid: string, was: Words[] = []) => was.forEach((w) => keepWords({ ...w, base, uid, taken: true }));
+/** Which message the words in the box are: the one they were, where they say the same; and those they stand in for, which the host lets go of first (`withdraw`). */
+export function asWas(base: string, uid: string, text: string, again?: Words): { it?: Words; was: Words[] } {
+  const were = takeWas(base, uid);
+  const it = again ?? were.find((o) => o.text === text);
+  return { it, was: [...(again?.was ?? []), ...were].filter((o) => o !== it) };
+}
+/**
+ * You emptied the box, or wrote something else over all of it: what its words were, they are no longer. One that may
+ * have arrived stands for itself again, in the queue or the conversation where the host has it, else as not sent. One
+ * the host refused went with its words. Returns them, for an undo to give back.
+ */
+export function endWas(base: string, uid: string): Words[] {
+  const were = takeWas(base, uid);
+  for (const { taken: _, ...w } of were) {
+    if (!w.maybe) continue;
+    sought.add(w.id);
+    keepWords({ ...w, base, uid });
+    void find(hostApi(base), uid, w).catch(() => null).then((there) => {
+      sought.delete(w.id);
+      const now = wordsOf('send', base, uid, w.id);
+      if (now && !now.taken) there ? dropFailed(now) : keepWords(now);
+    });
+  }
+  return were;
+}
+export async function withdraw(client: HostApi, uid: string, was: Words[]) {
+  for (const o of [...was]) await client.clearQueue(uid, o.id).then(() => was.splice(was.indexOf(o), 1), () => {});
+}
 /** Let go, or on its way again: returns the toast to put away. */
 export function dropFailed(w: Words): number | undefined {
   const notice = notices.get(w.id);
@@ -107,9 +149,9 @@ export const forBox = new Set<string>();
 export function takeBack(w: Words, asDraft: (draft: Words) => void, aside: boolean): void {
   if (w.lost?.length) {
     dropWords('send', w.base, w.uid, w.id);
-    const { id: _, named: __, kind: ___, ...draft } = w;
-    if (wordsOf('draft', w.base, w.uid)?.text.trim()) keepOther({ ...draft, kind: 'draft' });
-    else asDraft(keepWords({ ...draft, kind: 'draft' }));
+    const { id: _, named: __, kind: ___, was, ...draft } = w;
+    if (wordsOf('draft', w.base, w.uid)?.text.trim()) keepOther({ ...draft, was, kind: 'draft' });
+    else giveWas(w.base, w.uid, was), asDraft(keepWords({ ...draft, kind: 'draft' }));
     return;
   }
   if (w.failed) return;

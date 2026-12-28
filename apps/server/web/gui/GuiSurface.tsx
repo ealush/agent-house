@@ -3,7 +3,7 @@ import { Stay } from '../stay.ts';
 // The session as a GUI: a separate component tree that never touches the terminal.
 // It renders the agent's typed event stream (server/feed) and talks back through
 // the same send/answer API the terminal path uses.
-import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent as ReactWheelEvent } from 'react';
+import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type WheelEvent as ReactWheelEvent } from 'react';
 import type { FeedPrompt, ToolResult, ToolCall } from '../../server/feed/schema.ts';
 import { AskPanel, useKeyboardBack, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
@@ -15,7 +15,9 @@ import { AgentLogo } from '../logos.tsx';
 import { AhMark, Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { flights, removeOutgoing, useOutbox, type Outgoing } from '../outbox.ts';
+import { failedSends, flights, removeOutgoing, useOutbox, type Outgoing } from '../outbox.ts';
+import { onWords, wordsVersion } from '../words.ts';
+import { NotSent, type KeptAside } from './NotSent.tsx';
 import { adopt, arrived, isDelivering } from '../outboxFeed.ts';
 import { uploadWords } from '../outboxQueue.ts';
 import { calm, spring } from '../motion.ts';
@@ -90,6 +92,8 @@ const OLDER_NEAR = 200;
 const OLDER_FEW = 4;
 /** A wheel that rested this long starts another gesture. */
 const GESTURE_MS = 300;
+/** What that line takes of the chat's room, and a little: out of sight by no more, it would come and go by turns, each time making the room for the other. */
+const KEPT_LINE = 64;
 /** A jump gives up on a message further back after this many failures. */
 const JUMP_FAILURES = 5;
 const OLDER_SAYS: Record<Older, string> = { idle: 'Earlier messages', loading: 'Loading…', failed: "Couldn't load earlier messages. Try again" };
@@ -578,6 +582,9 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   for (const o of sends) if (!from.current.has(o.id)) from.current.set(o.id, loaded ? parseInt(blocks.at(-1)?.key ?? '-1', 10) : Infinity);
   const here = useMemo(() => new Set(arrived(sends, blocks.filter((b) => b.kind === 'user').map((b) => ({ key: b.key, at: b.at, text: blockText(b) })), answered.current, from.current)), [sends, blocks]);
   const outgoing = useMemo(() => (here.size ? sends.filter((o) => !here.has(o.id)) : sends), [sends, here]);
+  // Those that couldn't go stand after them. One that's back in the box says so there (Composer.tsx).
+  const keptNow = useSyncExternalStore(onWords, wordsVersion);
+  const failed = useMemo(() => failedSends(client.base, w.uid).filter((f) => !f.boxed), [keptNow, client.base, w.uid]);
   // Those copies come up from the bubble's dimness (SES-10), marked from the first moment they're drawn.
   const landedAt = useRef(new Map<string, number>());
   for (const [key, id] of answered.current) if (here.has(id) && !landedAt.current.has(key)) landedAt.current.set(key, Date.now());
@@ -790,9 +797,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const [cardAway, setCardAway] = useState(false);
   // The request was on show: answering it, or part of it, leaves you at the end of the conversation.
   const atAsk = useRef(false);
+  // A message that couldn't go is out of sight while you read further up: the box has a line for it then (Composer.tsx).
+  const keptAside = useRef(false);
+  const tellKept = (aside: boolean) => {
+    if (aside === keptAside.current) return;
+    keptAside.current = aside;
+    window.dispatchEvent(new CustomEvent<KeptAside>('ah:kept-aside', { detail: { uid: w.uid, aside } }));
+  };
   const measureAsk = () => {
     const el = scroller.current;
     const ask = approval.current;
+    const kept = el && [...el.querySelectorAll<HTMLElement>('.not-sent-acts')].at(-1)?.getBoundingClientRect();
+    tellKept(!!kept && (kept.bottom > room(el).bottom + KEPT_LINE || kept.top < room(el).top));
     // The first question of its own that's further down than you see.
     const cards = el ? [...el.querySelectorAll<HTMLElement>('.asks-you:not([data-late])')].map((e) => ({ e, r: e.getBoundingClientRect() })) : [];
     if (el) {
@@ -811,23 +827,39 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const prevFirst = useRef<number | undefined>(undefined);
   const prevOut = useRef(0);
 
-  const { go: goToQuote, drop: dropQuote } = useQuoteGo({
-    scroller,
-    feed,
-    allShown,
-    showAll: () => setShownCount(Infinity),
-    arrive: (block, byKey) => {
-      const el = scroller.current;
-      if (!el) return;
-      stopGlide();
-      stick.current = false;
-      jumpSeq.current = null;
-      jumped.current = performance.now();
-      el.scrollTo({ top: el.scrollTop + block.getBoundingClientRect().top - room(el).top - 12, behavior: calm() ? 'instant' : 'smooth' });
-      markJump(block, true);
-      if (byKey) block.closest<HTMLElement>('.msg')?.focus({ preventScroll: true });
-    },
-  });
+  const arrive = (block: HTMLElement, byKey: boolean) => {
+    const el = scroller.current;
+    if (!el) return;
+    stopGlide();
+    stick.current = false;
+    jumpSeq.current = null;
+    jumped.current = performance.now();
+    el.scrollTo({ top: el.scrollTop + block.getBoundingClientRect().top - room(el).top - 12, behavior: calm() ? 'instant' : 'smooth' });
+    markJump(block, true);
+    if (byKey) block.closest<HTMLElement>('.msg')?.focus({ preventScroll: true });
+  };
+  const { go: goToQuote, drop: dropQuote } = useQuoteGo({ scroller, feed, allShown, showAll: () => setShownCount(Infinity), arrive });
+  const showKept = useRef<(byKey: boolean) => void>(undefined);
+  showKept.current = (byKey) => {
+    const first = scroller.current?.querySelector<HTMLElement>('.not-sent');
+    if (first) arrive(first, byKey);
+  };
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { uid, byKey } = (e as CustomEvent<{ uid: string; byKey: boolean }>).detail;
+      if (uid === w.uid) showKept.current?.(byKey);
+    };
+    window.addEventListener('ah:kept-show', on);
+    const asked = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === w.uid && keptAside.current) window.dispatchEvent(new CustomEvent<KeptAside>('ah:kept-aside', { detail: { uid: w.uid, aside: true } }));
+    };
+    window.addEventListener('ah:kept-ask', asked);
+    return () => {
+      window.removeEventListener('ah:kept-show', on);
+      window.removeEventListener('ah:kept-ask', asked);
+      tellKept(false);
+    };
+  }, [w.uid]);
 
   function jumpLatest() {
     dropQuote();
@@ -1089,7 +1121,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     lastBlock.current = last;
     prevHeight.current = feedHeight(el);
     prevFirst.current = first;
-  }, [shown, outgoing.length, w.status, turn.kind, hidden]);
+  }, [shown, outgoing.length, failed.length, w.status, turn.kind, hidden]);
 
   // A message sent a moment ago from the box flies from where its words were to its place (SES-10): two
   // springs, across then up (the app's 0.28 s and 0.36 s), laid over its rise-in.
@@ -1211,7 +1243,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     el.scrollTop += top - r.top - 8;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askIds, state.status === 'connecting' && !blocks.length]);
-  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length, askIds]);
+  useLayoutEffect(measureAsk, [waiting, shown, outgoing.length, failed.length, askIds]);
   // Drawn otherwise, by itself (its command, its title): neither the feed nor its end says so.
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -1223,7 +1255,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const said = turn.kind === 'working' ? 'Working' : '';
   const empty = state.status !== 'unavailable' && !blocks.length;
   // A session nothing has been said in yet (its transcript starts with the first message).
-  const blank = !!recent && !blocks.length && !asks.length && !outgoing.length && turn.kind === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
+  const blank = !!recent && !blocks.length && !asks.length && !outgoing.length && !failed.length && turn.kind === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
 
   // Staying at the bottom also holds when the space changes under the feed: the queue
   // tray or a phone keyboard shortens it, and a waiting call opens its diff after render.
@@ -1437,6 +1469,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
                 </div>
               </div>
             ))}
+
+            <NotSent uid={w.uid} failed={failed} />
 
             {(turn.kind === 'working' || turn.kind === 'background') && <Working turn={turn} detail={w.status === 'busy' ? w.detail : null} />}
 

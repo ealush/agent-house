@@ -245,7 +245,7 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
           at: () => !!document.querySelector('[role=listbox] [role=option]'),
           slash: () => !!document.querySelector('[role=listbox] [role=option]'),
           chip: () => document.querySelectorAll('.snippet.quote').length > quotes,
-          paste: () => !!document.querySelector('.snippet.pill'),
+          paste: () => !!document.querySelector('.snippet.tile'),
         }[action];
         const t0 = performance.now();
         if (action === 'at') type('Read @src/');
@@ -392,8 +392,9 @@ test('phone at 4× CPU: the same, within what a mid-range phone feels', { skip, 
 test("phone: a key adds nothing to the page, and a new line leaves the scroller's scroll-padding until the box is still", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, box, errors } = await openLong({ ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }, 1);
   const padding = () => page.evaluate(() => [document.querySelector<HTMLElement>('.gui-scroll')!.style.scrollPaddingBottom, document.querySelector<HTMLElement>('.gui-feed')!.style.paddingBottom]);
-  const [before, room] = await padding();
-  assert.equal(before, room, 'the same room, at rest');
+  // Opened by the press, the box is higher: it rests once the scroller has heard of that too.
+  await until(async () => { const [pad, feed] = await padding(); return pad === feed; }, 5000, 'the same room, at rest');
+  const [, room] = await padding();
   await page.evaluate(() => {
     const w = window as unknown as { nodes: number; early: number };
     const scroller = document.querySelector<HTMLElement>('.gui-scroll')!;
@@ -414,4 +415,33 @@ test("phone: a key adds nothing to the page, and a new line leaves the scroller'
   assert.equal(await box.inputValue(), 'Two lines\n\n\n');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+// One rule's words can have the browser style all of a page again (`:has(…)` before a `::placeholder` did), seen only in
+// the few keys that change the box: the first, the one that empties it, a list's. Counted, so no machine is too quick for it.
+test('the first key, the last one gone and a list opened or closed have the box styled again, not the conversation', { skip, timeout: 180_000 }, async () => {
+  for (const options of [{ viewport: { width: 1440, height: 900 } }, { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }]) {
+    const { ctx, page, errors } = await openLong(options, 1);
+    const cdp = await ctx.newCDPSession(page);
+    const events: Array<{ name: string; args?: { elementCount?: number } }> = [];
+    cdp.on('Tracing.dataCollected', (e) => events.push(...(e.value as unknown as typeof events)));
+    const styled = async (key: string) => {
+      events.length = 0;
+      await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
+      await page.keyboard.press(key);
+      await page.waitForTimeout(400);
+      const done = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+      await cdp.send('Tracing.end');
+      await done;
+      return Math.max(0, ...events.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args?.elementCount ?? 0));
+    };
+    const all = await page.locator('.gui-feed *').count();
+    assert.ok(all > 4000, `a long conversation: ${all} elements`);
+    for (const key of ['a', 'Backspace', '@', 'Backspace', '/', 'Backspace']) {
+      const n = await styled(key);
+      assert.ok(n > 0 && n < 1000, `${options.viewport.width} wide, ${key}: ${n} elements styled again, of ${all} in the conversation`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });

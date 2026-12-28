@@ -54,7 +54,7 @@ export function useCompletion(role: ComposerRole, text: string, caret: number) {
  * Tab or Enter take it, Escape puts the list away and leaves the text as typed. `onKey`
  * returns whether it took the key, so the box's own keys come after.
  */
-export function useCompletionPicker<T extends { value: string }>(completion: ReturnType<typeof useCompletion>, items: T[], accept: (item: T, trigger: Trigger) => void) {
+export function useCompletionPicker<T extends { value: string }>(completion: ReturnType<typeof useCompletion>, items: T[], accept: (item: T, trigger: Trigger) => void, /** The first is at the foot of the list, nearest your words. */ upward = false) {
   const { trigger } = completion;
   // The first until you move, as the host's answer may still be coming; then the one you moved to, wherever it goes.
   const { index, step } = useHeldPick(items.map((it) => it.value), trigger ? `${trigger.kind} ${trigger.query}` : '', { loose: true });
@@ -72,7 +72,7 @@ export function useCompletionPicker<T extends { value: string }>(completion: Ret
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return false;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      step(e.key === 'ArrowDown' ? 1 : -1, true);
+      step((e.key === 'ArrowDown') !== upward ? 1 : -1, true);
       return true;
     }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
@@ -132,7 +132,7 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
  */
 export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost) {
   const d = useDictation(box, host);
-  const { available, listening, writing, armed, heard, levels } = d;
+  const { available, listening, writing, armed, heard, levels, tidied } = d;
   // One object while listening doesn't change: the mic doesn't draw again with each key.
   const latest = useRef(d);
   latest.current = d;
@@ -142,7 +142,8 @@ export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost
     let held = false;
     const live = { start: () => latest.current.start(), finish: () => latest.current.finish(), cancel: () => latest.current.cancel() };
     return {
-      shown, listening, writing, armed, heard, levels,
+      shown, listening, writing, armed, heard, levels, tidied,
+      asSaid: () => latest.current.asSaid(),
       toggle: () => (held ? void (held = false) : latest.current.toggle()),
       cancel: () => latest.current.cancel(),
       arm: () => latest.current.arm(),
@@ -153,7 +154,7 @@ export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost
         void import('./micHold.ts').then((m) => m.hold(down, live, () => (held = true)));
       },
     };
-  }, [shown, listening, writing, armed, heard, levels]);
+  }, [shown, listening, writing, armed, heard, levels, tidied]);
 }
 
 /** The mic button, the same in every box. While the host writes down what was said, it waits. */
@@ -175,7 +176,7 @@ const Halo = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none =>
 
 /**
  * The box's foot while it listens, as the app's (ComposerBox's dictation row): ✕ (nothing goes in),
- * the waves of what the microphone hears, and ✓ (done: the words go in), a halo breathing behind it.
+ * the waves of what the microphone hears and how long it has, and ✓ (done: the words go in), a halo breathing behind it.
  */
 export const DictationFoot = memo(function DictationFoot({ mic }: { mic: ReturnType<typeof useComposerMic> }) {
   return (

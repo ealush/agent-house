@@ -1041,35 +1041,19 @@ a.card-title::after {
   background: none;
   border: none;
 }
-.queue-dock .queue-tray {
-  margin: 0;
-  padding: 0;
-  max-height: none;
-  border: none;
-  border-radius: 0;
-  background: none;
-}
-.queue-dock .queue-head {
-  position: static;
-  background: none;
-}
 /* A message is whole here: its number and its buttons are by its first line. */
 .queue-dock .queue-row {
   align-items: flex-start;
 }
 .queue-dock :is(.queue-grip, .queue-grip-slot, .queue-acts) {
   align-self: flex-start;
-  min-height: 32px;
+  min-height: 44px;
 }
 .queue-dock .queue-text {
   display: block;
   white-space: pre-wrap;
   max-height: 16rem;
   overflow-y: auto;
-}
-.queue-dock .queue-fold:disabled {
-  cursor: default;
-  opacity: 1;
 }
 .queue-placeholder {
   color: var(--muted);

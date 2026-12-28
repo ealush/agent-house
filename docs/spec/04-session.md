@@ -351,6 +351,7 @@ Approve and Deny) answers a request only once that has been on the page for 0.4 
 a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
 The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
 them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+An answer written in the box waits as long, sent by Enter or by a press on Send: too soon, it stays in the box and a notice says why.
 While the question has the keyboard and none of its answers does, a letter is never an answer (web), not even one's own key: *yes but use
 pnpm* approves nothing. A letter or a paste begins your message there: it goes in the box, with all that follows it, digits too, unless a mouse left the keyboard there (below). **Reply** goes back to the question.
 In the Inbox and under the terminal, where there's no box, a letter does nothing. An answer's own letter gives it once an arrow or Tab is on one
@@ -434,35 +435,77 @@ in words, and "Answer in terminal" switches view.
 
 ### VIEW-7 · Composer — shipped
 
-GUI only (the terminal is its own input). One slim field, 48 px high for a pointer and 56 for a finger: **+** in its leading corner, the
-words, then (with a pointer) the options, the microphone and Send. One flat opaque fill with no edge,
-shadow or ring (a shade stronger while you write): a capsule while it's one line, corners of 24 once it grows. Its placeholder is one short
-line at every size and says only what Send does now; the model is in the options, the keys are in
-the buttons' tooltips. While the agent works the box keeps still: the header's ring and the
-conversation's "Working" line say so.
+GUI only (the terminal is its own input). Your words stay where they are, and what helps with them opens above. On the web
+the box is your words over its **bottom line**: **+**, then the model and effort your words go to ("Opus 5.6 · High"), then
+at the end the microphone and Send. The box grows upward, so the bottom line never moves as you write. With a pointer it
+always stands like that. Under a finger it's one line of 56 px (+, the words, the microphone) until you're in it, and again
+once it's empty and you've left it for 400 ms, so a press meant for what's over it lands first. With a request over it, it
+keeps the shape it has, whoever comes and goes, so its answers never move for a touch: the one line then holds your words
+too, with the settings and Send, until they need a second or a file comes in. With nothing to send the microphone has the
+corner. While the agent works and nothing is written, Stop has it with a pointer, as Send does, the microphone left of it;
+under a finger Stop is left of the microphone, which stays. A second press on Send, within 700 ms, is for neither. Its fill
+is opaque and flat (a shade stronger while you write), with a hairline and a soft shadow: a capsule while it's one line, else corners of 24. What
+opens from the bottom line stands on the box as part of it (its width, its fill, its corners at the top) and moves neither
+the box nor the conversation, and is over the queue. A shell's box, the Chief's and the app's are one slim field, 48 px high
+for a pointer and 56 for a finger, with no edge or shadow and the settings behind one button.
+
+The placeholder is one short line at every size and says only what Send does now. While the agent works the box keeps
+still: the header's ring and the conversation's "Working" line say so.
 
 | State | Placeholder | Main button |
 |---|---|---|
 | idle / done | "Message Claude Code" | Send ↑ |
-| working | "Add to the queue" | Stop ■ (Queue while typing) |
+| working | "Say what's next" (the app: "Add to the queue") | Stop ■; Send ↑ once you write (the app: Queue) |
+| working, and your words go now | the same | "Stop and send" |
 | waiting | a reply answers the prompt | Send |
 | ended | typing resumes it | Send (resumes) |
 
-- **+** (`AddMenu.tsx`): attach files, mention a file (`@`), the agent's commands (`/`), the
-  session's actions, the previous message (↑), and **recent messages**, sent from every device,
-  newest first.
-- **Options**: one button at the box's end, and one menu: Model, Effort, Permissions (SES-11) and
-  the session's commits, each with what it's at, over the button (a sheet on a phone); the box
-  stays where it is. On an upright phone one line of
-  words takes the button's room, and it's in **+** meanwhile; past a line the words have the box's
+- **When your words go** (web, `WhenMenu.tsx`): while the agent works and there's something to send, the bottom line says
+  **After this turn** beside the settings. Pressed, or with Send held for 450 ms, it offers two rows over your words: **Stop
+  and send now**, with what that cuts off ("It stops editing src/x.ts"), and **After this turn**, with how long it has been
+  at it. Choosing sends nothing: an Enter held, or pressed twice, on a choice in any menu of the box only chooses, and closed
+  without one the keyboard is back in your words. With "now" the line says **Now** and Send says **Stop and send**, so nothing stops a turn
+  without saying it; Enter does what Send says. The choice is for that one message and that one turn: sent, emptied, or the
+  turn over, it's "After this turn" again, also when the next one begins at once; and if that happens while the message is on
+  its way, nothing is stopped and it waits. ⌘Return (Ctrl+Enter) stops and sends without asking, as before.
+- **One place, one thing at a time** (web): +, when your words go, the settings and what `@`, `#` and `/` find all open
+  over your words, on the box, never as a sheet or a dialog. What opened it closes it; so do Escape, a press elsewhere and
+  typing on; opening another takes its place. The settings say their name and have a cross too. It keeps two or three rows in
+  sight whatever becomes of the screen while it's open (the phone turned, its keyboard up, a low window): your words give
+  way and scroll in the box, and on a phone on its side with its keyboard up what waits steps aside while you write.
+- **Nothing in the box hangs on a part that loads later** (web, `part.tsx`): its menus, tiles and lists are fetched once the
+  page is idle. Until one is here, or for good if it never comes, your files, long pastes, other drafts and what waits stand
+  by their names, to use or take away, and go with your words as ever. A menu or list says **This couldn’t load** where you
+  opened it, with **Try again**. It's asked for again by itself too, and never takes the page down nor loads it again.
+- **+** (`AddMenu.tsx`), nearest your words first: **Photos** (under a finger) and **Attach a file**; the three signs, which
+  write themselves into your message so you learn them: `@` a file of the project, `#` a session or pull request, `/` a
+  command (in an empty box); and **You sent lately**, the last two,
+  with all of the recent ones, sent from every device, behind it. With words in the box one of those goes in beside them.
+  (The host keeps each message once, so it can't say which you send often.) Under the signs: **Actions** (every action, by
+  name), on a narrow phone with something written or the agent at work the **Session settings**, **Previous message** (↑ in an
+  empty box) and, with one recalled, **Restore draft** (↓). In the app: attach files, mention a file, the agent's commands, the session's actions, the
+  previous message, and recent messages.
+- **Options**: one button, which on the web says the model and effort in force, and one menu: Model, Effort, Permissions
+  (SES-11) and the session's commits, each with what it's at; choosing one closes it (in the app a sheet on a phone); the box
+  stays where it is. On the web the button is always there, one press away: where a phone has no room for its words (one line,
+  or when your words go stands beside it) it's the sliders alone, with the same name for a screen reader.
+  In the app, on an upright phone, one line of words takes the button's room; past a line the words have the box's
   whole width, over a row of all its buttons, until it's empty.
+- **A long message** (web, `wholeBox.ts`): the box grows to 13 lines, less where the keyboard leaves less. From the sixth a
+  button in its corner gives it all the height up to the session's header, in place, also over the keyboard: the bottom line
+  and the conversation stay where they are, everything else works as before, and the button, Escape or sending makes it small
+  again. In the app it opens in a larger editor.
 - **Send** is the box's one pink thing; **Stop** stands in its place, neutral, while there's
   nothing to send.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
   host and inserted as paths.
-- **Dictation** (mic).
+- **Dictation** (mic): VOX's page. On the web the words it isn't sure of yet stand muted under yours, and once it has tidied
+  what you said, **Use what I said** brings your own words back.
 - **Autocomplete**: `/` the agent's slash commands (built-in, yours, the
-  project's); `@` the project's files.
+  project's); `@` the project's files; `#` sessions and reviews. On the web (`Finder.tsx`) each is two lines: a file and its
+  folder, a session and what it's at, a pull request and the review it's of. A line's name never changes while it's there: a pull
+  request's title and how it stands come beside it once the host has said. The best one is at the foot, nearest your words, and
+  the arrows go the way it's drawn; Return or Tab picks, Escape closes it until you name something else.
 - **@mentions as chips**: an `@path` naming a file that's there (in the
   session's folder, or absolute, or `~`) is a bordered chip where it's written:
   a tap opens the file (a preview sheet on the web, Quick Look in the app), the
@@ -502,20 +545,31 @@ conversation's "Working" line say so.
     list of cases, `packages/protocol/quotes-in-place-cases.json`.
   - A quote is in the text the moment you let go: what you type next is under it. On
     a page just opened, which can't draw cards yet, it's its `> ` lines until it can.
-  - A reused prompt or a long paste is a chip in a row over the message, and goes
-    first in it.
+  - A reused prompt or a long paste (8 lines, or 300 letters) is a chip in a row over the message, and goes
+    first in it. On the web a paste is a dark tile with its first lines and how many there are; pressed, its words are in
+    the message instead.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
-- **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
-  conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
-  words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
-  for the next one. In the app what you just added is named there for a moment, also folded or with no room for the
-  queue (a phone on its side, the keyboard up): a message is never in neither place. Each row has its place's number, which with two or more is the handle it's dragged by, two
-  lines of its words, and Send now, Edit and Remove beside them (under them in a column
-  narrower than a phone's).
-- **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
-  that the agent can't read or change files in it. You can still write to it.
+- **What waits** (SES-6) is one line in the box, over your words, as high for one message as for five: "Next", the
+  first one's words, and how many are behind it ("+2"). It says why instead when something holds them, and "Queuing…" while
+  one is on its way. What you send stands in it from the first frame: with others before it, the line says "Queued" and its words
+  until the host has it, 5 s at least, then "Next" again; also held sideways, with the connection lost, and while the queue's own
+  part is still loading. Sent as the turn had ended without the page knowing, it goes from the line into the conversation, with no
+  moment in neither. Pressed, the messages open over the conversation, which stays where it is, as does the box: each with its
+  place's number, which with two or more is the handle it's dragged by (↑ and ↓ on it too), two lines of its words, a bolt
+  that sends that one now, and Remove, 44 px each for a finger. While a turn is on the bolt's name is **Stop and send this now**, else
+  **Send this now**. A message pressed comes into the box to be changed, and goes back to its place. Another session's message
+  isn't yours to change; it can be sent now or removed, and the line says whose it is ("Chips padding finished its turn"). (Enter in an empty box sends the first one now.) An Enter held, or pressed twice, does one thing here: Remove takes out that one, and Undo wants an Enter of its own. The line pressed again, Escape,
+  a press outside, writing on, or anything else opened from the box closes it. One that may not have arrived stays in sight above the line. The app has a card of its own over the box,
+  warmed with the accent, with **Send now** in its head for the next one. What you just added is named there for a moment, also folded or with no room for the
+  queue (a phone on its side, the keyboard up): a message is never in neither place.
+- **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet card in the box, over your words, says so, and
+  that the agent can answer, not read or change files. You can still write to it. (In the app a line over the box.)
+- **A message that couldn't go** stands in the conversation as an outline, where it would have been (web, `gui/NotSent.tsx`): **Send again**,
+  **Change it** (it's in the box, and no longer there) and a cross with Undo. The box is free meanwhile. While that outline is out of sight, as you read further up, the box has one line
+  for it, **Not sent** and its words (or how many there are), and a press on it brings you there. In the box itself stay only an
+  answer to something the session asked since or no longer asks, and one whose files weren't up yet. CON-4 has the rules.
 - **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.

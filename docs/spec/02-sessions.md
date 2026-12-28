@@ -215,7 +215,7 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   5 s before that the stop ends unanswered, as Codex keeps one, goes back first in line, to
   go in after it), **Edit** (back into
   the composer), **Cancel**, and drag to reorder (two or more). **Cancel all**.
-- Shown in the composer's queue tray (GUI), the Queue side panel, the
+- Shown in the message box (GUI; VIEW-7), the Queue side panel, the
   palette's Turn and queue branch, and `ah queue`.
 
 ## SES-7 · Answer — shipped

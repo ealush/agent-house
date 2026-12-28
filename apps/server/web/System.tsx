@@ -1,9 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type HouseMachine, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
-import { asJsonl, clientLog, lastMinutes, type Window } from './clientLog.ts';
+import { clientLog, type Window } from './clientLog.ts';
+import { asJsonl, lastMinutes } from './clientLogBundle.ts';
 import { copyText } from './selection.ts';
 import { askConfirm, showError } from './ask.tsx';
-import { restartServer } from './settingsMenu.ts';
+import { restartServer } from './restartServer.ts';
 import { clearUploads, rebuildServer } from './settingsNodes.ts';
 import { age, look } from './agents.ts';
 import { SettingRow } from './SettingRow.tsx';

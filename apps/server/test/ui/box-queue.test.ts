@@ -1,0 +1,573 @@
+// What waits for an agent at work, in a session's box: one line, as high for one as for three; opened over your words, each can
+// be moved, changed, sent now or taken out, and nothing but that button stops the turn. Real page → disposable host, a stand-in agent. No production state.
+// AH_BOX_SHOTS=<dir> also writes the PR's pictures.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Locator, type Page } from 'playwright-core';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { chrome } from './reviewHost.ts';
+import { overHttp } from './overHttp.ts';
+import { withoutWorker } from './withoutWorker.ts';
+import { PAUSE_MS } from '../../web/askGuard.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const skip = chrome ? false : 'no Chromium';
+const shots = process.env.AH_BOX_SHOTS;
+const agent = fileURLToPath(new URL('../fixtures/session-agent.js', import.meta.url));
+const desktop: BrowserContextOptions = { viewport: { width: 1180, height: 760 } };
+const phone: BrowserContextOptions = { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } };
+const T = { skip, timeout: 90_000 };
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-queue-'));
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const saved = process.env.AH_DIST;
+  process.env.AH_DIST = dist;
+  try {
+    ah = await startAh({
+      auth: { mode: 'off' },
+      idleAfter: 1,
+      presets: [{
+        id: 'claude', name: 'Claude', command: `exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude', interruptKeys: ['Escape'],
+        models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }], modelArgs: ['--model', '{model}'], effort: { args: ['--effort', '{level}'], levels: ['medium', 'high'] },
+      }],
+    });
+  } finally {
+    if (saved === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved;
+  }
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: ['--disable-lcd-text'] }));
+  if (shots) mkdirSync(shots, { recursive: true });
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+const windowOf = async (uid: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+
+async function session(label: string): Promise<string> {
+  const cwd = `${ah.dir}/files/${label.replace(/\W/g, '-')}`;
+  mkdirSync(cwd, { recursive: true });
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd, label } });
+  assert.equal(made.status, 201, made.body);
+  const uid = made.json().uid;
+  await until(async () => { const w = await windowOf(uid); return ['idle', 'attention'].includes(w?.status) && w.harnessId; }, 20_000, `${label} is up`);
+  return uid;
+}
+
+async function open(options: BrowserContextOptions, uid: string, theme: 'light' | 'dark' = 'dark') {
+  const ctx = await browser.newContext({ ...options, colorScheme: theme });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript((theme) => {
+    localStorage.setItem('ah.view', 'gui');
+    localStorage.setItem('ah.theme', theme);
+  }, theme);
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+  const box = page.getByRole('form', { name: 'Message composer' });
+  return { ctx, page, errors, box, words: box.getByRole('textbox', { name: 'Message', exact: true }) };
+}
+const still = (l: Locator) => l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))).then(() => {}));
+const at = async (l: Locator) => (await l.boundingBox())!;
+const shot = async (page: Page, name: string) => void (shots && (await page.waitForTimeout(350), await page.screenshot({ path: join(shots, `${name}.png`) })));
+const say = (uid: string, text: string) => http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } });
+const waits = async (uid: string) => ((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>).map((q) => q.text);
+const THREE = ['Then make the total stick to the top on phones, and keep it there while the list under it scrolls', 'Say what delivery costs', 'Write down what changed'];
+async function works(uid: string) {
+  await say(uid, 'SLOW 120000 refactor');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+}
+/** What the page asked of the host that ends a turn. */
+const stops = (page: Page) => { const seen: string[] = []; page.on('request', (r) => /\/(interrupt|send-now)$/.test(r.url()) && seen.push(r.url())); return seen; };
+
+for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
+  test(`${name}: what waits is one line, as high for one as for three; open, it lies over the conversation, and the box and the chat stay`, T, async () => {
+    const uid = await session(`Waits ${name}`);
+    await works(uid);
+    const { ctx, page, errors, box, words } = await open(options, uid);
+    const press = (l: Locator) => (name === 'phone' ? l.tap() : l.click());
+    const line = box.locator('.queue-fold');
+    await box.getByPlaceholder('Say what’s next').waitFor();
+    assert.equal(await line.count(), 0, 'nothing waits: no line');
+    await say(uid, THREE[0]);
+    await line.waitFor();
+    await still(box);
+    const one = await at(box);
+    // Two lines high it has a card's corners, the line inside them; a capsule's half circles cut off the line's own.
+    const [corner, card] = await box.evaluate((el) => { const s = getComputedStyle(el); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const c = s.getPropertyValue('--corner-composer').trim(); return [parseFloat(s.borderTopLeftRadius), parseFloat(c) * (c.endsWith('rem') ? rem : 1)]; });
+    assert.ok(corner === card && corner * 2 < one.height, `corners of ${corner}, a card's are ${card}`);
+    assert.match((await line.innerText()).replace(/\s+/g, ' '), /^Next Then make the total stick/);
+    await shot(page, `${name}-waits-one`);
+    for (const text of THREE.slice(1)) await say(uid, text);
+    await line.getByText('+2').waitFor();
+    assert.deepEqual(await at(box), one, 'as high for three as for one');
+    await shot(page, `${name}-waits`);
+    const said = page.locator('.gui .msg').last();
+    const [msg, foot] = [await at(said), await at(line)];
+    await press(line);
+    const list = box.getByRole('list', { name: 'Queued messages' });
+    await list.waitFor();
+    await still(box);
+    assert.deepEqual(await list.locator('.queue-text').allInnerTexts(), THREE);
+    assert.deepEqual([await at(said), await at(box), await at(line)], [msg, one, foot], 'the conversation, the box and what closes it stay');
+    const open_ = await at(list);
+    assert.ok(Math.abs(open_.y + open_.height - one.y) <= 1 && Math.abs(open_.width - one.width) <= 1, `it stands on the box: ${JSON.stringify({ open_, one })}`);
+    assert.equal((await line.innerText()).trim(), 'One after each turn. Press one to change it');
+    assert.equal(await list.getByRole('button', { name: 'Stop and send this now', exact: true }).count(), 3, 'what stops the turn says so');
+    if (name === 'phone') for (const b of await list.getByRole('button').all()) { const r = await at(b); assert.ok(r.width >= 44 && r.height >= 44, `${await b.innerText()}: ${JSON.stringify(r)}`); }
+    await shot(page, `${name}-waits-open`);
+    // Another thing opened takes its place; Escape and what opened it close it; so does writing on.
+    await press(line);
+    await list.waitFor({ state: 'detached' });
+    await press(line);
+    await list.waitFor();
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
+    assert.equal((await windowOf(uid)).status, 'busy', 'Escape closed it, and stopped nothing');
+    await press(line);
+    await list.waitFor();
+    await words.pressSequentially('And');
+    await list.waitFor({ state: 'detached' });
+    await press(line);
+    await list.waitFor();
+    await box.getByRole('button', { name: /^When it goes/ }).evaluate((el: HTMLElement) => el.click());
+    await page.getByRole('menu', { name: 'When it goes' }).waitFor();
+    assert.equal(await list.count(), 0, 'one thing at a time');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+test('desktop: by keys: a message is moved, taken out, put back by Undo, and changed; it goes back to its place', T, async () => {
+  const uid = await session('Moves');
+  await works(uid);
+  for (const text of THREE) await say(uid, text);
+  const { ctx, page, errors, box, words } = await open(desktop, uid);
+  const ended = stops(page);
+  const line = box.locator('.queue-fold');
+  await line.getByText('+2').waitFor();
+  await line.focus();
+  await page.keyboard.press('Enter');
+  const list = box.getByRole('list', { name: 'Queued messages' });
+  await list.waitFor();
+  assert.ok(await line.evaluate((el) => el === document.activeElement), 'the keyboard stays on what opened it');
+  await page.keyboard.press('Tab');
+  assert.match(String(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))), /^Move “Then make the total/);
+  await page.keyboard.press('ArrowDown');
+  await until(async () => (await waits(uid)).join() === [THREE[1], THREE[0], THREE[2]].join(), 5000, 'one place down');
+  await until(() => page.evaluate(() => /position 2 of 3$/.test(document.activeElement?.getAttribute('aria-label') ?? '')), 3000, 'the keyboard goes with it');
+  // Out, and the keyboard is on Undo; pressed, the message is back in its place, and the keyboard with it.
+  const second = list.locator('.queue-row').nth(1);
+  await second.getByRole('button', { name: 'Remove' }).focus();
+  await page.keyboard.press('Enter');
+  await until(async () => (await waits(uid)).join() === [THREE[1], THREE[2]].join(), 5000, 'out');
+  await until(() => page.evaluate(() => document.activeElement?.textContent === 'Undo'), 3000, 'the keyboard on Undo');
+  await page.waitForTimeout(PAUSE_MS + 100);
+  await page.keyboard.press('Enter');
+  await until(async () => (await waits(uid)).join() === [THREE[1], THREE[0], THREE[2]].join(), 5000, 'back in its place');
+  await until(async () => (await list.locator('.queue-row').count()) === 3, 5000, 'and the list still open');
+  await until(() => second.getByRole('button', { name: 'Remove' }).evaluate((el) => el === document.activeElement), 3000, 'the keyboard on its row again');
+  // Changed: in the box, the list closed, and queued again it goes back where it was.
+  await list.getByRole('button', { name: /^Change: Then make the total/ }).click();
+  await until(async () => (await words.inputValue()) === THREE[0], 5000, 'in the box');
+  await list.waitFor({ state: 'detached' });
+  await until(() => words.evaluate((el) => el === document.activeElement), 3000, 'the keyboard in it');
+  await page.keyboard.press('Control+a');
+  await words.pressSequentially('Then make it stick');
+  await page.keyboard.press('Enter');
+  await until(async () => (await waits(uid)).join() === [THREE[1], 'Then make it stick', THREE[2]].join(), 8000, 'back where it was');
+  assert.deepEqual(ended, [], 'none of it stopped the turn');
+  // To send one now: it goes to the box, and you choose that there.
+  await line.click();
+  await list.getByRole('button', { name: /^Change: Then make it stick/ }).click();
+  await until(async () => (await words.inputValue()) === 'Then make it stick', 5000, 'in the box again');
+  await box.getByRole('button', { name: /^When it goes/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Stop and send now/ }).click();
+  // Right as it changes, a press on it does nothing yet (Composer.tsx).
+  await page.waitForTimeout(500);
+  await box.getByRole('button', { name: 'Stop and send', exact: true }).click();
+  await until(() => ended.some((u) => u.endsWith('/send-now')), 10_000, 'it goes now');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: Enter held, or pressed twice, does one thing to what waits: opens it, removes one, brings one back without sending it', T, async () => {
+  const uid = await session('Held on what waits');
+  await works(uid);
+  for (const text of THREE) await say(uid, text);
+  await until(async () => (await waits(uid)).length === 3, 10_000, 'three wait');
+  const { ctx, page, errors, box, words } = await open(desktop, uid);
+  const seen = stops(page);
+  page.on('request', (r) => r.method() === 'POST' && /\/send$/.test(r.url()) && seen.push(r.url()));
+  const line = box.locator('.queue-fold');
+  await line.waitFor();
+  await page.waitForTimeout(600);
+  const list = page.getByRole('list', { name: 'Queued messages' });
+  const hold = async (repeats: number) => {
+    await page.waitForTimeout(PAUSE_MS + 100);
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(300);
+    for (let i = 0; i < repeats; i++) await page.keyboard.down('Enter').then(() => page.waitForTimeout(60));
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(500);
+  };
+  const twice = async () => {
+    await page.waitForTimeout(PAUSE_MS + 100);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+  };
+  // An odd number of times and an even one: opened and closed again and again, one of them would end closed.
+  for (const repeats of [7, 8]) {
+    await line.focus();
+    await hold(repeats);
+    assert.equal(await list.count(), 1, `held for ${repeats} more: open`);
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
+  }
+  await line.click();
+  await list.getByRole('button', { name: 'Remove' }).first().focus();
+  await hold(12);
+  assert.deepEqual(await waits(uid), THREE.slice(1), 'Remove, held: that one, and it stays out');
+  await list.getByRole('button', { name: 'Remove' }).first().focus();
+  await twice();
+  assert.deepEqual(await waits(uid), THREE.slice(2), 'and pressed twice');
+  // Undo has the keyboard then: an Enter of its own is its.
+  await page.waitForFunction(() => document.activeElement?.matches('.toast-undo'), null, { timeout: 3000 });
+  await page.waitForTimeout(PAUSE_MS + 100);
+  await page.keyboard.press('Enter');
+  await until(async () => (await waits(uid)).length === 2 && (await list.getByRole('button', { name: 'Remove' }).count()) === 2, 5000, 'put back, and in the list');
+  await list.getByRole('button', { name: 'Remove' }).first().click();
+  await until(async () => (await waits(uid)).length === 1 && (await list.getByRole('button', { name: 'Remove' }).count()) === 1, 5000, 'out again');
+  await list.getByRole('button', { name: `Change: ${THREE[2]}` }).focus();
+  await twice();
+  await until(async () => (await words.inputValue()) === THREE[2], 5000, 'back in the box');
+  assert.deepEqual([await waits(uid), seen], [[], []], 'and it stays there: nothing is sent or stopped');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone, light: one waits, open: it says so for one, a finger drags one of several, and a press beside it only closes it', T, async () => {
+  const uid = await session('Drags');
+  await works(uid);
+  await say(uid, THREE[1]);
+  const { ctx, page, errors, box } = await open(phone, uid, 'light');
+  const line = box.locator('.queue-fold');
+  await line.tap();
+  const list = box.getByRole('list', { name: 'Queued messages' });
+  await list.waitFor();
+  assert.equal((await line.innerText()).trim(), 'After this turn. Press it to change it');
+  assert.equal(await list.locator('.queue-grip').count(), 0, 'one alone has nowhere to go');
+  for (const text of [THREE[0], THREE[2]]) await say(uid, text);
+  await until(async () => (await list.locator('.queue-grip').count()) === 3, 8000, 'three to move');
+  await shot(page, 'phone-light-waits-open');
+  const grip = await at(list.locator('.queue-grip').first());
+  const [x, y] = [grip.x + grip.width / 2, grip.y + grip.height / 2];
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dy = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy }] });
+  await touch('touchStart');
+  for (let i = 1; i <= 8; i++) await touch('touchMove', i * 20);
+  await touch('touchEnd');
+  await until(async () => (await waits(uid)).join() === [THREE[0], THREE[2], THREE[1]].join(), 5000, 'last now');
+  await page.touchscreen.tap(195, 160);
+  await list.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
+  test(`${name}: any one that waits can be sent now from the list, whose button says that it stops the turn; the others wait on, in their order`, T, async () => {
+    const uid = await session(`Now ${name}`);
+    await works(uid);
+    for (const text of THREE) await say(uid, text);
+    const { ctx, page, errors, box } = await open(options, uid);
+    const press = (l: Locator) => (name === 'phone' ? l.tap() : l.click());
+    const calls = stops(page);
+    await box.getByText('+2').waitFor();
+    await press(box.locator('.queue-fold'));
+    const list = box.getByRole('list', { name: 'Queued messages' });
+    await list.waitFor();
+    await still(list);
+    const now = list.getByRole('button', { name: 'Stop and send this now', exact: true });
+    assert.equal(await now.count(), 3, 'each has it');
+    assert.equal(await list.getByRole('button', { name: 'Remove', exact: true }).count(), 3);
+    const row = list.getByRole('listitem').filter({ hasText: THREE[1] });
+    const [bolt, cross] = [await at(row.getByRole('button', { name: 'Stop and send this now' })), await at(row.getByRole('button', { name: 'Remove' }))];
+    if (name === 'phone') assert.ok([bolt, cross].every((b) => b.width >= 44 && b.height >= 44) && cross.x - bolt.x - bolt.width >= 8, `a finger wide, and apart: ${JSON.stringify({ bolt, cross })}`);
+    assert.deepEqual(calls, [], 'nothing stops the turn before that');
+    await shot(page, `${name}-waits-open`);
+    await press(row.getByRole('button', { name: 'Stop and send this now' }));
+    await until(async () => (await waits(uid)).join() === [THREE[0], THREE[2]].join(), 15_000, 'the others wait on');
+    await until(async () => (await page.locator('.gui .msg').allInnerTexts()).some((t) => t.includes(THREE[1])), 15_000, 'it is in the conversation');
+    assert.equal(calls.filter((u) => u.endsWith('/send-now')).length, 1);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+/** From Enter on, frame by frame: do these words stand in sight somewhere outside the box you wrote them in? Ends `ms` after they left it. */
+const watch = (page: Page, text: string, ms: number) => page.evaluate(({ text, ms }) => new Promise<{ frames: number; without: number[]; where: string[] }>((done) => {
+  const area = document.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+  const where: string[] = [];
+  const without: number[] = [];
+  let [left, frames] = [0, 0];
+  const look = () => {
+    const now = performance.now();
+    if (!left && !area.value) left = now;
+    if (left) {
+      frames++;
+      const on = [...document.querySelectorAll<HTMLElement>('.gui .msg, .queue-fold, .queue-rows li')].find((e) => {
+        const r = e.getBoundingClientRect();
+        return e.innerText.includes(text) && r.height > 0 && r.top < innerHeight && r.bottom > 0 && getComputedStyle(e).visibility !== 'hidden';
+      });
+      const at = on ? (on.matches('.msg') ? 'chat' : 'line') : 'nowhere';
+      if (where.at(-1) !== at) where.push(at);
+      if (!on) without.push(Math.round(now - left));
+      if (now - left > ms) return done({ frames, without, where });
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}), { text, ms });
+const sideways: BrowserContextOptions = { ...phone, viewport: { width: 844, height: 390 } };
+const YOURS = 'And one more, from me';
+for (const [name, options, before] of [
+  ['phone: others wait, folded', phone, async () => {}],
+  ['desktop: others wait, folded', desktop, async () => {}],
+  ['phone held sideways', sideways, async () => {}],
+  ['phone: the connection is lost', phone, async (page: Page) => page.context().setOffline(true)],
+] as const)
+  test(`${name}: what you send stands in the line from the first frame, and then the next one does again`, T, async () => {
+    const uid = await session(name);
+    await works(uid);
+    for (const text of THREE.slice(0, 2)) await say(uid, text);
+    const { ctx, page, box, words } = await open(options, uid);
+    const line = box.locator('.queue-fold');
+    await box.getByText('+1').waitFor();
+    await still(box);
+    const high = (await at(line)).height;
+    await words.fill(YOURS);
+    await before(page);
+    const seen = watch(page, YOURS, 3000);
+    await box.getByRole('button', { name: 'Send after this turn' }).click();
+    const { frames, without, where } = await seen;
+    assert.ok(frames > 20, `${frames} frames`);
+    assert.deepEqual([without, where], [[], ['line']], 'in sight all the time');
+    assert.match((await line.innerText()).replace(/\s+/g, ' '), new RegExp(`^Queued ${YOURS}.*\\+2`));
+    assert.equal((await at(line)).height, high, 'and the line is as high as before');
+    await shot(page, `${name.replace(/\W+/g, '-')}-added`);
+    await page.context().setOffline(false);
+    await until(async () => /^Next Then make/.test((await line.innerText()).replace(/\s+/g, ' ')), 15_000, 'the next one again');
+    assert.deepEqual(await waits(uid), [...THREE.slice(0, 2), YOURS], 'it waits last, once');
+    await ctx.close();
+  });
+
+for (const others of [0, 1])
+  test(`phone: the queue's own part is still on its way, ${others ? 'one waits' : 'nothing waits yet'}: what you send stands there all the same`, T, async () => {
+    const uid = await session(`Late part ${others}`);
+    await works(uid);
+    if (others) await say(uid, THREE[0]);
+    let come = () => {};
+    const held = new Promise<void>((r) => (come = r));
+    const ctx = await browser.newContext({ ...phone, colorScheme: 'dark' });
+    await ctx.route(/\/QueueTray[^/]*\.js/, async (r) => (await held, r.continue()));
+    const page = await ctx.newPage();
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    const box = page.getByRole('form', { name: 'Message composer' });
+    await box.getByRole('textbox', { name: 'Message', exact: true }).fill(YOURS);
+    const seen = watch(page, YOURS, 2500);
+    await box.getByRole('button', { name: 'Send after this turn' }).click();
+    setTimeout(come, 1200);
+    const { without, where } = await seen;
+    assert.deepEqual([without, where], [[], ['line']], 'in sight all the time');
+    assert.deepEqual((await waits(uid)).at(-1), YOURS);
+    await ctx.close();
+  });
+
+/** The session list's news reaches the page `ms` later than it would. */
+const newsLate = (page: Page, ms: number) => page.addInitScript((ms) => {
+  const Real = window.EventSource;
+  window.EventSource = class extends Real {
+    override addEventListener(type: string, fn: any, o?: any) {
+      super.addEventListener(type, (e: Event) => void setTimeout(() => (typeof fn === 'function' ? fn.call(this, e) : fn.handleEvent(e)), ms), o);
+    }
+  } as typeof EventSource;
+}, ms);
+/** What the line says, each time anything on the page changes, also between two frames: from now until `stop`. */
+const everyWord = (page: Page) => page.evaluate(() => {
+  const said: string[] = ((window as any).said = []);
+  const look = () => {
+    const now = document.querySelector<HTMLElement>('.queue-fold')?.innerText.replace(/\s+/g, ' ').trim() ?? 'nothing';
+    if (said.at(-1) !== now) said.push(now);
+  };
+  look();
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+});
+
+for (const others of [0, 1]) for (const late of ['the session list', 'the host’s answer'] as const)
+  test(`phone: ${late} comes late, ${others ? 'one waits' : 'nothing waits yet'}: the line says the same all along, also as the queue's own part comes`, T, async () => {
+    const uid = await session(`Late, ${late} ${others}`);
+    await works(uid);
+    if (others) await say(uid, THREE[0]);
+    let come = () => {};
+    const held = new Promise<void>((r) => (come = r));
+    const ctx = await browser.newContext({ ...phone, colorScheme: 'dark' });
+    await ctx.route(/\/QueueTray[^/]*\.js/, async (r) => (await held, r.continue()));
+    const page = await ctx.newPage();
+    await overHttp(page);
+    if (late === 'the session list') await newsLate(page, 500);
+    else await page.route('**/api/sessions/*/send', async (route) => {
+      const response = await route.fetch();
+      await new Promise((done) => setTimeout(done, 500));
+      await route.fulfill({ response });
+    });
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    const box = page.getByRole('form', { name: 'Message composer' });
+    await box.getByRole('textbox', { name: 'Message', exact: true }).fill(YOURS);
+    if (others) await box.locator('.queue-fold').waitFor();
+    await box.getByRole('button', { name: 'Send after this turn' }).click();
+    await box.locator('.queue-fold').getByText(YOURS).waitFor();
+    await everyWord(page);
+    await until(async () => (await waits(uid)).at(-1) === YOURS, 10_000, 'the host has it');
+    await page.waitForTimeout(1200);
+    come();
+    await box.locator('.queue-tray:not(.waiting)').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(400);
+    const said = await page.evaluate(() => (window as any).said as string[]);
+    assert.deepEqual(said.map((t) => t.replace(/ more$/, '')), [others ? `Queued ${YOURS} +1` : `Next ${YOURS}`]);
+    await ctx.close();
+  });
+
+const LONG = 'SLOW 30000 and the first of them';
+for (const [what, before, after, says] of [
+  ['one that waited goes in', [LONG], [YOURS], `Next ${YOURS}`],
+  ['one that waited is removed', [THREE[0]], [YOURS], `Next ${YOURS}`],
+  ['another device adds one', [THREE[0]], [THREE[0], THREE[1], YOURS], `Queued ${YOURS} +2`],
+] as const)
+  test(`phone: ${what} at the moment yours joins: the line counts right, before the queue's own part comes and after`, T, async () => {
+    const uid = await session(what);
+    if (what === 'one that waited goes in') {
+      await say(uid, 'SLOW 7000 refactor');
+      await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+    } else await works(uid);
+    for (const text of before) await say(uid, text);
+    let come = () => {};
+    const held = new Promise<void>((r) => (come = r));
+    const ctx = await browser.newContext({ ...phone, colorScheme: 'dark' });
+    await ctx.route(/\/QueueTray[^/]*\.js/, async (r) => (await held, r.continue()));
+    const page = await ctx.newPage();
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    await page.route('**/api/sessions/*/send', async (route) => {
+      const [first] = (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ id: string }>;
+      if (what === 'another device adds one') await say(uid, THREE[1]);
+      else {
+        if (what === 'one that waited is removed') await http(ah, 'DELETE', `/api/sessions/${uid}/queue/${first.id}`);
+        await until(async () => !(await waits(uid)).length, 15_000, 'it left');
+        // Its turn has begun: between the two it's nobody's, and yours would go in at once.
+        if (what === 'one that waited goes in') {
+          await page.locator('.gui .msg').filter({ hasText: LONG }).waitFor();
+          await until(async () => { const w = await windowOf(uid); return w?.status === 'busy' && !w.delivering; }, 10_000, 'working on it');
+        }
+      }
+      await route.continue();
+    });
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    const box = page.getByRole('form', { name: 'Message composer' });
+    const line = box.locator('.queue-fold');
+    await line.waitFor();
+    await box.getByRole('textbox', { name: 'Message', exact: true }).fill(YOURS);
+    await box.getByRole('button', { name: 'Send after this turn' }).click();
+    await line.getByText(YOURS).waitFor();
+    await everyWord(page);
+    await until(async () => (await waits(uid)).join() === after.join(), 15_000, 'the host has it so');
+    await page.waitForTimeout(1000);
+    const now = async () => (await line.innerText()).replace(/\s+/g, ' ').replace(/ more$/, '').trim();
+    assert.equal(await now(), says);
+    come();
+    await box.locator('.queue-tray:not(.waiting)').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(400);
+    assert.equal(await now(), says, 'and with its own part');
+    const said = await page.evaluate(() => (window as any).said as string[]);
+    assert.deepEqual(said.filter((t) => !t.includes(YOURS)), [], `yours all the time: ${said.join(' | ')}`);
+    await ctx.close();
+  });
+
+test('phone: the queue lets one go before the session list says so: in the line, then in the conversation, never nowhere', T, async () => {
+  const uid = await session('Goes in');
+  await say(uid, 'SLOW 9000 refactor');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  await say(uid, YOURS);
+  const ctx = await browser.newContext({ ...phone, colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  await overHttp(page);
+  // Longer than the queue asks again by itself: it hears of it first.
+  await newsLate(page, 3500);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('form', { name: 'Message composer' }).locator('.queue-fold').getByText(YOURS).waitFor({ timeout: 20_000 });
+  await page.evaluate((text) => {
+    const where: string[] = ((window as any).where = []);
+    const look = () => {
+      const now = ['.queue-fold', '.gui .msg'].filter((q) => [...document.querySelectorAll<HTMLElement>(q)].some((e) => e.innerText.includes(text))).map((q) => (q === '.gui .msg' ? 'chat' : 'line')).join(' and ') || 'nowhere';
+      if (where.at(-1) !== now) where.push(now);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, YOURS);
+  assert.deepEqual(await waits(uid), [YOURS], 'it waits as the page opens');
+  await until(async () => !(await waits(uid)).length, 20_000, 'it went in');
+  await page.locator('.gui .msg').filter({ hasText: YOURS }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(600);
+  const where = await page.evaluate(() => (window as any).where as string[]);
+  assert.deepEqual([where.includes('nowhere'), where.at(-1)], [false, 'chat'], where.join(', '));
+  await ctx.close();
+});
+
+test('phone: the turn has ended and the page never heard: what you send stands in the line, then in the conversation, never nowhere', T, async () => {
+  const uid = await session('Never heard');
+  await say(uid, 'SLOW 6000 refactor');
+  await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+  const ctx = await browser.newContext({ ...phone, colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  await overHttp(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('ah.view', 'gui');
+    // A stream that has gone quiet: open, and nothing comes.
+    const Real = window.EventSource;
+    window.EventSource = class extends Real {
+      override addEventListener(type: string, fn: any, o?: any) {
+        super.addEventListener(type, (e: Event) => ((window as any).deaf ? undefined : typeof fn === 'function' ? fn.call(this, e) : fn.handleEvent(e)), o);
+      }
+    } as typeof EventSource;
+  });
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box = page.getByRole('form', { name: 'Message composer' });
+  await box.getByPlaceholder('Say what’s next').waitFor();
+  await page.evaluate(() => void ((window as any).deaf = true));
+  // It would ask for itself, once the stream is quiet.
+  await ctx.route(/\/api\/state/, (r) => r.abort());
+  await until(async () => (await windowOf(uid))?.status !== 'busy', 20_000, 'its turn is over');
+  await box.getByRole('textbox', { name: 'Message', exact: true }).fill(YOURS);
+  const seen = watch(page, YOURS, 3000);
+  await box.getByRole('button', { name: 'Send after this turn' }).click();
+  const { without, where } = await seen;
+  assert.deepEqual(without, [], `in sight all the time: ${where}`);
+  assert.equal(where.at(-1), 'chat', String(where));
+  await ctx.close();
+});

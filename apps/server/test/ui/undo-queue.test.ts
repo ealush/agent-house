@@ -84,15 +84,13 @@ const takenFirst = (page: Page) => page.route('**/api/sessions/*/queue/*', async
 const TAKEN = 'It had already left the queue, so the agent may have it';
 
 for (const [name, options] of [['desktop', WIDE], ['phone', devices['iPhone 13']]] as [string, BrowserContextOptions][]) {
-  test(`${name}, the tray over the box: taken out, back where it stood by Undo, and Edit takes only what still waits`, { skip, timeout: 60_000 }, async () => {
+  test(`${name}, what waits, in the box: taken out, back where it stood by Undo, and changing one takes only what still waits`, { skip, timeout: 60_000 }, async () => {
     const { page, close } = await open(options, 'gui');
     const was = await queue();
-    const rows = page.locator('.queue-tray .queue-row');
+    const rows = page.locator('.queue-rows .queue-row');
     const words = () => rows.locator('.queue-text').allInnerTexts();
-    // Folded on a phone.
-    const fold = page.locator('.queue-tray .queue-fold');
-    await fold.waitFor();
-    if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
+    const unfold = async () => (await page.locator('.queue-fold[aria-expanded=false]').click(), rows.first().waitFor());
+    await unfold();
     await until(async () => (await rows.count()) === 3, 5_000, 'three rows');
     const row = rows.filter({ hasText: THREE[1] });
     const trash = row.getByRole('button', { name: 'Remove' });
@@ -104,18 +102,25 @@ for (const [name, options] of [['desktop', WIDE], ['phone', devices['iPhone 13']
     await notice.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     if (shots) await page.screenshot({ path: join(shots, `queue-${name}.png`) });
     // A finger leaves nothing lit: the row that moved up under it isn't hovered.
-    if (options.hasTouch) assert.deepEqual(await rows.evaluateAll((els) => els.flatMap((el) => [el, ...el.querySelectorAll('button')]).map((el) => getComputedStyle(el).backgroundColor).filter((c) => c !== 'rgba(0, 0, 0, 0)')), []);
-    // The notice is clear of what's still in the tray, and of the box.
-    const [a, b] = [(await notice.boundingBox())!, (await page.locator('.queue-tray').boundingBox())!];
-    assert.ok(a.y + a.height <= b.y || a.y >= b.y + b.height || a.x >= b.x + b.width, `the notice ${JSON.stringify(a)} lies on the tray ${JSON.stringify(b)}`);
+    if (options.hasTouch) {
+      assert.equal(new Set(await rows.evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor))).size, 1, 'the rows are one colour');
+      assert.deepEqual(await rows.evaluateAll((els) => els.flatMap((el) => [...el.querySelectorAll('button')]).map((el) => getComputedStyle(el).backgroundColor).filter((c) => c !== 'rgba(0, 0, 0, 0)')), []);
+    }
+    // The notice is clear of what's still in the list, and of the box.
+    const a = (await notice.boundingBox())!;
+    for (const what of ['.queue-rows', '.composer']) {
+      const b = (await page.locator(what).boundingBox())!;
+      assert.ok(a.y + a.height <= b.y || a.y >= b.y + b.height || a.x >= b.x + b.width, `the notice ${JSON.stringify(a)} lies on ${what} ${JSON.stringify(b)}`);
+    }
     await notice.getByRole('button', { name: 'Undo' }).click();
-    await until(async () => (await rows.count()) === 3, 5_000, 'back in the tray');
+    await until(async () => (await rows.count()) === 3, 5_000, 'back in the list, which stays open');
     assert.deepEqual(await words(), THREE);
     assert.deepEqual(await queue(), was, 'the same message, its id and its place');
     await takenFirst(page);
-    await row.getByRole('button', { name: 'Edit' }).click();
+    await row.getByRole('button', { name: /^Change/ }).click();
     await toast(page).filter({ hasText: TAKEN }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '', 'not in the box too: it would go twice');
+    await unfold();
     await rows.filter({ hasText: THREE[2] }).getByRole('button', { name: 'Remove' }).click();
     await until(async () => (await rows.count()) === 1, 5_000, 'one left');
     assert.equal(await toast(page).getByRole('button', { name: 'Undo' }).count(), 0);

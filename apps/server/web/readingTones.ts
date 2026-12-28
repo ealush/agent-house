@@ -9,8 +9,8 @@ const DESKTOP = { code: PLAIN, hint: (vars: Record<string, string>) => vars['--f
 /** A request's card off whatever it stands on (in light no further than white), its command's band off the card, and an answer's edge. */
 const ASK = { light: 1.13, dark: 1.21, band: 1.15, edge: 3 };
 
-/** The queue's card: so much of the text's colour and then of the accent over the conversation's ground, and of the accent again under its marks and Send now, at rest and pointed at. */
-const QUEUE = { off: 0.02, light: 0.06, dark: 0.04, tint: 0.12, over: 0.18 };
+/** What waits, on the box you type in: so much of the text's colour over it, as in styles.css (`.queue-fold`, `.queue-row`), pointed at too. */
+const QUEUE = [0.08, 0.13];
 
 /** The least a link's words, and grey ones, differ from what they lie on. */
 const LINK = 4.5;
@@ -157,23 +157,13 @@ function request(vars: Record<string, string>, dark: boolean): Record<string, st
   };
 }
 
-/**
- * The queue's card (`--queue`) on what a conversation stands on: warmed with the accent, more of it in light, where a
- * tint of it is fainter. Its marks, numbers and Send now are the accent on a tint of itself (`-tint`, pointed at
- * `-tint-over`), and those (`-ink`), its grey words and its red ones read on it.
- */
-function queue(vars: Record<string, string>, ground: string, dark: boolean): Record<string, string> {
-  const { '--text': ink, '--accent': accent } = vars;
-  const warmed = mix(mix(ground, ink, QUEUE.off), accent, QUEUE[dark ? 'dark' : 'light']);
-  const card = reach(warmed, ground, accent, PLAIN);
-  const [tint, over] = [mix(card, accent, QUEUE.tint), mix(card, accent, QUEUE.over)];
+/** What waits, in the box you type in: its grey words and its red ones read there, on a phone and a desktop, with the caret in the box and without. */
+function queue(vars: Record<string, string>, boxes: string[], dark: boolean): Record<string, string> {
+  const on = boxes.flatMap((box) => QUEUE.map((part) => mix(box, vars['--text'], part)));
+  const harder = on.reduce((a, b) => (contrast(vars['--danger'], b) < contrast(vars['--danger'], a) ? b : a));
   return {
-    '--queue': card,
-    '--queue-tint': tint,
-    '--queue-tint-over': over,
-    '--queue-ink': linkTone(vars, over),
-    '--queue-muted': greyTone(vars, '--muted', [card]),
-    '--queue-danger': reach(vars['--danger'], card, dark ? '#ffffff' : '#000000', LINK, vars['--danger']),
+    '--queue-muted': greyTone(vars, '--text-2', on),
+    '--queue-danger': reach(vars['--danger'], harder, dark ? '#ffffff' : '#000000', LINK, vars['--danger']),
   };
 }
 
@@ -202,6 +192,7 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
   const dark = bright(bg) < contrast(bg, '#ffffff');
   const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
   const asks = request(vars, dark);
+  const [desk, phone] = [tones(vars, surface, [bg, surface], DESKTOP, dark), tones(vars, ground, [bg, ground], PHONE, dark)];
   return {
     '--reading': ground,
     '--text-2': greyTone(vars, '--text-2'),
@@ -210,10 +201,10 @@ export function readingTones(vars: Record<string, string>): Record<string, strin
     '--bg-link': linkTone(vars, bg),
     '--raised-link': linkTone(vars, vars['--raised'], LINK_MOST),
     ...named('bg', chip(vars, bg)),
-    ...named('read', tones(vars, surface, [bg, surface], DESKTOP, dark)),
-    ...named('phone', tones(vars, ground, [bg, ground], PHONE, dark)),
+    ...named('read', desk),
+    ...named('phone', phone),
     ...asks,
-    ...queue(vars, ground, dark),
+    ...queue(vars, [desk, phone].flatMap((t) => [t.box, t['box-focus']]), dark),
     ...signTones(vars, '--done', asks['--ask'], dark),
     ...signTones(vars, '--danger', asks['--ask'], dark),
   };

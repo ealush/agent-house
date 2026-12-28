@@ -25,7 +25,7 @@ let page: Page;
 const stops: string[] = [];
 
 const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
-const queued = () => page.locator('.queue-text');
+const queued = () => page.locator('.queue-words');
 
 before(async () => {
   if (skip) return;

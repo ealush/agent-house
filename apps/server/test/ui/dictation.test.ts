@@ -159,7 +159,7 @@ const inked = (page: Page, selector: string) =>
     return n;
   });
 
-test('desktop: Words as You Speak: each batch goes in at the caret as it’s heard, the tidied words take its place; the foot is ✕, the waves, ✓', { skip, timeout: 120_000 }, async () => {
+test('desktop: Words as You Speak: each batch goes in at the caret as it’s heard, the tidied words take its place, and yours come back if you ask; the foot is ✕, the waves, how long, ✓', { skip, timeout: 120_000 }, async () => {
   await host.use({ speech: { subscriptionId: host.groq, model: 'whisper-large-v3-turbo' }, cleanup: { subscriptionId: host.groq, model: '' }, style: 'clean' });
   const before = transcriptions();
   const { ctx, page, errors } = await openSession(LONG);
@@ -178,6 +178,15 @@ test('desktop: Words as You Speak: each batch goes in at the caret as it’s hea
   const second = `part ${before + 2} of what you said`;
   await until(async () => (await box(page).inputValue()) === `Start. ${tidy(`${first} ${second}`)} End.`, 20_000, 'the tidied words in its place');
   assert.equal(await page.locator('.dictation-foot').count(), 0, 'the foot goes');
+  // It was tidied, and says so: your own words again, and nothing is sent by it.
+  const own = page.getByRole('button', { name: 'Use what I said' });
+  await own.waitFor();
+  await box(page).press('End');
+  await box(page).pressSequentially(' More.');
+  assert.ok(await own.isVisible(), 'written on after it, it still stands');
+  await own.click();
+  assert.equal(await box(page).inputValue(), `Start. ${first} ${second} End. More.`);
+  assert.equal(await own.count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -233,7 +242,7 @@ test('desktop: with Words as You Speak off, nothing goes in until you’re done,
   await ctx.close();
 });
 
-test('desktop: the browser’s own hearing, without a speech subscription: what it isn’t sure of yet shows above the box, what it is goes in at the caret', { skip, timeout: 90_000 }, async () => {
+test('desktop: the browser’s own hearing, without a speech subscription: what it isn’t sure of yet shows under your words, what it is goes in at the caret', { skip, timeout: 90_000 }, async () => {
   await host.use({ speech: null });
   // A stand-in for the browser's recognizer: half a phrase heard, then all of it settled.
   const fake = (page: Page) =>
@@ -267,7 +276,11 @@ test('desktop: the browser’s own hearing, without a speech subscription: what 
   page.on('requestfailed', (r) => did.push(`no answer: ${r.url()} ${r.failure()?.errorText ?? ''}`));
   page.on('response', (r) => r.status() >= 400 && did.push(`${r.status()} ${r.url()}`));
   await dictateInto(page, 'Say', ' now');
-  await page.locator('.dictation-heard').filter({ hasText: 'hello wor' }).waitFor({ timeout: 5000 });
+  const unsure = page.locator('.dictation-heard').filter({ hasText: 'hello wor' });
+  await unsure.waitFor({ timeout: 5000 });
+  const [heard, words, foot] = await Promise.all([unsure, box(page), page.locator('.dictation-foot')].map(async (l) => (await l.boundingBox())!));
+  assert.ok(heard.y >= words.y + words.height - 1 && heard.y + heard.height <= foot.y + 1, `under your words, over the foot: ${JSON.stringify({ words, heard, foot })}`);
+  assert.match(await page.locator('.dictation-time').innerText(), /^0:0\d$/);
   await until(async () => (await box(page).inputValue()) === 'Say hello world now', 5000, 'the settled words at the caret');
   await page.getByRole('button', { name: 'Cancel Dictation' }).click().catch(async (e: Error) => {
     const shows = await page.evaluate(() => `${location.href}: ${document.body.innerText.slice(0, 600)}`).catch(String);
