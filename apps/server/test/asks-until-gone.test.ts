@@ -33,7 +33,7 @@ before(async () => {
   process.env.AH_APNS_ORIGIN = `http://127.0.0.1:${(apple.address() as AddressInfo).port}`;
   const keyFile = join(dir, 'AuthKey.p8');
   writeFileSync(keyFile, generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'pem', type: 'pkcs8' }));
-  const command = `exec ${process.execPath} ${path('./fixtures/drawn-dialog.js')} keys.log 0.txt 1.txt 2.txt`;
+  const command = `exec ${process.execPath} ${path('./fixtures/drawn-dialog.js')} keys.log 0.txt 1.txt 2.txt 3.txt`;
   ah = await startAh({ auth: { mode: 'passkey' }, idleAfter: 1, apns: { teamId: 'TEAM123456', keyId: 'KEY1234567', keyFile, topic: 'dev.ah.native' }, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'], questions: 'claude' }] });
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = publicKey.export({ format: 'jwk' });
@@ -57,11 +57,17 @@ const NOTICE = { hook_event_name: 'Notification', message: 'Claude needs your pe
 const call = (hook_event_name: string, command: string, tool_use_id: string, more: object = {}) => ({ hook_event_name, tool_name: 'Bash', tool_input: { command }, tool_use_id, ...more });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A session whose main agent has a call open, and whose subagent asks: its screens are `screens`, one after another. */
+/**
+ * A session whose main agent has a call open, and whose subagent asks: its screens are `screens`, one after another. Before them
+ * its box stands there, as Claude's does, until ah has seen that it asks nothing and its first hooks have spoken. A request's id
+ * may change once before a session's first hook: read off the screen alone it has no time in it, and once a hook tells of it the
+ * hook's is part of it, so that the same command asked again is another request. Drawn from the start, it was seen by a slow
+ * machine under the first of the two.
+ */
 async function session(screens: string[]) {
   const cwd = join(dir, 'files', `orbit${++n}`);
   mkdirSync(cwd, { recursive: true });
-  [0, 1, 2].forEach((i) => writeFileSync(join(cwd, `${i}.txt`), screens[i] ?? screens.at(-1)!));
+  [BOX, ...[0, 1, 2].map((i) => screens[i] ?? screens.at(-1)!)].forEach((screen, i) => writeFileSync(join(cwd, `${i}.txt`), screen));
   const token = ah.localToken();
   const { id, uid } = (await http(ah, 'POST', '/api/windows', { token, body: { preset: 'claude', cwd } })).json();
   ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
@@ -71,14 +77,18 @@ async function session(screens: string[]) {
   const hook = (...events: object[]) => {
     for (const p of events) spawnSync(process.execPath, [path('../bin/ah-hook.js'), 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...p }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
   };
+  await until(async () => !['busy', 'waiting'].includes((await window()).status), 15_000, 'it asks nothing before its first hook');
   hook({ hook_event_name: 'UserPromptSubmit' }, call('PreToolUse', 'ls docs', 'm1'));
+  const next = () => process.kill(Number(panePid), 'SIGUSR2');
+  next();
+  await until(() => /Do you want to proceed/.test(ah.tmux('capture-pane', '-p', '-t', id)), 8000, 'its request is drawn');
   return {
     id, uid, window, hook,
     /** A subagent is about to ask for `command`: its hooks say so, and the notice comes later. */
     tells: (command: string, by = 'a1') => (hook(call('PreToolUse', command, `s-${command}`, { agent_id: by })), tellsOf(ah, id, command, by)),
-    next: () => process.kill(Number(panePid), 'SIGUSR2'),
+    next,
     keys: () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8') : ''),
-    answer: (askId: string) => http(ah, 'POST', `/api/sessions/${uid}/answer`, { token, body: { answer: 'deny', askId } }),
+    answer: (askId: string) => http(ah, 'POST', `/api/sessions/${uid}/answer`, { token, body: { answer: 'deny', prompt: askId } }),
     alerts: () => phone.filter((p) => p.uid === uid).map((p) => (p.alert ? 'alert' : 'taken down')),
   };
 }
