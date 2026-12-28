@@ -17,8 +17,8 @@ export const remarkClosingAsk = (uid: string) => () => (tree: MdNode) => {
   tree.children!.push({ type: 'paragraph', children: [], data: { hName: 'closing-ask', hProperties: { uid, question: ask.question, answers: JSON.stringify(ask.answers) } } });
 };
 
-/** When one was last pressed: a second press as fast as that, or the same key held, is the same press, and would take the answer out again. */
-let pressed = -Infinity;
+/** The one last pressed, and when: pressed again as fast as that it's the same press, and would go out again. Another one is a change of mind, and counts at once. */
+let pressed = { pick: '', at: -Infinity };
 
 /** Its answers. One pressed is written into the message box under the question, to send or to change; nothing is sent by it. */
 export function ClosingAsk({ uid, question, answers }: { uid: string; question: string; answers: string[] }) {
@@ -27,8 +27,8 @@ export function ClosingAsk({ uid, question, answers }: { uid: string; question: 
     <div className="closing-ask" role="group" aria-label={question}>
       {answers.map((pick) => (
         <button key={pick} type="button" className="closing-answer" dir="auto" aria-pressed={pick === picked} onClick={(e) => {
-          if (!mayAnswer(-Infinity) || e.timeStamp - pressed < SETTLE_MS) return;
-          pressed = e.timeStamp;
+          if (!mayAnswer(-Infinity) || (pick === pressed.pick && e.timeStamp - pressed.at < SETTLE_MS)) return;
+          pressed = { pick, at: e.timeStamp };
           haptic('selection');
           window.dispatchEvent(new CustomEvent('ah:answer', { detail: { uid, question, answers, pick } }));
         }}>

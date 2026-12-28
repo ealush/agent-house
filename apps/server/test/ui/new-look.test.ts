@@ -230,6 +230,25 @@ for (const [name, options] of SCREENS) {
     console.log(`PROBE ${name}: the answers move ${Math.round((await yes.boundingBox())!.y - was.y)} px as the box takes one`);
     assert.match(await words.inputValue(), /Yes$/, 'in the box, not out of it again');
     assert.equal(await yes.getAttribute('aria-pressed'), 'true');
+    // Another answer is no second press of this one: a change of mind counts at once.
+    const no = last.getByRole('button', { name: 'No', exact: true });
+    const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    const [onYes, onNo] = [await middle(yes), await middle(no)];
+    const presses: Record<string, (l: Locator, at: readonly [number, number]) => Promise<unknown>> = {
+      ...(name === 'phone' ? { finger: (_, at) => page.touchscreen.tap(...at) } : { mouse: (_, at) => page.mouse.click(...at) }),
+      Enter: async (l) => (await l.focus(), await page.keyboard.press('Enter')),
+      Space: async (l) => (await l.focus(), await page.keyboard.press('Space')),
+    };
+    for (const [by, press] of Object.entries(presses)) for (const ms of [50, 150, 300]) {
+      await press(no, onNo);
+      await page.waitForTimeout(700);
+      if (await no.getAttribute('aria-pressed') !== 'true') await press(no, onNo), await page.waitForTimeout(700);
+      await press(yes, onYes);
+      await page.waitForTimeout(ms);
+      await press(no, onNo);
+      await page.waitForTimeout(500);
+      assert.deepEqual([/No$/.test(await words.inputValue()), await yes.getAttribute('aria-pressed'), await no.getAttribute('aria-pressed')], [true, 'false', 'true'], `${by}: Yes, and No ${ms} ms after it`);
+    }
     assert.deepEqual([sent, errors], [[], []]);
     await ctx.close();
   });
