@@ -641,12 +641,6 @@ export async function readyForLine(target: string, text: string): Promise<void> 
   }
 }
 
-export async function sendLine(target: string, text: string): Promise<void> {
-  await readyForLine(target, text);
-  await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter');
-}
-
 /** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
   await sendKeys(target, '-l', text);

@@ -24,7 +24,7 @@ import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
 import { COME_BACK_MS } from './push.ts';
-import { Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
+import { CoreError, Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
@@ -774,7 +774,11 @@ const recovery = new RecoveryEngine(getDb(), {
   send: async (uid, text, id) =>
     interruptions.pending(uid) && (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? { outcome: 'queued' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' })),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
-  restartInPlace: (uid) => core.resumeInPlace(uid),
+  restartInPlace: (uid) =>
+    core.resumeInPlace(uid).catch((err) => {
+      if (err instanceof CoreError && err.code === 'window_not_free') return err.message;
+      throw err;
+    }),
   queueIds: (uid) => sessions.queueIds(uid),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),

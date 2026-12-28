@@ -31,6 +31,7 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `busy` | 409 | It's working; this needs it idle (relaunch, fork, restore without interrupt). | Offer to wait or stop. |
 | `did_not_stop` | 409 | It was told to stop and didn't. | Offer Stop again. |
 | `agent_gone` | 409 | Its agent isn't running in its window (it exited, its shell is left); the message stays queued. | Offer Resume: `POST /api/sessions/:uid/resume` starts it again in its window, on its conversation, where the host has `resumeInPlace`; the queued message goes in once it's back. |
+| `window_not_free` | 409 | Resume of a session whose agent exited: its window's shell isn't at a free prompt (something runs there or is half typed, or ah can't tell). Nothing was typed. | Show the message: it says what to do in the window. |
 | `shell_not_ready` | 409 | The line that starts its agent is longer than a terminal keeps for a shell that isn't reading yet, and the shell wasn't ready after 10 seconds. Nothing was typed or started; a relaunch leaves the running agent as it was. | Show the message; offer to try again. |
 | `running` | 409 | It's running; this needs it ended. | — |
 | `draft_newer` | 409 | A draft saved with `over` would go over one from another window that its writer hasn't seen. Nothing was written; the answer has it (`draft`). | Keep both: show one, the other beside it. Then save over that one. |

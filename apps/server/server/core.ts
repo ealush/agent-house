@@ -30,6 +30,7 @@ import { buildLaunch, customModel, loosens, modelSwitch, resolvePermissionMode, 
 import { withCatalog } from './catalog.ts';
 import { Harnesses, adjust, suggestions } from './harnesses.ts';
 import { boxHolds } from './imagePaths.ts';
+import { keepPrompt, typeAtFreePrompt } from './freePrompt.ts';
 import * as t from './tmux.ts';
 import { descendants, procTree } from './procs.ts';
 import { settledWithin, stoppingNow } from './stopping.ts';
@@ -1168,6 +1169,7 @@ export class Core {
       if (o.command) {
         this.launchLine.set(windowId, o.command);
         await t.sendStartLine(windowId, o.command);
+        void keepPrompt(windowId, o.command).catch(() => {});
       }
       // Answer with the window already in the state, so the page that asked shows it at once
       // instead of polling for the next scheduled pass.
@@ -2503,17 +2505,20 @@ export class Core {
   }
 
   /**
-   * Starts the session's agent again in its own window, on its conversation: only into a shell
-   * at its prompt, and only the agent's own resume of this conversation. False when it can't
-   * (no conversation id, no window, an agent or a program still in front).
+   * Starts the session's agent again in its own window, on its conversation: only at its shell's free prompt
+   * (`typeAtFreePrompt`), and only the agent's own resume of this conversation. False when there's nothing to
+   * start (no conversation id, no window, its agent runs); refused, with why, when the window isn't free for it.
    */
   async resumeInPlace(uid: string): Promise<boolean> {
     const rec = this.registry.get(uid);
     const w = (await this.tick()).windows.find((x) => x.uid === uid);
-    if (!rec?.harnessId || !w || w.agent || !/^(ba|z|fi|da|k)?sh$/.test(basename(w.command))) return false;
+    if (!rec?.harnessId || !w || w.agent) return false;
     const preset = await withCatalog(this.preset(rec.harness));
     const plan = buildLaunch(preset, { ...resumeSelection(rec.meta as Record<string, unknown>), resume: rec.harnessId });
-    await t.sendLine(w.id, plan.command);
+    // One opened before its prompt was kept: found by the line that started the agent in it.
+    const known = [this.launchLine.get(w.id), preset.command].filter((line) => !!line) as string[];
+    const held = await typeAtFreePrompt(w.id, plan.command, { known, again: 'press Resume' });
+    if (held) throw new CoreError(409, held.why === 'unsure' ? `${held.text} If nothing is, start the agent there yourself: ${plan.command}` : held.text, 'window_not_free');
     return true;
   }
 

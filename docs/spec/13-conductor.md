@@ -704,7 +704,11 @@ restored instead: its note, saying what happened and where it stopped, takes the
 the generic continuation. Those come back by themselves whether or not recovery is on
 (CND-8, `interruptions.autoRestore`, idle ones too); recovery's own attempt for one of
 them goes through the same restore, so it's brought back once. An agent that died in a live window is restarted there with its
-own resume command, only when the pane is at a shell prompt, and continued once it's up.
+own resume command, only when the pane is at a free shell prompt, and continued once it's up.
+ah's Enter would run whatever stands half typed there, so Resume and this restart compare the
+cursor's row with the window's prompt as it stood before ah's first line. Where more stands there, a
+program runs in front, or the prompt isn't known, nothing is typed (`window_not_free`): the session
+needs you, says why, and isn't tried again by itself.
 **It never changes model, provider or permissions.** Attempts back off exponentially with
 jitter, capped (`maxBackoffSeconds`), and at most `maxActionsPerMinute` (3) go out across
 the host. A continuation that doesn't get the agent going within ten minutes counts as a
