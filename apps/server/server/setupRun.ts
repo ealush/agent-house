@@ -145,7 +145,8 @@ export class SetupRuns {
       if (free === null) return;
       calm = free ? calm + 1 : 0;
       try {
-        began ||= await setupBegan(then.note);
+        // At rest before that, it only waited for its line: that says nothing about how the setup goes.
+        if (!began && (began = await setupBegan(then.note))) calm = 0;
         if (began) {
           const exit = await endedIn(then.dir);
           const starts = await isThere(join(then.dir, 'got'));

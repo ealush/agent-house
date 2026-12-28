@@ -123,7 +123,8 @@ export function setupFiles(shell: string, line: string, { note, dir, root, cwd, 
       // Not whatever `rm` is short for there: `rm -i` asks.
       `command rm ${quoteArg(note)}`,
       `printf '%s\\n' ${quoteArg(line)}`,
-      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); echo $? >${at}/ended; true )`,
+      // Where that can't be written it's no word of the setup's.
+      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); { echo $? >${at}/ended; } 2>/dev/null; true )`,
       `${cd} ${quoteArg(cwd)}`,
       ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `. ${at}/next`] : []),
     ].join(' && ') + `; ${end}\n`;
@@ -135,7 +136,7 @@ export function setupFiles(shell: string, line: string, { note, dir, root, cwd, 
       `builtin cd ${inFish(root)}`,
       `command rm ${inFish(note)}`,
       `printf '%s\\n' ${inFish(line)}`,
-      `command sh -c 'trap : INT; fish -c "$1"; echo $? >"$2"; true' sh ${inFish(line)} ${at}/ended`,
+      `command sh -c 'trap : INT; fish -c "$1"; { echo $? >"$2"; } 2>/dev/null; true' sh ${inFish(line)} ${at}/ended`,
       `builtin cd ${inFish(cwd)}`,
       ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `source ${at}/next`] : []),
     ].join(' && ') +
