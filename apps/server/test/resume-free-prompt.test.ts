@@ -1,6 +1,6 @@
 // Resume starts an exited agent again: in its own window, its shell replaced by a fresh one, or, where that shell isn't surely
-// free, in a new window beside it. What somebody left half typed there must never run. Real host, real tmux and bash, a
-// stand-in agent.
+// free, in a new window beside it. What somebody left half typed there must never run. Real host, real tmux, bash and where
+// there is one zsh (a Mac's own shell), a stand-in agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -9,9 +9,27 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { cleanup, http, until, type Ah } from './helpers.ts';
-import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
+import { launch, say, startBed as startedBed, transcriptOf, windows } from './fake-agents.ts';
 
 type Bed = Ah & { project: string };
+/** The shells its windows get, by name and not this computer's own: each reads other start files, and asks for more in its own way. */
+type Shell = 'bash' | 'zsh';
+const PATHS = { bash: ['/bin/bash', '/usr/bin/bash'], zsh: ['/bin/zsh', '/usr/bin/zsh'] };
+const pathOf = (shell: Shell) => PATHS[shell].find((p) => existsSync(p));
+const FILES = { bash: ['.bashrc', '.bash_profile'], zsh: ['.zshrc'] };
+// Where somebody keeps zsh's start files, it would read those.
+delete process.env.ZDOTDIR;
+const startBed = async (extra: Parameters<typeof startedBed>[0] = {}, shell: Shell = 'bash') => {
+  const ah = await startedBed(extra, { SHELL: pathOf(shell)! });
+  if (shell === 'zsh') starts(ah, "PS1='$ '\n", shell);
+  return ah;
+};
+/** What the shells of its windows run as they start, from the next one on. */
+const starts = (ah: Ah, rc: string, shell: Shell = 'bash') => FILES[shell].forEach((f) => writeFileSync(join(ah.dir, 'home', f), rc));
+/** A row for each shell there is; the danger is the same, the shell isn't. */
+const inEach = (name: string, run: (shell: Shell) => Promise<void>) => {
+  for (const shell of ['bash', 'zsh'] as const) test(`${shell}: ${name}`, { timeout: 90_000, skip: !pathOf(shell) && `no ${shell} here` }, () => run(shell));
+};
 const zz = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const screen = (ah: Ah, id: string) => ah.tmux('capture-pane', '-p', '-J', '-t', id).trimEnd();
 const bare = (rows: string) => rows.replace(/[ \t]+$/gm, '').trim();
@@ -42,8 +60,8 @@ const HALF: Record<string, string[]> = {
   'an open loop': ['for i in 1; do touch RAN', 'Enter'],
 };
 for (const [what, half] of Object.entries(HALF))
-  test(`Resume with ${what} half typed in the window goes on in a new one, and leaves the old as it stands`, { timeout: 90_000 }, async () => {
-    const ah = await startBed();
+  inEach(`Resume with ${what} half typed in the window goes on in a new one, and leaves the old as it stands`, async (shell) => {
+    const ah = await startBed({}, shell);
     try {
       const s = await gone(ah);
       keys(ah, s.id, ...half.map((k) => k.replace('RAN', join(ah.project, 'ran'))));
@@ -79,13 +97,19 @@ for (const [what, half] of Object.entries(HALF))
 // The two where no row says that a line was entered, as the shell asks for the rest with the very sign of its prompt: the window
 // looks free. That line goes with its shell, and never runs; nor does what the shell would do as it's hung up.
 for (const [what, rc] of [
-  ["behind the agent's last words, which had no line end", "PS1='> '\nPS2='> '\nPROMPT_COMMAND='[ $? = 0 ] || printf Bye'\n"],
-  ['behind the sign a prompt has after a failure', "PS1='$([ $? = 0 ] && echo ❯ || echo ✗) '\nPS2='❯ '\n"],
-])
-  test(`Resume with a command half typed ${what} doesn't run it`, { timeout: 90_000 }, async () => {
-    const ah = await startBed();
+  ["behind the agent's last words, which had no line end", {
+    bash: "PS1='> '\nPS2='> '\nPROMPT_COMMAND='[ $? = 0 ] || printf Bye'\n",
+    zsh: "PS1='> '\nPS2='> '\nunsetopt prompt_cr prompt_sp\nprecmd() { [ $? = 0 ] || printf Bye }\n",
+  }],
+  ['behind the sign a prompt has after a failure', {
+    bash: "PS1='$([ $? = 0 ] && echo ❯ || echo ✗) '\nPS2='❯ '\n",
+    zsh: "PS1='%(?.❯.✗) '\nPS2='❯ '\n",
+  }],
+] as const)
+  inEach(`Resume with a command half typed ${what} doesn't run it`, async (shell) => {
+    const ah = await startBed({}, shell);
     try {
-      for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `${rc}trap '' HUP\ntrap 'touch ${join(ah.project, 'last')}-$$' EXIT\n`);
+      starts(ah, `${rc[shell]}trap '' HUP\ntrap 'touch ${join(ah.project, 'last')}-$$' EXIT\n`, shell);
       const s = await gone(ah);
       keys(ah, s.id, `touch ${join(ah.project, 'ran')} &&`, 'Enter');
       await zz(500);
@@ -102,10 +126,11 @@ for (const [what, rc] of [
     }
   });
 
-test('Resume at a free prompt stays in its window, in a fresh shell, though the clock in it went on', { timeout: 90_000 }, async () => {
-  const ah = await startBed();
+inEach('Resume at a free prompt stays in its window, in a fresh shell, though the clock in it went on', async (shell) => {
+  const ah = await startBed({}, shell);
   try {
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='[\\t] \\W $ '\n");
+    // zsh can have one on the right as well.
+    starts(ah, { bash: "PS1='[\\t] \\W $ '\n", zsh: "PS1='[%*] %1~ $ '\nRPROMPT='%*'\n" }[shell], shell);
     const s = await gone(ah);
     assert.match(option(ah, s.id, '@ah-prompt'), /^\[[\d:]+\] \S+ \$$/, 'kept as it stood');
     // Somebody has it open: their page stays connected.
@@ -119,7 +144,7 @@ test('Resume at a free prompt stays in its window, in a fresh shell, though the 
       assert.deepEqual([r.json().id, r.json().left], [s.id, undefined], screen(ah, s.id));
       assert.equal((await back(ah, s.uid)).harnessId, s.harnessId, 'on its conversation');
       assert.notEqual(option(ah, s.id, 'pane_pid'), pid, 'a shell of its own');
-      assert.match(seen, /\S\n.*\$$/, 'the agent’s last words, and the prompt');
+      assert.match(seen, /\S\n.*\$( +[\d:]+)?$/, 'the agent’s last words, and the prompt');
       assert.ok(bare(ah.tmux('capture-pane', '-p', '-J', '-S', '-', '-t', s.id)).includes(seen), `all that stood there can be scrolled up to:\n${seen}`);
       assert.deepEqual([option(ah, s.id, 'remain-on-exit'), option(ah, s.id, '@ah-renewing')], ['failed', '']);
       await zz(500);
@@ -136,13 +161,28 @@ test('Resume at a free prompt stays in its window, in a fresh shell, though the 
   }
 });
 
+test('zsh: Resume at the prompt it has with no start file of one’s own stays in its window', { timeout: 90_000, skip: !pathOf('zsh') && 'no zsh here' }, async () => {
+  const ah = await startBed({}, 'zsh');
+  try {
+    starts(ah, '', 'zsh');
+    const s = await gone(ah);
+    const pid = option(ah, s.id, 'pane_pid');
+    const r = await resume(ah, s.uid);
+    assert.deepEqual([r.status, r.json().id, r.json().left], [201, s.id, undefined], r.body);
+    assert.equal((await back(ah, s.uid)).harnessId, s.harnessId);
+    assert.notEqual(option(ah, s.id, 'pane_pid'), pid, 'a shell of its own');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('where ah’s line ends right at the window’s edge its prompt is kept, Resume goes on in a new window, and in a fresh shell it’s entered', { timeout: 90_000 }, async () => {
   const ah = await startBed();
   try {
     // Filled up to the edge, however long this folder's name is.
     const filled = (line: string) => {
       const fill = 'x'.repeat(79 - ((`[00:00:00]  $ ${line}`.length + 79) % 80));
-      for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `PS1='[\\t] ${fill} $ '\n`);
+      starts(ah, `PS1='[\\t] ${fill} $ '\n`);
     };
     const atEdge = (id: string) => `${option(ah, id, '@ah-prompt')} ${option(ah, id, '@ah-line')}`.length % Number(option(ah, id, 'pane_width')) === 0;
     filled(join(ah.dir, 'bin', 'codex'));
@@ -166,11 +206,11 @@ test('where ah’s line ends right at the window’s edge its prompt is kept, Re
   }
 });
 
-test('what somebody enters there just as the shell is replaced doesn’t get in: the line behind it would run it', { timeout: 90_000 }, async () => {
-  const ah = await startBed();
+inEach('what somebody enters there just as the shell is replaced doesn’t get in: the line behind it would run it', async (shell) => {
+  const ah = await startBed({}, shell);
   try {
     // The shell takes a second to its prompt, and asks for the rest of a command with that very prompt.
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='$ '\nPS2='$ '\nsleep 1\n");
+    starts(ah, "PS1='$ '\nPS2='$ '\nsleep 1\n", shell);
     const s = await gone(ah);
     const pid = option(ah, s.id, 'pane_pid');
     let done = false;
@@ -192,11 +232,11 @@ test('what somebody enters there just as the shell is replaced doesn’t get in:
   }
 });
 
-test('a fresh shell that ends by itself before ah’s line takes neither the window nor what stands in it along', { timeout: 90_000 }, async () => {
-  const ah = await startBed();
+inEach('a fresh shell that ends by itself before ah’s line takes neither the window nor what stands in it along', async (shell) => {
+  const ah = await startBed({}, shell);
   try {
     const ends = join(ah.dir, 'ends');
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `PS1='$ '\n[ -e ${ends} ] && rm ${ends} && exit 1\n`);
+    starts(ah, `PS1='$ '\n[ -e ${ends} ] && rm ${ends} && exit 1\n`, shell);
     const s = await gone(ah);
     const seen = bare(screen(ah, s.id));
     writeFileSync(ends, '');
@@ -212,10 +252,10 @@ test('a fresh shell that ends by itself before ah’s line takes neither the win
   }
 });
 
-test('Resume in a terminal held with Ctrl+S answers, and what was typed there unseen doesn’t run', { timeout: 90_000 }, async () => {
-  const ah = await startBed();
+inEach('Resume in a terminal held with Ctrl+S answers, and what was typed there unseen doesn’t run', async (shell) => {
+  const ah = await startBed({}, shell);
   try {
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PS1='$ '\nstty ixon\n");
+    starts(ah, "PS1='$ '\nstty ixon\n", shell);
     const s = await gone(ah);
     ah.tmux('send-keys', '-t', s.id, 'C-s');
     await zz(200);
@@ -247,10 +287,10 @@ for (const [what, rc, ks] of [
   ['a stopped job', 'set -m; sleep 300 & kill -STOP $!; clear', []],
   ['a command stopped with Ctrl+Z', '', ['sleep 300', 'Enter', 'C-z']],
 ] as const)
-  test(`${what} under the shell keeps its window: Resume goes on in a new one`, { timeout: 90_000 }, async () => {
-    const ah = await startBed();
+  inEach(`${what} under the shell keeps its window: Resume goes on in a new one`, async (shell) => {
+    const ah = await startBed({}, shell);
     try {
-      for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `PS1='$ '\n${rc}\n`);
+      starts(ah, `PS1='$ '\n${rc}\n`, shell);
       const s = await gone(ah);
       const pid = option(ah, s.id, 'pane_pid');
       for (const k of ks) {
@@ -258,7 +298,7 @@ for (const [what, rc, ks] of [
         await zz(300);
       }
       const jobs = () => execFileSync('pgrep', ['-P', pid, '-l'], { encoding: 'utf8' });
-      const had = jobs();
+      const had = jobs(); // Throws where there's none.
       const r = await resume(ah, s.uid);
       assert.deepEqual([r.status, r.json().left], [201, s.id], r.body);
       await back(ah, s.uid);
@@ -291,8 +331,8 @@ test('a window whose shell was being replaced as ah was killed has a shell again
   }
 });
 
-test('Resume in a window opened before ah kept its prompt goes on in a new one', { timeout: 90_000 }, async () => {
-  const ah = await startBed();
+inEach('Resume in a window opened before ah kept its prompt goes on in a new one', async (shell) => {
+  const ah = await startBed({}, shell);
   try {
     const s = await gone(ah);
     for (const o of ['@ah-prompt', '@ah-line']) ah.tmux('set-option', '-w', '-u', '-t', s.id, o);
@@ -386,7 +426,7 @@ test("the restart after a crash goes on in a new window once, then says what's i
   const ah = await startBed({ recovery: { auto: true, backoffSeconds: 1, maxBackoffSeconds: 1, jitterSeconds: 0, maxActionsPerMinute: 20 } });
   try {
     // Its prompt is never what it was, as in another folder.
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "PROMPT_COMMAND='PS1=\"$(tr -dc a-z </dev/urandom | head -c 6) \\$ \"'\n");
+    starts(ah, "PROMPT_COMMAND='PS1=\"$(LC_ALL=C tr -dc a-z </dev/urandom | head -c 6) \\$ \"'\n");
     const s = await launch(ah, 'codex', ah.project);
     await say(ah, s.uid, 'hello');
     await until(() => option(ah, s.id, '@ah-prompt') !== '', 15_000, 'its prompt kept');
