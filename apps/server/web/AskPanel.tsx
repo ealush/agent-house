@@ -2,6 +2,7 @@ import { PHONE } from './sheet.tsx';
 import { createContext, forwardRef, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type Gate, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
+import { brief } from './answerShape.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, nameOf, readable, RESTS, useAskCame, useAskShown, useRests } from './askGuard.ts';
 import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
@@ -522,7 +523,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
   };
   useAskKeys(keys, onKey);
   return (
-    <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
+    <div className={`ask-options ${brief(options.map((o) => o.label))}`} role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} {...rests} onClick={() => void pick(o.key)}>
           <kbd>{o.key.startsWith('nav:') || byDigit(`${i + 1}`) === o ? i + 1 : o.key.toUpperCase()}</kbd>

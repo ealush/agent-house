@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chipTone, linkTone, readingTones } from '../web/readingTones.ts';
+import { chipTone, groupTones, linkTone, readingTones } from '../web/readingTones.ts';
 import { contrast, mix } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
 
@@ -165,7 +165,7 @@ test("a chip's words read at 4.5:1 on whatever it stands on, with as much of its
 
 test("tokens.css carries ah's own two as worked out", () => {
   for (const [name, vars] of Object.entries(own)) {
-    const tones = readingTones(vars);
+    const tones = { ...readingTones(vars), ...groupTones(vars) };
     assert.deepEqual(Object.fromEntries(Object.keys(tones).map((k) => [k, vars[k]])), tones, name);
   }
 });

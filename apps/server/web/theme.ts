@@ -175,7 +175,7 @@ let fit: ((vars: Record<string, string>) => Record<string, string>) | null = nul
 /** The part that works out what reads on a ground: a palette's, and a project's color on it. */
 export const loadRooms = onceHere(() => import('./rooms.ts'));
 /** Loads it, so that a palette put on after it is whole at once (Appearance.tsx). */
-export const readyToFit = (): Promise<unknown> => loadRooms().then((m) => (fit = m.readingTones));
+export const readyToFit = (): Promise<unknown> => loadRooms().then((m) => (fit = m.fittedTones));
 const lastFit = (of: string): Record<string, string> => {
   try {
     const last = JSON.parse(localStorage.getItem(FITTED_KEY) ?? 'null');

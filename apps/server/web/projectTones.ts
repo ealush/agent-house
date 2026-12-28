@@ -1,7 +1,8 @@
 import { contrast, mix } from './statusColors.ts';
 
 // A project has a color of its own, by its name (projectColor.ts), the same on every device: it says at a glance which sessions
-// belong together. No pink (what needs you), no cyan (at work), no green (finished) and no red. Worked out from the theme that's on.
+// belong together. No pink (what needs you), no cyan (at work), no green (finished) and no red. Worked out from the theme that's on:
+// ah's own two have the names' in tokens.css, as worked out here; a palette's are worked out as it's put on (rooms.ts).
 const HUES = [48, 72, 100, 242, 264, 288, 312];
 
 /** An oklch color as the screen shows it; null when no screen can. */

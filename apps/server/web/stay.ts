@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, type RefObject } from 'react';
 import { SETTLE_MS } from './askGuard.ts';
+import { handNear } from './handNear.ts';
+import { BARE_MS } from './openNeeds.ts';
 
 // An open request's answers stay where they are on the screen, whatever comes, goes or grows round them: before a
 // frame is drawn, what moved them is taken back, by scrolling, and by empty room where there's nothing to scroll.
 // The room goes with the request. One that has only just come finds its place first: until it has stood somewhere for as
 // long as it takes no press anyway (askGuard.ts), the page puts it where it belongs. What you do yourself (scroll, type, open, turn the phone) moves them as ever.
 // Room as high as a card says whose it was (Inbox.tsx), and room you've scrolled off the top goes, with as much scroll.
+// In the Inbox it also closes while no press can be on its way to an answer: the page is hidden, you press something beside the list, or a mouse has
+// been off the list and still for a second. A finger tells nothing before it's there: with one, never by the time.
 // A line that opens by itself opens where it stood, down from there; what came only now, under the place of the card that went (`data-in-place`, Inbox.tsx).
 // A press on its way is guarded besides (still.ts): this is so there's nothing to guard.
 
@@ -14,11 +18,20 @@ const OWN_MS = 600;
 let hand = -Infinity;
 if (typeof window !== 'undefined') for (const t of ['pointerdown', 'wheel', 'touchmove', 'keydown']) window.addEventListener(t, () => (hand = performance.now()), { capture: true, passive: true });
 export const yours = (): boolean => performance.now() - hand < OWN_MS;
+let whose: boolean | null = null;
+/** Whether what the next drawing moves is your doing, whenever you pressed: the card you answered goes, or one goes by itself just as your finger comes down (Inbox.tsx). */
+export const yourDoing = (is: boolean): void => void (whose = is);
+/** You're scrolling. */
+let rolled = -Infinity;
+if (typeof window !== 'undefined') for (const t of ['wheel', 'touchmove']) window.addEventListener(t, () => (rolled = performance.now()), { capture: true, passive: true });
 
 /** Room this high was a card's: a line or two needs no word. */
 const CARD_PX = 80;
 /** You've stopped scrolling: taken out sooner, it would stop a phone's own run. */
 const STILL_MS = 150;
+/** The last pointer was a mouse. */
+let mouse = false;
+if (typeof window !== 'undefined') for (const t of ['pointermove', 'pointerdown'] as const) window.addEventListener(t, (e) => (mouse = e.pointerType === 'mouse'), { capture: true, passive: true });
 let touching = false;
 if (typeof window !== 'undefined') for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(t, (e) => (touching = e.touches.length > 0), { capture: true, passive: true });
 
@@ -50,14 +63,20 @@ export class Stay {
   private at = 0;
   private placed = new WeakMap<HTMLElement, string>();
 
-  /** `lines`: finds the closed ones, each with its card's name in `data-line`. */
-  constructor(box: HTMLElement, cards: string, lines?: string) {
+  private closes?: (box: HTMLElement, change: () => void) => void;
+  /** `lines`: finds the closed ones, each with its card's name in `data-line`. `closes`: room over a card closes by itself, and this has what's under it glide. */
+  constructor(box: HTMLElement, cards: string, lines?: string, closes?: (box: HTMLElement, change: () => void) => void) {
+    this.closes = closes;
     this.box = box;
     this.cards = cards;
     this.lines = lines;
   }
   private read(): Array<[HTMLElement, { asks?: string; y: number }]> {
-    return [...this.box.querySelectorAll<HTMLElement>(this.cards)].map((card) => [card, { asks: card.dataset.asks, y: laidOut(card.querySelector<HTMLElement>(ANSWERS) ?? card) }]);
+    return [...this.box.querySelectorAll<HTMLElement>(this.cards)].map((card) => {
+      const answers = card.querySelector<HTMLElement>(ANSWERS);
+      // One whose answers only come now (Inbox.tsx InterruptedHead) has none to hold: those of the next are.
+      return [card, { asks: answers ? card.dataset.asks : `${card.dataset.asks} bare`, y: laidOut(answers ?? card) }];
+    });
   }
   private seen(y: number): boolean {
     const top = laidOut(this.box) + this.box.clientTop;
@@ -82,10 +101,13 @@ export class Stay {
   }
   /** Puts them back where they were. False when there's nothing to keep, or it was you who moved them. */
   hold(): boolean {
+    if (!this.box.clientHeight) this.shut();
     this.inPlace();
     const now = this.read();
     const kept = now.find(([card, { asks }]) => this.stood(card, asks) && this.seen(this.was.get(card)!.y));
-    if (!kept || yours() || !this.box.clientHeight || this.window !== `${innerWidth} ${innerHeight} ${window.visualViewport?.height}`) {
+    const own = whose === false ? performance.now() - rolled < OWN_MS : whose || yours();
+    whose = null;
+    if (!kept || own || !this.box.clientHeight || this.window !== `${innerWidth} ${innerHeight} ${window.visualViewport?.height}`) {
       this.remember();
       return false;
     }
@@ -139,20 +161,39 @@ export class Stay {
       if (-down - back >= 1) this.above(card, (this.over.get(card) ?? 0) - down - back);
     }
   }
+  /** The page's last part. (`.kept-room` lies over the page and makes it no longer: useKeptRoom.ts.) */
+  private last(): HTMLElement | null {
+    return [...this.box.children].findLast((e): e is HTMLElement => !e.classList.contains('kept-room')) ?? null;
+  }
   /** How much of its window the page leaves empty under its last part. */
   private empty(): number {
-    const last = this.box.lastElementChild;
+    const last = this.last();
     if (!last) return 0;
     const end = last.getBoundingClientRect().bottom + parseFloat(getComputedStyle(this.box).paddingBottom);
     return Math.max(0, Math.floor(this.box.getBoundingClientRect().bottom - end));
   }
   /** Room over a card: what stood there went. */
   private above(card: HTMLElement, px: number): void {
+    if (this.closes && px > (this.over.get(card) ?? 0)) this.close(card, performance.now() + BARE_MS);
     this.over.set(card, px);
     card.style.marginTop = '';
     if (px > 0) card.style.marginTop = `${parseFloat(getComputedStyle(card).marginTop) + px}px`;
     card.style.setProperty('--stay-over', `${px}px`);
     card.toggleAttribute('data-stay-over', px >= CARD_PX);
+  }
+  private closing = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+  private close(card: HTMLElement, from: number): void {
+    clearTimeout(this.closing.get(card));
+    this.closing.set(card, setTimeout(() => {
+      if (!card.isConnected || !this.over.get(card)) return;
+      if (performance.now() < from || !mouse || handNear(card)) this.close(card, from);
+      else this.shut();
+    }, 250));
+  }
+  /** Room over a card closes. */
+  shut(): void {
+    const cards = [...this.box.querySelectorAll<HTMLElement>(this.cards)].filter((card) => this.over.get(card));
+    if (cards.length) this.closes?.(this.box, () => (cards.forEach((card) => this.above(card, 0)), this.remember()));
   }
   private tidying: ReturnType<typeof setTimeout> | undefined;
   /** Scrolled: room that's all off the top by now goes, and as much of the scroll, so nothing you see moves. */
@@ -175,7 +216,7 @@ export class Stay {
   private under(px: number): void {
     if (this.room === px) return;
     this.room = px;
-    const last = this.box.lastElementChild as HTMLElement | null;
+    const last = this.last();
     this.box.style.setProperty('--stay-under', `${px}px`);
     last?.toggleAttribute('data-stay-last', px > 0);
   }
@@ -186,11 +227,11 @@ const stays = new WeakMap<Element, Stay>();
 export const holdStay = (box: Element): void => void stays.get(box)?.hold();
 
 /** The open requests in this page that scrolls stay put. */
-export function useStay(ref: RefObject<HTMLElement | null>, cards: string, lines?: string): void {
+export function useStay(ref: RefObject<HTMLElement | null>, cards: string, lines?: string, closes?: (box: HTMLElement, change: () => void) => void): void {
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
-    if (!stays.has(box)) stays.set(box, new Stay(box, cards, lines));
+    if (!stays.has(box)) stays.set(box, new Stay(box, cards, lines, closes));
     holdStay(box);
   });
   useEffect(() => {
@@ -201,8 +242,12 @@ export function useStay(ref: RefObject<HTMLElement | null>, cards: string, lines
     all();
     const comings = new MutationObserver(all);
     comings.observe(box, { childList: true });
-    const scrolled = () => stays.get(box)?.scrolled();
-    box.addEventListener('scroll', scrolled, { passive: true });
-    return () => (sizes.disconnect(), comings.disconnect(), box.removeEventListener('scroll', scrolled));
+    const ends = new AbortController();
+    const { signal } = ends;
+    box.addEventListener('scroll', () => stays.get(box)?.scrolled(), { passive: true, signal });
+    const shut = () => stays.get(box)?.shut();
+    document.addEventListener('visibilitychange', shut, { signal });
+    window.addEventListener('pointerup', (e) => e.target instanceof Element && !e.target.closest('.inbox-lists') && shut(), { passive: true, signal });
+    return () => (sizes.disconnect(), comings.disconnect(), ends.abort());
   }, [ref]);
 }

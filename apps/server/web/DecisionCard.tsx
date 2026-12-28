@@ -1,5 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { age } from './agents.ts';
+import { brief } from './answerShape.ts';
 import type { DecisionAnswer, HostApi, JobsState } from './api.ts';
 import { Coded } from './Coded.tsx';
 import { cutText, uncoded } from './codeSpans.ts';
@@ -85,7 +86,7 @@ export function DecisionCard({ d, client, onDone, onOpen, here }: { d: JobsState
         </button>
       )}
       {!!d.options?.length && (
-        <div className="ask-options decision-options" role="group" aria-label={uncoded(d.title)}>
+        <div className={`ask-options decision-options ${brief(d.options)}`} role="group" aria-label={uncoded(d.title)}>
           {d.options.map((o) => (
             <button key={o} type="button" className="ask-option" disabled={busy} onClick={() => void answer({ choice: o })}>
               <bdi className="ask-label"><Coded text={o} /></bdi>

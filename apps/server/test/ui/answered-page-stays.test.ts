@@ -142,11 +142,16 @@ async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: '
   };
   await page.goto('https://ah.test/');
   const line = page.locator('[data-line]', { hasText: who });
-  await line.waitFor();
+  const open = page.locator('[data-need]', { hasText: who });
+  await line.or(open).first().waitFor();
   await page.waitForTimeout(500);
-  const key = (await line.getAttribute('data-line'))!;
-  await see(line);
-  await press(line);
+  // One of the first two is open already.
+  const key = (await open.count()) ? (await open.getAttribute('data-need'))! : (await line.getAttribute('data-line'))!;
+  if (await open.count()) await open.locator('.card-title').first().focus();
+  else {
+    await see(line);
+    await press(line);
+  }
   const yes = page.locator(`[data-need="${key}"] button`, { hasText: 'Yes' }).first();
   await yes.waitFor();
   // An answer that only just came takes no press (web/askGuard.ts).
@@ -193,6 +198,27 @@ for (const [size, who, chief] of [
     }
     await ctx.close();
   });
+
+test('desktop: a card gone at the page’s end leaves the page where it is; the room under it goes as you scroll up', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, scrolledTo } = await answer(browser, 'desktop', 'Tides', 'press', () => new Promise((r) => setTimeout(r, 1500)), 'busy');
+  const now = () => page.evaluate(() => {
+    const box = document.querySelector('.inbox-lists')!.closest('.page')!;
+    return { at: box.scrollTop, most: box.scrollHeight - box.clientHeight };
+  });
+  const kept = await now();
+  assert.ok(scrolledTo > 0 && Math.abs(kept.at - scrolledTo) < 1, JSON.stringify({ scrolledTo, ...kept }));
+  assert.ok(kept.most - kept.at < 1, `no further down than you had gone: ${JSON.stringify(kept)}`);
+  await page.mouse.move(600, 400);
+  await page.mouse.wheel(0, -4);
+  await page.waitForTimeout(300);
+  const up = await now();
+  assert.ok(Math.abs(up.at - kept.at + 4) <= 1 && up.most - up.at < 1, `4 px up, and no way back down: ${JSON.stringify({ kept, up })}`);
+  await page.mouse.wheel(0, -2000);
+  await page.waitForTimeout(500);
+  const top = await now();
+  assert.ok(top.at === 0 && top.most < up.most - 4, `at the top the page is as long as what's left on it: ${JSON.stringify({ up, top })}`);
+  await ctx.close();
+});
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 for (const [name, engine, path] of [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX]] as const)

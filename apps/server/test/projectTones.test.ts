@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { projectHue } from '../web/projectColor.ts';
+import { projectColor, projectHue } from '../web/projectColor.ts';
 import { projectTones, rowGrounds } from '../web/projectTones.ts';
 import { contrast } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
@@ -28,8 +28,14 @@ test('no two of them are the same, in any theme', () => {
   for (const { id, vars } of themes) assert.equal(new Set(Object.values(projectTones(vars))).size, 7, id);
 });
 
+test("tokens.css carries ah's own two as worked out", () => {
+  for (const vars of [own.dark, own.light]) for (const [name, color] of Object.entries(projectTones(vars))) assert.equal(vars[name], color, name);
+});
+
 test('a project has the same color wherever it is asked for, names alike are apart, and no project has none', () => {
   assert.deepEqual(['', null, undefined, 'Home'].map(projectHue), [null, null, null, null]);
+  assert.deepEqual(['', null, undefined, 'Home'].map(projectColor), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(projectColor('orbit-web'), { color: `var(--project-${projectHue('orbit-web')})` });
   assert.equal(new Set(['orbit-web', 'orbit-api', 'orbit-app'].map(projectHue)).size, 3);
   const many = Array.from({ length: 700 }, (_, i) => projectHue(`project-${i}`));
   for (let i = 0; i < 7; i++) assert.ok(many.filter((hue) => hue === i).length > 60, `color ${i} is used`);

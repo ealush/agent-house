@@ -1,5 +1,5 @@
 import { inboxRows, teamLine, workingSince } from './activity.ts';
-import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
@@ -7,17 +7,18 @@ import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
 import { useLate, withLate } from './ownAnswers.ts';
 import { Notices } from './Notices.tsx';
-import { InterruptedCard } from './InterruptedCard.tsx';
+import { partOf } from './part.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { nothingOpen, openNext, type Open, type Place } from './openNeeds.ts';
 import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
-import { useStay } from './stay.ts';
+import { useStay, yourDoing } from './stay.ts';
+import { answeredHere, answerGiven } from './answersHere.ts';
 import { useStill } from './still.ts';
 import { AskPanel, AskSummary, DenyOnly, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
-import { ScmMark } from './scm.tsx';
+import { ScmMark, shownPull } from './scm.tsx';
 import { FromDevice, HandoffContext } from './Handoff.tsx';
 import { age, look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
@@ -26,7 +27,11 @@ import { usePullRefresh } from './pull.ts';
 import { lastPress } from './pointer.ts';
 import { opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
-import { useFlip } from './useFlip.ts';
+import { SessionMark } from './SessionMark.tsx';
+import { projectColor } from './projectColor.ts';
+import { handNear, handStays, holdAgain, watchHand } from './handNear.ts';
+import { glides, useFlip } from './useFlip.ts';
+import { useKeptRoom } from './useKeptRoom.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
 import { handPlace } from './place.ts';
@@ -43,6 +48,17 @@ import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace, workersOf } from './spaceWins.ts';
 import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
+
+// After a crash only. Its first line stands there until it's here, once the page has nothing else to do: with its answers it grows, and none under it moves (stay.ts).
+const InterruptedCard = partOf(() => import('./InterruptedCard.tsx').then((m) => m.InterruptedCard));
+const InterruptedHead = ({ title }: { title: string }) => (
+  <article className="card card-needs card-interrupted">
+    <div className="card-head">
+      <span className="glow"><span className="chip"><Icon name="reload" size={14} /></span></span>
+      <span className="card-title" tabIndex={-1}>{title}</span>
+    </div>
+  </article>
+);
 
 // A Space's page and its menu: a large part of the page that only a Space needs. Asked for at once when the Inbox
 // opens on one (App.tsx keeps the choice), otherwise as soon as the page has nothing else to do.
@@ -215,6 +231,10 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // A device that chose it then sees its sessions by project, the nearest grouping.
   const groups: InboxGroup[] = multiHost ? ['status', 'host', 'project'] : ['status', 'project'];
   const by = groupBy === 'host' && !multiHost ? 'project' : groupBy;
+  // The groups side by side, each in a place of its own: whatever a session does, no other group moves sideways.
+  // The page is as wide for them in any state, so its title stands still.
+  const wide = useRoomFor(COLUMNS) && !narrow && !chosen;
+  const columns = wide && by === 'status' && state.windows.length > 0;
   const waiting = pinsFirst(state.windows.filter((w) => w.status === 'waiting'));
   // In a Space, only what belongs there (needsPlace.ts).
   const reviews = onReview ? (all.review?.alerts ?? []).filter((r) => reviewIn(r, all.hostname, chosen, spaced)) : [];
@@ -264,29 +284,38 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const needs = asking.length + cards;
   // For the menu: how many need you in each Space, also in one you're not looking at.
   const needsThere = needsBy(all, (x) => `${x.host}\n${placedSpace(x, spaced)}`);
-  // What needs you, most urgent first: the first open, each other one line that opens in place.
-  const answered = useRef({ key: '', at: -Infinity });
-  const answers = (key: string) => (out: unknown) => {
-    const mine = (answered.current = { key, at: performance.now() });
-    const none = () => void (answered.current === mine && (answered.current = { key: '', at: -Infinity }));
-    void Promise.resolve(out).then((went) => went === false && none(), none);
+  // What needs you, most urgent first: the first two open, each other one line that opens in place.
+  const answered = useRef(NOBODY);
+  const answers = (key: string, w?: Win) => (out: unknown, asksOn = false) => {
+    const mine = (answered.current = { key, at: performance.now(), stays: handStays(key) });
+    // Over as soon as the host took it (answersHere.ts).
+    const over = w && !asksOn ? answerGiven(w) : () => {};
+    const none = () => {
+      if (answered.current === mine) answered.current = NOBODY;
+      over(false);
+    };
+    void Promise.resolve(out).then((went) => {
+      if (went === false) return none();
+      mine.at = performance.now();
+      over(true);
+    }, none);
   };
   const asks: Need[] = [
     ...incidents.map((i): Need => ({
       key: `interrupted:${i.id}`,
       mark: <Icon name="reload" size={14} />,
       title: i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`,
-      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={answering(clientFor(state.hostname), answers(`interrupted:${i.id}`))} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
+      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={answering(clientFor(state.hostname), answers(`interrupted:${i.id}`))} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} sorry="card card-needs card-interrupted" meanwhile={<InterruptedHead title={i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`} />} />,
     })),
     ...asking.map((w): Need => ({
       key: w.key,
       asks: w,
-      mark: <AgentLogo id={w.agent} size={14} />,
+      mark: <SessionMark w={w} />,
       color: look(w.agent).color,
       title: w.title,
       line: snippet(w),
       at: lastActive(w),
-      card: <AskCard inSpace={!!chosen} w={w} client={answering(clientFor(w.host), answers(w.key), !!w.ask?.dialog && w.ask.dialog.answered + 1 < w.ask.dialog.total)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={(w, a) => answers(w.key)(onAnswer(w, a))} />,
+      card: <AskCard inSpace={!!chosen} w={w} client={answering(clientFor(w.host), answers(w.key, w), !!w.ask?.dialog && w.ask.dialog.answered + 1 < w.ask.dialog.total)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={(w, a) => answers(w.key, w)(onAnswer(w, a))} />,
     })),
     ...reviews.map((r): Need => ({
       key: `${r.stackId}:${r.pr}:${r.kind}`,
@@ -305,10 +334,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       card: <DecisionCard d={d} client={answering(clientFor(state.hostname), answers(`decision:${d.runId}`))} onOpen={d.from && opener(d.from.uid)} />,
     })),
   ];
-  const steady = useSteadyOrder(asks);
+  const shown = useRef<string[]>([]);
+  const steady = useSteadyOrder(asks, shown);
   const openAsks = useOpenNeeds(steady, chosen ? `${chosen.host}\n${chosen.name}` : '', answered);
+  useLayoutEffect(() => void (shown.current = openAsks.shown));
+  const room = useKeptRoom(`${chosen?.host}\n${chosen?.name}\n${by}\n${search.open}`);
   const flip = useFlip<HTMLDivElement>(order);
-  useStay(flip, '.need-open', '.need-line');
+  useStay(flip, '.need-open', '.need-line', glides);
   const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
@@ -328,11 +360,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           {recent.map((h) => (
             <li key={`${h.host}:${h.ref}`}>
               <button className="empty-recent-row" onClick={() => onResume(h)} title={`Resume ${h.title}`}>
-                <span className="chip sm" style={{ '--agent': look(h.harness).color } as React.CSSProperties}>
-                  <AgentLogo id={h.harness} size={13} />
-                </span>
+                <SessionMark w={{ agent: h.harness, status: 'idle' }} />
                 <span className="grow" dir="auto">{h.title}</span>
-                <span className="when">{[h.project, age(h.at)].filter(Boolean).join(' · ')}</span>
+                <span className="when">
+                  {h.project && <><bdi className="of" style={projectColor(h.project)}>{h.project}</bdi> · </>}
+                  {age(h.at)}
+                </span>
                 <span className="resume-word">Resume</span>
               </button>
             </li>
@@ -427,7 +460,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   );
 
   return (
-    <div className="page mission-inbox" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.quiet-toggle, button.empty-recent-row'}>
+    <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.quiet-toggle, button.empty-recent-row'}>
       <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
@@ -519,10 +552,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
         </div>
       ) : (() => {
         const sessionContent = (
-          <div className="inbox-lists" {...holding}>
+          <div className={`inbox-lists${columns ? ' columns' : ''}`} {...holding}>
             {!incidents.length && empty}
 
+            <div className="inbox-col">
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
+            {asks.length === 0 && columns && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
             {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
@@ -531,10 +566,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               </>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
+            </div>
             {!chosen && by !== 'status' ? (
               <Grouped windows={state.windows.filter((w) => w.status !== 'waiting')} allWindows={all.windows} by={by} multiHost={multiHost} narrow={narrow} onOpen={onOpen} below={asks.length > 0 || !!notices} />
             ) : (
               <>
+                <div className="inbox-col">
+                {running.length === 0 && columns && <><SectionLabel first flip="h:running">Working</SectionLabel><p className="inbox-none">No one is at work.</p></>}
                 {running.length > 0 && (
                   <>
                     <SectionLabel first={!asks.length && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
@@ -543,6 +581,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     <Rows windows={running} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                   </>
                 )}
+                </div>
+                <div className="inbox-col">
+                {finished.length === 0 && columns && <><SectionLabel first flip="h:finished">Finished</SectionLabel><p className="inbox-none">Nothing new.</p></>}
                 {finished.length > 0 && (
                   <>
                     <SectionLabel first={!asks.length && !notices && !running.length} flip="h:finished" count={finished.length}>
@@ -560,7 +601,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     )}
                   </>
                 )}
-                {sidebar && !chosen && !asks.length && !notices && !running.length && !finished.length && quiet.length > 0 && <p className="inbox-clear">Nothing needs you.</p>}
+                {sidebar && !columns && !chosen && !asks.length && !notices && !running.length && !finished.length && quiet.length > 0 && <p className="inbox-clear">Nothing needs you.</p>}
                 {quiet.length > 0 && (
                   <>
                     <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" data-holds={quietOpen ? undefined : quiet.map((w) => w.key).join(' ')} onClick={toggleQuiet}>
@@ -570,6 +611,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     {quietOpen && <Rows windows={quiet} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
                   </>
                 )}
+                </div>
               </>
             )}
             {incidents.length > 0 && empty}
@@ -603,6 +645,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           </spacePage.SpacePortal>
         );
       })()}
+      <div className="kept-room" ref={room} aria-hidden />
     </div>
   );
 }
@@ -662,34 +705,48 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, needs, chosen, mult
   );
 }
 
+/** Groups beside each other need this much, 1240 px at the browser's own text size and more with a larger one; the sidebar is 264 of the window. The third has a place of its own from 105em (site-theme.css). */
+const COLUMNS = '77.5em';
+function useRoomFor(width: string): boolean {
+  const [query] = useState(() => matchMedia(`(min-width: ${width})`));
+  return useSyncExternalStore((f) => { query.addEventListener('change', f); return () => query.removeEventListener('change', f); }, () => query.matches);
+}
+
 /** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
 type Need = { key: string; /** The session that asks: it can ask again in the same card. */ asks?: Win; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
 
-/** What needs you, in the order it stands: one that comes while you're here goes below, so it never pushes an answer down under your finger. */
-function useSteadyOrder(items: Need[]): Need[] {
-  const was = useRef<string[]>([]);
-  const at = (n: Need) => (was.current.includes(n.key) ? was.current.indexOf(n.key) : was.current.length);
-  const steady = [...items].sort((a, b) => at(a) - at(b));
-  useLayoutEffect(() => {
-    was.current = steady.map((n) => n.key);
+/** What needs you, in the order it stands: one that comes while you're here goes below, so it never pushes an answer down under your finger.
+ *  One you answered keeps its place until the host is done with it: the same request may show again (answersHere.ts). What its session asks next is
+ *  a new one, and over an open card (`open`, as last drawn) nothing comes in. */
+function useSteadyOrder(items: Need[], open: { current: string[] }): Need[] {
+  const was = useRef<Array<{ key: string; asked?: string; here: boolean }>>([]);
+  const now = new Map(items.map((n) => [n.key, n]));
+  const kept = was.current.filter(({ key, asked, here }, i) => {
+    const n = now.get(key);
+    return n ? here || (asksOf(n.asks) === asked && !was.current.slice(i).some((x) => open.current.includes(x.key))) : answeredHere(key);
   });
-  return steady;
+  const order = [...kept, ...items.filter((n) => !kept.some((k) => k.key === n.key))];
+  useLayoutEffect(() => {
+    was.current = order.map((p) => { const n = now.get(p.key); return n ? { key: n.key, asked: asksOf(n.asks), here: true } : { ...(p as (typeof kept)[number]), here: false }; });
+  });
+  return order.flatMap((p) => now.get(p.key) ?? []);
 }
 
 /** The request you last sent an answer to from its card here, and when. */
-type Answered = { current: { key: string; at: number } };
+type Answered = { current: { key: string; at: number; /** The hand that gave it is still there. */ stays: () => boolean } };
+const NOBODY: Answered['current'] = { key: '', at: -Infinity, stays: () => false };
 /** The same host, and `sent` told of each answer that goes to it, with how that ends: only an answer that gets there is one, not a press that
- *  opens or ticks something in the card, a step back, nor a question (`step`) with more of them to come. */
-function answering(client: HostApi, sent: (out: Promise<unknown>) => void, step = false): HostApi {
-  const told = <A extends unknown[], R>(send: (...a: A) => Promise<R>, is: (...a: A) => boolean = () => true) => (...a: A): Promise<R> => {
+ *  opens or ticks something in the card, a step back, nor a question (`step`) with more of them to come. A screen in front of the prompt may ask on (`asksOn`). */
+function answering(client: HostApi, sent: (out: Promise<unknown>, asksOn?: boolean) => void, step = false): HostApi {
+  const told = <A extends unknown[], R>(send: (...a: A) => Promise<R>, is: (...a: A) => boolean = () => true, asksOn = false) => (...a: A): Promise<R> => {
     const out = send(...a);
-    if (is(...a)) sent(out);
+    if (is(...a)) sent(out, asksOn);
     return out;
   };
   const { choose, answerGate, answerQuestion, answerQuestions, decideRun, restore, restoreInterrupted, dismissInterrupted } = client;
   return {
     ...client,
-    choose: told(choose), answerQuestions: told(answerQuestions), answerQuestion: told(answerQuestion, () => !step), answerGate: told(answerGate, (_, a) => !('back' in a)),
+    choose: told(choose), answerQuestions: told(answerQuestions), answerQuestion: told(answerQuestion, () => !step), answerGate: told(answerGate, (_, a) => !('back' in a), true),
     decideRun: told(decideRun), restore: told(restore), restoreInterrupted: told(restoreInterrupted), dismissInterrupted: told(dismissInterrupted),
   };
 }
@@ -704,8 +761,13 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   const now = performance.now();
   const taken = pressed.current;
   const { stood } = was.current;
-  const { next, lead, after: yours } = openNext(was.current, items, page, { at: now, pressed: taken, answered: answered.current, yourNextPart, rests: (w) => restsUntil(w, now) > now });
+  const near = (line: string) => handNear(document.querySelector(`[data-line="${CSS.escape(line)}"]`));
+  // Your hand has gone on to something else: what goes now may have it on its way there, as if it went by itself.
+  const { next, lead, after: inPlace, up, yours, second, waits } = openNext(was.current, items, page, { at: now, pressed: taken, answered: answered.current.stays() ? answered.current : NOBODY, yourNextPart, rests: (w) => restsUntil(w, now) > now, near });
+  const waiting = waits && waits.key;
   useLayoutEffect(() => {
+    if (yours !== null) yourDoing(yours);
+    if (yours) holdAgain();
     was.current = next;
     pressed.current = pressed.current.filter((k) => !taken.includes(k));
   });
@@ -713,15 +775,25 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   // Only on a page you haven't touched since it loaded is there no such finger.
   const drawn = useRef(false);
   const settling = useRef<string | null>(null);
+  const settles = useRef<string | null>(null);
   if (lead && (drawn.current || lastPress() > -Infinity)) settling.current = lead;
-  const after = useRef<string | null>(null);
-  if (yours) after.current = lead;
+  if (second && (drawn.current || lastPress() > -Infinity)) settles.current = second;
+  const after = useRef({ keys: [] as string[], at: 0 });
+  if (inPlace || up.length) after.current = { keys: inPlace ? [lead!] : up, at: now };
   useEffect(() => void (drawn.current = true), []);
+  useEffect(watchHand, []);
+  const from = waits?.from ?? 0;
+  // The line under what's open opens by itself once no hand is near.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => performance.now() >= from && !near(waiting) && draw(), 250);
+    return () => clearInterval(timer);
+  }, [waiting, from]);
   const open = (key: string) => {
     pressed.current = [...pressed.current, key];
     draw();
   };
-  return { shown: next.shown, settling: settling.current, after: after.current, place: next.place, stood, open };
+  return { shown: next.shown, settling: [settling.current, settles.current], after: (key: string) => (after.current.keys.includes(key) ? after.current.at : 0), place: next.place, stood, open };
 }
 
 /** The open cards that went from over one that's still open, by that one's key: it stays where it is (stay.ts), and the room says whose it was. */
@@ -758,7 +830,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} after={open.after === n.key} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling.includes(n.key)} after={open.after(n.key)} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
             {!!gone.get(n.key)?.length && (
               <div className="need-gone">
                 {gone.get(n.key)!.map((g) => (
@@ -785,7 +857,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
               setPicked(n.key);
             }}
           >
-            <span className="chip">{n.mark}</span>
+            {n.asks ? n.mark : <span className="chip">{n.mark}</span>}
             <span className="need-title" dir="auto"><Coded text={n.title} /></span>
             {n.line && <span className="need-ask" dir="auto">{n.line}</span>}
             <span className="card-age">{n.at ? age(n.at) : ''}</span>
@@ -800,12 +872,23 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
 
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It came up into the place of one you've just answered. */ after: boolean; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** When it came up into the place of one you've just answered. */ after: number; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
   const { asked, held, long, used } = useSettling(asks, settle, before, after);
   const came = useAskCame(asks);
   const box = useRef<HTMLDivElement>(null);
   useStill(box, asks);
+  // Its title keeps the lines it has as it opens: one that gets longer moves nothing under it.
+  useLayoutEffect(() => {
+    const title = box.current!.querySelector<HTMLElement>('.card-title')!;
+    const fit = () => {
+      title?.style.removeProperty('--lines');
+      title?.style.setProperty('--lines', `${Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight))}`);
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
+  }, []);
   const landed = useRef(-Infinity);
   const waited = useRef(false);
   useEffect(() => {
@@ -853,7 +936,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
   };
   return (
     <article
-      className="card card-needs"
+      className={`card card-needs${ask ? ' asks' : ''}`}
       data-flip={w.key}
       style={{ '--agent': color } as React.CSSProperties}
       onKeyDown={(e) => {
@@ -873,9 +956,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       <div className="card-head">
         {/* The mark says which agent it is; its name and model are in the tooltip, and read aloud. */}
         <span className="glow" title={agent || undefined}>
-          <span className="chip">
-            <AgentLogo id={w.agent} size={narrow ? 20 : 15} />
-          </span>
+          <SessionMark w={w} />
           {agent && <span className="sr-only">{agent}</span>}
         </span>
         <a
@@ -891,7 +972,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
           <bdi>{w.title}</bdi>
         </a>
         <FromDevice session={w.key} words={!narrow} />
-        <span className="meta card-from">{inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost))}</span>
+        <span className="meta card-from of" style={projectColor(w.project)}>{inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost))}</span>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
@@ -945,7 +1026,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
           <bdi>{r.title}</bdi>
         </button>
         <span className="meta card-from">
-          <bdi>{r.stackTitle}</bdi> · #{r.pr}
+          {r.stackTitle !== r.title && <><bdi>{r.stackTitle}</bdi> · </>}#{r.pr}
         </span>
         <span className="card-age">{r.at ? age(r.at) : ''}</span>
       </div>
@@ -1026,7 +1107,10 @@ const SessionRow = memo(function SessionRow({ w, team, again, manager, multiHost
   );
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
   // A quiet row is one line, unless what it says waits on you.
-  const said = narrow || (quiet && !waitsOnYou(w)) ? null : snippet(w);
+  const said = quiet && !narrow && !waitsOnYou(w) ? null : sessionLine(w);
+  // Said by class: a :has() in the stylesheet would have a whole conversation styled again at its first letter.
+  const signs = w.queued > 0 || !!shownPull(w.scm);
+  const bare = !signs && (!!since || statusWord(w) === 'idle');
   return (
     <li className="session-entry" data-flip={again ? undefined : w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
@@ -1035,7 +1119,7 @@ const SessionRow = memo(function SessionRow({ w, team, again, manager, multiHost
           href={sessionLink(w.key, location.origin)}
           onAuxClick={(e) => void opensElsewhere(e)}
           draggable={false}
-          className={`row session-entry-link ${quiet ? 'quiet' : ''}${said || narrow ? '' : ' one'}${unseen(w) ? ' unseen' : ''}${w.runsOn?.online === false ? ' away' : ''}`}
+          className={`row session-entry-link ${quiet ? 'quiet' : ''}${said || narrow ? '' : ' one'}${unseen(w) ? ' unseen' : ''}${w.runsOn?.online === false ? ' away' : ''}${signs ? ' signs' : bare ? ' bare' : ''}`}
           style={{ '--agent': color } as React.CSSProperties}
           onClick={(e) => {
             if (opensElsewhere(e)) return;
@@ -1044,52 +1128,27 @@ const SessionRow = memo(function SessionRow({ w, team, again, manager, multiHost
           }}
           {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff)) : {})}
         >
-          <span className="chip">
-            <AgentLogo id={w.agent} size={narrow ? 20 : 16} />
+          <SessionMark w={w} />
+          <span className="stack">
+            <span className="name" dir="auto">
+              {w.title}
+              {w.supervision?.role === 'chief' && <span className="chief-badge">Chief</span>}
+            </span>
+            <span className={said && since ? 'sub works' : 'sub'}>
+              <FromDevice session={w.key} words />
+              {manager && <>Under <bdi>{manager.title || manager.name}</bdi> · </>}
+              {place && <bdi className="of" style={projectColor(w.project)} title={place}>{place}</bdi>}
+              {said && <>{place ? ' · ' : ''}<span className={since ? 'doing' : undefined}>{said}</span></>}
+            </span>
           </span>
-          {narrow ? (
-            <>
-              <span className="stack">
-                <span className="name" dir="auto">
-                  {w.title}
-                  {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
-                </span>
-                <span className="sub">
-                  <FromDevice session={w.key} words />
-                  {manager ? `Under ${manager.title || manager.name} · ` : ''}
-                  {sessionLine(w, { project: !inProject, host: multiHost, status: true })}
-                </span>
-              </span>
-              <span className="when">
-                <span className="age"><QueueCount count={w.queued} />{time}</span>
-                <span className="marks">
-                  <ScmMark scm={w.scm} />
-                  {mark}
-                </span>
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="stack">
-                <span className="name" dir="auto">{w.title}</span>
-                {(said || manager || w.supervision?.role === 'chief') && (
-                  <span className="detail">
-                    {w.supervision?.role === 'chief' && <strong>Chief{said ? ' · ' : ''}</strong>}
-                    {manager && <span>Under <bdi>{manager.title || manager.name}</bdi>{said ? ' · ' : ''}</span>}
-                    {said}
-                  </span>
-                )}
-              </span>
-              <span className="where" title={place}><bdi>{place}</bdi></span>
-              <span className="when">
-                <FromDevice session={w.key} words />
-                <QueueCount count={w.queued} />
-                <ScmMark scm={w.scm} />
-                {mark}
-                {time && <span className="age">{time}</span>}
-              </span>
-            </>
-          )}
+          <span className="when">
+            <span className="marks">
+              <QueueCount count={w.queued} />
+              <ScmMark scm={w.scm} />
+              {!since && mark}
+            </span>
+            {since ? mark : time && <span className="age">{time}</span>}
+          </span>
         </a>
       </Swipe>
       {line}

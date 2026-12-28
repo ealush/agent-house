@@ -52,6 +52,8 @@ function state() {
     ...one, uid: 'bbe90020', id: '@20', name: 'Release notes', title: 'Release notes', agent: 'claude', launch: 'claude', feed: 'claude', harnessId: 'bbe90020', status: 'waiting', limit: null, queued: 0, unsent: 0, draft: null,
     supervision: null, pinned: false, lastActive: now - 60, busySince: null, turnSince: now - 300, askId: 'ask', answerable: true, ask: { kind: 'choice', text: 'Which?', dialog: { question: `Is ${DRAFT} the one to publish?`, multiSelect: false, options: OPTIONS, total: 1, answered: 0 } },
   }];
+  // Two that ask are open: the job's question is a line then.
+  s.windows.push({ ...s.windows[0], uid: 'bbe90021', id: '@21', name: 'Later', title: 'Later', harnessId: 'bbe90021', lastActive: now - 30, askId: 'later', ask: { ...s.windows[0].ask, dialog: { ...s.windows[0].ask.dialog, question: 'Shall it wait?', options: [{ label: 'Yes' }, { label: 'No' }] } } });
   return s;
 }
 
@@ -106,7 +108,7 @@ const DEVICES: Array<[string, BrowserContextOptions, (l: Locator) => Promise<voi
 for (const [device, options, press] of DEVICES) {
   test(`${device}: a link in a question, its text, a notice or an agent's question opens its page, and nothing else happens`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, sent, errors } = await open(options);
-    assert.equal(await page.locator('.need-line').count(), 1, 'one card open, one line');
+    assert.equal(await page.locator('.need-line').count(), 1, 'two cards open, one line');
     assert.equal(await page.locator('.need-line a').count(), 0, 'a line opens its card, wherever it is pressed');
     await openAll(page);
     const card = page.locator('.card-decision');
@@ -118,7 +120,7 @@ for (const [device, options, press] of DEVICES) {
       ['the title', card.locator('.card-title a'), NOTES, 'orbit.example/notes/12'],
       ['its text', card.locator('.decision-body a').first(), DRAFT, DRAFT_READS],
       ['a notice', page.locator('.notice a'), NOTES, 'orbit.example/notes/12'],
-      ["the agent's question", page.locator('.ask-question legend a'), DRAFT, DRAFT_READS],
+      ["the agent's question", page.locator('.ask-question legend a').first(), DRAFT, DRAFT_READS],
     ];
     for (const [where, link, url, reads] of places) {
       assert.equal(await link.innerText(), reads, `${where}: it says where it goes`);

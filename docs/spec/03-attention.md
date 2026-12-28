@@ -117,9 +117,13 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   a block that would be empty is not drawn.
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
-  the first is open as a neutral card, as tall as what it asks, with a thin line round it beside a sidebar;
-  each next one is a plain line between hairlines (mark, title, question, time) that a click
-  opens in place, the keyboard on its title and never on an answer. A card's title, question
+  the first two are open, each as tall as what it asks;
+  each next one is a plain line (mark, title, question, time) that a click
+  opens in place, the keyboard on its title and never on an answer. One that comes later goes below them all. With one open,
+  the line right under it opens by itself, and only that one: over an open card it would push that down. It waits until no hand
+  is near: nothing pressed, scrolled or moved for a second, no mouse over the groups it would move (its own column, where they
+  stand side by side), its line not over the top of the screen; and until a second after an answer of yours, 5 s after a card
+  that went by itself. No open card moves as it opens, and it lets presses pass for its first 400 ms. You open as many as you like. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
   one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).
@@ -127,12 +131,14 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   none, nor an answer that didn't get to the host, nor a question with more of its form to come. The next one, in its place,
   takes no press for a whole second then: a finger pressing twice still means the one you answered. It says so, as a moved
   answer does. The same goes for what the same session asks next, on every card (SES-7). One that goes by itself (answered on another device, in a terminal, or by its agent) may have a finger on
-  its way to it: the next one opens where its own line stood, down from there, and the room over it says whose it was. Its title and question are in sight: from the very bottom the page scrolls
+  its way to it: the next one opens where its own line stood, down from there, and the room over it says whose it was. That room is drawn as a card's
+  outline, and closes only while no press can be on its way to an answer: the page is hidden or another view opens, you press something beside the
+  list, or a mouse has been off the list and still for a second, 5 s after the room came at the soonest. With a finger, never by the time. Its title and question are in sight: from the very bottom the page scrolls
   just as far as they need. Lines over the card that went stay lines.
   The place it leaves is given to nobody: one that wasn't there yet, coming with that or up to 5 s after, opens under it
   (several: the first of them, the others are lines below), and so does what the same session asks next, but for the next part of
-  a question you're answering, and after an answer of yours that was refused (above). With another card open, it's a line. The room stays until you've scrolled it off the top, and
-  nothing on the screen moves as it goes.
+  a question you're answering, and after an answer of yours that was refused (above). With another card open, it's a line. Scrolled off the top, the room goes sooner, and
+  nothing on the screen moves as it does.
   After an answer the page doesn't scroll by itself: what stood under the card closes up, and nothing above it moves. The keyboard goes to the session's new
   row, or to the next item when it has none (a worker folded into its Chief's line), also seconds later, and takes the page nowhere.
   Answered by a key, that row is seen whole: once it stands, the page scrolls just as far as it needs, and not at all if it's in view.
@@ -142,7 +148,14 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
-  another device first, it goes with one quiet line, never as a failure. In the web client an answer refused
+  another device first, it goes with one quiet line, never as a failure. **In the web client the same goes for an answer
+  given in the Inbox**: its card, every count and its session's row say so as soon as the host took it; the conversation
+  itself waits for the host's word. The card goes as part of your own press, however long the host took: what's under it comes up
+  into its place, and an open one that does takes no press for a whole second. For as long, a second press on that spot, or
+  Enter again, opens no line or row that came up there. Pressed something else meanwhile, or scrolled? Then it goes like one that
+  goes by itself, and nothing moves under your hand. One that comes back stands in its own place again, but
+  never over an open card: there it goes under the others, as what its session asks next always does. A screen in front of the prompt (a sign-in) may ask on after an answer: it goes when the host
+  says so. In the web client an answer refused
   because its request has gone makes the page ask the host for the state at once, however live its
   stream looks: what's there now takes the old card's place, one line says
   the answer wasn't sent, and for 2 s that session's answers are faded and take no press, tap or key: a second,
@@ -164,6 +177,23 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   anywhere on the card, and show while the keyboard is in it). Answering keeps focus on the card (SES-7).
 - **Working**, then **Finished** (ended while nobody looked): a row each, its title
   over what it last said, and at its end where it is, its one mark and its time.
+- **What waits on you and is no session** (a review, a job's question, sessions cut off) stands as a session's request does, open or
+  a line: its sign on the same ground with the same ring, its words on the same edge. A job's name is under what it asks in both.
+- **A session's mark** in the Inbox is its agent's own logo in its own color, on a quiet round ground. A ring round it says
+  what it's at, everywhere the same: pink while it needs you, turning in the working color while it works, none otherwise. A
+  row that works says beside it only for how long, and to a screen reader that it works. Its project's name is in a color of its own, the same on
+  every device ([its colors](11-design-system.md)). A bold name has something new: it waits on you, or it finished.
+- **Side by side**: in a window of 1240 px or more, with all sessions shown by status, Needs you stands on the left, always the
+  widest and always in the same place, whether something waits or not. Up to 1680 px Working, Finished and Quiet stand at its
+  right one under the other (3 : 2); from there Working and Finished stand beside each other, Quiet under Finished (2 : 1 : 1).
+  Both widths are for the browser's own text size, and grow with a larger one (77.5em, 105em). Whatever a session does, no
+  other group moves sideways, and what needs you moves none. An empty one says so in a line ("Nothing needs you."). The arrows
+  and a screen reader go Needs you, Working, Finished, Quiet in both. The page's title stands where it does then in every
+  state of that window, also with nothing running or in another grouping: only what's under it is narrower. In a narrower
+  window, on a phone, in a Space and in the other groupings they stand under each other. A row's words run on under its time;
+  a queue or a pull request has its mark beside those words, so the title keeps its line but for the time, and takes a second one if it needs it.
+- **The page is never shorter than where you've scrolled to** (`useKeptRoom.ts`): a card that goes near its end pulls nothing
+  down under your finger. The room it leaves goes as you scroll up.
 - **"6 quiet"**: the rest (idle and read, or stopped on a limit, which the line
   counts), closed beside a sidebar, which lists them all already. A click opens
   it, and the device remembers. Where there is no sidebar (a phone, a hidden sidebar)

@@ -67,16 +67,18 @@ const box = (page: Page, sel: string) => page.locator('main .rows .row', { hasTe
 const whole = (page: Page) => page.locator('main .rows .row', { hasText: TITLE }).locator('.name').first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1);
 
 for (const width of [1180, 1440, 820]) {
-  test(`${width} wide: a row's columns at the default text, stacked at 200%`, { skip, timeout: 90_000 }, async () => {
+  test(`${width} wide: where a row's session is stands under its title, whole at 200%, and beside its mark`, { skip, timeout: 90_000 }, async () => {
     const normal = await inbox({ viewport: { width, height: 900 } }, 16);
-    const [n1, m1] = [await box(normal.page, '.name'), await box(normal.page, '.where')];
-    assert.ok(m1.x > n1.x && m1.y < n1.y + n1.height, 'default text: where it is, at the row\'s end beside the title');
+    const [n1, m1] = [await box(normal.page, '.name'), await box(normal.page, '.of')];
+    assert.ok(m1.y >= n1.y + n1.height - 1 && Math.abs(m1.x - n1.x) < 1, 'default text: where it is, under the title');
     await normal.done();
     for (const theme of ['light', 'dark']) {
       const big = await inbox({ viewport: { width, height: 900 } }, 32, theme);
-      const [n2, m2] = [await box(big.page, '.name'), await box(big.page, '.where')];
+      const [n2, m2] = [await box(big.page, '.name'), await box(big.page, '.of')];
       assert.ok(m2.y >= n2.y + n2.height - 1, '200%: where it is, under the title');
       assert.equal(await whole(big.page), true, '200%: the title whole');
+      const disc = await box(big.page, '.session-disc');
+      assert.ok(n2.x >= disc.x + disc.width + 8, '200%: the title clear of its mark');
       if (SHOTS) await big.page.screenshot({ path: join(SHOTS, `reflow-${width}-${theme}.png`) });
       await big.done();
     }
@@ -85,12 +87,12 @@ for (const width of [1180, 1440, 820]) {
 
 test("phone: age and status beside the words at the default text, under them at 200%", { skip, timeout: 90_000 }, async () => {
   const normal = await inbox({ ...devices['iPhone 15 Pro'] }, 16);
-  const [s1, w1] = [await box(normal.page, '.stack'), await box(normal.page, '.when')];
+  const [s1, w1] = [await box(normal.page, '.name'), await box(normal.page, '.age')];
   assert.ok(w1.x >= s1.x + s1.width - 1, 'default text: beside');
   await normal.done();
   for (const theme of ['light', 'dark']) {
     const big = await inbox({ ...devices['iPhone 15 Pro'] }, 32, theme);
-    const [s2, w2] = [await box(big.page, '.stack'), await box(big.page, '.when')];
+    const [s2, w2] = [await box(big.page, '.sub'), await box(big.page, '.age')];
     assert.ok(w2.y >= s2.y + s2.height - 1, '200%: age and status under the words');
     assert.equal(await whole(big.page), true, '200%: the title whole');
     // The tab bar's icons grow with the text and stay above their labels.

@@ -84,6 +84,7 @@ import { trackViewport } from './viewport.ts';
 import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord, needsYou } from './status.ts';
+import { useAnswersHere } from './answersHere.ts';
 import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
@@ -1398,7 +1399,8 @@ export function App({ onLock }: { onLock: () => void }) {
   }, [opening, selected]);
   // The tab's title says where you are ("Inbox · ah", a session's own title), after how many
   // things need you, the one count the sidebar, the tab bar and the Inbox show too (status.ts); a screen reader reads it as the page's name.
-  const waitingCount = needsYou(state);
+  const stateHere = useAnswersHere(state);
+  const waitingCount = needsYou(stateHere);
   const where = current?.title ?? (opening ? 'Opening…' : inboxSearch.open ? 'Search' : PAGE_TITLE[page] ?? 'ah');
   useEffect(() => {
     document.title = `${waitingCount ? `(${waitingCount}) ` : ''}${where === 'ah' ? 'ah' : `${where} · ah`}`;
@@ -1778,7 +1780,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       ) : (
         <Inbox
-          state={state}
+          state={stateHere!}
           narrow={narrow}
           sidebar={!narrow && !tight && sideOpen}
           groupBy={inboxGroup}
@@ -1859,7 +1861,7 @@ export function App({ onLock }: { onLock: () => void }) {
             used: [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => (n === spaces.current ? occupied(nowSlot()) : occupied(spaces.slots[n]))),
           }}
           onWorkspace={switchWorkspace}
-          state={state}
+          state={stateHere!}
           error={error}
           page={creating ? null : page}
           selected={creating ? null : (focusKey ?? selected)}

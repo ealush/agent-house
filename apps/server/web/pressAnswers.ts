@@ -37,8 +37,11 @@ let pointed = false;
 export const wakes = (): void => ((pointed = false), hush(null));
 /** The panel asks something else now. */
 export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && hush(null));
-/** The page puts the keyboard back on a card by itself: on its panel, from a choice that went, or on its title (rove.ts handTo). */
-export const takesBack = (el: Element | null): void => void (pointed && el === document.activeElement && cardOf(el) && hush(el));
+/**
+ * The page puts the keyboard back on a card by itself: on its panel, from a choice that went, or on its title (rove.ts handTo).
+ * Or on whatever stands there meanwhile, which wakes no digits: `was`, as it stood before.
+ */
+export const takesBack = (el: Element | null, was = pointed): void => void (was && el === document.activeElement && ((pointed = true), cardOf(el) && hush(el)));
 /** Whether a form's Submit may take the keyboard after its last pick: not after a pointer's, where the next space or Enter you write would send it. */
 export const byPointer = (): boolean => pointed;
 /** A press is taking the keyboard somewhere, this very moment. */
