@@ -5,6 +5,7 @@
 // waiting session, where typed text would answer the agent's prompt). It takes
 // its runtime as narrow callbacks: the registry on one side, Core's input path
 // on the other.
+import { BoxHeld, PromptUp } from './tmux.ts';
 import { IMAGE_PATH } from './imagePaths.ts';
 import { couldBe, linesFor, squash, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
@@ -42,6 +43,9 @@ export type QueueItem = {
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** After tmux itself failed to type a message, on a screen that doesn't change: this long till the next try. */
+const AGAIN_MS = 30_000;
+
 /**
  * Why a session's queue isn't going in now (WindowView.queueHeld): its turn runs (`working`), it
  * asks you something (`prompt`) or shows a sign-in or trust screen (`gate`), its agent is at a usage
@@ -49,7 +53,8 @@ const now = () => Math.floor(Date.now() / 1000);
  * starting or has left its window (`agent-gone`), or the last one ah typed isn't in its
  * conversation yet (`confirming`). Past `queue.maxWait` its turn alone holds nothing any more, for
  * an agent that takes messages during it: only text somebody left in its box (`box`) or a screen
- * over that box (`covered`) does.
+ * over that box (`covered`) does. `terminal`: its screen shows a list ah knows for no request, or
+ * something it can't tell from one.
  */
 export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered' | 'terminal';
 
@@ -65,7 +70,7 @@ export function holdWords(reason: QueueHold): string {
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
     case 'box': return "There's unsent text in its terminal's box: send it or clear it";
     case 'covered': return "Something covers its terminal's box: look in its terminal";
-    case 'terminal': return 'Something in its terminal asks you first';
+    case 'terminal': return 'Its terminal may be asking something: look there';
   }
 }
 
@@ -93,8 +98,10 @@ export type QueueRuntime = {
   markSent(uid: string): void;
   /** Nothing was typed after all: it isn't working on anything. */
   notSent?(uid: string): void;
-  /** Something on its screen, no request ah knows, would take what's typed as its answer. */
-  asksFirst?(w: WindowView): Promise<boolean>;
+  /** Its screen's words (sessions.ts), to tell whether it has changed. */
+  words?(windowId: string): Promise<string>;
+  /** Something on its screen, no request ah knows, would or may take what's typed as its answer. */
+  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | null>;
   /** Makes sure a message can go in, as `paste` does right before it types: throws what's in its way. */
   clearWay?(w: WindowView): Promise<void>;
   /** Snapshot the turn start unless one is already open (F39). */
@@ -1076,6 +1083,7 @@ export class QueueManager {
   forget(uid: string): void {
     this.unconfirmed.delete(uid);
     this.more.delete(uid);
+    this.refused.delete(uid);
     this.outOfBox(uid);
     this.setNotSent(uid, []);
   }
@@ -1145,9 +1153,11 @@ export class QueueManager {
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
         // Not typed: it isn't at its prompt yet, a screen is in front of it, or words from before stay in its box.
         const why = async (): Promise<QueueHold> =>
-          this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : (await this.rt.asksFirst?.(w)) ? 'terminal' : 'working';
+          (await this.rt.asksFirst?.(w)) ?? (this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Looked at each pass, and not tried: it goes in once that's gone from the screen.
-        if (await this.rt.asksFirst?.(w)) return hold(await why());
+        const asks = await this.rt.asksFirst?.(w);
+        if (asks) return hold(asks);
+        if (await this.stillRefused(w)) return hold(await why());
         const typed = await this.typeFirst(w, false);
         if (typed) w.status = 'busy';
         if (w.queued) hold(typed ? 'working' : await why());
@@ -1179,6 +1189,7 @@ export class QueueManager {
     // a slash command or a switch is the next turn's.
     const first = this.items(w.uid)[0];
     if (!first || !this.goesMidTurn(w.uid, first)) return void this.more.delete(w.uid);
+    if (await this.stillRefused(w)) return;
     const read = () => this.rt.inputBox(w.id).catch(() => null);
     // No box may be a screen caught half drawn: read once more before it's said to be covered.
     const box = (await read()) ?? (await new Promise((r) => setTimeout(r, 300)).then(read));
@@ -1213,6 +1224,26 @@ export class QueueManager {
     return true;
   }
 
+  /** The last try to type into a session, where it failed: which message, and what its screen said then. */
+  private refused = new Map<string, { item: string; words: string; until: number }>();
+
+  /** Nothing of `item` went in. */
+  private async refuse(w: WindowView, item: QueueItem, err: unknown): Promise<void> {
+    const words = await this.rt.words?.(w.id).catch(() => undefined);
+    // tmux failing says nothing of its screen, which may stand still for good: another go, a while later.
+    const until = err instanceof PromptUp || err instanceof BoxHeld ? Infinity : Date.now() + AGAIN_MS;
+    if (words !== undefined) this.refused.set(w.uid, { item: item.id, words, until });
+  }
+
+  /** The message first in line was refused, and its screen is as it was then: it would be again. */
+  private async stillRefused(w: WindowView): Promise<boolean> {
+    const was = this.refused.get(w.uid);
+    if (!was) return false;
+    if (Date.now() < was.until && this.items(w.uid)[0]?.id === was.item && (await this.rt.words?.(w.id).catch(() => null)) === was.words) return true;
+    this.refused.delete(w.uid);
+    return false;
+  }
+
   /**
    * Types the session's first queued message, and watches for it in its conversation.
    * `midTurn`: into a running turn, which isn't a new one (no turn snapshot). Whether
@@ -1232,6 +1263,7 @@ export class QueueManager {
       await this.rt.clearWay?.(w);
     } catch (err) {
       devlog.event('queue', { action: 'in-its-way', uid: w.uid, item: first.id, window: w.id, error: (err as Error).message });
+      await this.refuse(w, first, err);
       return false;
     }
     if (this.rt.stopping?.() || !this.items(w.uid).some((q) => q.id === first.id)) return false;
@@ -1259,6 +1291,7 @@ export class QueueManager {
         this.requeue(w.uid, next);
         this.leave(w.uid, next);
         w.queued = rest.length + 1;
+        await this.refuse(w, next, err);
         return false;
       }
       if (next.named) this.noteDelivered(w.uid, next.id);

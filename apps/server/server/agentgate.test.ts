@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
+import { mayBeAsking, callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -545,4 +545,18 @@ test("what tmux looks for before the Enter: the row of the sign-in's own above i
   assert.equal(at('Sign in to orbit', ' Enter your key.', ' > sk-secret and more words', ' enter submit • esc exit'), ' Enter your key.');
   assert.equal(at('Open the page in the browser of this machine, then come back', ' Enter API key: sk-secret'), 'Open the page in the browser', 'as the window breaks it');
   for (const none of [['Enter API key: sk secret words'], ['sk secret words', ' enter submit • esc exit'], []]) assert.equal(at(...none), undefined);
+});
+
+test('what may be a list, whatever its foot, and what is no list', () => {
+  const head = ['● The list is sorted.', '', '  Orbit has a new home for its notes.', ''];
+  const feet = [[], ['', '  enter to go on'], ['', '  [space] pick  [q] leave'], ['  Notes stay private.', '  Read more at orbit.', '  [q] leave']];
+  const lists = [['  ❯ 1. Move them now', '    2. Keep them here'], ['  1) Move them now', '  2) Keep them here'], ['  ❯ Move them now', '    Keep them here'], ['    Move them now', '  ▸ Keep them here'], ['> Move them now', '  Keep them here'], ['│ ◉ Move them now │', '│ ○ Keep them here │'], ['  [x] Move them now', '  [ ] Keep them here'], ['  (m) Move them now', '  (k) Keep them here']];
+  for (const rows of lists) for (const foot of feet) assert.equal(mayBeAsking([...head, ...rows, ...foot]), true, [...rows, ...foot].join('\n'));
+  for (const l of ['Move them now? (y/n)', 'Move them now? [Y/n]', 'Move them now? [yes/no]: ']) assert.equal(mayBeAsking([...head, l]), true, l);
+  const rule = '─'.repeat(40);
+  for (const at of [
+    [], ['READY'], head, ['> Sort the list', '', 'Sorted.'], ['1. orbit', '2. atlas', '', '> '], ['1. orbit', '2. atlas', '$ '],
+    ['1. orbit', '2. atlas', rule, '❯ ', rule, '  ? for shortcuts'], ['- orbit', '- atlas'], ['● Sorted.', '● Tested.'], ['It took 2. seconds', 'and 3. more'],
+    ['1. orbit', '2. atlas', ...Array.from({ length: 12 }, (_, i) => `and then line ${i}`)],
+  ]) assert.equal(mayBeAsking(at), false, at.join('\n'));
 });

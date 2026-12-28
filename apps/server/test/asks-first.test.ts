@@ -4,8 +4,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESETS } from '../server/config.ts';
@@ -25,12 +26,15 @@ const UNKNOWN = { asks: ['Orbit has a new home for its notes.', ''], rows: ['Mov
 
 let ah: Ah;
 before(async () => {
+  // An agent of your own goes by a name of its own.
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  symlinkSync(process.execPath, join(dir, 'atlas-agent'));
   const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
   ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ ...claude, command: `exec ${process.execPath} ${fixture}`, match: '^node$', catalog: undefined }],
-  });
+    presets: [{ ...claude, command: `exec ${process.execPath} ${fixture}`, match: '^node$', catalog: undefined }, { id: 'atlas', name: 'Atlas', command: `exec ${dir}/atlas-agent ${fixture}`, match: '^atlas-agent$' }],
+  }, dir);
 });
 after(() => cleanup(ah));
 
@@ -46,7 +50,7 @@ async function open(asks: Record<string, unknown>, up = 'enter to', headers: Rec
   const cwd = join(ah.dir, 'files', `orbit-${++made}`);
   mkdirSync(cwd);
   writeFileSync(join(cwd, 'asks.json'), JSON.stringify(asks));
-  const res = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd }, headers });
+  const res = await http(ah, 'POST', '/api/windows', { body: { preset: asks.preset ?? 'claude', cwd }, headers });
   assert.equal(res.status, 201, res.body);
   const { id, uid } = res.json();
   await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes(up), 20_000, 'its list is up');
@@ -77,13 +81,24 @@ function watch(uid: string): () => string[] {
 const gone = (uid: string) => until(async () => (await queue(uid)).length === 0 && !(await view(uid)).delivering, 25_000, 'the message went in');
 const got = (s: { id: string }, text: string) => until(() => ah.tmux('capture-pane', '-p', '-J', '-t', s.id).includes(`Got: ${text}`), 15_000, 'answered');
 
-const LISTS = { 'with numbers': {}, 'picked with the arrows': { plain: true, foot: 'enter to confirm · esc to cancel' } };
-test("a list ah doesn't know: the message waits for it, and the session never reads as working", { timeout: 90_000 }, async () => {
+/** Lists as agents draw them, each in Claude Code's window and in that of an agent of your own, whose hooks (none) say nothing. */
+const LISTS: Record<string, Record<string, unknown>> = {
+  'numbers, a hook that spoke': {},
+  'arrows, a hook that spoke': { plain: true, foot: 'enter to confirm · esc to cancel' },
+  'numbers, no hook yet': { hook: false, foot: '[q] leave' },
+  'numbers, no foot, no hook yet': { hook: false, foot: '' },
+  'arrows, no hook yet': { hook: false, plain: true, foot: '[q] leave' },
+  'arrows, a foot of its own': { plain: true, foot: '[space] pick  [q] leave' },
+  'numbers, an agent of your own': { preset: 'atlas', hook: false, foot: '[q] leave' },
+  'arrows, an agent of your own': { preset: 'atlas', hook: false, plain: true, marks: '▸ ', foot: '[q] leave' },
+  'circles, an agent of your own': { preset: 'atlas', hook: false, plain: true, marks: '◉○', foot: '' },
+};
+test("a list ah doesn't know: the message waits for it, nothing is typed into it, and the session never reads as working", { timeout: 90_000 }, async () => {
   await Promise.all(
     Object.entries(LISTS).map(async ([what, more]) => {
-      const s = await open({ ...UNKNOWN, ...more });
+      const s = await open({ ...UNKNOWN, ...more }, UNKNOWN.rows[1]);
       // Past the time a new agent is given to start.
-      await sleep(7000);
+      await sleep(8000);
       await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, `${what}: idle`);
       const since = ah.log().length;
       const done = watch(s.uid);
@@ -93,24 +108,38 @@ test("a list ah doesn't know: the message waits for it, and the session never re
       assert.ok(seen.length, what);
       assert.deepEqual(seen.filter((x) => x.startsWith('busy')), [], `${what}: never working: ${seen.join(', ')}`);
       assert.equal(ah.log().slice(since).split(`queue delivery to ${s.id} `).length - 1, 0, `${what}: nor tried while it stands there`);
-      assert.deepEqual(s.keys(), [], `${what}: no key went into it`);
+      assert.deepEqual(s.keys(), [], `${what}: nothing typed into it`);
       assert.equal((await view(s.uid)).queueHeld?.reason, 'terminal', what);
-      // Send now says so at once, and the message stays what it was.
       const [item] = await queue(s.uid);
-      const again = watch(s.uid);
-      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${item.id}/send-now`);
-      assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
-      await sleep(3000);
-      assert.deepEqual(again().filter((x) => x.startsWith('busy')), [], `${what}: nor by Send now`);
-      assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [item.id], what);
+      if (what === 'numbers, a hook that spoke' || what === 'numbers, an agent of your own') {
+        // Send now says so at once, and the message stays what it was.
+        const again = watch(s.uid);
+        const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${item.id}/send-now`);
+        assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
+        await sleep(3000);
+        assert.deepEqual(again().filter((x) => x.startsWith('busy')), [], `${what}: nor by Send now`);
+        assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [item.id], what);
+      }
       // Answered in its terminal: the message goes in, once.
       ah.tmux('send-keys', '-t', s.id, 'Enter');
       await gone(s.uid);
       await got(s, 'Add a test for it');
       assert.equal((await view(s.uid)).queueHeld, null, what);
       assert.deepEqual(s.picked(), [UNKNOWN.rows[0]], what);
+      assert.equal(s.keys().filter((k) => k.includes('Add a test for it')).length, 1, `${what}: once`);
     }),
   );
+});
+
+test("an agent without a box whose answer ends in a list: ah can't tell, so a message waits, and your Send now puts it in", { timeout: 60_000 }, async () => {
+  const s = await open({ ...UNKNOWN, hook: false, preset: 'atlas', boxless: ['  1. orbit', '  2. atlas'] }, '2. atlas');
+  await sleep(8000);
+  assert.equal((await send(s.uid, 'Take the first')).outcome, 'queued');
+  await until(async () => (await view(s.uid)).queueHeld?.reason === 'terminal', 10_000, 'it waits, and says so');
+  const [item] = await queue(s.uid);
+  const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${item.id}/send-now`);
+  assert.equal(now.status, 200, now.body);
+  await got(s, 'Take the first');
 });
 
 test('how to go on with an old conversation is a request like any other: each of its answers, from the page and the command line', { timeout: 90_000 }, async () => {
@@ -147,6 +176,18 @@ test('how to go on with an old conversation is a request like any other: each of
       assert.deepEqual(s.picked(), [RESUME.rows[Number(key) - 1]], what);
     }),
   );
+});
+
+test('those rows in the words you are writing, in its box, ask nothing', { timeout: 60_000 }, async () => {
+  const s = await open({ ...RESUME, late: 'never' }, 'for shortcuts');
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  const draft = [...RESUME.asks, ...RESUME.rows.map((r, i) => `${i ? ' ' : '❯'} ${i + 1}. ${r}`)].join('\n');
+  ah.tmux('set-buffer', '-b', 'draft', draft);
+  ah.tmux('paste-buffer', '-p', '-d', '-b', 'draft', '-t', s.id);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', s.id).includes("3. Don't ask again"), 5000, 'it stands in the box');
+  await sleep(4000);
+  const w = await view(s.uid);
+  assert.deepEqual([w.status === 'waiting', w.ask], [false, null]);
 });
 
 test('the session that started it may say how it goes on, but not that it never asks again', { timeout: 60_000 }, async () => {

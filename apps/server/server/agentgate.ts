@@ -522,6 +522,37 @@ export function pickerLast(tail: string[]): boolean {
   return under.length <= 2 && !under.some((l) => /^\s*[›❯>]\s|\binterrupt\b/i.test(l));
 }
 
+/** A mark a list draws before each of its rows, at least one of them not picked: "○ Keep them", "[ ] Notes". */
+const MARKED = /^\s*[│┃|]?\s*(?:[○◯◉◎●]|\[[ xX✓✔*]\]|\([ xX*•●]\))\s+\S/;
+const UNPICKED = /^\s*[│┃|]?\s*(?:[○◯]|\[ \]|\( \))\s+\S/;
+/** "1. Move them", "2) Keep them", "(k) Keep them", with a cursor before it or none. */
+const LETTERED = /^\s*[│┃|]?\s*(?:[❯›>▸▶►➜➤→]\s*)?(?:\d{1,2}[.)]|[([][a-z\d]{1,2}[)\]]|[a-z]\))\s+\S/i;
+/** A cursor before a row, and where the row's words begin. */
+const POINTED = /^(\s*[│┃|]?\s*[❯›>▸▶►➜➤→]\s+)(?=\S)/;
+/** A line to write on, with nothing on it. */
+const EMPTY_FIELD = /^\s*(?:[│┃|]\s*)?[❯›>»$%#]\s*(?:[│┃|]\s*)?$/;
+const YES_NO = /[([]\s*y(?:es)?\s*\/\s*no?\b[^)\]]*[)\]]\s*[:?]?\s*$/i;
+
+/**
+ * Something at the end of an agent's screen that may be a list to pick from, or a yes or no, and no box to write in
+ * to be seen: whether what's typed now is a message or an answer can't be told. For what no other reader here knows
+ * (another agent's list, its next version's). `lines`: with the empty ones, since a list's rows stand together.
+ */
+export function mayBeAsking(lines: string[]): boolean {
+  const shown = lines.filter((l) => l.trim());
+  if (!shown.length || ownBoxUp(shown) || shown.slice(-4).some((l) => EMPTY_FIELD.test(l))) return false;
+  if (shown.slice(-2).some((l) => YES_NO.test(l))) return true;
+  // Under a list stand its keys, seldom more than a few lines.
+  const from = lines.lastIndexOf(shown.at(-9) ?? shown[0]!);
+  const near = lines.slice(from);
+  return near.some((l, i) => {
+    const next = near[i + 1] ?? '';
+    if ((MARKED.test(l) && MARKED.test(next) && (UNPICKED.test(l) || UNPICKED.test(next))) || (LETTERED.test(l) && LETTERED.test(next))) return true;
+    const words = POINTED.exec(l)?.[1]!.length;
+    return words !== undefined && [next, near[i - 1] ?? ''].some((o) => o.search(/\S/) === words);
+  });
+}
+
 /** Links on the screen, whole. */
 export function readLinks(lines: string[]): string[] {
   return [...new Set(linkSpans(lines).map((s) => s.url))];

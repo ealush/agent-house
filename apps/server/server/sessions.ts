@@ -22,7 +22,7 @@ import { rowSetup, setupGate, type RowSetup } from './checkouts/setupModel.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
-import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -632,7 +632,7 @@ const screenWaits = (tail: string[], rules: RegExp[]) => ({
   asks: (rules.length > 0 && screenAsks(tail, rules)) || (pickerAtBottom(tail) && !ownBoxUp(tail)),
 });
 /** A request no hook speaks of is on the screen: read from there, whatever its hook said last. */
-const asksUntold = (tail: string[]) => asksHowToResume(tail) && !isQuestionDialog(tail);
+const asksUntold = (preset: Pick<Preset, 'id' | 'feed'> | undefined, tail: string[]) => (preset?.feed ?? preset?.id) === 'claude' && asksHowToResume(tail) && !ownBoxUp(tail) && !isQuestionDialog(tail);
 /** A question its hook reported has gone from the screen: cancelling it with Esc sends no hook. */
 const questionGone = (asked: Ask | null, tail: string[]) => asked?.kind === 'choice' && !asksOverBox(tail) && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2';
 const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail));
@@ -837,7 +837,7 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const shown = screenLines(screen, Infinity, width);
   const lines = shown.lines.slice(-TAIL);
   const begins = beginsOn(preset, shown);
-  const untold = asksUntold(lines);
+  const untold = asksUntold(preset, lines);
   const hook = !untold && said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const told = toldBy(config, w.agent, said.told);
   const stands = hook && said.state !== 'waiting' ? standing({ screen: shown, agent: w.agent, begins, wants: said.wants, told }) : null;
@@ -923,6 +923,16 @@ export function typedRows(before: string[], now: string[], text: string): string
 export async function requestUp(windowId: string, preset?: Pick<Preset, 'waitingPatterns'>): Promise<boolean> {
   const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   return (pickerLast(tail) && !inputBoxUp(tail)) || (!!preset && takesEnter(tail, preset));
+}
+
+/** Its screen may be asking something, in a way ah doesn't know (mayBeAsking). */
+export async function mayAsk(windowId: string): Promise<boolean> {
+  return mayBeAsking((await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()));
+}
+
+/** A window's screen, to tell whether it's still the same: its words. Not its numbers, nor what turns by itself (a clock, a spinner). */
+export async function screenWords(windowId: string): Promise<string> {
+  return steady((await capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter(Boolean).join('\n')).replace(/\d+/g, '0');
 }
 
 /**
@@ -1224,7 +1234,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
       const tail = await screenTail(w.windowId, w.activity, w.width);
-      const untold = !!agent && asksUntold(tail);
+      const untold = asksUntold(config.presets.find((p) => p.id === agent), tail);
       const hooked = reported && !onlyEnds && !untold;
       // A repaint without a visible change is not work: the clock advances only
       // when the text does, so an idle TUI's timer repaints go quiet on time.

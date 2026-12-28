@@ -29,7 +29,7 @@ export function heldLine(held: QueueHold | null | undefined, now = Date.now() / 
       case 'confirming': return 'Sent once the last one shows in its conversation';
       case 'box': return 'Sent once the text in its terminal’s box is sent or cleared';
       case 'covered': return 'Sent once nothing covers its terminal’s box';
-      case 'terminal': return 'Sent once you answer what its terminal asks';
+      case 'terminal': return 'Its terminal may be asking something: look there';
       default: return 'Sent one by one when this turn ends';
     }
   })();

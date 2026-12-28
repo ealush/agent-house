@@ -92,7 +92,8 @@ Sources, strongest first; each session records which it used (`statusSource`):
    waits too: until they're sent or cleared, only its terminal answers it.
    How to go on with a long conversation of hours ago ("Resume from summary",
    "Resume full session as-is", "Don't ask again") Claude Code asks with no hook:
-   it's read from the screen, whatever the hook said last, and its rows are its
+   it's read from the screen, whatever the hook said last (in Claude Code's own
+   place for it, never in what you're writing in its box), and its rows are its
    answers, "Don't ask again" the owner's alone. Send now is refused
    (`answer_first`) while it stands: the interrupt key would answer it.
    Codex's hook (its `notify` program) runs only as a turn ends, so its `done`

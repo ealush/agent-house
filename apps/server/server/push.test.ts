@@ -584,7 +584,7 @@ test('a message that waits for something in its terminal, which no request told 
   at(700);
   push.observe(held, undefined, 600);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /Something in its terminal asks you first$/);
+  assert.match(sent[0], /Its terminal may be asking something: look there$/);
 });
 
 test('how long a queue on another host has waited is counted here, whatever its clock says', (t) => {

@@ -24,7 +24,7 @@ enum QueueHold {
         case "confirming": why = "Sent once the last one shows in its conversation"
         case "box": why = "Sent once the text in its terminal’s box is sent or cleared"
         case "covered": why = "Sent once nothing covers its terminal’s box"
-        case "terminal": why = "Sent once you answer what its terminal asks"
+        case "terminal": why = "Its terminal may be asking something: look there"
         default: why = theirs ? "Sent when this turn ends" : "Sent one by one when this turn ends"
         }
         let age = now.timeIntervalSince1970 - held.since

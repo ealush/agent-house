@@ -4,6 +4,8 @@
 //   { "asks": ["This session is …", ""], "rows": ["Resume from …", …], "foot": "enter to confirm · esc to cancel" }
 //   "hook": false     its hook hasn't spoken (a window just come back)
 //   "plain": true     rows without numbers, picked with the arrows
+//   "marks": "◉○"     what stands before the picked row and before the others ("❯ " as Claude Code's)
+//   "boxless": […]    it has no box: these lines, then what's typed
 //   "late": <file>    at its prompt until that file is there; the list comes then
 //
 // Every key is a line of keys.log (KEY:<json>), what was picked too (PICKED:<label>). Past the list it's at its prompt:
@@ -13,7 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const { asks, rows, foot, hook = true, plain = false, late } = JSON.parse(readFileSync('asks.json', 'utf8'));
+const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
 const log = (line) => appendFileSync('keys.log', `${line}\n`);
 // Who it is to ah, for a test that has it speak as itself.
 writeFileSync('session.json', JSON.stringify({ 'x-ah-session': process.env.AH_SESSION_UID, 'x-ah-session-token': process.env.AH_SESSION_TOKEN }));
@@ -26,21 +28,21 @@ const said = (type, content) => appendFileSync(join(dir, `${id}.jsonl`), JSON.st
 const report = (state) => {
   if (!hook) return;
   const set = (name, value) => ['set-option', '-w', '-t', process.env.TMUX_PANE, name, value];
-  execFileSync('tmux', [...set('@ah-harness', 'claude'), ';', ...set('@ah-state', state), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000)))]);
+  execFileSync('tmux', [...set('@ah-harness', tag), ';', ...set('@ah-state', state), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000)))]);
 };
 
 said('user', 'Sort the list in orbit.');
 said('assistant', [{ type: 'text', text: 'The list is sorted.' }]);
-let asking = !late;
+let asking = !late && !boxless;
 let cursor = 0;
 let input = '';
 let pasting = false;
 const words = ['❯ Sort the list in orbit.', '', '● The list is sorted.', ''];
 const draw = () => {
   const rule = '─'.repeat(process.stdout.columns);
-  const row = (l, i) => `  ${i === cursor ? '❯' : ' '} ${plain ? '' : `${i + 1}. `}${l}`;
+  const row = (l, i) => `  ${[...marks][i === cursor ? 0 : 1]} ${plain ? '' : `${i + 1}. `}${l}`;
   const box = input.split('\n').map((l, i) => (i ? `  ${l}` : `❯ ${l}`));
-  const lines = asking ? [...words, rule, ...asks.map((l) => l && `  ${l}`), ...rows.map(row), '', `  ${foot}`] : [...words, rule, ...box, rule, '  ? for shortcuts'];
+  const lines = asking ? [...words, rule, ...asks.map((l) => l && `  ${l}`), ...rows.map(row), ...(foot ? ['', `  ${foot}`] : [])] : boxless ? [...words, ...boxless, input] : [...words, rule, ...box, rule, '  ? for shortcuts'];
   process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}`);
 };
 const pick = (i) => {

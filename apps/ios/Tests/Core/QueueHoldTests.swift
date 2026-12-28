@@ -33,7 +33,7 @@ private func window(_ extra: String) throws -> SessionDTO {
     #expect(line("agent-gone", 7200) == "Waited 2 h · Its agent isn’t running: resume it to send")
     #expect(line("box", 10_000, theirs: true) == "Waited 2 h · Sent once the text in its terminal’s box is sent or cleared")
     #expect(line("covered", 700) == "Waited 11 min · Sent once nothing covers its terminal’s box")
-    #expect(line("terminal", 700) == "Waited 11 min · Sent once you answer what its terminal asks")
+    #expect(line("terminal", 700) == "Waited 11 min · Its terminal may be asking something: look there")
     #expect(line("limit", 7200) == "Waited 2 h · Sent once its usage limit resets")
     #expect(line("something-new", 0) == "Sent one by one when this turn ends")
     #expect(QueueHold.waited(3 * 86_400) == "3 d")

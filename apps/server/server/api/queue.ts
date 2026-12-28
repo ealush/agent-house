@@ -42,7 +42,7 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
       core.assertControl(actorUid(req), m[1], 'queue');
       let out;
       try {
-        out = await core.sendNow(m[1], m[2]);
+        out = await core.sendNow(m[1], m[2], ownerAsks(req));
       } catch (err) {
         // Kept like the ones that go through: why Send Now didn't ("did not stop", the agent gone).
         audit(req, 'session.send-now.failed', { uid: m[1], item: m[2], ...failure(err) });
