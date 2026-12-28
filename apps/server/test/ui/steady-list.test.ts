@@ -303,11 +303,54 @@ const soon = async (page: Page) => {
     addEventListener('pointerdown', (e) => { t.down = e.timeStamp; t.row = (e.target as Element).closest('a.row')?.querySelector('.name')?.firstChild?.textContent?.trim() ?? null; }, true);
   });
 };
+/** The middle of a row in sight, clear of the tabs. */
+const aRow = (page: Page, nth: number) => page.evaluate((nth) => {
+  const all = [...document.querySelectorAll('.inbox-lists a.row')].map((e) => e.getBoundingClientRect()).filter((r) => r.top > 250 && r.bottom < 730);
+  const r = all[nth % all.length]!;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}, nth);
 const opened = async (page: Page) => {
   await page.waitForTimeout(150);
   const key = await page.evaluate(() => location.hash.slice(1));
   return key ? (stateOf(ASKS).windows.find((w: { key: string }) => key.includes(w.key))?.title ?? key) : null;
 };
+for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath]] as const) for (const [how, from, to] of [['comes', QUIET, ASKS], ['goes', ASKS, QUIET]] as const) {
+  test(`${name}, phone: for 0.4 s after a card ${how} over the rows a tap on one opens nothing, and then the one under the finger`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 120_000 }, async () => {
+    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+    const once = async (wait: number, nth: number) => {
+      const { ctx, page, push } = await open(mine, dist, PHONE, from);
+      try {
+        // Under Reduce Motion the rows stand in their new places at once. Gliding, they begin outside their group, which cuts them off, and for a moment a finger finds none anywhere.
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await soon(page);
+        await push(to);
+        await page.waitForFunction((wait) => { const { came } = (window as unknown as { tapped: Tapped }).tapped; return came && performance.now() - came >= wait; }, wait, { polling: 'raf' });
+        const { x, y } = await aRow(page, nth);
+        await page.touchscreen.tap(x, y);
+        const went = await opened(page);
+        const { came, down, row } = await page.evaluate(() => (window as unknown as { tapped: Tapped }).tapped);
+        const after = Math.round(down - came);
+        // (Between the two nobody can say which it was.)
+        if (after < 395) assert.equal(went, null, `a tap on ${row} ${after} ms after`);
+        assert.ok(row, `the finger came down on a row, ${after} ms after`);
+        if (after > 420) assert.equal(went, row, `a tap ${after} ms after`);
+        return after;
+      } finally { await ctx.close(); }
+    };
+    try {
+      for (const [least, most, first] of [[0, 140, 10], [140, 300, 170], [300, 395, 310], [420, 640, 440]] as const) {
+        const seen: number[] = [];
+        // How late a tap comes is the machine's: as often as it takes for one in that time.
+        for (let wait: number = first, ms = -1; ms < least || ms >= most; seen.push(ms)) {
+          assert.ok(seen.length < 14, `none between ${least} and ${most} ms: ${seen}`);
+          ms = await once(wait, seen.length);
+          if (ms >= most) wait = Math.max(0, wait - (ms - most) - 15);
+          else if (ms < least) wait += least - ms + 15;
+        }
+      }
+    } finally { await mine.close(); }
+  });
+}
 test('a row opens at once where no card moved it: after a count you pressed, beside the cards on a computer, and by a key', T, async () => {
   const phone = await open(browser, dist, PHONE, QUIET);
   const desk = await open(browser, dist, DESK, QUIET);
