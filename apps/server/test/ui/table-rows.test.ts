@@ -42,16 +42,18 @@ after(async () => {
 type Said = { you?: string; agent?: string };
 type Way = { phone?: boolean; width?: number; height?: number; dark?: boolean; busy?: boolean; on?: Browser };
 const UID = 'a1b2c3d4';
-const entry = (s: Said, seq: number) => ({ seq, id: `e${seq}`, role: s.you === undefined ? 'assistant' : 'user', step: 'message', at: 1_760_000_000 + seq * 60, parts: [{ type: 'text', text: s.you ?? s.agent }] });
+/** 9:41 (UTC, the page's). */
+const AT = Date.UTC(2026, 0, 5, 9, 41);
+const entry = (s: Said, seq: number) => ({ seq, id: `e${seq}`, role: s.you === undefined ? 'assistant' : 'user', step: 'message', at: AT + seq * 1000, parts: [{ type: 'text', text: s.you ?? s.agent }] });
 
 /** A session whose conversation is `said`. `says`: its agent goes on, `seq` anew or again; `turn`: it works, or is done. */
 async function open(said: Said[], { phone = false, width = phone ? 390 : 1280, height = phone ? 844 : 860, dark = false, busy = false, on = browser }: Way = {}) {
   const state = protocol('fixtures/state.json');
-  const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', status: busy ? 'busy' : 'idle', ask: undefined, uid: UID, harnessId: UID, id: '@1', name: 'speed', title: 'Speed of the shop', cwd: '/home/dev/orbit' };
+  const session = { ...state.windows[0], agent: 'claude', launch: 'claude', feed: 'claude', project: 'orbit', projectPath: '/home/dev/orbit', status: busy ? 'busy' : 'idle', ask: undefined, uid: UID, harnessId: UID, id: '@1', name: 'speed', title: 'Speed of the shop', cwd: '/home/dev/orbit' };
   Object.assign(state, { windows: [session], history: [], runs: [], decisions: [], notes: { cursor: 1, count: 0 } });
   const entries = said.map((s, i) => entry(s, i + 1));
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, floor: 0, head: entries.length, entries };
-  const ctx = await on.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, deviceScaleFactor: SHOTS ? 2 : 1, colorScheme: dark ? 'dark' : 'light' });
+  const ctx = await on.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, deviceScaleFactor: SHOTS ? 2 : 1, timezoneId: 'UTC', colorScheme: dark ? 'dark' : 'light' });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const errors: string[] = [];
@@ -136,6 +138,19 @@ async function picture(page: Page, name: string, of?: Locator) {
   await (of ?? page).screenshot({ path: join(SHOTS, `${name}.png`) });
 }
 
+/** To `el` as a hand goes there: the conversation follows its end until one does. */
+async function wheelTo(page: Page, el: Locator) {
+  const room = (await page.locator('.gui-scroll').boundingBox())!;
+  await page.mouse.move(room.x + room.width / 2, room.y + 40);
+  for (let i = 0; i < 40; i++) {
+    const r = (await el.boundingBox())!;
+    if (r.y >= room.y + 60 && r.y + r.height <= room.y + room.height - 120) return page.waitForTimeout(300);
+    await page.mouse.wheel(0, r.y < room.y + 60 ? -120 : 120);
+    await page.waitForTimeout(50);
+  }
+  assert.fail('the row never came into view');
+}
+
 /** A finger across `el`, to the right (`to` > 0: quote) or to the left (react). */
 async function swipe(page: Page, el: Locator, to: number, hold?: () => Promise<void>) {
   await el.scrollIntoViewIfNeeded();
@@ -173,7 +188,10 @@ const drawn = (page: Page, nth: number) =>
     const words = (cell: Element) => {
       const range = document.createRange();
       range.selectNodeContents(cell.querySelector('.cell') ?? cell);
-      return { ...at(range.getBoundingClientRect()), figures: getComputedStyle(cell).fontVariantNumeric };
+      // Where its name stands, drawn before it: a box of its own there takes the same line.
+      const name = getComputedStyle(cell, '::before');
+      const [box, line] = [cell.getBoundingClientRect(), parseFloat(name.height)];
+      return { ...at(range.getBoundingClientRect()), name: name.display === 'block' && name.content !== 'none' && line ? { top: box.top, bottom: box.top + line } : null, figures: getComputedStyle(cell).fontVariantNumeric, size: getComputedStyle(cell).fontSize };
     };
     const css = getComputedStyle(box);
     return {
@@ -204,9 +222,13 @@ for (const [engine, exe] of [['Chromium', executablePath], ['WebKit', safari]] a
             // Beside the row's first line, at the table's own start, and no word under it.
             const lead = r.cells[0];
             assert.ok(name === 'hebrew' ? r.mark.left >= lead.right - 1 && near(r.mark.right, r.right - 12) : r.mark.right <= lead.left + 1 && near(r.mark.left, r.left + (t.stacked ? 0 : 12)), `${name}: ${JSON.stringify(r)}`);
+            assert.ok(near(name === 'hebrew' ? r.mark.left - lead.right : lead.left - r.mark.right, 0), `${name}: its first words right beside it`);
             assert.ok(r.mark.top < lead.top + 12 && r.mark.bottom > lead.top + 8, `${name}: on its first line`);
           }
           if (!t.stacked) assert.equal(t.radius, '20px');
+          // One way for the whole of it: a value under its column's name, all from one edge.
+          else for (const r of t.rows) assert.ok(r.cells.every((c, i) => !i || (c.name && c.top >= c.name.bottom - 1 && c.name.top >= r.cells[i - 1].bottom - 1)) && r.cells.every((c) => near(c.left, r.cells[0].left)), `${name}: ${JSON.stringify(r.cells)}`);
+          assert.equal(new Set(t.rows.flatMap((r) => r.cells.map((c) => c.size))).size, 1, `${name}: its words are of one size`);
           assert.equal(t.wide, 0, `${name}: nothing to scroll`);
         }
         // The columns stand: each number ends where the one over it does, its column's name too.
@@ -223,9 +245,9 @@ for (const [engine, exe] of [['Chromium', executablePath], ['WebKit', safari]] a
 test('computer: a row is quoted by the pointer’s button, let go in the box, sent, and found again from its quote', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, sent } = await open([...filler(4), { you: 'What changed?' }, { agent: REPLY }, ...filler(8)]);
   const refunds = row(page, 'GET /refunds');
-  await refunds.scrollIntoViewIfNeeded();
   const acts = page.locator('.block-acts');
   const quote = async (of: Locator) => {
+    await wheelTo(page, of);
     await of.locator('td').nth(1).hover();
     await acts.waitFor();
     // Beside the row, over none of its words; and there still as a hand gets to it.
@@ -235,12 +257,14 @@ test('computer: a row is quoted by the pointer’s button, let go in the box, se
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 14 });
     await page.waitForTimeout(300);
     await picture(page, 'computer-quote');
+    const stood = (await cards(page).count()) + 1;
     await page.mouse.down();
     await page.mouse.up();
+    await cards(page).nth(stood - 1).waitFor();
+    await page.waitForTimeout(300);
+    assert.ok(near((await of.boundingBox())!.y, r.y), 'the box grows; the row stays where it is');
   };
-  const at = (await refunds.boundingBox())!.y;
   await quote(refunds);
-  await cards(page).first().waitFor();
   assert.equal(await cards(page).first().innerText(), 'GET /refunds · Before 380 · After 520');
   await quote(row(page, 'Uses Windows'));
   assert.deepEqual(await cards(page).allInnerTexts(), ['GET /refunds · Before 380 · After 520', 'Uses Windows · Stopped at Pressed Ctrl where it said ⌘ · Now Keys are drawn, not named']);
@@ -248,7 +272,6 @@ test('computer: a row is quoted by the pointer’s button, let go in the box, se
   await cards(page).last().getByRole('button', { name: /^Remove/ }).click();
   assert.equal(await cards(page).count(), 1);
   await page.keyboard.type('Why?');
-  assert.ok(near((await refunds.boundingBox())!.y, at, 60), 'the conversation gives the box its room and no more');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const mine = page.locator('.msg.user .quote-goes', { hasText: 'GET /refunds' });
   await mine.waitFor();
@@ -298,8 +321,24 @@ test('computer: a press on a row, words selected in it and a link there do what 
   await ctx.close();
 });
 
+test('computer: a table too wide for its message scrolls on its ground, and a row’s buttons are where you see its end', { skip, timeout: 60_000 }, async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `Measured ${i}`);
+  const wide = `| Page | ${names.join(' | ')} |\n|---|${'---|'.repeat(12)}\n${['Orders', 'Refunds'].map((n) => `| ${n} | ${names.map((_, i) => 1000 + i).join(' | ')} |`).join('\n')}`;
+  const { ctx, page, errors } = await open([{ you: 'And all of it?' }, { agent: wide }]);
+  assert.ok((await drawn(page, 0)).wide > 100);
+  await row(page, 'Refunds').locator('td').nth(2).hover();
+  await page.locator('.block-acts').waitFor();
+  await picture(page, 'computer-wide');
+  const [box, acts] = [(await table(page).boundingBox())!, (await page.locator('.block-acts').boundingBox())!];
+  assert.ok(near(acts.x, box.x + box.width, 8), JSON.stringify({ box, acts }));
+  await page.locator('.block-acts').getByRole('button', { name: 'Quote in Reply' }).click();
+  assert.equal(await cards(page).first().innerText(), `Refunds · ${names.map((n, i) => `${n} ${1000 + i}`).join(' · ')}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: a finger to the right quotes a row, in columns or stacked; to the left it reacts; sent, the quote finds it', { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, errors, sent } = await open([...filler(4), { you: 'What changed?' }, { agent: REPLY }, ...filler(6)], { phone });
+  const { ctx, page, errors, sent } = await open([...filler(4), { you: 'What changed?' }, { agent: REPLY }, ...filler(6)], { phone: true });
   const places = () => page.locator('.msg.agent .md-table').evaluateAll((all) => all.flatMap((t) => { const top = t.closest('.msg')!.getBoundingClientRect().top; return [...t.querySelectorAll('td')].map((c) => Math.round(c.getBoundingClientRect().top - top)); }));
   const was = await places();
   await swipe(page, row(page, 'GET /orders'), 90, async () => {
@@ -330,7 +369,7 @@ test('phone: a finger to the right quotes a row, in columns or stacked; to the l
 
 test('phone: a long stacked table starts with four rows; “18 more” brings the others where they belong, and nothing above moves', { skip, timeout: 60_000 }, async () => {
   const said = [...filler(4), { you: 'And the pages?' }, { agent: `All of them:\n\n${long(22)}` }];
-  const { ctx, page, errors } = await open(said, { phone });
+  const { ctx, page, errors } = await open(said, { phone: true });
   const button = more(page);
   assert.equal((await button.innerText()).trim(), '18 more');
   assert.equal(await seen(page), 4);
@@ -361,7 +400,7 @@ test('phone: a long stacked table starts with four rows; “18 more” brings th
 });
 
 test('phone: by the keyboard, it goes on from the first row that came', { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, errors } = await open([{ you: 'And the pages?' }, { agent: `All of them:\n\n${long(9)}\n\nThat is all.` }], { phone });
+  const { ctx, page, errors } = await open([{ you: 'And the pages?' }, { agent: `All of them:\n\n${long(9)}\n\nThat is all.` }], { phone: true });
   await more(page).focus();
   await page.keyboard.press('Enter');
   await more(page).waitFor({ state: 'detached' });
@@ -489,3 +528,34 @@ test('a pull request’s name in a cell opens its card, as anywhere, and the row
     await host.stop();
   }
 });
+
+/** What the judge of a look needs to see: a row reacted to, and one whose quote stands in the box. */
+for (const phone of [false, true])
+  for (const dark of [false, true])
+    test(`${phone ? 'phone' : 'computer'}, ${dark ? 'dark' : 'light'}: pictures of a row that's picked`, { skip: skip || (SHOTS ? false : 'no pictures asked for'), timeout: 60_000 }, async () => {
+      const { ctx, page } = await open([{ you: 'What changed?' }, { agent: REPLY }], { phone, dark });
+      const name = `picked-${phone ? 'phone' : 'computer'}-${dark ? 'dark' : 'light'}`;
+      for (const [words, which] of [['GET /refunds', 'numbers'], ['Uses Windows', 'words']] as const) {
+        const of = row(page, words);
+        if (phone) await swipe(page, of, 90);
+        else {
+          await of.locator('td').nth(1).hover();
+          await page.locator('.block-acts').getByRole('button', { name: 'Quote in Reply' }).click();
+        }
+        await cards(page).first().waitFor();
+        await page.mouse.move(400, 5);
+        await picture(page, `${name}-quoted-${which}`);
+        await cards(page).first().getByRole('button', { name: /^Remove/ }).click();
+        if (phone) await swipe(page, of, -90);
+        else {
+          await of.locator('td').nth(1).hover();
+          await page.locator('.block-acts').getByRole('button', { name: 'React' }).click();
+        }
+        await page.getByRole('toolbar', { name: 'React' }).waitFor();
+        await still(page);
+        await picture(page, `${name}-reacting-${which}`);
+        await page.keyboard.press('Escape');
+        await page.getByRole('toolbar', { name: 'React' }).waitFor({ state: 'detached' });
+      }
+      await ctx.close();
+    });
