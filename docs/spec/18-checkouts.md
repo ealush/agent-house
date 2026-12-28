@@ -54,6 +54,17 @@ Every new writable coding-agent session launched in a Git repository with at lea
 commit receives its own managed worktree checkout and `ah/<slug>` branch automatically
 when `checkouts.autoIsolate` is enabled (the default).
 
+Making it may take up to ten minutes: git runs the project's own `post-checkout` hook with it, and one
+that installs takes a while. One that can't be made is taken back, folder and branch, and the refusal
+names the hook when that's what failed or never ended. A checkout made again for a session that goes on
+stays also when its hook fails: all of it is there. Two sessions that shared one and come back at once
+get the same one again. Only the start that made something takes it away. Meanwhile everything else goes
+on: a fork holds nothing of its parent while its checkout is made. An ah that's stopped while the hook
+runs answers nobody, so the next one ends the hook and takes the checkout and its branch back. Whoever starts or
+resumes something there meanwhile waits for that, and a cleaned-up checkout is then made again, whole. One that
+somebody has taken up since stays: with a session in it, or anything git didn't put there and doesn't ignore, but for
+what a hook that still ran was writing. What git hadn't written of it yet is added.
+
 Isolation is skipped automatically when:
 - the preset is a plain shell (`!preset.command` or `preset.id === "shell"`),
 - the target directory is not inside a Git repository, or the repository has no commits yet (`unborn`),
@@ -215,3 +226,52 @@ checkout; any branch with work stays.
 - **CLI:** `ah new` supports `--no-worktree` (alongside `--worktree`); `ah checkouts`
   lists repositories, overlaps, and storage, with `ah checkouts gc [--dry-run]`,
   `ah checkouts check <id>`, and `ah checkouts pin <id> [--unpin]`.
+
+## CHK-7 · A project's setup
+
+What a new session's checkout needs before an agent can work in it: one shell line to run, and
+files git ignores (`.env.local`) to copy from the main checkout. Kept per project and per machine
+(`server/checkouts/setup.ts`); it doesn't travel with a session, a backup or the House.
+
+- **Yours to say.** Setting it takes a person signed in, in a browser or the app: not a session, a
+  Chief, an API token or the command line (`403 person_only`).
+- **Two answers.** Trusting a project doesn't accept its setup. Until it's trusted nothing can be
+  set (`409 project_not_trusted`) and its files aren't looked through; taking the trust back forgets the setup.
+- **An answer is to that very project**: the git folder it was given for, and not only its path. Another one put
+  there later (a clone where the first one was moved away) is asked about anew, its trust too (SES-2).
+- **A project may propose the line**, as `setup` in `.ah/workspace.json`. It's read from the main
+  checkout only, never from a session's own, where an agent could write one. It does nothing until
+  you've answered. An answer names the proposal it was shown; one that has changed since is
+  `409 setup_changed`. A proposal that changes later asks again, the old one beside it, and nothing
+  runs meanwhile.
+- **The line is exactly what you saw.** Clients show it whole, with a mark for every character that
+  can't be seen. One line, up to 2,000 characters; line breaks, control characters and invisible
+  ones are refused (`400 setup_command`).
+- **Files** are ordinary files git ignores, by exact path in the project: no folder, no link, nothing
+  outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
+  a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
+  its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
+- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent) or made again after
+  cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
+  then: one that's gone, grew too large, became a link, looks like a secret nobody ticked, is there already, is being
+  written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
+  A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
+  session in the main checkout, or in one that has had its setup, gets nothing.
+- **What a session keeps of it is so.** A checkout says in its own git folder that its setup is still to come
+  (`ah-setup-due`), from before anybody can be in it until the session's record is written. An ah that's stopped
+  meanwhile leaves that, and the next start there goes on with the copying. A checkout made again is a new one: what its
+  sessions kept of the one before goes, also when there's nothing to copy by now. A file is there whole or not at all: it's
+  written under another name beside it (`.ah-copying-…`) and linked into place, never over another.
+- **They stay there and go with it.** The changes view, side chat, snapshots, overlaps, every count of
+  changes, a move and kept work leave them out by name (`server/copied.ts`), also once the branch stops
+  ignoring them, and staged ones too. A side chat that asks for one is refused, by any name or link. They
+  keep no finished checkout from cleanup, and go with it or not at all. One the branch commits is the project's from then on.
+- **Only what ah put there.** A name stands for that file: what's in a folder that took the name is the session's work
+  like any. A copy that has been written in since, where git doesn't ignore it, keeps the checkout (`uncommitted
+  changes`) until you remove it yourself.
+- **One that's staged is said**: the agent's next commit takes it. The changes view names it under
+  *Copied files about to be committed* (`copied: true` on its file), and never shows what's in it.
+- A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
+
+`GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
+(`{ cwd, command, files, secrets, proposal }`) answers it, with neither a command nor files for none.

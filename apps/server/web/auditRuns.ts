@@ -150,6 +150,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'checkout.recreate': 'Restored a checkout',
   'checkout.remove': 'Removed a checkout',
   'checkout.change': 'Changed a checkout',
+  'checkout.setup': 'Changed how a project’s new checkouts are set up',
   'checkouts.gc': 'Cleaned up checkouts',
   'worktree.remove-bulk': 'Removed worktrees',
   'kept.remove': 'Removed kept work',

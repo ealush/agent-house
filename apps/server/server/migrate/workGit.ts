@@ -16,6 +16,8 @@ export class WorkError extends DomainError {
 }
 
 export const shown = (path: string): string => Buffer.from(path, 'latin1').toString('utf8');
+/** The other way: a name as it's read, as git has it here. */
+export const asBytes = (path: string): string => Buffer.from(path).toString('latin1');
 /** Where `path` is in `root`, as bytes. */
 export const at = (root: string, path: string): Buffer => Buffer.concat([Buffer.from(`${root}/`), Buffer.from(path, 'latin1')]);
 

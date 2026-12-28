@@ -480,7 +480,7 @@ function TrustedFolders() {
                 <span className="name">
                   {t.name} <span className="dim">{t.kind === 'space' ? 'Space' : 'project'}</span>
                 </span>
-                <span className="sub">{t.shortPath}</span>
+                <span className="sub">{t.shortPath}{t.away ? ' · not at this path now' : ''}</span>
                 <span className="sub">{t.how === 'before' ? `known from earlier work · ${since(t.at)}` : `trusted ${since(t.at)}${t.by ? ` on ${t.by}` : ''}`}</span>
               </span>
               {/* Always shown, also with a pointer: taking back is what this list is for. */}

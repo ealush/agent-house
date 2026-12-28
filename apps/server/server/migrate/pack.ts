@@ -9,12 +9,13 @@
 import { constants, type BigIntStats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { butCopied, copiedHere } from '../copied.ts';
 import { stateOf, type WorkSaid } from './manifest.ts';
 import { badBranch } from './branchNames.ts';
 import { clashes } from './names.ts';
 import { halfway, names } from './stays.ts';
 import { SECRET_READ, secretIn, secretName } from './secrets.ts';
-import { at, line, list, run, sha256, shown, text, WorkError, type Run } from './workGit.ts';
+import { asBytes, at, line, list, run, sha256, shown, text, WorkError, type Run } from './workGit.ts';
 
 /** One changed file: how it is on disk, at HEAD, and staged when that's another version (null: staged as deleted, or not staged). */
 export type Item = {
@@ -29,7 +30,7 @@ export type Item = {
   /** Changes when the file does. */
   stamp: string;
 };
-export type Work = { root: string; branch: string | null; head: string; items: Item[]; /** The index file's, and what's in its place. */ stamp: string };
+export type Work = { root: string; branch: string | null; head: string; items: Item[]; /** What ah copied in, which stays: the index may hold it all the same. */ copied: string[]; /** The index file's, and what's in its place. */ stamp: string };
 export type Trees = { staged: string; files: string };
 export type Bundle = { path: string; size: number; sha256: string };
 /** What was packed, as the other machine is told: `staged` and `files` are the commits of those trees, or the commit before them when there's nothing of that kind. */
@@ -67,7 +68,7 @@ async function hidden(o: Run, root: string): Promise<string[]> {
 
 /**
  * What's changed in the checkout at `root`, as git sees it, and the files `also` names whether it
- * does or not. Reads only.
+ * does or not. Never what ah copied into it (copied.ts): that stays. Reads only.
  */
 export async function listWork(root: string, also: string[] = []): Promise<Work> {
   const o = { cwd: root };
@@ -92,7 +93,7 @@ export async function listWork(root: string, also: string[] = []): Promise<Work>
     if (!keepsMode && now.disk === 'file') now.mode = was.indexMode === '100755' ? '100755' : '100644';
     items.set(path, { path, untracked: was.untracked, staged: was.staged, head: was.head, index: was.index, ...now });
   };
-  for (const e of await list(o, 'status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all', '--ignored=no', '--ignore-submodules=dirty')) {
+  for (const e of await list(o, 'status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all', '--ignored=no', '--ignore-submodules=dirty', ...(await butCopied(root)))) {
     if (e.startsWith('? ')) {
       // A repository of its own, listed whole, stays (stays.ts names it).
       if (e.endsWith('/')) continue;
@@ -113,8 +114,9 @@ export async function listWork(root: string, also: string[] = []): Promise<Work>
       else await add(path, was);
     }
   }
-  for (const path of [...(await hidden(o, root)), ...also]) if (!items.has(path)) await add(path, { untracked: false, staged: false, head: null, index: null });
-  return { root, branch, head, items: [...items.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), stamp };
+  const copied = (await copiedHere(root)).map(asBytes);
+  for (const path of [...(await hidden(o, root)).filter((p) => !copied.includes(p)), ...also]) if (!items.has(path)) await add(path, { untracked: false, staged: false, head: null, index: null });
+  return { root, branch, head, items: [...items.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), copied, stamp };
 }
 
 /**
@@ -165,6 +167,7 @@ export async function treesOf(work: Work, into: Run, index: string, leave: Set<s
   const gone = (path: string) => ({ mode: NONE, id: none, path });
   const left = items.filter((i) => leave.has(i.path));
   const goes = items.filter((i) => !leave.has(i.path));
+  await put(work.copied.map(gone));
   await put(left.filter((i) => i.staged).map((i) => (i.head ? { ...i.head, path: i.path } : gone(i.path))));
   const staged = await line(o, 'write-tree', '--missing-ok');
   const ids = await hash(into, goes.filter((i) => i.disk === 'file').map((i) => i.path), true);
@@ -286,7 +289,7 @@ export async function stackedOn(root: string, branch: string | null): Promise<{ 
       // A git that can't say how that branch has it (before 2.40) can't say it's all there.
       return !secrets.length && !partly.length && (await inLfs(o, (await filesInCommits(root, id, [head])).map((f) => f.path), id).then((l) => !l.length, () => false));
     };
-    if (Buffer.from(name).toString('latin1') !== raw || badBranch(name) || go.length >= BRANCHES_MOST || !(await clean())) stay.push(name);
+    if (asBytes(name) !== raw || badBranch(name) || go.length >= BRANCHES_MOST || !(await clean())) stay.push(name);
     else go.push({ name, id });
   }
   return { go, stay };
@@ -378,7 +381,7 @@ export type Agreed = {
 /** What was agreed to for a move: a file that looks like a secret and is in none of these stops it. */
 export type Bring = Pick<Agreed, 'leave' | 'secrets' | 'committed' | 'branches'>;
 
-const bytesOf = (paths: string[] = []) => new Set(paths.map((p) => Buffer.from(p).toString('latin1')));
+const bytesOf = (paths: string[] = []) => new Set(paths.map(asBytes));
 
 /**
  * Packs the work in the checkout at `root` into `dir`, a folder of ah's own that isn't there yet.

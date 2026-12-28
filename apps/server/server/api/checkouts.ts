@@ -1,16 +1,44 @@
 // Checkouts (docs/spec/18-checkouts.md): repository-level concurrency, overlaps,
 // integration compatibility checks, pinning, recreation, and automatic reclamation.
-import { HttpError, readJson, send } from '../http.ts';
+import { expandHome } from '../config.ts';
+import { assertOwner, HttpError, personDevice, readJson, send, str } from '../http.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
+import type { CheckoutSetups } from '../checkouts/setup.ts';
 import { route, type Audit, type Route } from './router.ts';
 
 export type CheckoutsRouteDeps = {
   audit: Audit;
   checkouts: CheckoutsService;
+  setups: CheckoutSetups;
 };
 
-export function checkoutsRoutes({ audit, checkouts }: CheckoutsRouteDeps): Route[] {
+/** A folder of this machine, by its whole path or from the home folder. */
+function folder(v: unknown): string {
+  const dir = expandHome(str(v, 'cwd', 1024).trim());
+  if (!dir.startsWith('/')) throw new HttpError(400, 'cwd must be a whole path', 'invalid_path');
+  return dir;
+}
+const names = (v: unknown, field: string): string[] => {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > 200 || !v.every((x) => typeof x === 'string' && x.length <= 1024)) throw new HttpError(400, `${field} must be a list of names`);
+  return v;
+};
+
+export function checkoutsRoutes({ audit, checkouts, setups }: CheckoutsRouteDeps): Route[] {
   return [
+    // What's run and copied in a new session's checkout of the project `cwd` is in (checkouts/setup.ts).
+    // Anybody may see it, names and never what's in a file; what it does is a person's to say, as it runs as them.
+    route('GET', /^\/api\/checkouts\/setup$/, async ({ res, url }) => send(res, 200, await setups.view(folder(url.searchParams.get('cwd') ?? '')))),
+    route('PUT', /^\/api\/checkouts\/setup$/, async ({ req, res, caller }) => {
+      assertOwner(req, 'say how a new session’s checkout is set up');
+      const body = await readJson(req);
+      const command = body.command === null || body.command === undefined ? null : str(body.command, 'command', 64 * 1024);
+      const proposal = body.proposal === null || body.proposal === undefined ? null : str(body.proposal, 'proposal', 64);
+      const out = await setups.set(folder(body.cwd), { command, files: names(body.files, 'files'), secrets: names(body.secrets, 'secrets'), proposal, by: personDevice(req, caller) });
+      // Not its words: a line can hold a key.
+      audit(req, 'checkout.setup', { project: out.project?.path, command: out.command !== null, files: out.files.length, secrets: out.files.filter((f) => f.secret).length });
+      return send(res, 200, out);
+    }),
     route('GET', /^\/api\/checkouts$/, async ({ res, url }) => {
       const repo = url.searchParams.get('repo')?.trim() || undefined;
       return send(res, 200, await checkouts.list(repo));

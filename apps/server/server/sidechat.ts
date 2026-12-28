@@ -5,10 +5,11 @@ import { titleLine } from './names.ts';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
+import { isCopied } from './copied.ts';
 import { checkName, maskSecret } from './env.ts';
 import { changes, toplevel, prPatch, prMeta, workingPatch, workingStat, mergeBase, showAtRef, commitShow, type PrMeta } from './git.ts';
 import { conversationKey } from './registry.ts';
@@ -176,6 +177,11 @@ async function newFileContents(root: string, files: Array<{ code: string; path: 
     }
     const abs = join(root, f.path);
     if (!abs.startsWith(root + sep)) continue;
+    // A link's own words are where it leads: to a copied file, say, or out of the repository.
+    if ((await lstat(abs).catch(() => null))?.isSymbolicLink()) {
+      out.push(`--- new file: ${f.path}\n(a link, not followed)`);
+      continue;
+    }
     try {
       if ((await stat(abs)).size > UNTRACKED_MAX_BYTES) {
         out.push(`--- new file: ${f.path}\n(too large, not shown)`);
@@ -480,6 +486,8 @@ export async function runRepoTool(env: ToolEnv, name: string, rawArgs: unknown):
           if (!abs.startsWith(env.root + sep)) return 'Path escapes the repo.';
           let text: string;
           try {
+            if (!(await realpath(abs)).startsWith((await realpath(env.root)) + sep)) return 'Path escapes the repo.';
+            if (await isCopied(env.root, abs)) return `${p} is one of the project's own settings, copied into this checkout. It stays in it: not shown.`;
             const size = (await stat(abs)).size;
             if (size > 100_000) return `File too large (${size} bytes), not shown.`;
             text = await readFile(abs, 'utf8');

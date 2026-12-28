@@ -48,6 +48,18 @@ export async function procTree(): Promise<Map<number, Proc[]>> {
   return children;
 }
 
+/** When process `pid` began: with its number, one process and no later one. Undefined when there's none. */
+export async function processStarted(pid: number): Promise<string | undefined> {
+  if (existsSync('/proc/self/stat')) {
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    // After comm: state first. One that has ended and isn't collected yet has ended.
+    const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return f[0] === 'Z' ? undefined : f[19];
+  }
+  const { stdout } = await exec('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C' } }).catch(() => ({ stdout: '' }));
+  return stdout.trim() || undefined;
+}
+
 /** Reads the argv of every process under `roots` (and of the roots), in place. */
 export async function withArgv(children: Map<number, Proc[]>, roots: Iterable<number>): Promise<Map<number, Proc[]>> {
   const want: Proc[] = [];

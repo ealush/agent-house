@@ -84,6 +84,7 @@ export class SessionGateway {
             ...o.meta,
             ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
             ...(acquired.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
+            ...(acquired.setup ? { 'ah.setup': acquired.setup } : {}),
             'ah.order': this.core.nextOrder(),
           },
         });

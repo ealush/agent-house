@@ -117,7 +117,9 @@ A start is finished before ah stops too, and answered (15 s at most). Killed in 
 the next ah knows it by its window: the command that opens it gives it its uid and `@ah-starting`, and
 the one that presses Enter on the agent's line takes that off. Found still on it, no agent is coming:
 the start is `never_started`, and the shell is closed if nobody has touched it (`Core.undoStartsCutShort`,
-before the first pass). A worktree made for it stays, for the usual sweep.
+before the first pass). A worktree made for it stays, for the
+usual sweep; one that was still being made is written down in the state folder (`making.ts`) and marked as its lock's
+reason: the next ah ends git and the project's hook, and takes it back.
 
 Reading tmux into windows (`buildWindows`) is one read at a time: a read registers what
 it finds (a new window gets its uid), so two overlapping reads could register one
@@ -140,7 +142,7 @@ running session's back.
 | Recovery & interruptions | Sessions cut off or stuck on a provider error | `recovery/`, `interruptions.ts` | `RecoveryDeps`, `InterruptionDeps` |
 | Notes | Scratchpads synced by revision, handed to agents | `notes/` | `NotesStore`, `Handoffs` deps |
 | Spaces | Where sessions belong: the list, plain Spaces (their folder, preferences and memory), removing and restoring (docs/spec/17-spaces.md) | `spaces/` (`model.ts` pure; `files.ts`; `service.ts`) | `SpacesService` (Core reads `historyFilter` and `spaces.state()` through `CoreViews`) |
-| Checkouts | Concurrent agent workspaces: automatic worktree isolation, atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, startup/periodic disk-pressure-aware GC (docs/spec/18-checkouts.md) | `checkouts/` (`settings.ts`, `model.ts` pure; `git.ts`; `service.ts`) | `CheckoutsService` (launch/resume/fork acquire & rollback, `api/checkouts.ts`, `CoreViews.checkouts`) |
+| Checkouts | Concurrent agent workspaces: automatic worktree isolation, atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, startup/periodic disk-pressure-aware GC (docs/spec/18-checkouts.md) | `checkouts/` (`settings.ts`, `model.ts`, `setupModel.ts` pure; `git.ts`; `service.ts`; `setup.ts`, what you agreed to have run and copied in a project's new checkouts, and `copyIn.ts`, which copies; `copied.ts` leaves those files out of whatever gathers a checkout's changes) | `CheckoutsService` (launch/resume/fork acquire & rollback, `api/checkouts.ts`, `CoreViews.checkouts`); `CheckoutSetups` |
 | Subagents | The agents a session's agent spawned, as a tree of sessions: identity, lifecycle, capabilities, where each child's transcript is (docs/spec/16-subagents.md) | `subagents/` (`model.ts`, `claude.ts`, `codex.ts` pure; `store.ts` reads; `service.ts`) | `SubagentService` (Core holds it), `Core.subagentTree`, child refs through `Core.feedSource` |
 | Review | Stacked PRs, reviewer chats, merges | `review/` (`view.ts`, `owners.ts`, `stack.ts` pure) | `ReviewService` deps |
 | Identity & access | Passkeys, native devices, tokens, the gate, admission | `auth.ts`, `gate.ts`, `admission.ts` | `Auth.identify` → `Caller` |

@@ -37,7 +37,8 @@ import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes, projectId, sameFolderIn } from './git.ts';
+import { createWorktree, changes, endUnfinished, leftoverSettled, placeIn, projectId, sameFolderIn } from './git.ts';
+import { keepMakingIn, unfinished } from './making.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -89,6 +90,8 @@ import { nodeSpaceFs } from './spaces/files.ts';
 import { Unanswered } from './unanswered.ts';
 import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
+import { CheckoutSetups } from './checkouts/setup.ts';
+import { setUpInto } from './checkouts/copyIn.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
@@ -210,6 +213,8 @@ const knownSpaces = new KnownSpaces(getDb());
 // atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, GC.
 const unanswered = new Unanswered();
 const CHECKOUT_TEMP_DIR = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'ah', 'checkouts');
+// What you've agreed to have run and copied in a new checkout of a project you trust.
+const setups = new CheckoutSetups(getDb(), { trusted: (dir) => knownProjects.has(dir), another: (dir) => knownProjects.another(dir) });
 const checkouts = new CheckoutsService(getDb(), {
   config: () => config.checkouts,
   tempRoot: CHECKOUT_TEMP_DIR,
@@ -236,6 +241,11 @@ const checkouts = new CheckoutsService(getDb(), {
     })),
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
+  setUp: (main, to) => setUpInto(setups, main, to),
+  told: async (setups) => {
+    core.registry.setMetaMany('ah.setup', new Map([...setups].map(([uid, setup]) => [uid, setup ?? undefined])));
+    for (const uid of setups.keys()) if (core.registry.get(uid)) await core.registry.written(uid);
+  },
 });
 // What every other context needs from sessions, written once (server/sessionGateway.ts).
 const sessions = new SessionGateway(core, config, checkouts);
@@ -382,7 +392,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
     const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
     return { uid: out.uid, harnessId: out.harnessId };
   },
-  isDir: (p) => sessions.isDir(p),
+  isDir: (p) => leftoverSettled(p).then(() => sessions.isDir(p)),
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
   recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
@@ -1231,9 +1241,10 @@ houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
+  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
-  trusted: new Trusted({ projects: knownProjects, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
+  // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
+  trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await knownProjects.forget(project); await setups.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
     const s = await core.published();
@@ -1794,6 +1805,13 @@ try {
   updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
+// What the last ah was making as it was stopped: the project's hook may still run. A big one takes a while to go;
+// which there are is known before anybody can ask for one of them (git.ts, leftoverSettled).
+keepMakingIn(join(STATE_DIR, 'making'));
+void endUnfinished(await unfinished(), async (path) => {
+  for (const w of await t.listWindows()) if ((await placeIn(path, w.path)) !== null) return true;
+  return false;
+});
 // Before the first pass, which would take what the last ah left half started for sessions.
 try {
   const never = await core.undoStartsCutShort();

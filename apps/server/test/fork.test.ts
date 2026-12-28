@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -188,6 +188,48 @@ test('a fork of a session in a folder of the project is in that folder of its wo
     const copy = readFileSync(join(dir, 'claude', 'projects', encode(there), `${out.harnessId}.jsonl`), 'utf8');
     assert.ok(copy.includes(`"cwd":"${there}"`), copy);
   } finally {
+    await cleanup(ah);
+  }
+});
+
+test('while a fork’s checkout is being made, its parent and every other session go on', { timeout: 180_000 }, async () => {
+  const ah = await startBed();
+  const [began, go] = [join(ah.dir, 'began'), join(ah.dir, 'go')];
+  let writing: ReturnType<typeof setInterval> | undefined;
+  try {
+    const parent = await launch(ah, 'claude', ah.project, 'Parent');
+    const other = await launch(ah, 'claude', ah.project, 'Other');
+    const row = async (uid: string) => (await windowsOf(ah)).find((w) => w.uid === uid);
+    const send = async (uid: string, text: string) => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json().outcome;
+    await say(ah, parent.uid, 'hello');
+    // A message waits at the parent: every pass over the sessions then takes its turn to be typed into. It's held
+    // while something still writes the conversation.
+    await send(parent.uid, 'SLOW 2500 job');
+    await until(async () => (await row(parent.uid))?.status === 'busy', 10_000, 'at work');
+    assert.equal(await send(parent.uid, 'Said meanwhile'), 'queued');
+    const file = transcriptFile(ah, parent.harnessId)!;
+    writing = setInterval(() => utimesSync(file, new Date(), new Date()), 200);
+    await until(async () => { const w = await row(parent.uid); return w?.status !== 'busy' && w?.queued === 1; }, 20_000, 'idle, one waiting');
+
+    // Its project's hook takes as long as it takes.
+    mkdirSync(join(ah.project, '.git', 'hooks'), { recursive: true });
+    writeFileSync(join(ah.project, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\ntouch '${began}'\nwhile [ ! -e '${go}' ]; do sleep 0.2; done\n`, { mode: 0o755 });
+    const forked = http(ah, 'POST', `/api/sessions/${parent.uid}/fork`, { body: { name: 'proj fork' } });
+    await until(() => existsSync(began), 15_000, 'its hook runs');
+    const said = await Promise.race([send(other.uid, 'Count the boats'), new Promise((r) => setTimeout(r, 10_000, 'nothing in 10 s'))]);
+    assert.equal(said, 'delivered', 'another session');
+    await until(async () => (await transcriptOf(ah, other.uid))?.includes('Got: Count the boats'), 15_000, 'which works on it');
+    clearInterval(writing);
+    await until(async () => (await transcriptOf(ah, parent.uid))?.includes('Got: Said meanwhile'), 30_000, 'and the parent');
+    writeFileSync(go, '');
+    const r = await forked;
+    assert.equal(r.status, 201, r.body);
+    const its = (await until(() => transcriptOf(ah, r.json().uid), 10_000, 'its conversation'))!;
+    assert.match(its, /Got: hello/);
+    assert.doesNotMatch(its, /Said meanwhile/, 'the conversation as it was when it was forked, as its code is');
+  } finally {
+    clearInterval(writing);
+    writeFileSync(go, '');
     await cleanup(ah);
   }
 });

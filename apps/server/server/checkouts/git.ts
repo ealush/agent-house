@@ -4,9 +4,11 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
+import { readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { butCopied } from '../copied.ts';
+import { addWorktree, mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { beingMade } from '../making.ts';
 import { lsof, lsofNames } from '../procs.ts';
 import type { IntegrationStatus } from './model.ts';
 
@@ -139,7 +141,7 @@ export async function changedFilesSinceBase(
   refs?: Refs,
 ): Promise<{ files: string[]; dirty: number; ahead: number; branch: string | null }> {
   if (!existsSync(checkoutPath)) return { files: [], dirty: 0, ahead: 0, branch: null };
-  const status = await git(checkoutPath, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=all').catch(() => '');
+  const status = await butCopied(checkoutPath).then((but) => git(checkoutPath, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=all', ...but)).catch(() => '');
   let head = '';
   let branch: string | null = null;
   let dirty = 0;
@@ -214,7 +216,7 @@ export async function worktreesOnDisk(repos: string[]): Promise<Array<{ path: st
     const porcelain = await git(repo, 'worktree', 'list', '--porcelain').catch(() => '');
     for (const block of porcelain.split('\n\n')) {
       const path = block.match(/^worktree (.+)$/m)?.[1];
-      if (!path || !path.startsWith(root)) continue;
+      if (!path || !path.startsWith(root) || beingMade(block)) continue;
       const lastActivityAt = await stat(path).then((s) => Math.floor(s.mtimeMs / 1000)).catch(() => 0);
       out.push({ path, repo, branch: block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? null, lastActivityAt });
     }
@@ -303,27 +305,38 @@ export async function hasBranch(repoRoot: string, branch: string): Promise<boole
   return git(repoRoot, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`).then(() => true).catch(() => false);
 }
 
-/** Recreates a previously reclaimed worktree at its original path from its preserved branch or fallback commit. */
-export async function recreateWorktree(
-  repoRoot: string,
-  targetPath: string,
-  branch: string | null,
-  fallbackSha: string,
-): Promise<{ path: string; branch: string | null; recreated: boolean }> {
+type Remade = { path: string; branch: string | null; recreated: boolean };
+const remaking = new Map<string, Promise<Remade>>();
+/**
+ * Recreates a previously reclaimed worktree at its original path from its preserved branch or fallback commit. One at
+ * a time at a path: two sessions that shared it may come back at once, and the second goes on in what the first made.
+ */
+export function recreateWorktree(repoRoot: string, targetPath: string, branch: string | null, fallbackSha: string): Promise<Remade> {
+  const at = resolve(targetPath);
+  const task = (remaking.get(at) ?? Promise.resolve()).catch(() => {}).then(() => remake(repoRoot, targetPath, branch, fallbackSha));
+  remaking.set(at, task);
+  const done = () => {
+    if (remaking.get(at) === task) remaking.delete(at);
+  };
+  task.then(done, done);
+  return task;
+}
+
+async function remake(repoRoot: string, targetPath: string, branch: string | null, fallbackSha: string): Promise<Remade> {
   if (existsSync(targetPath)) return { path: targetPath, branch, recreated: false };
-  await mkdir(dirname(targetPath), { recursive: true });
+  // A session goes on in it: one the project's hook failed on is still all of the checkout.
   if (branch && (await hasBranch(repoRoot, branch))) {
-    await git(repoRoot, 'worktree', 'add', targetPath, branch);
+    await addWorktree(repoRoot, targetPath, { at: branch, keepWhole: true });
     return { path: targetPath, branch, recreated: true };
   }
   if (fallbackSha && /^[0-9a-f]{7,40}$/.test(fallbackSha)) {
     const hasCommit = await git(repoRoot, 'cat-file', '-e', `${fallbackSha}^{commit}`).then(() => true).catch(() => false);
     if (hasCommit) {
       if (branch) {
-        await git(repoRoot, 'worktree', 'add', '-b', branch, targetPath, fallbackSha);
+        await addWorktree(repoRoot, targetPath, { newBranch: branch, at: fallbackSha, keepWhole: true });
         return { path: targetPath, branch, recreated: true };
       }
-      await git(repoRoot, 'worktree', 'add', '--detach', targetPath, fallbackSha);
+      await addWorktree(repoRoot, targetPath, { at: fallbackSha, detach: true, keepWhole: true });
       return { path: targetPath, branch: null, recreated: true };
     }
   }

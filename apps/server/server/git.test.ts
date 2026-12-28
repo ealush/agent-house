@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, writeFile, readFile, rm, utimes } from 'node:fs/promises';
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorktree, listWorktrees, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
+import { setupDue } from './copied.ts';
+import { addWorktree, createWorktree, endUnfinished, listWorktrees, leftoverSettled, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
+import { recreateWorktree } from './checkouts/git.ts';
+import { keepMakingIn, newMark, reasonOf, unfinished, writeMaking, type Making } from './making.ts';
 import { sameRemote } from './migrate/paths.ts';
 import { settleSizes } from './size.ts';
 import { repoInfo } from './sessions.ts';
@@ -158,6 +161,182 @@ test('branches: listBranches reports uncommitted file count as dirty', async () 
   assert.equal((await listBranches(dir)).dirty, 1);
   await writeFile(join(dir, 'new.txt'), 'untracked\n');
   assert.equal((await listBranches(dir)).dirty, 2);
+});
+
+/** A project's own hook, run by git as a checkout is made. */
+async function hook(dir: string, script: string, at = '.git/hooks') {
+  await mkdir(join(dir, at), { recursive: true });
+  await writeFile(join(dir, at, 'post-checkout'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+}
+/** What a try at a worktree left: nothing, unless this says so. */
+const left = (dir: string) => ({
+  folders: existsSync(join(dir, '..', '.worktrees')) ? readdirSync(join(dir, '..', '.worktrees'), { recursive: true }) : [],
+  branches: execFileSync('git', ['-C', dir, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim().split('\n'),
+  known: execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).match(/^worktree /gm)!.length,
+});
+const NOTHING = { folders: [], branches: ['main'], known: 1 };
+
+test('a worktree whose project installs as it’s made may take longer than any question to git', async () => {
+  const dir = await repo();
+  await hook(dir, 'sleep 17; echo installed > installed; (sleep 60 &) ');
+  const wt = await createWorktree(dir, 'Slow');
+  assert.equal(readFileSync(join(wt.path, 'installed'), 'utf8'), 'installed\n');
+});
+
+test('a worktree that can’t be made says which hook stopped it, and leaves nothing', async () => {
+  for (const [at, named] of [['.git/hooks', '.git/hooks/post-checkout'], ['.husky', '.husky/post-checkout']] as const) {
+    const dir = await repo();
+    await hook(dir, 'echo half > half; echo "no lockfile here" >&2; exit 3', at);
+    execFileSync('git', ['-C', dir, 'config', 'core.hooksPath', at]);
+    await assert.rejects(createWorktree(dir, 'Fails'), (err: Error) => {
+      assert.ok(err.message.includes(named), err.message);
+      assert.match(err.message, /post-checkout.*exit 3.*no lockfile here/s);
+      return true;
+    });
+    assert.deepEqual(left(dir), NOTHING, named);
+  }
+});
+
+test('a worktree’s hook that never ends is stopped with all it started, and nothing is left', async () => {
+  const dir = await repo();
+  const pids = join(dir, '..', 'pids');
+  await hook(dir, `trap '' TERM; sleep 300 & echo $! $$ > "${pids}"; wait; sleep 300`);
+  await assert.rejects(createWorktree(dir, 'Stuck', undefined, 1500), /post-checkout.*hadn’t finished/s);
+  assert.deepEqual(left(dir), NOTHING);
+  for (const pid of readFileSync(pids, 'utf8').trim().split(' ')) assert.throws(() => process.kill(Number(pid), 0), `${pid} is gone`);
+});
+
+test('a worktree git refuses leaves no branch, and never takes away what was there', async () => {
+  const dir = await repo();
+  await assert.rejects(createWorktree(dir, 'No such start', 'nowhere'), /nowhere/);
+  assert.deepEqual(left(dir), NOTHING);
+  const there = join(dir, '..', '.worktrees', 'proj', 'theirs');
+  await mkdir(there, { recursive: true });
+  await writeFile(join(there, 'mine'), 'x');
+  await assert.rejects(addWorktree(dir, there, { newBranch: 'main-2' }), /already exists/);
+  assert.deepEqual([readFileSync(join(there, 'mine'), 'utf8'), left(dir).branches], ['x', ['main']]);
+  execFileSync('git', ['-C', dir, 'branch', 'taken']);
+  await assert.rejects(addWorktree(dir, join(there, '..', 'new'), { newBranch: 'taken' }), /already exists/);
+  assert.deepEqual(left(dir).branches, ['main', 'taken'], 'nor a branch');
+});
+
+test('a worktree made again stays, also when the project’s hook fails; one that’s listed and away is nobody else’s to clear', async () => {
+  const dir = await repo();
+  const wt = await createWorktree(dir, 'Again');
+  await removeWorktree(wt.path, true);
+  await hook(dir, 'exit 2');
+  assert.deepEqual(await recreateWorktree(dir, wt.path, wt.branch, ''), { path: wt.path, branch: wt.branch, recreated: true });
+  assert.equal(readFileSync(join(wt.path, 'a.txt'), 'utf8'), 'hello\n');
+
+  execFileSync('git', ['-C', dir, 'worktree', 'lock', '--reason', 'on the other disk', wt.path], { stdio: 'pipe' });
+  rmSync(wt.path, { recursive: true });
+  await assert.rejects(recreateWorktree(dir, wt.path, wt.branch, ''), /missing but locked/);
+  assert.match(execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }), /locked on the other disk/);
+  assert.ok(left(dir).branches.includes(wt.branch));
+});
+
+/** A project whose files take git a moment to write: two at once really overlap. */
+async function bigRepo() {
+  const dir = await repo();
+  for (let d = 0; d < 20; d++) {
+    await mkdir(join(dir, `d${d}`));
+    for (let f = 0; f < 50; f++) await writeFile(join(dir, `d${d}`, `${f}.txt`), `${d} ${f}\n`.repeat(50));
+  }
+  execFileSync('git', ['-C', dir, 'add', '.']);
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'more']);
+  return dir;
+}
+const clean = (path: string) => existsSync(join(path, '.git')) && !execFileSync('git', ['-C', path, 'status', '--porcelain'], { encoding: 'utf8' }).trim();
+
+test('a checkout two sessions shared, made again by both at once: one makes it, the other goes on in it', async () => {
+  const dir = await bigRepo();
+  const wt = await createWorktree(dir, 'Shared');
+  for (const apart of [0, 0, 0, 5, 5, 20]) {
+    await removeWorktree(wt.path, true);
+    const one = recreateWorktree(dir, wt.path, wt.branch, '');
+    await new Promise((r) => setTimeout(r, apart));
+    const both = await Promise.all([one, recreateWorktree(dir, wt.path, wt.branch, '')]);
+    assert.deepEqual(both.map((r) => r.recreated), [true, false], `${apart} ms apart`);
+    assert.ok(clean(wt.path), `whole, ${apart} ms apart`);
+  }
+});
+
+test('one that can’t make a worktree takes away only what it made, though another makes one there at that moment', async () => {
+  const dir = await bigRepo();
+  const path = join(dir, '..', '.worktrees', 'proj', 'same');
+  execFileSync('git', ['-C', dir, 'branch', 'same']);
+  for (let i = 0; i < 8; i++) {
+    const both = await Promise.allSettled([0, 1].map(() => addWorktree(dir, path, { at: 'same' })));
+    assert.deepEqual([both.some((r) => r.status === 'fulfilled'), clean(path)], [true, true], JSON.stringify(both.map((r) => r.status === 'rejected' && r.reason.message)));
+    assert.ok(left(dir).branches.includes('same'));
+    assert.doesNotMatch(execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }), /^locked/m);
+    await removeWorktree(path, true);
+  }
+  // The same new branch: the second is refused, and it isn't the second's to delete.
+  const named = await Promise.allSettled(['a', 'b'].map((n) => addWorktree(dir, join(path, '..', n), { newBranch: 'new' })));
+  assert.deepEqual(named.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.ok(left(dir).branches.includes('new'));
+});
+
+test('a worktree an ah that’s gone had made and nobody answered for goes at the next start, unless it was worked in since', async () => {
+  keepMakingIn(await mkdtemp(join(tmpdir(), 'ah-making-')));
+  const dir = await repo();
+  const start = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const begun = async (name: string, more: Partial<Making> = {}) => {
+    const m: Making = { mark: newMark(), main: dir, path: join(dir, '..', '.worktrees', 'proj', name), start, first: true, branch: name, ...more };
+    execFileSync('git', ['-C', dir, 'worktree', 'add', '-q', '--lock', '--reason', reasonOf(m), '-b', name, m.path], { stdio: 'pipe' });
+    await writeMaking(m);
+    return m;
+  };
+  await begun('untouched');
+  const kept = await begun('worked-in');
+  await writeFile(join(kept.path, 'mine'), 'x');
+  // Git was cut off itself, with the whole machine: no index yet, and not all of its files.
+  const cutOff = async (name: string) => {
+    const m = await begun(name);
+    for (const f of [join(m.path, 'a.txt'), join(dir, '.git', 'worktrees', name, 'index')]) rmSync(f);
+    return m;
+  };
+  await cutOff('git-cut-off');
+  const half = await cutOff('cut-off-and-worked-in');
+  await writeFile(join(half.path, 'mine'), 'x');
+  const withSession = await cutOff('session-in-it');
+  assert.equal((await listWorktrees([dir])).length, 0, 'none is anyone’s while it’s being made');
+  // Its number is another process's by now: this one's.
+  await begun('reused', { pid: process.pid, started: 'long ago' });
+  await endUnfinished(await unfinished(), async (path) => path === withSession.path);
+  const stay = ['cut-off-and-worked-in', 'session-in-it', 'worked-in'];
+  assert.deepEqual([left(dir).known, left(dir).branches.sort()], [4, [...stay.slice(0, 1), 'main', ...stay.slice(1)]]);
+  for (const m of [kept, half]) assert.equal(readFileSync(join(m.path, 'mine'), 'utf8'), 'x');
+  for (const m of [half, withSession]) assert.equal(readFileSync(join(m.path, 'a.txt'), 'utf8'), 'hello\n', 'made whole');
+  for (const m of [kept, half, withSession]) assert.ok(await setupDue(m.path), 'and its setup is still to come');
+  assert.equal(execFileSync('git', ['-C', withSession.path, 'status', '--porcelain'], { encoding: 'utf8' }), '');
+  assert.deepEqual((await listWorktrees([dir])).map((w) => w.branch).sort(), stay, 'ordinary ones from now on');
+  assert.deepEqual(await unfinished(), []);
+});
+
+test('nobody takes up a leftover while it’s being cleared: whoever comes for it waits, and makes it anew', async () => {
+  keepMakingIn(await mkdtemp(join(tmpdir(), 'ah-making-')));
+  const dir = await bigRepo();
+  const path = join(dir, '..', '.worktrees', 'proj', 'again');
+  const start = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['-C', dir, 'branch', 'again']);
+  const m: Making = { mark: newMark(), main: dir, path, start, first: true };
+  execFileSync('git', ['-C', dir, 'worktree', 'add', '-q', '--lock', '--reason', reasonOf(m), path, 'again'], { stdio: 'pipe' });
+  await writeMaking(m);
+  let asked!: () => void;
+  const looks = new Promise<void>((r) => (asked = r));
+  let answer!: (inIt: boolean) => void;
+  const cleared = endUnfinished(await unfinished(), () => (asked(), new Promise((r) => (answer = r))));
+  await looks;
+  const order: string[] = [];
+  const back = leftoverSettled(join(path, 'packages', 'app')).then(() => (order.push('comes for it'), recreateWorktree(dir, path, 'again', '')));
+  await leftoverSettled(join(dir, '..', '.worktrees', 'proj', 'again-2')).then(() => order.push('another one'));
+  assert.deepEqual([order, existsSync(path)], [['another one'], true]);
+  answer(false);
+  assert.equal((await back).recreated, true);
+  await cleared;
+  assert.ok(clean(path), 'whole, and it stays');
 });
 
 test('branches: a branch checked out in another worktree is marked and refuses to switch', async () => {

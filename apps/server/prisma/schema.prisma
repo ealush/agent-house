@@ -642,6 +642,26 @@ model Checkout {
   @@index([lifecycle])
 }
 
+// What you answered about setting up a new session's copy of a project (server/checkouts/setup.ts). This
+// machine's own: it doesn't travel. No row: you haven't been asked, or haven't answered.
+model CheckoutSetup {
+  /// The repository's common git directory, as in TrustedProject.
+  project     String  @id
+  /// Which one it was, as there: an answer about another project that was at that path isn't one.
+  folderId    String?
+  /// The shell line you agreed to, typed to the byte; null for none.
+  command     String?
+  /// The ignored files copied from the main checkout, by exact path in it.
+  filesJson   String  @default("[]")
+  /// Those of them that looked like a secret, which you ticked one by one.
+  secretsJson String  @default("[]")
+  /// What the project's `.ah/workspace.json` proposed as you answered; null when it did nothing of the kind.
+  proposal    String?
+  at          Int     @default(0)
+  /// The signed-in device the answer came from, by its name then.
+  by          String?
+}
+
 // Cross-session asynchronous mailbox (server/fleet/mailbox.ts): structured messages
 // between sessions (directives, reports, blockers, handoffs) stored durably in SQLite
 // so workers can report back without interrupting a busy supervisor mid-turn.
@@ -721,6 +741,8 @@ model TrustedProject {
   at      Int    @default(0)
   /// The signed-in device that said yes, by its name then; null when ah didn't keep it.
   by      String?
+  /// Which git folder that was (`folderId`, server/knownProjects.ts); null for one from before this was kept, or no repository.
+  folderId String?
 }
 
 // A Space whose own folder you said yes to when Claude Code asked about it (server/knownSpaces.ts):
