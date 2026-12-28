@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { changedFilesSinceBase } from './checkouts/git.ts';
-import { butCopied, copiedHere, copiedInto, noteCopied, partName } from './copied.ts';
+import { butCopied, copiedHere, copiedInto, noteCopied, noteSetupDue, partName, setupBack, setupBegan, setupDue, setupGiven, setupHad, setupLine, setupLineNote } from './copied.ts';
 import { changes, createSnapshot, headInfo, listBranches, listWorktrees, removeWorktree, restoreSnapshot, workingPatch, workingStat, worktreeRoot } from './git.ts';
 import { packWork, sayWork } from './migrate/pack.ts';
 import { survey } from './migrate/stays.ts';
@@ -229,6 +229,43 @@ test('one its branch has committed is the project’s: its changes show like any
   assert.deepEqual([await copiedInto(root), await copiedHere(root)], [[...NAMES].sort(), NAMES.slice(1).sort()]);
   put(root, '.env.local', 'KEY=other\n');
   assert.deepEqual((await changes(root)).files.map((f) => f.path), ['.env.local']);
+});
+
+test('a setup that’s still to come is one start’s at a time, and runs once, by a line that takes its note', async () => {
+  const { root } = await bed(true);
+  const is = async (due: boolean, what: string) => assert.equal(await setupDue(root), due, what);
+  /** The line of a start as it's entered: whether it ran. */
+  const entered = (note: string) => existsSync(note) && (rmSync(note), true);
+  const [one, two] = [await setupLineNote(root, 'one'), await setupLineNote(root, 'two')] as [string, string];
+  await is(false, 'a checkout that was never to have one');
+  assert.equal(await setupLine(root, one), false, 'nor is it typed there');
+  await noteSetupDue(root);
+  await is(true, 'just made');
+  await setupGiven(root);
+  await is(false, 'a start has it');
+  assert.ok(await setupLine(root, one));
+  assert.equal(await setupBegan(one), false);
+  await setupBack(root);
+  await is(true, 'that start came to nothing');
+  assert.equal(entered(one), false, 'and its line, left standing, does nothing');
+  await setupGiven(root);
+  assert.ok(await setupLine(root, one));
+  assert.ok(await setupLine(root, two), 'the next ah has it typed again');
+  assert.deepEqual([await setupBegan(one), await setupBegan(two)], [false, false], 'whichever is asked for');
+  assert.deepEqual([entered(one), entered(two), entered(two)], [false, true, false]);
+  assert.equal(await setupBegan(two), true);
+  const git = readFileSync(join(root, '.git'));
+  rmSync(join(root, '.git'));
+  assert.equal(await setupBegan(two), true, 'also once the setup has taken that away');
+  writeFileSync(join(root, '.git'), git);
+  await setupBack(root);
+  await is(false, 'it ran, whatever became of its start');
+  assert.equal(await setupLine(root, one), false);
+  await noteSetupDue(root);
+  await is(true, 'the checkout is made again');
+  assert.ok(await setupLine(root, one));
+  await setupHad(root);
+  assert.deepEqual([await setupDue(root), entered(one)], [false, false], 'taken back meanwhile');
 });
 
 test('nothing is copied into a main checkout, and one with nothing copied asks git nothing more', async () => {

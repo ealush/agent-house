@@ -531,6 +531,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       clearTimeout(t);
       t = setTimeout(() => {
         const sel = window.getSelection();
+        // Safari lets go of the words as the keyboard comes to the pill: it stays until the keyboard leaves it.
+        if (document.activeElement?.closest('.gui-sel-pills')) return;
         const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
         const node = sel?.anchorNode;
         const el = node instanceof Element ? node : node?.parentElement;
@@ -1559,7 +1561,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       {reactions.node}
       {pill && (
         // Over the selection: Quote, and where the session has a terminal, Run (the app's "Send to terminal" on selected words).
-        <div className="gui-sel-pills" style={{ left: pill.x, top: pill.y }}>
+        <div className="gui-sel-pills" style={{ left: pill.x, top: pill.y }} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && window.getSelection()?.isCollapsed && setPill(null)}>
           {/* The selection stays while a pill is pressed. */}
           <button
             className="gui-quote-pill"

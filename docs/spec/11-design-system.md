@@ -92,7 +92,8 @@ ground, pink cursor) use the same values.
   A bubble then takes the project's own hue at the same lightness, as much of it for all seven (0.046 in oklch in dark,
   0.026 in light): mixed alone, an orange or a yellow over ah's blue ground turns gray. The ground stays the plain mix, beside the sidebar's.
   So you see where you are before you read a word. A session in no project (Home is none) stands on the plain ground, and so do the
-  Inbox, sheets and Review. Code, warnings and the agents' marks keep theirs; the
+  Inbox, sheets and Review. From one session to another only the values that differ change, once, before the new conversation is measured:
+  each has all that's in it styled anew. Code, warnings and the agents' marks keep theirs; the
   message box and cards are the same steps off the ground as anywhere, by the rules below, so words read there as they do without it, and a quote's
   card in the box is of the ground itself. A palette in which the
   color of what works or waits for its limit would fall under 4.5:1 for it gets less, down to none (`test/rooms.test.ts`: every palette, all seven colors).
@@ -101,7 +102,8 @@ ground, pink cursor) use the same values.
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:
   the page, your bubble, a card, a request, an opened step, and in Review a comment's box and a fold in a pull request's
-  words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A chip (an
+  words, where it goes 52% of the way at most, so it still looks like a link (`linkTone`). A link that's code has code's edge, not its
+  fill, so it stands on that same ground. A chip (an
   @file, a session, a pull request) is filled with 12% of the accent, or less, in whole percent down to 2, as far as its words need to
   read at 4.5:1 on what it stands on, as painted (a tint this faint can be a whole step of colour off), the box you type in too; only where 2% is still too much do the words move, as a
   link's do (`chipTone`). Its outline is 40% of the accent everywhere, and all of it under the pointer. Grey
@@ -223,7 +225,7 @@ The parts every page is made of, one component each:
   lines and a ··· for a finger. A note's title and a job's name have two lines there. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
-  pressed, until the pointer leaves it.
+  pressed, until the pointer leaves it. Approve, Deny and Reply on a request have none: it lay on the command they're about.
 - **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
   with an undo is its own.
 - **A word on the button** (web, `useBriefly.ts`): "Copied" stands in Copy's place for a second or two. Pressed
@@ -426,10 +428,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
 - **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
-  every palette), 15 under the pointer, 20 pressed, and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  every palette), 14 under the pointer, 18 pressed, its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
   that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
-  The pink one, and the one that's in the box, have an edge of their own color. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
-  It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
+  The filled one has an edge of its own color, a step further off the card where the fill alone stands nearer than 3:1 (`--ask-lead-edge`: ah's own dark), and
+  the one that's in the box its own. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
+  Held down, by a finger, a mouse or a key, only its fill gets stronger: it never moves, shrinks or fades. In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny, and a job's Go Ahead and Stop Here, are equally wide on every device. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a
@@ -499,7 +502,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card's text edge. Every other answer has its fill and an edge of 3:1 (4.5 with Increase
   Contrast). A request's answers are equally wide, the filled one too. Approve and Deny, or Go ahead and Stop here, share a
   phone's width evenly; on a wide screen they're the two halves of the 480 px column a picker's answers are. Words on the card and the band read at 4.5:1, the greys too.
-- **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme.
+- **A filled button has its own ink**, not that of the words around it: 4.5:1 on its fill in every theme, which goes away from the ink as far as that takes.
   One that can't be pressed now is neutral, and its words can still be read (3:1). Every filled button in a
   page is this one (`ahFilled`; a static check holds it), and the other answers beside it are `ahQuiet`: the
   same height and corners. A toolbar's is the system's glass, which picks its own ink.

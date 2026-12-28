@@ -211,13 +211,13 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
           ...launchMeta,
           ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
           ...(acquired.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
-          ...(acquired.setup ? { 'ah.setup': acquired.setup } : {}),
           ...(body.trust === true && preset.trust ? { 'ah.launch.trust': true } : {}),
           ...(supervision ? { 'ah.supervision': supervision } : {}),
           ...(house ? { 'ah.house': house } : {}),
           ...(assignedSpace ? { 'ah.space': assignedSpace } : noSpace ? { 'ah.space': '' } : {}),
           'ah.order': order,
         },
+        setup: acquired.setup,
       });
     } catch (err) {
       await acquired.rollback();

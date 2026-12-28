@@ -13,6 +13,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { projectHue } from '../../web/projectColor.ts';
 import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -58,10 +59,10 @@ const said = (seq: number, role: 'user' | 'assistant', text: string, from?: obje
 const feed = {
   type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
   entries: [
-    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was. See @login.ts and [the ticket](' + LINK + ').'),
+    said(1, 'user', 'After signing in I land on `/home`. It should take me back where I was. See @login.ts and [the ticket](' + LINK + '). Steps: [`setup.md`](' + LINK + ').'),
     said(2, 'assistant', 'The address is lost in `signIn()`: it always goes to `/`. I keep it now and go back to it.\n\n```ts\nconst next = safePath(query.next);\nredirect(next ?? "/");\n```\n\nAn address on another site is refused, so a link can\'t send you away. The rules are in [the login guide](' + LINK + '), and #b2c3d4e5 tests them.'),
-    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new, in @login.ts: [the run](' + LINK + ').', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
-    said(4, 'assistant', 'Both cases are covered. It is ready for you to look at.'),
+    said(3, 'user', 'All 24 pass with `pnpm test`, two of them new, in @login.ts: [the run](' + LINK + '). Steps: [`setup.md`](' + LINK + ').', { kind: 'message', session: worker.uid, title: worker.title, agent: 'claude', role: 'worker' }),
+    said(4, 'assistant', 'Both cases are covered. It is ready for you to look at. Steps: [`setup.md`](' + LINK + ').'),
   ],
 };
 
@@ -116,7 +117,8 @@ const settled = (page: Page) => page.waitForFunction(() => document.getAnimation
 /** A colour of the theme, as it's painted. */
 const tone = (page: Page, name: string) => page.evaluate((name) => {
   const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name);
+  // A session's page has its own, worked out for its room (rooms.ts).
+  ctx.fillStyle = getComputedStyle((name === '--room' && document.querySelector('[data-colored]')) || document.documentElement).getPropertyValue(name);
   ctx.fillRect(0, 0, 1, 1);
   return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
 }, name);
@@ -291,6 +293,126 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
   });
 }
 
+// A value that changes on a session's page has all that's in it styled anew: in a long conversation that's what a switch costs.
+for (const where of ['phone', 'desktop'] as const) test(`${where}: from one session to another a project's color is written only where it differs, and none of it stays in the Inbox`, { skip, timeout: 60_000 }, async (t) => {
+  const more = [{ ...worker, uid: 'c3d4e5f6', harnessId: 'c3d4e5f6', id: '@3', name: 'other', title: 'The shop front', project: 'shop', ask: undefined, askId: undefined, status: 'idle' }, { ...worker, uid: 'd4e5f6a7', harnessId: 'd4e5f6a7', id: '@4', name: 'home', title: 'At home', project: 'Home', ask: undefined, askId: undefined, status: 'idle' }];
+  assert.notEqual(projectHue('orbit'), projectHue('shop'));
+  state.windows.push(...more);
+  t.after(() => state.windows.splice(-more.length));
+  const { ctx, page, errors } = await phone('dark', where === 'desktop');
+  const go = async (uid: string, title: string) => {
+    await page.evaluate((uid) => (location.hash = uid), uid);
+    await page.locator('.session-head', { hasText: title }).waitFor();
+    await page.locator('.gui .msg').first().waitFor();
+    await settled(page);
+  };
+  /** How many of a room's values were written since it was asked last, on whatever element, and the frame's ground. */
+  await page.evaluate(() => {
+    const w = window as unknown as { wrote: string[] }, of = CSSStyleDeclaration.prototype;
+    w.wrote = [];
+    for (const way of ['setProperty', 'removeProperty'] as const) {
+      const real = of[way] as (this: CSSStyleDeclaration, ...all: string[]) => string;
+      Object.assign(of, { [way](this: CSSStyleDeclaration, ...all: string[]) {
+        if (/^--(room|edge|reading|read-|phone-|ask)/.test(all[0]!)) w.wrote.push(all[0]!);
+        return real.apply(this, all);
+      } });
+    }
+  });
+  const writes = () => page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>('main.main')!;
+    return [(window as unknown as { wrote: string[] }).wrote.splice(0).length, main.hasAttribute('data-colored'), main.style.getPropertyValue('--room')] as const;
+  });
+  await go(chat.uid, chat.title);
+  await page.locator('[data-colored]').waitFor();
+  const [, , ours] = await writes();
+  await go(worker.uid, worker.title);
+  assert.deepEqual(await writes(), [0, true, ours], 'the same project: nothing is written');
+  await go(more[0]!.uid, more[0]!.title);
+  const [some, colored, theirs] = await writes();
+  assert.ok(some > 0 && colored && theirs && theirs !== ours, `another's: ${theirs}, was ${ours}`);
+  await go(more[1]!.uid, more[1]!.title);
+  assert.deepEqual((await writes()).slice(1), [false, ''], 'in no project: none');
+  await go(chat.uid, chat.title);
+  assert.deepEqual((await writes()).slice(1), [true, ours], 'and back');
+  // Left as the other: a tablet turned, a window made narrow.
+  await page.setViewportSize(where === 'desktop' ? SIZE : DESKTOP);
+  await settled(page);
+  await page.evaluate(() => (location.hash = ''));
+  await page.waitForFunction(() => !document.querySelector('.session-head'));
+  const left = await page.evaluate(() => [document.documentElement, document.body, document.getElementById('root')!, document.querySelector<HTMLElement>('main.main')!].map((e) => ['--room-edge', '--room', '--read-bubble', '--phone-bubble', '--ask'].map((n) => (e === document.documentElement && n !== '--room-edge' && n !== '--room' ? '' : e.style.getPropertyValue(n))).join('')).join(''));
+  assert.equal(left, '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// The document's own color is one for all: a session that goes takes back what it said, never what the one that came says.
+for (const [name, wide] of [['a tablet', { width: 1133, height: 744 }], ['a phone', null]] as const) test(`${name}: a split turned narrow, its other session, closed: the color behind the status bar and the browser's own bar is the page's`, { skip, timeout: 60_000 }, async (t) => {
+  const shop = { ...worker, uid: 'c3d4e5f6', harnessId: 'c3d4e5f6', id: '@3', name: 'other', title: 'The shop front', project: 'shop', ask: undefined, askId: undefined, status: 'idle' };
+  state.windows.push(shop);
+  t.after(() => state.windows.splice(-1));
+  const leaf = (sessionKey: string) => ({ type: 'session', sessionKey });
+  const { ctx, page, errors } = await phone('dark');
+  // It opens on a split you left here.
+  if (wide) await page.setViewportSize(wide);
+  await page.evaluate(({ uid, layout }) => {
+    localStorage.setItem('ah.layout.v1', layout);
+    location.hash = uid;
+  }, { uid: chat.uid, layout: JSON.stringify({ type: 'split', direction: 'horizontal', ratio: 0.5, first: leaf(chat.uid), second: leaf(shop.uid) }) });
+  await page.reload();
+  /** The page's ground, as each thing round it is painted; a split side by side says none. */
+  const around = async (what: string, split = false) => {
+    await page.locator('.gui .msg').first().waitFor();
+    await settled(page);
+    await page.waitForTimeout(100);
+    const [ground, ...those] = await page.evaluate(() => {
+      const frame = document.querySelector('[data-colored]')!, bar = document.createElement('i');
+      bar.style.color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content;
+      document.body.append(bar);
+      const said = getComputedStyle(bar).color;
+      bar.remove();
+      return [getComputedStyle(frame).backgroundColor, ...[document.documentElement, document.body, document.getElementById('root')!].map((e) => getComputedStyle(e).backgroundColor), said];
+    });
+    if (split) assert.ok(!those.includes(ground!), `${what}: ${those.join(' ')} round two sessions, one on ${ground}`);
+    else assert.deepEqual(those, those.map(() => ground), what);
+    return ground;
+  };
+  const turn = async (size: { width: number; height: number }, narrow: boolean) => {
+    await page.setViewportSize(size);
+    await page.locator('.ws-tabs').waitFor({ state: narrow ? 'visible' : 'hidden' });
+  };
+  if (wide) {
+    await page.locator('.pane').nth(1).waitFor();
+    await around('side by side', true);
+    // Two go at once, as one comes in a frame of another kind.
+    await turn({ width: wide.height, height: wide.width }, true);
+  }
+  await page.locator('.ws-tabs').waitFor();
+  const one = await around('narrow');
+  await page.locator('.ws-tabs [role=tab]').nth(1).click();
+  await page.locator('.session-head', { hasText: shop.title }).waitFor();
+  const other = await around('its other session');
+  assert.notEqual(other, one, 'in another color');
+  if (wide) {
+    await turn(wide, false);
+    await page.locator('.pane').nth(1).waitFor();
+    await around('side by side again', true);
+    await turn({ width: wide.height, height: wide.width }, true);
+    assert.equal(await around('narrow again'), other);
+  }
+  await page.getByRole('button', { name: 'Exit split' }).first().click();
+  await page.locator('.ws-tabs').waitFor({ state: 'detached' });
+  await around('closed');
+  await page.evaluate((uid) => (location.hash = uid), worker.uid);
+  await page.locator('.session-head', { hasText: worker.title }).waitFor();
+  assert.equal(await around('another session'), one);
+  await page.evaluate(() => (location.hash = ''));
+  await page.waitForFunction(() => !document.querySelector('.session-head'));
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => [document.documentElement, document.body, document.getElementById('root')!].map((e) => e.style.getPropertyValue('--room-edge')).join('')), '', 'none of it stays in the Inbox');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // ah's own two, and the palettes whose accent is too faint for words on some ground (test/reading-tones.test.ts has every theme's numbers).
 for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solarized-dark', 'catppuccin-latte']) for (const where of ['phone', 'desktop'] as const) {
   test(`${where}, ${theme}: a link and a chip read in your bubble, in a reply and in another session's card, and a chip in the box you type in`, { skip, timeout: 60_000 }, async () => {
@@ -315,15 +437,27 @@ for (const theme of ['dark', 'light', 'gruvbox-light', 'solarized-light', 'solar
       ['your bubble', '.msg.user .bubble', '.msg.user .bubble'], ['a reply', '.msg.agent .md', null], ["another session's card", '.from-card .md', '.from-card'],
     ] as const) {
       const link = `.gui ${inside} a:not(.mention-chip)`, chip = `.gui ${inside} a.mention-chip`;
+      await page.locator(link).first().scrollIntoViewIfNeeded();
       const at = (await page.locator(box ? `.gui ${box}` : link).first().boundingBox())!;
       // Clear of the words: inside the box's top edge, or just before the link's line for one on the page.
       const [ground] = await readPixels(page, [box ? { x: at.x + at.width / 2, y: at.y + 4 } : { x: at.x + 1, y: at.y - 1 }]);
       const ink = await inkOf(link);
       assert.ok(contrast(ink, ground) >= 4.5, `a link in ${what}: ${ink} on ${ground} is ${contrast(ink, ground).toFixed(2)}:1`);
       await chipReads(chip, what, -2);
+      // One that's code: on the same ground, with an edge. (Its first line: a narrow box can break it in two. In sight, not under the header.)
+      const code = page.locator(`.gui ${inside} a > code`).first();
+      await code.scrollIntoViewIfNeeded();
+      const edge = await code.evaluate((el) => {
+        const { x, y, width, height } = [...el.getClientRects()].find((r) => r.width > 8)!;
+        return { x, y: y + height / 2, width, seen: el.contains(document.elementFromPoint(x + 3, y + height / 2)) };
+      });
+      const [fill, ...sides] = await readPixels(page, [3, -0.5, 0, 0.5, 1].map((dx) => ({ x: edge.x + dx, y: edge.y })));
+      const words = await inkOf(`.gui ${inside} a > code`);
+      assert.ok(contrast(words, fill) >= 4.5, `a link that's code in ${what}: ${words} on ${fill} is ${contrast(words, fill).toFixed(2)}:1`);
+      assert.ok(edge.seen && Math.max(...sides.map((side) => contrast(side, fill))) >= 1.055, `and its edge is seen in ${what}: ${JSON.stringify(edge)}, ${sides.join(' ')} beside ${fill}`);
       // Its grey words, a time or a label.
       if (box) for (const grey of ['--muted', '--faint']) {
-        const words = await page.locator(`.gui ${box}`).first().evaluate((e, name) => {
+        const words: number[] = await page.locator(`.gui ${box}`).first().evaluate((e, name) => {
           const probe = e.appendChild(document.createElement('i'));
           probe.style.color = `var(${name})`;
           const color = getComputedStyle(probe).color.match(/\d+/g)!.slice(0, 3).map(Number);

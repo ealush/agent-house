@@ -5112,6 +5112,10 @@ button.findings-label {
   color: var(--text);
 }
 
+:where(:root:not([data-touch])) .btn.primary.calm:not(:disabled):hover {
+  background: color-mix(in srgb, var(--text) 20%, var(--surface));
+}
+
 /* The diff bar's buttons keep their words; the branch line gives way first. */
 .diff-bar .files-btn,
 .diff-bar .popover-wrap {

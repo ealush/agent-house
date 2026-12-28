@@ -1149,6 +1149,10 @@ async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
 }
 
 core.connect({
+  setupNow: async (root) => {
+    const is = await setups.forStart(root);
+    return is.state === 'set' ? is.command : null;
+  },
   sayElsewhere: async (uid, m) => (await elsewhere.say(uid, m)) as SendResult,
   harnesses,
   peers,

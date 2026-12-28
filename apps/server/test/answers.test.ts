@@ -73,13 +73,39 @@ test('an answer is filled, a step off what it stands on in every palette, and ha
   }
 });
 
-test("an answer's words read at 4.5:1 on its ground wherever they do on the page: at rest, pointed at and pressed", () => {
-  for (const { id, vars } of looks)
-    for (const ground of ['--answer-ground', '--answer-hover', '--answer-press'])
-      for (const [name, was] of [['--text', '--text'], ['--answer-quiet', '--text-2']]) {
-        const [here, page] = [contrast(colour(name, vars), colour(ground, vars)), contrast(colour(was, vars), colour('--surface', vars))];
-        assert.ok(here >= Math.min(4.5, page), `${id}: ${name} on ${ground} is ${here.toFixed(2)}:1`);
+test("an answer's words, and what says more under them, read at 4.5:1 on its ground in every palette, at rest and pointed at; for the moment of a press at 4", () => {
+  for (const { id, vars } of stand)
+    for (const [ground, quiet, least] of [['--answer-ground', '--answer-quiet', 4.5], ['--answer-hover', '--answer-quiet-over', 4.5], ['--answer-press', '--answer-quiet-over', 4]] as const)
+      for (const name of ['--text', quiet]) {
+        const here = contrast(colour(name, vars), colour(ground, vars));
+        assert.ok(here >= least, `${id}: ${name} on ${ground} is ${here.toFixed(2)}:1`);
       }
+});
+
+test('the filled answer has an edge of 3:1 on its card in every palette, its own color where the fill has that, and its words read on it, at rest, pointed at and pressed', () => {
+  const other: string[] = [];
+  for (const { id, vars } of stand.filter(({ id }) => id.endsWith('on a card'))) {
+    const [fill, over, press, ink, edge, card] = ['--accent-strong', '--accent-hover', '--accent-press', '--accent-ink', '--ask-lead-edge', '--ask-ground'].map((n) => colour(n, vars)) as [string, string, string, string, string, string];
+    assert.ok(contrast(edge, card) >= 3, `${id}: its edge is ${contrast(edge, card).toFixed(2)}:1`);
+    if (edge !== fill) other.push(id);
+    assert.ok(contrast(ink, fill) >= 4.5 && contrast(ink, over) > contrast(ink, fill) && contrast(ink, press) > contrast(ink, over), `${id}: its words are ${contrast(ink, fill).toFixed(2)}:1, pointed at ${contrast(ink, over).toFixed(2)}, pressed ${contrast(ink, press).toFixed(2)}`);
+  }
+  assert.deepEqual(other, ['dark, on a card']);
+});
+
+test("a red button's words read on it in every palette, better with the mouse over it", () => {
+  assert.match(styles, /\.btn\.danger-solid:hover \{\s*background: color-mix\(in srgb, var\(--text\) 10%, var\(--danger\)\);/);
+  for (const { id, vars } of stand) {
+    const [red, ink] = ['--danger', '--danger-ink'].map((n) => colour(n, vars)) as [string, string], over = mix(colour('--text', vars), 10, red);
+    assert.ok(contrast(ink, red) >= 4.5 && contrast(ink, over) > contrast(ink, red), `${id}: ${contrast(ink, red).toFixed(2)}:1, pointed at ${contrast(ink, over).toFixed(2)}`);
+  }
+});
+
+test("until a palette's own tones are worked out, its filled answer has its accent all over: none of ah's pink, at its edge or pressed", () => {
+  for (const p of palettes) {
+    const vars = omarchyVars(p);
+    for (const name of ['--accent-strong', '--accent-hover', '--accent-press', '--ask-lead-edge']) assert.equal(vars[name], p.colors.accent, `${p.id}: ${name}`);
+  }
 });
 
 test('what an agent sets in backticks is code without its ticks, in a line or as a block', () => {

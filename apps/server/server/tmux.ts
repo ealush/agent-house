@@ -5,11 +5,12 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { DomainError } from './errors.ts';
 import { imagePieces } from './imagePaths.ts';
+import { leftOnTerminal } from './procs.ts';
 
 const run = promisify(execFile);
 /**
@@ -102,6 +103,8 @@ export type RawWindow = {
   told: string;
   /** Its last permission notice, whatever its hooks said since: when, and what it asks (`@ah-wants`). */
   wants: string;
+  /** Since when its checkout is being set up, its agent not started yet (epoch seconds; 0: it isn't). */
+  settingUp: number;
 };
 
 const WINDOW_FIELDS = [
@@ -138,6 +141,7 @@ const WINDOW_FIELDS = [
   'pane_width',
   '@ah-told',
   '@ah-wants',
+  '@ah-setup',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -255,6 +259,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       width: Number(f[28]) || 0,
       told: f[29] ?? '',
       wants: f[30] ?? '',
+      settingUp: Number(f[31]) || 0,
     });
   }
   if (pid) {
@@ -506,6 +511,28 @@ type NewWindow = { session: string; cwd: string; name: string; env?: Record<stri
 
 /** On a window whose agent's line hasn't gone in yet: the start isn't finished (startsCutShort). */
 export const STARTING = '@ah-starting';
+/** On a window whose checkout is being set up: when its setup's line went in (epoch seconds). Its agent starts once that's over (setupRun.ts). */
+export const SETTING_UP = '@ah-setup';
+/** On a window from then on: a setup's line ran in it, in a shell of its own beside the window's. */
+const SET_UP = '@ah-set-up';
+/** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
+const AFTER_SETUP = '@ah-setup-then';
+
+/**
+ * The line that starts the agent ('' in a shell's session), the folder it starts in, and the checkout that's set up.
+ * `typed`: what goes into the window for that; `dir`: the folder with the files it names (setupModel.ts); `note`: the one
+ * by which the setup is still to come, taken away as it runs (copied.ts). All three are of this start alone.
+ */
+export type AfterSetup = { line: string; cwd: string; root: string; note: string; dir: string; typed: string };
+/** As a window's option, from the window's first moment. */
+export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
+export async function afterSetupOf(target: string): Promise<AfterSetup | null> {
+  try {
+    return JSON.parse(await tmux('show-options', '-w', '-q', '-v', '-t', target, AFTER_SETUP)) as AfterSetup;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Creates a window (and its session if needed) running the user's default shell.
@@ -647,10 +674,52 @@ export async function sendLine(target: string, text: string): Promise<void> {
   await sendKeys(target, 'Enter');
 }
 
+const unset = (target: string, option: string) => [';', 'set-option', '-w', '-q', '-u', '-t', target, option];
+
 /** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
   await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter', ';', 'set-option', '-w', '-q', '-u', '-t', target, STARTING);
+  await sendKeys(target, 'Enter', ...unset(target, STARTING));
+}
+
+/**
+ * The setup's line, into the window just opened for it, whose shell may not have started yet: the terminal keeps it, and
+ * nothing can have been typed before it, for nobody has had the window in front of them. Where somebody has by now, nothing
+ * goes in, and the session says what to enter (setupRun.ts). All of it is one step of tmux's: from that on the start isn't
+ * one cut short, but one being set up. A tmux that answers too late may have done it all the same: the window says so.
+ */
+export async function sendSetupLine(target: string, text: string): Promise<void> {
+  const step = (...commands: string[][]) => commands.map((c) => c.map(q).join(' ')).join(' ; ');
+  const marks = [
+    ['set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000))],
+    ['set-option', '-w', '-t', target, SET_UP, '1'],
+    ['set-option', '-w', '-q', '-u', '-t', target, STARTING],
+  ];
+  const line = [['send-keys', '-t', target, '-l', '--', text], ['send-keys', '-t', target, 'Enter']];
+  await tmux('if-shell', '-F', '-t', target, '#{==:#{window_active_clients},0}', step(...line, ...marks), step(...marks)).catch(async (err) => {
+    const since = await tmux('display-message', '-p', '-t', target, `#{${SETTING_UP}}`).catch(() => '');
+    if (!since.trim()) throw err;
+  });
+}
+
+/** Its checkout is set up, and its agent starts ('': a shell's session has none): it counts from here, as one that had no setup to wait for does. */
+export async function setupOver(target: string): Promise<void> {
+  await tmux('set-option', '-w', '-t', target, '@ah-created', String(Math.floor(Date.now() / 1000)), ...unset(target, SETTING_UP), ...unset(target, AFTER_SETUP));
+}
+
+/** The folders of every window's setup that's still to come or isn't over (`AfterSetup.dir`); null when tmux doesn't say. */
+export async function setupDirs(): Promise<Set<string> | null> {
+  const out = (await serverState()) === 'down' ? '' : await tmux('list-windows', '-a', '-F', `#{${AFTER_SETUP}}`).catch(() => null);
+  if (out === null) return null;
+  return new Set(out.split('\n').filter(Boolean).map((l) => (JSON.parse(l) as AfterSetup).dir));
+}
+
+/** The shell a new window gets, by its name; '' for a `default-command` ah can't tell that from. */
+export async function newShell(): Promise<string> {
+  const said = await tmux('show-options', '-g', '-v', 'default-shell', ';', 'show-options', '-g', '-v', 'default-command').catch(() => process.env.SHELL ?? '');
+  const [shell, command = ''] = said.split('\n');
+  const named = (command || shell).split(/\s+/).map((w) => basename(w)).filter((n) => /^(\w{0,3}sh|nu|elvish)$/.test(n));
+  return named.at(-1) ?? '';
 }
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };
@@ -825,7 +894,19 @@ export async function renameWindow(windowId: string, name: string): Promise<void
 }
 
 export async function killWindow(windowId: string): Promise<void> {
+  const left = await leftBySetup(windowId).catch(() => []);
   await tmux('kill-window', '-t', windowId);
+  for (const pid of left) {
+    try {
+      process.kill(pid, 'SIGHUP');
+    } catch {} // gone with it
+  }
+}
+
+/** What a setup's line left running in the background (`server &`). No job of the window's shell, it wouldn't hear that its terminal is gone. */
+async function leftBySetup(windowId: string): Promise<number[]> {
+  const [id, setUp, shell, tty] = (await tmux('display-message', '-p', '-t', windowId, `#{window_id}\t#{${SET_UP}}\t#{pane_pid}\t#{pane_tty}`)).trimEnd().split('\t');
+  return id === windowId && setUp && tty ? leftOnTerminal(tty, Number(shell)) : [];
 }
 
 /** What runs in the foreground of a window's pane ("claude", or "bash" back at its prompt). */

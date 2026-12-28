@@ -51,8 +51,13 @@ function stateOf(empty: boolean) {
       lastActive: now - 5, busySince: now - 313, turnSince: now - 313, answerable: false, askId: null, ask: null }],
   };
 }
-async function open(width: number, empty = false) {
+async function open(width: number, empty = false, also?: (state: ReturnType<typeof stateOf>) => void) {
   const phone = width < 600;
+  const answer = () => {
+    const state = stateOf(empty);
+    also?.(state);
+    return state;
+  };
   const ctx = await browser.newContext(phone ? { viewport: { width, height: 1400 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 1400 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(9000);
@@ -77,7 +82,7 @@ async function open(width: number, empty = false) {
     const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
-    return route.fulfill({ json: api.endsWith('/state') ? stateOf(empty) : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') : api === '/api/prompts' ? [] : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {} });
+    return route.fulfill({ json: api.endsWith('/state') ? answer() : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') : api === '/api/prompts' ? [] : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {} });
   });
   await page.goto('https://ah.test/');
   await page.locator(empty ? '.empty-state' : '.need-open').first().waitFor();
@@ -153,6 +158,27 @@ for (const width of [393, 1180, 1440]) {
     assert.match(await row.ariaSnapshot(), /working\W+5:\d\d/);
     const dot = (await row.locator('.status-mark .dot').boundingBox())!;
     assert.ok(dot.width <= 1 && dot.height <= 1, 'the dot itself is not drawn');
+    await ctx.close();
+  });
+  test(`${width} wide: what a heading says of all its rows isn't drawn on each`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(width, false, (state) => {
+      const works = state.windows[1];
+      Object.assign(works, { detail: '$ pnpm test --shard 2' });
+      for (const [i, title] of ['Sort the photos', 'Name the icons'].entries())
+        state.windows.push({ ...works, uid: `bbe90020${i}`, id: `@C${i}`, name: title, title, harnessId: `bbe90020${i}`, status: 'attention', busySince: null, turnSince: null, detail: null, reply: { role: 'assistant', text: 'All of them have one now.', at: now - 400 }, lastActive: now - 400 });
+    });
+    const rows = page.locator('.rows.finished > .session-entry .session-entry-link');
+    assert.equal(await rows.count(), 2);
+    for (const row of await rows.all()) {
+      const dot = await row.locator('.status-mark').boundingBox();
+      assert.ok(!dot || (dot.width <= 1 && dot.height <= 1), 'no dot');
+      assert.match(await row.ariaSnapshot(), /done/, 'a screen reader has it');
+      assert.equal(await row.locator('.name').evaluate((e) => getComputedStyle(e).fontWeight), '600');
+    }
+    for (const [name, count] of [['Working', 1], ['Finished', 2]]) assert.match(await page.locator('.section-label', { hasText: `${name}` }).innerText(), new RegExp(`^${name}\\s*${count}$`));
+    const [doing, quiet] = await Promise.all(['.sub .doing', '.sub'].map((s) => page.locator(`.session-entry-link:has(.doing) ${s}`).first().evaluate((e) => getComputedStyle(e).color)));
+    assert.notEqual(doing, quiet, 'what one is doing reads a step stronger');
+    if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-less-${width}.png`) });
     await ctx.close();
   });
   test(`${width} wide: with nothing running the page's words and what to go on with are in its middle`, { skip, timeout: 60_000 }, async () => {

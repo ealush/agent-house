@@ -20,3 +20,22 @@ test('every :hover rule is scoped to a pointer, never a finger', () => {
   }
   assert.deepEqual(bad, [], `Scope these with ${SCOPE.trim()}`);
 });
+
+test('no rule has a transform beside a scale, translate or rotate: the build keeps only one of them', () => {
+  const bad: string[] = [];
+  for (const f of SHEETS) {
+    const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if (/(^|[;\s])(scale|translate|rotate):/.test(m[2]) && /(^|[;\s])transform:/.test(m[2])) bad.push(`${f}:${css.slice(0, m.index + m[1].trimEnd().length).split('\n').length}  ${m[1].trim()}`);
+  }
+  assert.deepEqual(bad, [], 'Write them as two rules, with different selectors');
+});
+
+test("a name of the sheets' own that isn't handed down, and has no value, is read with one in its place", () => {
+  const all = SHEETS.map((f) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
+  const names = [...all.matchAll(/@property (--[\w-]+) \{([^}]*)\}/g)].filter(([, , is]) => /inherits: false/.test(is) && !/initial-value/.test(is)).map(([, name]) => name);
+  // @property holds for the whole page: another use of the same name loses what its parent says, and its rule with it.
+  const bad = names.flatMap((name) => [...all.matchAll(new RegExp(`[^;{}]*var\\(${name}\\)[^;}]*`, 'g'))].map(([line]) => line.trim()));
+  assert.ok(names.length, 'there is one');
+  assert.deepEqual(bad, [], 'Give the new one a name nothing else has');
+});

@@ -976,6 +976,40 @@ test('nothing moves under the pointer; the lists regroup once it leaves', { skip
   await ctx.close();
 });
 
+for (const [where, size] of [['desktop', desktop], ['phone', { width: 393, height: 852 }]] as const) test(`${where}: a row under Finished that has begun something else says so while it keeps its place`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, size, { Asks: 'waiting', One: 'attention', Two: 'attention' });
+  const row = page.locator('main .rows .row', { hasText: 'Two' });
+  /** Drawn, and not only there for a screen reader: nothing it stands in, up to its row, is clipped. */
+  const seen = (what: string) => row.locator(what).evaluateAll((all) => all.some((e) => {
+    for (let at: Element | null = e; at && !at.matches('.row'); at = at.parentElement) if (getComputedStyle(at).clipPath !== 'none') return false;
+    return e.getBoundingClientRect().width > 1;
+  }));
+  await reads(page, ['Needs you', 'Asks', 'Finished', 'One', 'Two'], 'before');
+  assert.equal(await seen('.status-mark'), false, 'finished: the heading says it');
+  // A hand on the lists holds them.
+  const at = (await row.boundingBox())!;
+  const hold = async () => {
+    if (size === desktop) await page.mouse.move(at.x + 200 + (hold.n++ % 2), at.y + at.height / 2);
+    else await page.evaluate(() => document.querySelector('main .rows .row')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'touch' })));
+  };
+  hold.n = 0;
+  await hold();
+  for (const [what, status, more, sign] of [
+    ['it works', 'busy', undefined, '.status-mark .working-time'], ['it finished again', 'attention', undefined, null],
+    ['at its limit', 'attention', { limits: { Two: 'weekly' } }, '.status-word'], ['it waits', 'waiting', undefined, '.state-label'],
+  ] as const) {
+    await hold();
+    await push({ Asks: 'waiting', One: 'attention', Two: status }, more);
+    if (sign) await row.locator(sign).waitFor();
+    else await row.locator('.working-time').waitFor({ state: 'detached' });
+    assert.ok(await row.evaluate((e) => !!e.closest('.rows.finished')), `${what}: it's still in its place`);
+    assert.equal(sign ? await seen(sign) : await seen('.status-mark'), !!sign, what);
+    if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `held-${where}-${what.replaceAll(' ', '-')}.png`) });
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('with no card open, a request opens as one at once, also under a pointer on the lists', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy', Done: 'attention' });
   const at = (await page.locator('main .rows .row', { hasText: 'Two' }).boundingBox())!;

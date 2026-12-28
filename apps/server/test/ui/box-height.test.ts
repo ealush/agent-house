@@ -101,6 +101,9 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     assert.equal(await all.count(), 0, 'five lines need none');
     await edit(page, words, lines(6));
     await all.waitFor();
+    // (A quote's card in the box ends where the words do: MentionLayer.tsx.)
+    const [field, room, button] = [await at(words), await words.evaluate((el) => parseFloat(getComputedStyle(el).paddingRight)), await at(all)];
+    assert.ok(field.x + field.width - room <= button.x + 1, `the words end at ${field.x + field.width - room}, the button begins at ${button.x}`);
     const line = await words.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
     await edit(page, words, lines(13));
     assert.ok((await words.evaluate((el) => el.scrollHeight - el.clientHeight)) <= 1, 'thirteen are all in sight');
@@ -202,6 +205,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
       await shot(page, `${name.replace(/\W+/g, '-')}-${whole ? 'whole' : 'small'}-${what.replace(/\W+/g, '-')}`);
       const { rows, out } = await outOfReach(lid);
       assert.deepEqual(out, [], `${what}: out of reach`);
+      assert.notEqual(await lid.evaluate((el) => getComputedStyle(el).boxShadow), 'none', `${what}: it stands off what's under it`);
       assert.ok(rows >= atLeast, `${what}: ${rows} rows`);
       // (On its side, with a line for what waits too, three lines of your words come first.)
       const least = options === sideways ? 110 : 132;

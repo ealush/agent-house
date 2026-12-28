@@ -60,7 +60,8 @@ every `:hover` rule is scoped `:where(:root:not([data-touch]))` (no added
 specificity; a stylesheet test keeps new ones scoped). With the trackpad, a
 row shows ··· and Terminate under the pointer, as on a desktop (no grips: a
 row is dragged by itself, and they would shift the list between finger and
-trackpad).
+trackpad). A size goes by `data-touchable`, whether a finger can come at all: by `data-touch`
+what's under the finger would move as it comes down.
 
 ## PLT-3 · Phone — shipped
 

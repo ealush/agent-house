@@ -42,8 +42,11 @@
   gap: 24px;
 }
 
-:where(:root[data-touch]) .gui .gui-feed {
-  width: min(var(--measure-prose), calc(100% - 48px));
+/* By what the device is, not by what pressed last: its lines would break elsewhere as a finger comes down. */
+@media (hover: none) {
+  .gui .gui-feed {
+    width: min(var(--measure-prose), calc(100% - 48px));
+  }
 }
 
 /* Where a jump took you (the rail, a search result, a link to a message): an accent wash with a bar at
@@ -1132,6 +1135,12 @@
   /* A span that wraps keeps its padding and corners on both lines. */
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+
+/* A link's color is made to read on what it stands on (readingTones.ts), not on code's fill: it has code's edge instead. */
+.gui .md a code {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
 .gui .md pre,
@@ -2823,7 +2832,7 @@
   align-items: flex-start;
 }
 
-:is(.narrow, [data-touch]) .gui .asks-you .card-title {
+:is(.narrow, [data-touchable]) .gui .asks-you .card-title {
   font-size: var(--type-16);
 }
 

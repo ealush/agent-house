@@ -14,6 +14,7 @@ struct UsageView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme.inRow) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         NavigationStack {
@@ -162,7 +163,7 @@ struct UsageView: View {
                     .chartYAxis {
                         AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                             AxisGridLine().foregroundStyle(theme.line)
-                            AxisValueLabel { if let n = value.as(Double.self) { Text(UsageModel.short(n)) } }
+                            AxisValueLabel { if let n = value.as(Double.self) { Text(UsageModel.short(n)).foregroundStyle(scaleInk) } }
                         }
                     }
                     .chartXAxis {
@@ -185,6 +186,12 @@ struct UsageView: View {
                     .tint(theme.text2)
             }
         }
+    }
+
+    /// The numbers beside the bars: the theme's grey, named for light or for dark. A chart draws its scale's words again
+    /// only when they change, so one color that follows the device stayed as it was when the device switched.
+    private var scaleInk: Color {
+        Color(uiColor: UIColor(theme.muted).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)))
     }
 
     /// Quiet bars on a Mac, the day pointed at in full ink; the accent's elsewhere.
