@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { settle } from '../web/useSideSwipe.ts';
+import { settle } from '../web/sideSwipe.ts';
 
 test('a slow release settles by how much of the sidebar shows', () => {
   assert.equal(settle(0.7, 0), true);

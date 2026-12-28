@@ -123,6 +123,7 @@
   --ask-raised: #2a2c3e;
   --ask-sunken: #15161f;
   --ask-edge: #7b7b84;
+  --ask-lead-edge: #dd3975;
   --ask-text-2: #c9cad3;
   --ask-muted: #a2a4b3;
   --ask-faint: #9698aa;
@@ -145,7 +146,8 @@
   --accent: #f47199; /* pink text and icons */
   --chart-1: #e65a8a; /* a chart's one series (Usage): the accent's hue, stepped into the band a fill reads at on this ground */
   --accent-strong: #d81b60; /* fills that carry white text */
-  --accent-hover: #c2185b;
+  --accent-hover: #c21856;
+  --accent-press: #b51751;
   --accent-ink: #ffffff;
   --accent-bg: rgba(233, 30, 99, 0.12);
   --accent-line: rgba(233, 30, 99, 0.45);
@@ -494,6 +496,7 @@
   --ask-raised: #f5f6f9;
   --ask-sunken: #eceef3;
   --ask-edge: #929397;
+  --ask-lead-edge: #d81b60;
   --ask-text-2: #474a58;
   --ask-muted: #5f6272;
   --ask-faint: #686b7a;
@@ -513,7 +516,8 @@
   --accent: #c2185b;
   --chart-1: #c2185b;
   --accent-strong: #d81b60;
-  --accent-hover: #c2185b;
+  --accent-hover: #c21856;
+  --accent-press: #b51751;
   --accent-ink: #ffffff;
   --accent-bg: rgba(233, 30, 99, 0.07);
   --accent-line: rgba(233, 30, 99, 0.35);

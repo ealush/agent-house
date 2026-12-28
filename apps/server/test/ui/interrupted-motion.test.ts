@@ -1,5 +1,5 @@
 // Turned round halfway: a dialog, a phone's sheet, the sidebar over a narrow page and a picture go on
-// from where they're seen, and a finger can catch them on their way (web/sheet.tsx, useSideSwipe.ts,
+// from where they're seen, and a finger can catch them on their way (web/sheet.tsx, sideSwipe.ts,
 // gui/Gallery.tsx). Measured frame by frame, the page's animations slowed so that a leap shows.
 //
 // Real page → disposable host (tmux shells only, no agent) → Chromium. No production state.

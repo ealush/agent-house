@@ -70,7 +70,7 @@ struct MacSearchField: View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(theme.muted).accessibilityHidden(true)
-            TextField("Search", text: $scene.searchWords)
+            TextField("Search", text: $scene.searchWords, prompt: Text("Search").foregroundStyle(theme.searchPlaceholder))
                 .textFieldStyle(.plain)
                 .focused(focused)
                 .autocorrectionDisabled()
@@ -97,7 +97,7 @@ struct MacSearchField: View {
         .font(.ah(.callout))
         .padding(.horizontal, MacSpace.s)
         .frame(height: 28)
-        .background(theme.text.opacity(focused.wrappedValue ? 0.09 : 0.06), in: shape)
+        .background(theme.text.opacity(focused.wrappedValue ? ReadingTones.searchGround : 0.06), in: shape)
         .contentShape(shape)
         .onTapGesture { focused.wrappedValue = true }
     }

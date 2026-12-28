@@ -102,6 +102,15 @@ private struct RoomCases: Decodable {
         #expect(words >= 7, "\(name): your words \(words)")
         #expect(ThemePalette.contrast(room.text, tones.bubbleCode) >= 4.5, "\(name): code in it")
         #expect(ThemePalette.contrast(tones.placeholder, room.platter) >= 4.5 && ThemePalette.contrast(ReadingTones(own).placeholder, own.platter) >= 4.5, "\(name): what the empty box says")
+        for (palette, tones) in [(room, tones), (own, ReadingTones(own))] {
+            let glass = ThemePalette.mix(palette.platter, dark ? "#ffffff" : "#000000", ReadingTones.glass(dark: dark))
+            #expect(ThemePalette.contrast(tones.glassPlaceholder, glass) >= 4.5 && ThemePalette.contrast(tones.glassPlaceholder, palette.platter) >= 4.5, "\(name): and a Mac's, on glass")
+            for part in [0.06, ReadingTones.searchGround] {
+                #expect(ThemePalette.contrast(tones.searchPlaceholder, ThemePalette.mix(palette.background, palette.text, part)) >= 4.5, "\(name): what the Mac's empty search says")
+            }
+        }
+        // A small button beside the name: a step off the page, and its words read on it.
+        #expect(off(tones.tag) >= 1.1 && off(tones.tag) < 1.2 && ThemePalette.contrast(tones.tagWords, tones.tag) >= 4.5, "\(name): Review \(off(tones.tag))")
         for grey in [tones.bubbleMuted, tones.bubbleFaint] { #expect(ThemePalette.contrast(grey, tones.bubble) >= 4.5, "\(name): greys in it") }
         // What you write in the box, in a quote's card there, and what a request says, in the page's own words.
         for under in [room.platter, tones.quote, RequestTones(room, reading: true).card] {

@@ -637,7 +637,7 @@ private struct SessionHeader: View {
                     .font(.ah(.caption).weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(theme.tile, in: Capsule())
+                    .background(theme.tag.ground, in: Capsule())
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -684,8 +684,8 @@ private struct SessionHeader: View {
                 .font(.ah(.caption).weight(.medium))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(theme.tile, in: Capsule())
-                .foregroundStyle(theme.text2)
+                .background(theme.tag.ground, in: Capsule())
+                .foregroundStyle(theme.tag.words)
             }
             .buttonStyle(.plain)
             .ahHover(mac: Capsule())
@@ -769,8 +769,8 @@ private struct SessionHeader: View {
                         .font(.ah(.caption).weight(.rests))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(theme.tile, in: Capsule())
-                        .foregroundStyle(theme.text2)
+                        .background(theme.tag.ground, in: Capsule())
+                        .foregroundStyle(theme.tag.words)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
