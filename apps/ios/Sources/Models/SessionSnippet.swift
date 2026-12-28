@@ -23,12 +23,11 @@ enum SessionSnippet {
         return !(dto.status == .waiting && !AskParts.line(dto.ask, detail: dto.detail).isEmpty)
     }
 
-    /// What a session on its plan's limit begins its line with ("Session limit", of "Session limit · resets at
-    /// 14:00"), where the line says that: a row draws it in the color of a stop, and needs no other word for it.
-    static func limitLead(_ dto: SessionDTO, open: Bool = false) -> String? {
-        guard dto.status != .busy, dto.status != .waiting, let limit = dto.limit, !limit.isEmpty, said(dto, open: open) == limit else { return nil }
-        let line = ending(limit)
-        return line.firstMatch(of: /\s+[·∙]\s/).map { String(line[..<$0.range.lowerBound]) } ?? line
+    /// The line is its plan's limit ("Session limit · resets at 14:00"): a row draws it in the limit's color, and
+    /// needs no other word for it.
+    static func showsLimit(_ dto: SessionDTO, open: Bool = false) -> Bool {
+        guard dto.status != .busy, dto.status != .waiting, let limit = dto.limit, !limit.isEmpty else { return false }
+        return said(dto, open: open) == limit
     }
 
     /// A line that stops on a colon ("Two findings worth fixing first:") goes on in the

@@ -547,6 +547,9 @@ struct Theme: Hashable, Sendable {
         if followsSystem { return Color(uiColor: .dynamic(dark: CardTones.dark[keyPath: key], light: CardTones.light[keyPath: key])) }
         return Color(uiColor: .cached(hex: HexColors.shared.cards(of: palette)[keyPath: key]))
     }
+    /// "Needs you", and a session's limit, as words in a list's row.
+    var asksWords: Color { cards(\.asks) }
+    var limitWords: Color { cards(\.limited) }
     /// A session's second line and its time, on a card or on the page.
     var said: Color { cards(\.said) }
     /// Data in charts: blue, never the signal pink.

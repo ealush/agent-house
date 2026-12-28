@@ -203,7 +203,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
         InboxCardRow.rows([lead], on: "chiefs", workers: ["chief": team], opened: opened, open: open).map(\.id)
     }
     #expect(lines() == ["chief", "team:chief"], "also while one asks: it has its card on top")
-    #expect(InboxCardRow.team(team, open: false) == ["19 workers · 1 needs you"], "and in the sidebar, beside no card, that's where you go")
+    #expect(InboxCardRow.team(team, open: false)[0] == "19 workers · 3 working" && InboxCardRow.asking(team) == "1 needs you")
     #expect(lines(["chief"]) == ["chief", "team:chief"] + (10..<29).map { "w\($0)" }, "then all of them, by when they were opened")
     #expect(lines(open: "w20") == ["chief", "team:chief", "w20"], "the one on screen isn't folded away")
     // The sidebar's blocks have the same line.
@@ -213,9 +213,10 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
 
 @Test func aLimitIsSaidOnceAndATurnInMinutes() throws {
     let limited = try session("a", "idle", ["limit": "Session limit · resets at 14:00"])
-    #expect(SessionSnippet.limitLead(limited.dto) == "Session limit" && SessionSnippet.line(limited.dto)?.hasPrefix("Session limit") == true)
-    #expect(SessionSnippet.limitLead(try session("a", "idle", ["limit": "Resets at 5"]).dto) == "Resets at 5")
-    #expect(try SessionSnippet.limitLead(session("a", "busy", ["limit": "Session limit"]).dto) == nil && SessionSnippet.limitLead(session("a").dto) == nil)
+    #expect(SessionSnippet.showsLimit(limited.dto) && SessionSnippet.line(limited.dto) == "Session limit · resets at 14:00")
+    #expect(try !SessionSnippet.showsLimit(session("a", "busy", ["limit": "Session limit"]).dto) && !SessionSnippet.showsLimit(session("a").dto))
+    let draft = try session("a", "idle", ["limit": "Session limit", "draft": ["text": "Go on", "at": noon]])
+    #expect(!SessionSnippet.showsLimit(draft.dto), "a draft goes first: then the word stays at the row's end")
     #expect([5, 59, 60, 119, 120, 3 * 3600].map { ElapsedWords.working(since: noon - $0, now: noon) } == ["1m", "1m", "1m", "1m", "2m", "3h"])
 }
 

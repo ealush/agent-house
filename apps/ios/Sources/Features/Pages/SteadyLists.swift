@@ -2,7 +2,7 @@ import SwiftUI
 
 /// "3 working | 1 finished | 0 held up", over the Inbox's lists: how the sessions stand, which moves none of them.
 /// One bar of three equal parts that never come or go, a nought faint in its place. Each shows only those, and
-/// pressed again everything.
+/// pressed again everything: it's filled in the words' own color, for pink says that something needs you.
 struct StandingBar: View {
     let counts: [StandingCount]
     let picked: Standing?
@@ -45,10 +45,10 @@ struct StandingBar: View {
             }
             .font(.ah(.footnote).weight(on ? .semibold : .medium).monospacedDigit())
             .lineLimit(1).minimumScaleFactor(0.8)
-            .foregroundStyle(on ? theme.accentInk : none ? theme.faint : theme.text)
+            .foregroundStyle(on ? theme.cards(\.card) : none ? theme.faint : theme.text)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: MacCheck.on ? 36 : 44)
-            .background { if on { theme.answer(\.filled) } }
+            .background { if on { theme.text } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.ahPress)
@@ -88,7 +88,7 @@ struct SettlesOnOpening: ViewModifier {
     }
 }
 
-/// "19 workers · 5 working · 2 finished", or "19 workers · 1 needs you", under its Chief: pressed, all of them, as you leave it on this device.
+/// "19 workers · 5 working · 2 finished", in a sidebar "19 workers · 1 needs you" while one does, under its Chief: pressed, all of them, as you leave it on this device.
 struct TeamLine: View {
     let scene: SceneModel
     let chief: SessionRow
@@ -105,7 +105,7 @@ struct TeamLine: View {
     #endif
 
     var body: some View {
-        let words = InboxCardRow.team(workers, open: open)
+        let words = InboxCardRow.team(workers, open: open), asking = sidebar && !open ? InboxCardRow.asking(workers) : nil
         Button {
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
@@ -117,7 +117,9 @@ struct TeamLine: View {
             HStack(spacing: 6) {
                 // One line at every size but the largest: what they do changes no row's height.
                 Group {
-                    if typeSize.isAccessibilitySize { Text(words[0]).multilineTextAlignment(.leading) } else {
+                    if let asking {
+                        (Text("\(words.last ?? "") · ") + Text(asking).foregroundStyle(theme.asksWords)).lineLimit(1)
+                    } else if typeSize.isAccessibilitySize { Text(words[0]).multilineTextAlignment(.leading) } else {
                         ViewThatFits(in: .horizontal) { ForEach(words, id: \.self) { Text($0).lineLimit(1) } }
                     }
                 }
@@ -134,7 +136,7 @@ struct TeamLine: View {
         .buttonStyle(.ahPress)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(words[0]), under \(chief.title)")
+        .accessibilityLabel("\([words[0], asking].compactMap { $0 }.joined(separator: " · ")), under \(chief.title)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityIdentifier("team:\(chief.title)")
     }

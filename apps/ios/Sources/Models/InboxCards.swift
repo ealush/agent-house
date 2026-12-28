@@ -110,18 +110,23 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
         return CardPlace(last.place.index + 1 + index, of: last.place.count, on: last.place.card)
     }
 
-    /// "19 workers · 5 working · 2 finished · 1 held up"; while one waits for you, only that: "19 workers · 1 needs
-    /// you". Opened, their rows say it all. Whole first, then shorter by a word each, for a line with less room.
+    /// "19 workers · 5 working · 2 finished · 1 held up"; opened, their rows say the rest. Whole first, then
+    /// shorter by a word each, for a line with less room.
     static func team(_ workers: [SessionRow], open: Bool) -> [String] {
         let all = "\(workers.count) worker\(workers.count == 1 ? "" : "s")"
         if open { return [all] }
-        let asking = workers.count { $0.word == .needsYou }
-        if asking > 0 { return ["\(all) · \(asking) need\(asking == 1 ? "s" : "") you"] }
         let how = Standing.allCases.compactMap { standing in
             let count = workers.count { Standing($0) == standing }
             return count > 0 ? standing.said(count) : nil
         }
         return (0...how.count).reversed().map { ([all] + how.prefix($0)).joined(separator: " · ") }
+    }
+
+    /// "1 needs you": what a sidebar says of a closed Chief's workers in place of the counts, for beside a
+    /// conversation nothing else leads there. Over the Inbox's lists its card does.
+    static func asking(_ workers: [SessionRow]) -> String? {
+        let count = workers.count { $0.word == .needsYou }
+        return count > 0 ? "\(count) need\(count == 1 ? "s" : "") you" : nil
     }
 }
 

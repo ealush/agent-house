@@ -1184,7 +1184,7 @@ struct SessionRowView: View, Equatable {
             if row.unavailable {
                 Text("Offline").font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).fixedSize()
             } else if dense || !told, !evident || row.word == .working {
-                StatusMark(word: row.word, since: row.dto.workingSince, short: short, evident: evident, list: onAccent ? .white : theme.accent)
+                StatusMark(word: row.word, since: row.dto.workingSince, short: short, evident: evident, list: onAccent ? .white : theme.asksWords)
             }
             if let machine {
                 Text(machine).font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).lineLimit(1)
@@ -1223,17 +1223,17 @@ struct SessionRowView: View, Equatable {
     /// It waits for you, and its card over the list says for what: here it's two words.
     private var asks: Bool { row.word == .needsYou && !question }
 
-    /// "Session limit", where the line begins with it.
-    private var limit: String? { row.word == .limited ? SessionSnippet.limitLead(row.dto, open: isOpen) : nil }
+    /// The line is its limit.
+    private var limited: Bool { row.word == .limited && SessionSnippet.showsLimit(row.dto, open: isOpen) }
 
     /// Its second line says how it stands: no mark says it again.
-    var told: Bool { asks || limit != nil }
+    var told: Bool { asks || limited }
 
     /// What the last thing said begins with, in a color of its own: that it needs you, a draft's label, a limit.
     var lead: (words: String, color: KeyPath<Theme, Color>)? {
-        if asks { return ("Needs you", \.accent) }
+        if asks { return ("Needs you", \.asksWords) }
         if SessionSnippet.showsDraft(row.dto, open: isOpen) { return (SessionSnippet.draftLabel, \.accent) }
-        return limit.map { ($0, \.danger) }
+        return limited ? snippet.map { ($0, \.limitWords) } : nil
     }
 
     /// The last thing said alone, as drawn.

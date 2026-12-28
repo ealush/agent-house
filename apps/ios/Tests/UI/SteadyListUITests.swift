@@ -89,6 +89,11 @@ final class SteadyListUITests: XCTestCase {
     /// The page from top to bottom, for its pictures; then a count pressed, and a Chief's workers opened.
     func testPictures() async throws {
         try await launch()
+        // An iPad's sidebar beside its Inbox.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            try await Task.sleep(for: .seconds(2))
+        }
         keep("1 top")
         let count = app.buttons["inbox-count:working"].firstMatch, team = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'team:'")).firstMatch
         if count.exists {
@@ -102,6 +107,12 @@ final class SteadyListUITests: XCTestCase {
             team.tap()
             try await Task.sleep(for: .seconds(1))
             keep("6 a Chief opened")
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -330)), withVelocity: .default, thenHoldForDuration: 0.2)
+            try await Task.sleep(for: .seconds(1))
+            keep("7 its workers")
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 330)), withVelocity: .default, thenHoldForDuration: 0.2)
+            try await Task.sleep(for: .seconds(1))
             team.tap()
             try await Task.sleep(for: .seconds(1))
         }

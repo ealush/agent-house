@@ -377,7 +377,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   the words, in pink, first on the row's second line, where its question would be: its card over the list asks that (a search,
   which has no card, says the question and has the words at the row's end, as the sidebar does). Working: a small turning cyan
   ring and how long, in minutes: no list has running seconds. Finished and not yet seen: a green dot and a bolder name.
-  Stopped on a limit: the limit's own words, once, their first in red. Idle: no mark. **What the heading over a row says, its
+  Stopped on a limit: the limit's own words, once, in the limit's color. Idle: no mark. **What the heading over a row says, its
   mark doesn't**: with the count of the working ones pressed, their rows have their time alone, in grey, and the finished ones
   no dot (`StatusWord.isSaid`); one that differs keeps its mark, and VoiceOver says every row's. The ring becomes the dot in
   140 ms where it stood; Reduce Motion fades it.
@@ -542,7 +542,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **A Chief and its workers are one card, their own**: the Chief, right under it a 44 pt line ("19 workers · 5
-  working · 2 finished"; while one of them waits for you, "19 workers · 1 needs you" alone), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
+  working · 2 finished"; in the sidebar, where no card leads there, "19 workers · 1 needs you" in their place while one of them waits), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
   words with a smaller mark. They're closed until you open them, and stay as you leave them on this device. Opened, the line
   says only how many: the rows say the rest. A Chief has its card without workers too, so none splits off as
   its first one starts; the sessions between two such cards share one, 8 pt from each. One you pinned
@@ -550,7 +550,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   "Under" and its Chief's name.
 - **How many work, finished and are held up** (`StandingBar`) is one bar over the lists: three equal parts, 44 pt high (36 on
   the Mac), on the card's tone with its 3:1 edge. None comes or goes: a nought is faint in its place and can't be pressed.
-  Pressed, a part is filled, with an ✕, and the page shows only those; pressed again, everything.
+  Pressed, a part is filled in the text's color (pink is for what needs you), with an ✕, and the page shows only those; pressed again, everything.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
 - An agent's mark has no tile behind it.

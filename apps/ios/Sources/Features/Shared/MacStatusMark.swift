@@ -23,7 +23,7 @@ struct MacStatusMark: View {
                 .help("Needs you").accessibilityLabel("Needs you")
         } else {
             HStack(spacing: 5) {
-                StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil, evident: evident, list: list ? theme.accent : nil)
+                StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil, evident: evident, list: list ? theme.asksWords : nil)
                 if words { said }
             }
         }

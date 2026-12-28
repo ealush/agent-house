@@ -33,8 +33,8 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(rows[2].chief(among: rows)?.key == "chief", "and says whose it is")
 
     let team = try #require(sections.workers["chief"])
-    #expect(InboxCardRow.team(team, open: false) == ["4 workers · 1 needs you"], "instead of the counts, while one does")
-    #expect(InboxCardRow.team(team.filter { $0.key != "a-asks" }, open: false) == ["3 workers · 1 working · 1 finished · 1 held up", "3 workers · 1 working · 1 finished", "3 workers · 1 working", "3 workers"])
+    #expect(InboxCardRow.team(team, open: false) == ["4 workers · 1 working · 1 finished · 1 held up", "4 workers · 1 working · 1 finished", "4 workers · 1 working", "4 workers"], "a request isn't work")
+    #expect(InboxCardRow.asking(team) == "1 needs you" && InboxCardRow.asking(team.filter { $0.key != "a-asks" }) == nil)
     #expect(InboxCardRow.team(team, open: true) == ["4 workers"], "their rows say the rest")
 
     // One whose machine can't be reached is a worker still; whether it works, nobody knows (web/status.ts).
@@ -105,6 +105,9 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
         #expect(ThemePalette.luminance(tones.card) > ThemePalette.luminance(tones.ground), "\(name): raised, not sunken")
         #expect(ThemePalette.contrast(tones.said, tones.card) >= CardTones.read - 0.01, "\(name): the second line")
         #expect(ThemePalette.contrast(palette.text, tones.card) >= CardTones.read - 0.01, "\(name): the names")
+        for words in [tones.asks, tones.limited] {
+            #expect(min(ThemePalette.contrast(words, tones.card), ThemePalette.contrast(words, tones.ground)) >= 4.5, "\(name): what a row says in color")
+        }
         // `code` in what's read on a card: seen, and never as far off as the card itself is.
         let code = ThemePalette.contrast(tones.code, tones.card)
         #expect(code >= CardTones.small && code < 1.2, "\(name): code \(tones.code) on \(tones.card) is \(code)")
