@@ -312,7 +312,7 @@ struct MacInbox: View {
         Section {
             heading(group.title, group.rows.count)
             ForEach(shown(group)) { row in
-                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.teams[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
+                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.teams[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row), heading: scene.app.preferences.inboxGrouping == .project ? nil : group.title) { scene.openClicked(row.key) }
                     .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                     .sessionSwipes(row: row, scene: scene, hub: hub)
                     .modifier(Plain())
@@ -570,6 +570,8 @@ struct MacInboxRow: View {
     var workers: [SessionRow] = []
     var lit = false
     var from: String? = nil
+    /// The group it's in, by how its sessions stand: what that says, its mark doesn't.
+    var heading: String? = nil
     let open: () -> Void
     @Environment(\.theme) private var theme
 
@@ -598,7 +600,8 @@ struct MacInboxRow: View {
                     Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize()
                 }
                 // Nothing to mark, nothing there: the time ends where the others' marks do.
-                if row.word != .idle { MacStatusMark(row: row) }
+                let evident = row.word.isSaid(under: heading)
+                if row.word != .idle, !evident || row.word == .working { MacStatusMark(row: row, evident: evident) }
             }
             .padding(.horizontal, MacSpace.l)
             .frame(minHeight: said == nil ? 36 : 48)

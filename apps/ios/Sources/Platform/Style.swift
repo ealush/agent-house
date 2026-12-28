@@ -25,6 +25,20 @@ extension UIColor {
     }
 }
 
+/// ah's own two palettes in a project's room (`ThemePalette.inRoom`); any other palette is in it twice. One object
+/// for each, so a theme that has it is as quick to compare as one without.
+final class RoomColors: Hashable, Sendable {
+    let dark: ThemePalette, light: ThemePalette
+
+    init(dark: ThemePalette, light: ThemePalette) {
+        self.dark = dark
+        self.light = light
+    }
+
+    static func == (a: RoomColors, b: RoomColors) -> Bool { a === b }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
 /// Every hex string the app has painted with, and its color. Asked from any thread (a
 /// dynamic color resolves where it's drawn), so behind a lock.
 private final class HexColors: @unchecked Sendable {
@@ -80,19 +94,34 @@ private final class HexColors: @unchecked Sendable {
         return tones
     }
 
-    private struct Link: Hashable { let palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool }
+    private struct RoomKey: Hashable { let palette: ThemePalette?, hue: Int, wide: Bool }
+    private var rooms: [RoomKey: RoomColors] = [:]
+
+    /// A palette's (nil: ah's own two) in a project's color. One object each, so a theme in it stays quick to compare.
+    func room(_ hue: Int, of palette: ThemePalette?, wide: Bool) -> RoomColors {
+        let key = RoomKey(palette: palette, hue: hue, wide: wide)
+        lock.lock()
+        defer { lock.unlock() }
+        if let kept = rooms[key] { return kept }
+        let own = palette?.inRoom(hue, wide: wide)
+        let room = own.map { RoomColors(dark: $0, light: $0) } ?? RoomColors(dark: ThemePalette.dark.inRoom(hue, wide: wide), light: ThemePalette.light.inRoom(hue, wide: wide))
+        rooms[key] = room
+        return room
+    }
+
+    private struct Link: Hashable { let palette: ThemePalette?, room: RoomColors?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool }
     private var links: [Link: UIColor] = [:]
 
     /// A link's, for a palette (nil: ah's own two, by the system's light or dark), on a phone and on
     /// anything wider. Kept, so the same words compare as the same.
-    func link(_ palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> UIColor {
-        let key = Link(palette: palette, wide: wide, phone: phone, table: table)
+    func link(_ palette: ThemePalette?, room: RoomColors? = nil, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> UIColor {
+        let key = Link(palette: palette, room: room, wide: wide, phone: phone, table: table)
         lock.lock()
         defer { lock.unlock() }
         if let kept = links[key] { return kept }
         let tones = { (ground: LinkTones.Ground) in
             palette.map { let one = LinkTones.color(on: ground, in: $0, table: table); return (dark: one, light: one) }
-                ?? (dark: LinkTones.color(on: ground, in: .dark, table: table), light: LinkTones.color(on: ground, in: .light, table: table))
+                ?? (dark: LinkTones.color(on: ground, in: room?.dark ?? .dark, table: table), light: LinkTones.color(on: ground, in: room?.light ?? .light, table: table))
         }
         let onWide = tones(wide), onPhone = tones(phone)
         let color = UIColor { traits in
@@ -106,13 +135,13 @@ private final class HexColors: @unchecked Sendable {
     private var chips: [Link: ChipColors] = [:]
 
     /// A chip's, the same way.
-    func chip(_ palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> ChipColors {
-        let key = Link(palette: palette, wide: wide, phone: phone, table: table)
+    func chip(_ palette: ThemePalette?, room: RoomColors? = nil, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> ChipColors {
+        let key = Link(palette: palette, room: room, wide: wide, phone: phone, table: table)
         lock.lock()
         defer { lock.unlock() }
         if let kept = chips[key] { return kept }
         let tones = { (ground: LinkTones.Ground, dark: Bool) in
-            let shown: ThemePalette = palette ?? (dark ? .dark : .light)
+            let shown: ThemePalette = palette ?? (dark ? room?.dark ?? .dark : room?.light ?? .light)
             return (accent: shown.accent, chip: ChipTones(on: ground, in: shown, table: table))
         }
         let onWide = (dark: tones(wide, true), light: tones(wide, false)), onPhone = (dark: tones(phone, true), light: tones(phone, false))
@@ -201,6 +230,11 @@ struct Theme: Hashable, Sendable {
     private(set) var rowed = false
     /// It's for the words on a tag (`tile`).
     private(set) var tagged = false
+    /// It's for a session's page, in its project's color (`inRoom`).
+    private(set) var room: RoomColors?
+    /// ah's own two, as they are here.
+    private var dark: ThemePalette { room?.dark ?? .dark }
+    private var light: ThemePalette { room?.light ?? .light }
 
     static let system = Theme(palette: .dark, followsSystem: true)
 
@@ -223,8 +257,8 @@ struct Theme: Hashable, Sendable {
 
     func badge(_ tone: StatusTone) -> (ink: Color, base: Color) {
         if followsSystem {
-            let dark = HexColors.shared.badge(tone, in: .dark)
-            let light = HexColors.shared.badge(tone, in: .light)
+            let dark = HexColors.shared.badge(tone, in: self.dark)
+            let light = HexColors.shared.badge(tone, in: self.light)
             return (Color(uiColor: .dynamic(dark: dark.ink, light: light.ink)),
                     Color(uiColor: .dynamic(dark: dark.base, light: light.base)))
         }
@@ -235,7 +269,7 @@ struct Theme: Hashable, Sendable {
     private func pair(_ key: KeyPath<ThemePalette, String>) -> Color { Color(uiColor: uiPair(key)) }
 
     private func uiPair(_ key: KeyPath<ThemePalette, String>) -> UIColor {
-        if followsSystem { return .dynamic(dark: ThemePalette.dark[keyPath: key], light: ThemePalette.light[keyPath: key]) }
+        if followsSystem { return .dynamic(dark: dark[keyPath: key], light: light[keyPath: key]) }
         return .cached(hex: palette[keyPath: key])
     }
 
@@ -246,23 +280,23 @@ struct Theme: Hashable, Sendable {
     /// Under a control that floats over the page as glass: solid, so no text reads through it
     /// if the glass isn't drawn.
     var uiPlatter: UIColor {
-        func tone(_ palette: ThemePalette) -> UIColor { .cached(hex: palette.isDark ? palette.raised : palette.surface) }
-        if followsSystem { return UIColor { tone($0.userInterfaceStyle == .dark ? .dark : .light) } }
-        return tone(palette)
+        if followsSystem { return .dynamic(dark: dark.platter, light: light.platter) }
+        return .cached(hex: palette.platter)
     }
     /// Its edge, on the page and on that ground: opaque, as it's a ring around the ground. Stronger
     /// with Increase Contrast.
     @MainActor var uiPlatterEdge: UIColor { platterEdge(quiet: false) }
     @MainActor func platterEdge(quiet: Bool) -> UIColor {
-        let palette = palette, follows = followsSystem, phone = UIDevice.current.userInterfaceIdiom == .phone
+        let palette = palette, follows = followsSystem, dark = self.dark, light = self.light, phone = UIDevice.current.userInterfaceIdiom == .phone
         // SwiftUI may ask off the main thread: a closure made here would be the main actor's, and stop the app.
         return UIColor { @Sendable traits in
-            let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? .dark : .light) : palette
+            let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? dark : light) : palette
             return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high, quiet: quiet, anywhere: phone))
         }
     }
     /// A warning for UIKit's own controls (a bar button's glyph).
     var uiDanger: UIColor { uiPair(\.danger) }
+    var uiMuted: UIColor { uiPair(\.muted) }
     /// A status word's color for UIKit text (a bar's subtitle); nil where it rests (idle).
     func uiStatus(_ word: StatusWord) -> UIColor? {
         switch word {
@@ -297,12 +331,12 @@ struct Theme: Hashable, Sendable {
     /// A tone of the card of whatever waits on your answer (`RequestTones`): a phone's conversation's, or a list's.
     func request(_ key: KeyPath<RequestTones, String>) -> Color {
         let reading = stands != .anywhere, tones = HexColors.shared.request(of:reading:)
-        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, reading)[keyPath: key], light: tones(.light, reading)[keyPath: key])) }
+        if followsSystem { return Color(uiColor: .dynamic(dark: tones(dark, reading)[keyPath: key], light: tones(light, reading)[keyPath: key])) }
         return Color(uiColor: .cached(hex: tones(palette, reading)[keyPath: key]))
     }
     private func reading(_ key: KeyPath<ReadingTones, String>) -> Color {
         let tones = HexColors.shared.reading(of:)
-        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark)[keyPath: key], light: tones(.light)[keyPath: key])) }
+        if followsSystem { return Color(uiColor: .dynamic(dark: tones(dark)[keyPath: key], light: tones(light)[keyPath: key])) }
         return Color(uiColor: .cached(hex: tones(palette)[keyPath: key]))
     }
     /// This theme for what you read or write: on a phone its things stand off the surface by measure.
@@ -310,6 +344,26 @@ struct Theme: Hashable, Sendable {
         var theme = self
         if UIDevice.current.userInterfaceIdiom == .phone { theme.stands = .reading }
         return theme
+    }
+    /// This theme for a session's page: the ground has a little of its project's color, and your own messages
+    /// more of it (`ProjectRoom`). What stands on it is worked out by measure there on an iPad and a Mac too: their own
+    /// tones are made for a ground without the color. A session in no project keeps the theme's own ground.
+    @MainActor func inRoom(of project: String?) -> Theme {
+        guard room == nil, let hue = project.flatMap(ProjectColor.hue) else { return self }
+        var theme = self
+        let wide = UIDevice.current.userInterfaceIdiom != .phone
+        let room = HexColors.shared.room(hue, of: followsSystem ? nil : palette, wide: wide)
+        theme.room = room
+        theme.stands = .reading
+        if !followsSystem { theme.palette = room.dark }
+        return theme
+    }
+    /// A quote's card in the box you write in, its words and its ✕.
+    var quote: (ground: UIColor, words: UIColor, cross: UIColor) { (UIColor(reading(\.quote)), UIColor(reading(\.quoteWords)), UIColor(reading(\.quoteCross))) }
+    /// What that box says while it's empty: a word to read, not a trace of one (the system's was 2.4:1 on it, and 1.8:1 in light).
+    var placeholder: UIColor {
+        let tones = HexColors.shared.reading(of:)
+        return followsSystem ? .dynamic(dark: tones(dark).placeholder, light: tones(light).placeholder) : .cached(hex: tones(palette).placeholder)
     }
     /// This theme for what's read on a card of a list's page: its `code` stands off the card by measure.
     var onCard: Theme {
@@ -367,20 +421,20 @@ struct Theme: Hashable, Sendable {
     var text: Color { pair(\.text) }
     private var onACard: Bool { carded || rowed }
     var text2: Color { asks ? request(\.text2) : stands == .bubble ? reading(\.words) : onACard ? cards(\.text2) : pair(\.text2) }
-    var muted: Color { asks ? request(\.muted) : carded && tagged ? cards(\.tagMuted) : onACard ? cards(\.muted) : pair(\.muted) }
-    var faint: Color { asks ? request(\.faint) : carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
+    var muted: Color { asks ? request(\.muted) : stands == .bubble && room != nil ? reading(\.bubbleMuted) : carded && tagged ? cards(\.tagMuted) : onACard ? cards(\.muted) : pair(\.muted) }
+    var faint: Color { asks ? request(\.faint) : stands == .bubble && room != nil ? reading(\.bubbleFaint) : carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
     /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.
     var link: Color { Color(uiColor: uiLink) }
     var uiLink: UIColor {
         let ground = linkGround
-        return HexColors.shared.link(followsSystem ? nil : palette, wide: ground.wide, phone: ground.phone, table: tabled)
+        return HexColors.shared.link(followsSystem ? nil : palette, room: room, wide: ground.wide, phone: ground.phone, table: tabled)
     }
     /// A chip among them, on the same ground (`ChipTones`).
     var mention: ChipColors {
         let ground = linkGround
-        return HexColors.shared.chip(followsSystem ? nil : palette, wide: ground.wide, phone: ground.phone, table: tabled)
+        return HexColors.shared.chip(followsSystem ? nil : palette, room: room, wide: ground.wide, phone: ground.phone, table: tabled)
     }
     private var linkGround: (wide: LinkTones.Ground, phone: LinkTones.Ground) {
         switch stands == .anywhere ? lies : stands {
@@ -393,11 +447,12 @@ struct Theme: Hashable, Sendable {
         case _ where boxed: (.box, .box)
         case _ where carded: (.card, .card)
         case .anywhere: (.surface, .lists)
-        case .reading: (.surface, .reading)
+        case .reading: (room == nil ? .surface : .reading, .reading)
         // A list's request on a phone has the wide one's ground, too.
-        case .bubble: (.wideBubble, stands == .bubble ? .bubble : .wideBubble)
-        case .other: (.wideOther, stands == .other ? .other : .wideOther)
-        case .request: (.wideRequest, stands == .request ? .request : .wideRequest)
+        // A room's are by measure on anything wider too (`inRoom`).
+        case .bubble: (room != nil && stands == .bubble ? .bubble : .wideBubble, stands == .bubble ? .bubble : .wideBubble)
+        case .other: (room != nil && stands == .other ? .other : .wideOther, stands == .other ? .other : .wideOther)
+        case .request: (room != nil && stands == .request ? .request : .wideRequest, stands == .request ? .request : .wideRequest)
         }
     }
     /// A folder's symbol, what's picked, "this one": nothing that wants you. On a Mac pink is
@@ -421,7 +476,7 @@ struct Theme: Hashable, Sendable {
     /// An answer's ground, edge or quiet words (`AnswerTones`).
     func answer(_ key: KeyPath<AnswerTones, String>, on place: AnswerTones.Place = .card) -> Color {
         let place = asked(place), tones = HexColors.shared.answer(in:on:)
-        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, place)[keyPath: key], light: tones(.light, place)[keyPath: key])) }
+        if followsSystem { return Color(uiColor: .dynamic(dark: tones(dark, place)[keyPath: key], light: tones(light, place)[keyPath: key])) }
         return Color(uiColor: .cached(hex: tones(palette, place)[keyPath: key]))
     }
 
@@ -439,7 +494,7 @@ struct Theme: Hashable, Sendable {
             return UIColor.cached(hex: tones.code).withAlphaComponent(tones.codeAmount)
         }
         if followsSystem {
-            let dark = film(.dark), light = film(.light)
+            let dark = film(self.dark), light = film(self.light)
             return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
         }
         return Color(uiColor: film(palette))
@@ -449,7 +504,7 @@ struct Theme: Hashable, Sendable {
     func swipe(_ key: KeyPath<ThemePalette, String>) -> Color {
         let deep = HexColors.shared.underWhite
         if followsSystem {
-            return Color(uiColor: .dynamic(dark: deep(ThemePalette.dark[keyPath: key]), light: deep(ThemePalette.light[keyPath: key])))
+            return Color(uiColor: .dynamic(dark: deep(dark[keyPath: key]), light: deep(light[keyPath: key])))
         }
         return Color(uiColor: .cached(hex: deep(palette[keyPath: key])))
     }
@@ -943,6 +998,8 @@ struct StatusMark: View {
     /// Beside a name that needs the room: "Needs you" as a question mark in the same pink. A round
     /// shape with a mark in it, so it's never taken for the green dot.
     var short = false
+    /// The heading over its row says it (`StatusWord.isSaid`): a working one has its time alone, a finished one nothing.
+    var evident = false
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 12
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -960,12 +1017,16 @@ struct StatusMark: View {
                     .help("Needs you")
             case .needsYou, .limited:
                 StateLabel(state: .session(word)).fixedSize()
+            case .working where evident:
+                if let since { WorkingTime(since: since, quiet: true).fixedSize() }
             case .working:
                 WorkingRing(color: theme.run)
                     .frame(width: size, height: size)
                     .transition(change)
                     .accessibilityLabel("Working")
                 if let since { WorkingTime(since: since).fixedSize() }
+            case .done where evident, .newOutput where evident:
+                EmptyView()
             case .done, .newOutput:
                 Circle().fill(theme.done)
                     .frame(width: size * 2 / 3, height: size * 2 / 3)

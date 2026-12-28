@@ -54,9 +54,11 @@ protocol StateSource: Sendable {
 /// nothing yet that could have noticed.
 private final class LastHeard: @unchecked Sendable {
     private let lock = NSLock()
-    private var at = ContinuousClock.now
-    func now() { lock.withLock { at = .now } }
-    var ago: Duration { lock.withLock { ContinuousClock.now - at } }
+    private let clock: @Sendable () -> ContinuousClock.Instant
+    private var at: ContinuousClock.Instant
+    init(_ clock: @escaping @Sendable () -> ContinuousClock.Instant) { (self.clock, at) = (clock, clock()) }
+    func now() { lock.withLock { at = clock() } }
+    var ago: Duration { lock.withLock { clock() - at } }
 }
 
 /// One host's live state (`apps/server/web/api.ts subscribe`): the full state over SSE, then
@@ -80,16 +82,18 @@ actor StateStream: StateSource {
     /// The newest going or coming back heard of.
     private var turn = 0
     /// A ping counts too.
-    private let heard = LastHeard()
+    private let heard: LastHeard
     /// Quiet for longer, it has missed a ping (every 15 s).
-    private let quietAfter: Duration
-    nonisolated var isQuiet: Bool { heard.ago > quietAfter }
+    nonisolated var isQuiet: Bool { heard.ago > .seconds(20) }
+    /// What a stream's age and silence go by. A test's own stands still till it's moved, however slow the machine.
+    private let clock: @Sendable () -> ContinuousClock.Instant
 
-    init(api: APIClient, pollInterval: Duration = .seconds(3), maxBackoff: Duration = .seconds(30), quietAfter: Duration = .seconds(20)) {
+    init(api: APIClient, pollInterval: Duration = .seconds(3), maxBackoff: Duration = .seconds(30), clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
         self.api = api
         self.pollInterval = pollInterval
         self.maxBackoff = maxBackoff
-        self.quietAfter = quietAfter
+        self.clock = clock
+        heard = LastHeard(clock)
     }
 
     /// Every update from now on, starting with the current one.
@@ -112,7 +116,7 @@ actor StateStream: StateSource {
 
     func start() {
         guard loop == nil else { return }
-        startedAt = .now
+        startedAt = clock()
         loop = Task { await run() }
     }
 
@@ -125,7 +129,7 @@ actor StateStream: StateSource {
     func resync() {
         loop?.cancel()
         doubt()
-        startedAt = .now
+        startedAt = clock()
         loop = Task { await run() }
     }
 
@@ -145,7 +149,7 @@ actor StateStream: StateSource {
         self.turn = turn
         let rested = isResting
         isResting = false
-        if !rested, loop != nil, let startedAt, ContinuousClock.now - startedAt < .seconds(3) { return }
+        if !rested, loop != nil, let startedAt, clock() - startedAt < .seconds(3) { return }
         resync()
     }
 

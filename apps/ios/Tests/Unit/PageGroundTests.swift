@@ -15,10 +15,14 @@ private struct Edge {
     let rows: [[Int]]
     /// The rows the message box and what's drawn round it can reach, 40 points out from the box.
     let box: Range<Int>
+    /// The rows where the ground under a phone's title ends (`UnderTitle`): it goes from whole to nothing over the same
+    /// color, which comes out a level off here and there.
+    let fade: Range<Int>
 
     /// The rows that aren't exactly the ground, as runs of neighbours.
     func off(_ ground: [Int], outside skipped: Range<Int> = 0..<0) -> [Range<Int>] {
-        rows.indices.filter { rows[$0] != ground && !skipped.contains($0) }.reduce(into: []) { runs, row in
+        let isGround = { (row: Int) in fade.contains(row) ? zip(rows[row], ground).allSatisfy { abs($0 - $1) <= 1 } : rows[row] == ground }
+        return rows.indices.filter { !isGround($0) && !skipped.contains($0) }.reduce(into: []) { runs, row in
             if let last = runs.last, last.upperBound == row { runs[runs.count - 1] = last.lowerBound..<row + 1 } else { runs.append(row..<row + 1) }
         }
     }
@@ -73,20 +77,22 @@ private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try #require(CGContext(data: &column, width: 1, height: image.height, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: -2 * scale, y: 0, width: CGFloat(image.width), height: CGFloat(image.height)))
-    func words(in view: UIView) -> UIView? {
-        if view is ComposerTextView { return view }
-        for inner in view.subviews { if let found = words(in: inner) { return found } }
+    func first<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> Kind? {
+        if let view = view as? Kind { return view }
+        for inner in view.subviews { if let found = first(kind, in: inner) { return found } }
         return nil
     }
     // One line of words stands in the middle of its box.
-    let middle = words(in: window).map { $0.convert($0.bounds, to: window).midY } ?? .infinity
+    let middle = first(ComposerTextView.self, in: window).map { $0.convert($0.bounds, to: window).midY } ?? .infinity
     let reach = ComposerSize.box / 2 + 40
+    let foot = first(UINavigationBar.self, in: window).map { $0.convert($0.bounds, to: window).maxY }
     return Edge(rows: (0..<image.height).map { row in (0..<3).map { Int(column[4 * row + $0]) } },
-                box: middle.isFinite ? max(0, Int((scale * (middle - reach)).rounded(.down)))..<min(image.height, Int((scale * (middle + reach)).rounded(.up))) : 0..<0)
+                box: middle.isFinite ? max(0, Int((scale * (middle - reach)).rounded(.down)))..<min(image.height, Int((scale * (middle + reach)).rounded(.up))) : 0..<0,
+                fade: foot.map { Int((scale * ($0 - UnderTitle.fade)).rounded(.down))..<Int((scale * $0).rounded(.up)) } ?? 0..<0)
 }
 
 /// What you read or write stands on one ground from edge to edge, no band under a bar or a box: the
-/// surface, and on a phone the lighter of the two in a light theme.
+/// surface, and on a phone the lighter of the two in a light theme; a session, that ground in its project's color.
 ///
 /// Every row is that very color, but round a conversation's message box: iOS 26 draws the shadow of the
 /// box's glass out to the screen's edge there, 1 to 4 levels at its darkest. That's allowed and no more:
@@ -94,7 +100,11 @@ private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool
 @MainActor
 @Test(arguments: [ThemePalette.dark, ThemePalette.light] + BuiltinPalette.all.filter { $0.id == "catppuccin-latte" }.map(\.palette))
 func whatYouReadOrWriteStandsOnOneGround(_ palette: ThemePalette) async throws {
-    let ground = levels(UIDevice.current.userInterfaceIdiom == .phone ? palette.reading : palette.surface)
+    let phone = UIDevice.current.userInterfaceIdiom == .phone
+    let ground = levels(phone ? palette.reading : palette.surface)
+    // A session's is its project's room.
+    let room = levels(palette.inRoom(try #require(ProjectColor.hue(of: "app")), wide: !phone).reading)
+    #expect(room != ground)
     let device = DeviceDescriptor(name: "phone", client: "c")
     let scene = SceneModel(sceneID: "ground", app: AppModel(services: AppServices(
         database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
@@ -112,9 +122,9 @@ func whatYouReadOrWriteStandsOnOneGround(_ palette: ThemePalette) async throws {
         let conversation = try await edge(of: SessionScreen(session: session, scene: scene, compactHeader: true, inNavigationBar: true), palette, under: true)
         #expect(!conversation.box.isEmpty && conversation.box.lowerBound > conversation.rows.count / 2, "\(name): the box is at the foot")
         // The strip of sub-sessions ends in a hairline of its own.
-        let off = conversation.off(ground, outside: conversation.box)
+        let off = conversation.off(room, outside: conversation.box)
         #expect(key == "s" ? off.count == 1 && off[0].count == 1 : off.isEmpty, "\(name): \(off.map { "\($0) \(conversation.rows[$0.lowerBound])" })")
-        #expect(conversation.fades(from: ground), "\(name), round its box: \(Set(conversation.rows[conversation.box]))")
+        #expect(conversation.fades(from: room), "\(name), round its box: \(Set(conversation.rows[conversation.box]))")
     }
     let new = try await edge(of: NewSessionScreen(draft: NewSessionDraft(scene: scene, context: SceneModel.NewSessionContext()), scene: scene, inNavigationBar: true), palette)
     #expect(new.off(ground).isEmpty, "New Session: \(new.off(ground))")

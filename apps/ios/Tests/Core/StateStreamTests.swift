@@ -83,7 +83,8 @@ private final class SpokenStream: HTTPTransport, @unchecked Sendable {
 @Test func aStateIsCurrentOnlyOnceTheStreamItCameOnHasSaidIt() async throws {
     let host = SpokenStream()
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
-    let hub = HubStore(api: api, source: { StateStream(api: $0, quietAfter: .milliseconds(400)) })
+    let clock = HeldClock(), began = ContinuousClock.now
+    let hub = HubStore(api: api, source: { StateStream(api: $0, clock: { began + clock.now.offset }) })
     let state = #"{"api":28,"hostname":"box","windows":[{"id":"@a","uid":"a","name":"a","title":"a","statusSource":"hook","project":"app","projectPath":"~/code/app","status":"busy","activity":1,"agent":"claude"}],"history":[]}"#
     #expect(!hub.isCurrent(host: nil), "just opened")
     hub.start()
@@ -100,7 +101,10 @@ private final class SpokenStream: HTTPTransport, @unchecked Sendable {
     host.say(1, "state", state)
     try await comes("said again, the same") { hub.isCurrent(host: nil) }
 
-    try await comes("quiet past its ping") { !hub.isCurrent(host: nil) }
+    clock.advance(by: .seconds(19))
+    #expect(hub.isCurrent(host: nil), "its ping may still come")
+    clock.advance(by: .seconds(2))
+    #expect(!hub.isCurrent(host: nil), "quiet past its ping")
     host.say(1, "ping", #"{"every":15000}"#)
     try await comes("only quiet") { hub.isCurrent(host: nil) }
 
@@ -124,7 +128,9 @@ private final class SpokenStream: HTTPTransport, @unchecked Sendable {
 @MainActor
 @Test func aGoingAwayHeardOfAfterTheComingBackChangesNothing() async throws {
     let host = SpokenStream()
-    let stream = StateStream(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c")))
+    // Held, its stream counts as just asked for: past 3 seconds, coming back takes up another, and is doubtful rightly.
+    let clock = HeldClock(), began = ContinuousClock.now
+    let stream = StateStream(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c")), clock: { began + clock.now.offset })
     func say(_ name: String) async throws {
         host.say(host.connections - 1, "state", #"{"api":28,"hostname":"\#(name)","windows":[],"history":[]}"#)
         try await comes(name) { await stream.current.state?.hostname == name }

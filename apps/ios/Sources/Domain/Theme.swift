@@ -26,6 +26,8 @@ struct ThemePalette: Hashable, Sendable {
     var monoFont: String?
     var isDark: Bool
     var terminal: TerminalPalette
+    /// A session's page, in its project's color (`inRoom(_:)`); nil anywhere else.
+    var room: ProjectRoom?
 
     static let dark = ThemePalette(
         background: "#191a25", surface: "#202231", raised: "#2a2c3e", sunken: "#15161f", line: "#ffffff14",
@@ -62,8 +64,9 @@ struct ThemePalette: Hashable, Sendable {
     }
 
     /// The ground a phone's conversation, note and New Session are read on: the surface, and in a light
-    /// palette whose surface is darker than its background, the background. Reading never gets darker.
-    var reading: String { isDark || Self.luminance(surface) >= Self.luminance(background) ? surface : background }
+    /// palette whose surface is darker than its background, the background. Reading never gets darker. In a room on
+    /// anything wider it's the surface, as it is there without one.
+    var reading: String { room?.wide == true || isDark || Self.luminance(surface) >= Self.luminance(background) ? surface : background }
 
     // The design system's derived layers, from the palette (so a host's Omarchy theme gets them too).
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
@@ -104,25 +107,49 @@ struct ThemePalette: Hashable, Sendable {
 
     /// The relative luminance of "#rrggbb" (WCAG), 0 for anything unreadable.
     static func luminance(_ hex: String) -> Double {
-        let digits = hex.hasPrefix("#") ? String(hex.dropFirst().prefix(6)) : String(hex.prefix(6))
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return 0 }
-        let channel = { (shift: UInt32) -> Double in
-            let c = Double((value >> shift) & 0xff) / 255
-            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        guard let value = value(hex) else { return 0 }
+        let red: Double = linear[Int(value >> 16)], green: Double = linear[Int(value >> 8 & 0xff)], blue: Double = linear[Int(value & 0xff)]
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+
+    /// Each of a channel's 256 steps as light. A room tries a few thousand colors as its session opens (`inRoom`).
+    private static let linear: [Double] = (0...255).map { step in
+        let c = Double(step) / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    /// "#rrggbb" as a number, whatever follows it; nil for anything shorter.
+    private static func value(_ hex: String) -> UInt32? {
+        var value: UInt32 = 0, digits = 0
+        for byte in hex.utf8 {
+            switch byte {
+            case UInt8(ascii: "#") where digits == 0: continue
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): value = value << 4 | UInt32(byte - UInt8(ascii: "0"))
+            case UInt8(ascii: "a")...UInt8(ascii: "f"): value = value << 4 | UInt32(byte - UInt8(ascii: "a") + 10)
+            case UInt8(ascii: "A")...UInt8(ascii: "F"): value = value << 4 | UInt32(byte - UInt8(ascii: "A") + 10)
+            default: return nil
+            }
+            digits += 1
+            if digits == 6 { return value }
         }
-        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        return nil
     }
 
     /// "#rrggbb" a fraction of the way from one color to another.
     static func mix(_ from: String, _ to: String, _ t: Double) -> String {
-        func rgb(_ hex: String) -> [Double] {
-            let digits = hex.hasPrefix("#") ? String(hex.dropFirst().prefix(6)) : String(hex.prefix(6))
-            let value = UInt32(digits, radix: 16) ?? 0
-            return [16, 8, 0].map { Double((value >> UInt32($0)) & 0xff) }
+        let a = value(from) ?? 0, b = value(to) ?? 0
+        var out = [UInt8(ascii: "#")]
+        out.reserveCapacity(7)
+        for shift: UInt32 in [16, 8, 0] {
+            let own = Double(a >> shift & 0xff), other = Double(b >> shift & 0xff)
+            let mixed = Int(min(255, max(0, (own + (other - own) * t).rounded())))
+            out.append(hexDigits[mixed >> 4])
+            out.append(hexDigits[mixed & 0xf])
         }
-        let mixed = zip(rgb(from), rgb(to)).map { Int(($0 + ($1 - $0) * t).rounded()) }
-        return String(format: "#%02x%02x%02x", mixed[0], mixed[1], mixed[2])
+        return String(decoding: out, as: UTF8.self)
     }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
 
     /// A fill the system's white words and glyphs read on (a row's swipe actions): the color
     /// itself where white on it reaches 4.5:1, else darkened until it does. A dark palette's

@@ -41,7 +41,7 @@ final class QuoteAttachment: NSTextAttachment {
 /// its character in the box; a tap opens it to edit.
 final class QuoteCard: UIView {
     struct Colors: Equatable {
-        var ground = UIColor.secondarySystemFill, bar = UIColor.tintColor, words = UIColor.secondaryLabel, cross = UIColor.tertiaryLabel
+        var ground = UIColor.secondarySystemFill, bar = UIColor.tertiaryLabel, marked = UIColor.tintColor, words = UIColor.secondaryLabel, cross = UIColor.tertiaryLabel
     }
 
     /// Between two cards, or a card and the words over and under it.
@@ -95,7 +95,7 @@ final class QuoteCard: UIView {
         backgroundColor = colors.ground
         remove.tintColor = colors.cross
         layer.borderWidth = marked ? 2 : 0
-        layer.borderColor = colors.bar.resolvedColor(with: traitCollection).cgColor
+        layer.borderColor = colors.marked.resolvedColor(with: traitCollection).cgColor
         // A Hebrew or Arabic quote reads from the right, its bar there too. Its ✕ stays in the corner.
         rightToLeft = Bidi.firstStrong(words) == .rightToLeft
         label.textAlignment = rightToLeft ? .right : .left

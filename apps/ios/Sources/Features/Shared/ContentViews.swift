@@ -336,7 +336,7 @@ private struct BlockView: View {
             }
         case .quote(let blocks):
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(theme.accent.opacity(0.5)).frame(width: 3)
+                RoundedRectangle(cornerRadius: 1.5).fill(theme.faint.opacity(0.5)).frame(width: 3)
                 // Quieter than what's said around it; in words that are quiet already (ah's own), no louder.
                 MarkdownView(blocks: blocks, compact: true).foregroundStyle(theme.muted).environment(\.proseInk, ink == theme.text ? nil : ink)
             }
@@ -538,8 +538,8 @@ enum InlineText {
         let font = AhType.uiFont(style)
         /// Where a link goes, before its words (`LinkMark`).
         func lead(_ url: String) -> Text? {
-            if let shown = points[PullLinks.target(fromLink: url)?.pull],
-               let mark = PointMark.text(shown, font: font, theme: theme, traits: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)) { return mark }
+            if let pull = PullLinks.target(fromLink: url)?.pull, points.marks(pull),
+               let mark = PointMark.text(points[pull], font: font, theme: theme, traits: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)) { return mark }
             return LinkMark.of(url).flatMap { LinkMarkImage.text($0, font: font, chip: MentionChip.isChip(url), tint: MentionChip.isChip(url) ? Color(uiColor: theme.mention.words) : theme.link, ink: theme.text) }
         }
         enum Part {

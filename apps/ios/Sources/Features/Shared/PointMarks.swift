@@ -129,12 +129,22 @@ enum PointMark {
         return out
     }
 
-    /// The same in a table's words, which are a `Text` (as `LinkMarkImage.text`).
-    static func text(_ shown: ProsePoints.Shown, font: UIFont, theme: Theme, traits: UITraitCollection) -> Text? {
-        guard let image = glyph(shown.mark, size: font.pointSize * 0.85, color: UIColor(tone(shown.mark, theme)), traits: traits) else { return nil }
-        let frame = LinkMarkImage.bounds(image.size, font: font, chip: true)
-        let flat = UIGraphicsImageRenderer(size: frame.size).image { _ in image.draw(in: CGRect(origin: .zero, size: frame.size)) }
-        let mark = Text(Image(uiImage: flat.withRenderingMode(.alwaysOriginal))).accessibilityLabel(Text(shown.words))
+    /// The same in a table's words, which are a `Text` (as `LinkMarkImage.text`); `shown` nil: the arrows, till its
+    /// mark comes. All in one box: a mark that comes or changes moves no word and no row.
+    static func text(_ shown: ProsePoints.Shown?, font: UIFont, theme: Theme, traits: UITraitCollection) -> Text? {
+        let image = if let shown { glyph(shown.mark, size: font.pointSize * 0.85, color: UIColor(tone(shown.mark, theme)), traits: traits) } else {
+            LinkMarkImage.image(.pull, font: font)?.image.withTintColor(theme.mention.words.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
+        }
+        guard let image else { return nil }
+        let side = (font.capHeight * 1.45).rounded(.up)
+        let frame = LinkMarkImage.bounds(CGSize(width: side, height: side), font: font, chip: true)
+        let fit = min(1, side / image.size.width, side / image.size.height)
+        let size = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+        let flat = UIGraphicsImageRenderer(size: frame.size).image { _ in
+            image.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+        }
+        let picture = Text(Image(uiImage: flat.withRenderingMode(.alwaysOriginal)))
+        let mark = shown.map { picture.accessibilityLabel(Text($0.words)) } ?? picture
         return Text("\(mark.baselineOffset(frame.minY))\(Text(verbatim: LinkMarkImage.gap))")
     }
 

@@ -333,6 +333,13 @@ final class SessionModel: Identifiable {
 
     var row: SessionRow? { slot.row }
     var history: HistoryRow? { child != nil ? nil : hub.history.first { $0.id == key || $0.dto.ref == ref } }
+    /// The project it's in, if any; a subagent's is that of the session it works for.
+    var project: String? {
+        // Live first: History is read off the whole hub.
+        if let row { return row.dto.project }
+        if let child { return rootSlot(host: child.host)?.row?.dto.project }
+        return history?.dto.project
+    }
     /// "Moving to studio…" while it's on its way to another machine: it runs on neither, and there's
     /// nothing to resume until it's there, or the move failed.
     var onItsWay: String? { row == nil ? history?.dto.moving?.words : nil }
@@ -550,9 +557,14 @@ final class SessionModel: Identifiable {
     /// A subagent's tree changes as its root's row says (its `rev`): followed while the root runs.
     @ObservationIgnored private var rootWatch: HubStore.Slot?
 
+    /// The session a subagent works for, once the tree it's in is read.
+    private func rootSlot(host: String?) -> HubStore.Slot? {
+        guard let uid = subagents.tree?.root.uid else { return nil }
+        return hub.slot(host.map { "\($0)/\(uid)" } ?? uid)
+    }
+
     private func watchRoot(host: String?) {
-        guard let root = subagents.tree?.root, let uid = root.uid else { return }
-        let slot = hub.slot(host.map { "\($0)/\(uid)" } ?? uid)
+        guard let slot = rootSlot(host: host) else { return }
         rootWatch = slot
         followRoot(slot)
     }

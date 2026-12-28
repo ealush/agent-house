@@ -3138,8 +3138,8 @@ private struct DiffFileBody: View, Equatable {
         var marks: [Int: Color] = [:]
         var under: [Int: [Finding]] = [:]
         for (finding, lines) in placed {
-            let color = InlineFinding.color(finding.severity, theme)
-            for i in lines where marks[i] == nil || finding.severity == .blocking { marks[i] = color }
+            // Which lines it's about; how bad it is, it says itself.
+            for i in lines { marks[i] = theme.faint }
             under[lines.last!, default: []].append(finding)
         }
         let below = under.mapValues { list in

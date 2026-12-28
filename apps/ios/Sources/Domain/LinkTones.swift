@@ -54,7 +54,7 @@ enum LinkTones {
         case .wideBubble: [palette.raised]
         case .wideOther: [ThemePalette.mix(palette.surface, palette.raised, 0.45)]
         case .wideRequest: [RequestTones(palette, reading: false).card]
-        case .field: [palette.isDark ? palette.raised : palette.surface]
+        case .field: [palette.platter]
         // As the system draws it over the page, measured in every theme (`ChipTonesTests`): lighter than
         // a dark page by about a tenth of white, a light one's own color but never lighter than #f0f0f0.
         case .glass: palette.isDark ? [ThemePalette.mix(palette.surface, "#ffffff", 0.1)] : [ThemePalette.mix(palette.surface, "#000000", 0.01), "#f0f0f0"]

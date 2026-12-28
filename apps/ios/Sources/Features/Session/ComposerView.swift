@@ -777,7 +777,8 @@ struct ComposerFloat: View {
                 tray
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.trayFolded = TrayDrag.folded(height: $0) }
                     .offset(y: liveOffset)
-                    .opacity(reduceMotion && !open ? 0 : 1)
+                    // With Reduce Motion they stand in their place, and fade.
+                    .animation(reduceMotion ? .easeOut(duration: Opening.fade) : nil) { $0.opacity(reduceMotion && !open ? 0 : 1) }
                     .allowsHitTesting(open || room.trayDragOffset != nil)
                     .accessibilityHidden(!open)
             }
@@ -795,12 +796,16 @@ struct ComposerFloat: View {
     private var dictating: Bool { DictationCard.shows(session.dictation) }
 
     /// How what floats over the box moves, the settings chips and the / and @ suggestions
-    /// alike, by whichever way they're brought out or put away: a spring. Coming out from
+    /// alike, by whichever way they're brought out or put away: a spring (`Opening`). Coming out from
     /// behind the box they rise a touch past their place and settle; folding they sink
     /// straight back, as a bounce there would peek them up over the box's edge again.
     static func motion(opening: Bool, reduceMotion: Bool) -> Animation? {
         guard !reduceMotion else { return nil }
+        #if targetEnvironment(macCatalyst)
         return opening ? .spring(duration: 0.42, bounce: 0.22) : .spring(duration: 0.3, bounce: 0)
+        #else
+        return Opening.animation(opens: opening)
+        #endif
     }
 
     /// What waits folded above the box: the settings in force, and the session's panels.
@@ -1520,7 +1525,9 @@ struct ComposerTextField: UIViewRepresentable {
             if view.isFirstResponder { view.reloadInputViews() }
         }
         view.takesMedia = role.takesFiles
-        view.quoteColors = QuoteCard.Colors(ground: UIColor(theme.tile), bar: UIColor(theme.accent), words: UIColor(theme.text2), cross: UIColor(theme.muted))
+        view.placeholderColor = theme.placeholder
+        let quote = theme.quote
+        view.quoteColors = QuoteCard.Colors(ground: quote.ground, bar: quote.cross, marked: UIColor(theme.accent), words: quote.words, cross: quote.cross)
         view.openQuote = openQuote
         view.removeQuote = { [composer] id in
             Haptics.selection()
@@ -1882,6 +1889,11 @@ class ComposerTextView: UITextView {
     /// The current Return came from a hardware key (handled in pressesBegan).
     fileprivate(set) var isHardwareReturn = false
     private let placeholderLabel = UILabel()
+    /// Its theme's, on the box it stands in (`Theme.placeholder`).
+    var placeholderColor: UIColor {
+        get { placeholderLabel.textColor }
+        set { if placeholderLabel.textColor != newValue { placeholderLabel.textColor = newValue } }
+    }
     private let fade = CAGradientLayer()
     private struct PlaceholderFit: Equatable {
         let placeholder: String
@@ -2495,11 +2507,6 @@ class ComposerTextView: UITextView {
         super.init(frame: frame, textContainer: textContainer)
         placeholderLabel.font = AhType.uiFont(.body)
         placeholderLabel.adjustsFontForContentSizeCategory = true
-        #if targetEnvironment(macCatalyst)
-        placeholderLabel.textColor = .secondaryLabel
-        #else
-        placeholderLabel.textColor = .placeholderText
-        #endif
         placeholderLabel.numberOfLines = 1
         placeholderLabel.isAccessibilityElement = false
         addSubview(placeholderLabel)

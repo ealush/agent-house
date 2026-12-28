@@ -13,6 +13,9 @@ final class ReactionOverlay: UIView {
     private static let inset: CGFloat = 5
 
     private let bar = UIView()
+    /// Where the pill stands open, and what of it is there as it opens and closes: its end at the block's start.
+    private let open: CGRect
+    private var folded: CGRect { CGRect(x: open.minX, y: open.minY, width: open.height, height: open.height) }
     private let glass = UIVisualEffectView(effect: UIGlassEffect())
     private let wash = UIView()
     private var buttons: [UIButton] = []
@@ -24,6 +27,13 @@ final class ReactionOverlay: UIView {
     init(in window: UIWindow, block: CGRect, room: CGRect, theme: Theme, pick: @escaping (Reaction) -> Void, gone: @escaping () -> Void) {
         self.pick = pick
         self.gone = gone
+        let width = Self.size.width * CGFloat(Reaction.all.count) + Self.inset * 2
+        let height = Self.size.height + Self.inset * 2
+        // Over the block, at its start; under it when there's no room above.
+        let x = min(max(block.minX - 4, room.minX + 8), room.maxX - width - 8)
+        let above = block.minY - height - 8
+        let y = above >= room.minY + 4 ? above : min(block.maxY + 8, room.maxY - height - 4)
+        open = CGRect(x: x, y: y, width: width, height: height)
         super.init(frame: window.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         accessibilityViewIsModal = true
@@ -37,16 +47,12 @@ final class ReactionOverlay: UIView {
         wash.alpha = 0
         addSubview(wash)
 
-        let width = Self.size.width * CGFloat(Reaction.all.count) + Self.inset * 2
-        let height = Self.size.height + Self.inset * 2
-        // Over the block, at its start; under it when there's no room above.
-        let x = min(max(block.minX - 4, room.minX + 8), room.maxX - width - 8)
-        let above = block.minY - height - 8
-        let y = above >= room.minY + 4 ? above : min(block.maxY + 8, room.maxY - height - 4)
-        bar.frame = CGRect(x: x, y: y, width: width, height: height)
+        bar.frame = open
         let ground = GlassGroundView(frame: bar.bounds)
         ground.paint(theme)
         glass.frame = bar.bounds
+        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        glass.contentView.cornerConfiguration = .capsule()
         glass.cornerConfiguration = .capsule()
         ground.lie(on: glass)
         bar.addSubview(glass)
@@ -79,41 +85,40 @@ final class ReactionOverlay: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// In, out of the block's start: the pill grows from there, the emoji rising in one by one.
+    /// In, out of the block's start: the pill's far edge runs out from there and uncovers the emoji, which stand
+    /// where they'll be pressed from the first frame (`Opening`).
     func show() {
-        let calm = UIAccessibility.isReduceMotionEnabled
         bar.alpha = 0
-        if !calm {
-            bar.transform = CGAffineTransform(translationX: -bar.bounds.width * 0.3, y: 10).scaledBy(x: 0.4, y: 0.4)
-            for (i, button) in buttons.enumerated() {
-                button.alpha = 0
-                button.transform = CGAffineTransform(translationX: 0, y: 12).scaledBy(x: 0.5, y: 0.5)
-                UIView.animate(springDuration: 0.42, bounce: 0.45, delay: 0.04 + 0.03 * Double(i)) {
-                    button.alpha = 1
-                    button.transform = .identity
-                }
-            }
-        }
-        UIView.animate(springDuration: calm ? 0.2 : 0.4, bounce: calm ? 0 : 0.3) {
+        if !ReducedMotion.isOn { stands(folded) }
+        Opening.animate(opens: true) {
             self.bar.alpha = 1
-            self.bar.transform = .identity
             self.wash.alpha = 1
+            self.stands(self.open)
+        } completion: { [weak self] _ in
+            // Open, an emoji pressed grows past the pill's edge.
+            guard let self, !isDismissed else { return }
+            glass.contentView.clipsToBounds = false
         }
         UIAccessibility.post(notification: .screenChanged, argument: buttons.first)
+    }
+
+    /// The emoji are cut off at the pill's edge while it moves.
+    private func stands(_ frame: CGRect) {
+        if frame != bar.frame { glass.contentView.clipsToBounds = true }
+        bar.frame = frame
+        // The glass and its ground go with it in the same animation.
+        bar.layoutIfNeeded()
     }
 
     func dismiss(animated: Bool = true) {
         guard !isDismissed else { return }
         isDismissed = true
         gone()
-        guard animated, !UIAccessibility.isReduceMotionEnabled else {
-            removeFromSuperview()
-            return
-        }
-        UIView.animate(springDuration: 0.25, bounce: 0) {
+        guard animated else { return removeFromSuperview() }
+        Opening.animate(opens: false) {
             self.bar.alpha = 0
-            self.bar.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
             self.wash.alpha = 0
+            if !ReducedMotion.isOn { self.stands(self.folded) }
         } completion: { _ in
             self.removeFromSuperview()
         }

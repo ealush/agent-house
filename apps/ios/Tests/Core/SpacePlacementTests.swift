@@ -50,6 +50,7 @@ private func list(_ spaces: [SpaceDTO]) -> SpacesListDTO { SpacesListDTO(root: "
     #expect(InboxProject.outside.holds(loose) && !InboxProject.outside.holds(inTrips))
     #expect(InboxProject.outside.holds(worktree))
     #expect(loose.spaceName == nil && inTrips.spaceName == "Trips")
+    #expect(loose.projectBesideSpace == "web" && inTrips.projectBesideSpace == "agent-house", "the page wears the project's color, so its header names it, in a Space too")
 
     // Everything placed: no "Not in a Space".
     let placed = InboxProject.menu([inTrips], [], lists: ["mac": list([trips])], placing: ["mac"])
@@ -68,6 +69,7 @@ private func list(_ spaces: [SpaceDTO]) -> SpacesListDTO { SpacesListDTO(root: "
     #expect(menu.projects == [InboxProject(host: "mac", name: "infra"), InboxProject(host: "mac", name: "web")])
     #expect(!menu.outside, "an older host's session is always in its project")
     #expect(loose.spaceName == "web", "an older host groups by `space`, else the project")
+    #expect(loose.projectBesideSpace == nil && put.projectBesideSpace == "api", "not twice")
     #expect(InboxProject(host: "mac", name: "web").holds(loose))
     #expect(InboxProject(host: "mac", name: "infra").holds(older))
     #expect(!InboxProject.outside.holds(loose))

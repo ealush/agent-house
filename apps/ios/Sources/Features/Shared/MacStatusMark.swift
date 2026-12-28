@@ -8,6 +8,8 @@ struct MacStatusMark: View {
     var words = false
     /// No room for "Needs you" beside the title: a pink circle with a question mark says it.
     var tight = false
+    /// The heading over its row says it.
+    var evident = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -19,7 +21,7 @@ struct MacStatusMark: View {
                 .help("Needs you").accessibilityLabel("Needs you")
         } else {
             HStack(spacing: 5) {
-                StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil)
+                StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil, evident: evident)
                 if words { said }
             }
         }
