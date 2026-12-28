@@ -1010,6 +1010,9 @@ struct StatusMark: View {
     var short = false
     /// The heading over its row says it (`StatusWord.isSaid`): a working one has its time alone, a finished one nothing.
     var evident = false
+    /// In a list of sessions, the color "Needs you" is written in: words, no label, and a turn's time without
+    /// its seconds, so that a list where nothing happens stands still.
+    var list: Color? = nil
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 12
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1025,16 +1028,18 @@ struct StatusMark: View {
                     .background(theme.accentStrong, in: Circle())
                     .accessibilityLabel("Needs you")
                     .help("Needs you")
+            case .needsYou where list != nil:
+                Text("Needs you").font(.ah(.caption).weight(.semibold)).foregroundStyle(list ?? theme.accent).fixedSize()
             case .needsYou, .limited:
                 StateLabel(state: .session(word)).fixedSize()
             case .working where evident:
-                if let since { WorkingTime(since: since, quiet: true).fixedSize() }
+                if let since { WorkingTime(since: since, quiet: true, brief: list != nil).fixedSize() }
             case .working:
                 WorkingRing(color: theme.run)
                     .frame(width: size, height: size)
                     .transition(change)
                     .accessibilityLabel("Working")
-                if let since { WorkingTime(since: since).fixedSize() }
+                if let since { WorkingTime(since: since, brief: list != nil).fixedSize() }
             case .done where evident, .newOutput where evident:
                 EmptyView()
             case .done, .newOutput:

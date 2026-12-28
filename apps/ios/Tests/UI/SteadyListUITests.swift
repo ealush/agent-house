@@ -47,7 +47,7 @@ final class SteadyListUITests: XCTestCase {
     private func rows() throws -> [String: CGFloat] {
         var found: [String: CGFloat] = [:]
         func walk(_ element: any XCUIElementSnapshot) {
-            if element.identifier.hasPrefix("session:") || element.identifier.hasPrefix("team:") || element.identifier.hasPrefix("more:") {
+            if element.identifier.hasPrefix("session:") || element.identifier.hasPrefix("team:") {
                 if element.frame.height > 0, found[element.identifier] == nil { found[element.identifier] = element.frame.minY.rounded() }
                 return
             }
@@ -86,10 +86,25 @@ final class SteadyListUITests: XCTestCase {
         print("STEADY film to \(Date().timeIntervalSince1970)")
     }
 
-    /// The page from top to bottom, for its pictures.
+    /// The page from top to bottom, for its pictures; then a count pressed, and a Chief's workers opened.
     func testPictures() async throws {
         try await launch()
         keep("1 top")
+        let count = app.buttons["inbox-count:working"].firstMatch, team = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'team:'")).firstMatch
+        if count.exists {
+            count.tap()
+            try await Task.sleep(for: .seconds(1))
+            keep("5 only the working ones")
+            count.tap()
+            try await Task.sleep(for: .seconds(1))
+        }
+        if count.exists, team.exists {
+            team.tap()
+            try await Task.sleep(for: .seconds(1))
+            keep("6 a Chief opened")
+            team.tap()
+            try await Task.sleep(for: .seconds(1))
+        }
         for index in 2...4 {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
             from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -480)), withVelocity: .default, thenHoldForDuration: 0.2)

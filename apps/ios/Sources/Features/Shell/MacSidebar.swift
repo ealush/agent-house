@@ -186,7 +186,7 @@ struct MacSessionRow: View {
                 Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
             }
         }
-        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight) }
+        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight, list: true) }
     }
 
     private func glyph(_ symbol: String) -> some View {

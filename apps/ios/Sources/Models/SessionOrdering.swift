@@ -226,9 +226,6 @@ enum SessionOrdering {
     /// A block's rows, top to bottom (`Placed`). `order` rules the rest alone.
     static func sorted(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .manual) -> [SessionRow] { placed(rows, order: order).rows }
 
-    /// How many of a Chief's workers stand under it before "14 more": the first opened, whatever they do.
-    static let firstWorkers = 5
-
     /// The rows one can be dragged among: the pinned ones, the Chiefs, or the rest. None for a worker, whose place is its Chief's.
     static func arranged(with key: String, in rows: [SessionRow], order: DevicePreferences.SessionOrder) -> [SessionRow] {
         let placed = placed(rows, order: order)
@@ -409,8 +406,6 @@ struct InboxSections: Equatable, Sendable {
     private(set) var chiefs: [SessionRow]
     /// The rows under each Chief, by its key: its workers here or in another Space, but for the pinned ones.
     private(set) var workers: [String: [SessionRow]]
-    /// All of a Chief's live workers, by its key, wherever each is listed: what its line counts.
-    let teams: [String: [SessionRow]]
     private(set) var rest: [SessionRow]
     /// Those of the rest you did nothing in for a day (`OlderFold`): one line.
     private(set) var older: [SessionRow]
@@ -424,15 +419,11 @@ struct InboxSections: Equatable, Sendable {
         let placed = SessionOrdering.placed(rows, order: order)
         pinned = placed.pinned
         chiefs = placed.chiefs
-        teams = (placed.pinned + placed.chiefs).reduce(into: [:]) { teams, chief in
-            guard chief.isChief else { return }
-            let team = SpacePortalLogic.workersOf(all ?? rows, chiefUid: chief.uid, host: chief.host)
-            if !team.isEmpty { teams[chief.key] = SessionOrdering.byOpening(team) }
-        }
         let own = Set(placed.pinned.map(\.key))
-        workers = teams.compactMapValues { team in
-            let under = team.filter { !own.contains($0.key) }
-            return under.isEmpty ? nil : under
+        workers = (placed.pinned + placed.chiefs).reduce(into: [:]) { workers, chief in
+            guard chief.isChief else { return }
+            let team = SpacePortalLogic.workersOf(all ?? rows, chiefUid: chief.uid, host: chief.host).filter { !own.contains($0.key) }
+            if !team.isEmpty { workers[chief.key] = SessionOrdering.byOpening(team) }
         }
         rest = placed.rest.filter { !fold.holds($0) }
         older = placed.rest.filter(fold.holds)
@@ -455,11 +446,16 @@ struct InboxSections: Equatable, Sendable {
         return ((pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest + older).filter { seen.insert($0.key).inserted }
     }
 
-    /// "3 working · 1 finished": what the line over the lists says; a state nobody is in isn't said.
-    /// `picked`, the one that's tapped, is said at nought too: tapped again, it lets go.
-    func counts(picked: Standing? = nil) -> [StandingCount] {
+    /// "3 working · 1 finished · 0 held up": what the bar over the lists says, always all three.
+    var counts: [StandingCount] {
         let all = everyone.compactMap(Standing.init)
-        return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }.filter { $0.count > 0 || $0.standing == picked }
+        return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }
+    }
+
+    /// "6 older · 1 working"; opened, their rows say the rest.
+    static func older(_ rows: [SessionRow], open: Bool) -> String {
+        let working = rows.count { Standing($0) == .working }
+        return "\(rows.count) older" + (open || working == 0 ? "" : " · \(working) working")
     }
 
     /// The sessions behind a tapped count, in the page's order.
@@ -479,7 +475,7 @@ struct InboxSections: Equatable, Sendable {
     /// after a pin or a drag nothing is held.
     func standing(as held: InboxSections?, closed: Set<String> = []) -> InboxSections {
         guard let held, held.order != order, !SessionOrdering.isRearranged(everyone, from: held.everyone) else { return self }
-        let now = Dictionary((everyone + teams.values.flatMap { $0 }).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let now = Dictionary(everyone.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         func asNow(_ rows: [SessionRow]) -> [SessionRow] { rows.filter { !closed.contains($0.key) }.map { now[$0.key] ?? $0 } }
         var drawn = self
         drawn.pinned = asNow(held.pinned)

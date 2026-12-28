@@ -68,7 +68,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
         let sections = inbox(times.keep(rows), older: fold), order = sections.everyone.map(\.key)
         if let before { moved += zip(before, order).filter { $0 != $1 }.count + abs(before.count - order.count) }
         before = order
-        states.formUnion(sections.counts().map(\.said))
+        states.formUnion(sections.counts.map(\.said))
     }
     #expect(moved == 0)
     #expect(before == ["s0", "chief", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"])
@@ -125,7 +125,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
     #expect(inbox(try [before[0], session("shell", "idle", ["agent": NSNull(), "createdAt": noon])]).rest.map(\.key) == ["shell", "a"])
 }
 
-@Test func theCountsSayEveryoneOnceAndNothingOfWhatIsNought() throws {
+@Test func theThreeCountsSayEveryoneOnceAndAreAlwaysThere() throws {
     let rows = try [
         session("chief", "busy", chief), session("w", "busy", worker), session("pin", "busy", ["pinned": true]),
         session("done", "attention"), session("limit", "idle", ["limit": "Resets at 5"]), session("lost", "busy", ["unsent": 1]),
@@ -133,10 +133,8 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
         session("away", "busy", ["host": ["id": "h", "name": "mini", "online": false]]),
     ]
     let sections = inbox(rows)
-    #expect(sections.counts().map(\.said) == ["3 working", "1 finished", "3 held up"])
-    #expect(inbox([rows[3]]).counts().map(\.said) == ["1 finished"])
-    #expect(inbox([rows[8]]).counts().isEmpty)
-    #expect(inbox([rows[8]]).counts(picked: .working).map(\.said) == ["0 working"], "the tapped one stays, to be let go")
+    #expect(sections.counts.map(\.said) == ["3 working", "1 finished", "3 held up"])
+    #expect(inbox([rows[3]]).counts.map(\.said) == ["0 working", "1 finished", "0 held up"], "each in its place")
 }
 
 @MainActor @Test func aTappedCountShowsThoseAndNobodyLeavesItUnderYourEyes() throws {
@@ -183,7 +181,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
     var drawn = after.standing(as: page.held)
     #expect(drawn.rest.map(\.key) == ["a", "b", "c"])
     #expect(drawn.rest[1].word == .working, "what a row says is always now")
-    #expect(after.counts().map(\.said) == ["1 working"])
+    #expect(after.counts.first?.said == "1 working")
     try await Task.sleep(for: .milliseconds(400))
     #expect(page.held != nil, "however long the finger rests")
     page.lift()
@@ -198,22 +196,27 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
     #expect(pinned.standing(as: before).pinned.map(\.key) == ["b"] && pinned.standing(as: before).rest.map(\.key) == ["a", "c"])
 }
 
-@Test func aChiefShowsItsFirstFiveWorkersAndALineForTheRest() throws {
+@Test func aChiefsWorkersAreClosedUntilYouOpenThem() throws {
     let lead = try session("chief", "idle", chief)
-    let team = try (10..<29).map { try session("w\($0)", $0 > 25 ? "busy" : "idle", worker) }
-    func lines(_ team: [SessionRow], whole: Set<String> = [], folded: Set<String> = [], open: String? = nil) -> [String] {
-        InboxCardRow.rows([lead], on: "chiefs", workers: ["chief": team], teams: [:], folded: folded, whole: whole, open: open).map(\.id)
+    let team = try (10..<29).map { try session("w\($0)", $0 > 25 ? "busy" : $0 == 10 ? "waiting" : "idle", worker) }
+    func lines(_ opened: Set<String> = [], open: String? = nil) -> [String] {
+        InboxCardRow.rows([lead], on: "chiefs", workers: ["chief": team], opened: opened, open: open).map(\.id)
     }
-    #expect(lines(team) == ["chief", "team:chief", "w10", "w11", "w12", "w13", "w14", "more:chief"], "by when they were opened, whatever they do")
-    #expect(InboxCardRow.more(Array(team.dropFirst(5)), open: false) == "14 more · 3 working")
-    #expect(lines(team, whole: ["chief"]).count == 22 && lines(team, whole: ["chief"]).last == "more:chief")
-    #expect(lines(team, folded: ["chief"]) == ["chief", "team:chief"])
-    #expect(lines(team, open: "w20").suffix(3) == ["w14", "w20", "more:chief"], "the one on screen isn't folded away")
-    #expect(lines(Array(team.prefix(6))).last == "w15", "\"1 more\" takes the room of the one")
-    // In the sidebar's blocks there's no line that counts them.
-    let block = SessionOrdering.Section(id: "orbit", rows: [lead] + team), families = block.families
-    #expect(families.sessions.map(\.key) == ["chief"])
-    #expect(InboxCardRow.rows(families.sessions, on: "orbit", workers: families.workers).map(\.id) == ["chief", "w10", "w11", "w12", "w13", "w14", "more:chief"])
+    #expect(lines() == ["chief", "team:chief"], "also while one asks: it has its card on top")
+    #expect(InboxCardRow.team(team, open: false) == "19 workers · 3 working")
+    #expect(lines(["chief"]) == ["chief", "team:chief"] + (10..<29).map { "w\($0)" }, "then all of them, by when they were opened")
+    #expect(lines(open: "w20") == ["chief", "team:chief", "w20"], "the one on screen isn't folded away")
+    // The sidebar's blocks have the same line.
+    let families = SessionOrdering.Section(id: "orbit", rows: [lead] + team).families
+    #expect(InboxCardRow.rows(families.sessions, on: "orbit", workers: families.workers).map(\.id) == ["chief", "team:chief"])
+}
+
+@Test func aLimitIsSaidOnceAndATurnInMinutes() throws {
+    let limited = try session("a", "idle", ["limit": "Session limit · resets at 14:00"])
+    #expect(SessionSnippet.limitLead(limited.dto) == "Session limit" && SessionSnippet.line(limited.dto)?.hasPrefix("Session limit") == true)
+    #expect(SessionSnippet.limitLead(try session("a", "idle", ["limit": "Resets at 5"]).dto) == "Resets at 5")
+    #expect(try SessionSnippet.limitLead(session("a", "busy", ["limit": "Session limit"]).dto) == nil && SessionSnippet.limitLead(session("a").dto) == nil)
+    #expect([5, 59, 60, 119, 120, 3 * 3600].map { ElapsedWords.working(since: noon - $0, now: noon) } == ["1m", "1m", "1m", "1m", "2m", "3h"])
 }
 
 @Test func aBlockStandsStillUnderAFingerToo() throws {
@@ -232,7 +235,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
     #expect(SessionOrdering.arranged(with: "p", in: rows, order: .yours).map(\.key) == ["p"])
     #expect(SessionOrdering.arranged(with: "w", in: rows, order: .manual).isEmpty, "a worker's place is its Chief's")
     // Let go anywhere, it lands among its own.
-    let lines = ["p", "chief", "w", "more:chief", "a", "b"]
+    let lines = ["p", "chief", "w", "team:chief", "a", "b"]
     #expect(SessionOrdering.dropped(lines, from: 5, to: 0, in: rows, order: .manual).map(\.key) == ["b", "a"])
     #expect(SessionOrdering.dropped(lines, from: 4, to: 6, in: rows, order: .manual).map(\.key) == ["b", "a"])
     #expect(SessionOrdering.dropped(lines, from: 2, to: 0, in: rows, order: .manual).isEmpty)

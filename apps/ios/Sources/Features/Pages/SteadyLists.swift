@@ -1,45 +1,59 @@
 import SwiftUI
 
-/// "3 working · 1 finished · 1 held up", over the Inbox's lists: how the sessions stand, which moves none of them.
-/// Each count shows only those, and pressed again everything. It's always there and always as high.
-struct StandingLine: View {
+/// "3 working | 1 finished | 0 held up", over the Inbox's lists: how the sessions stand, which moves none of them.
+/// One bar of three equal parts that never come or go, a nought faint in its place. Each shows only those, and
+/// pressed again everything.
+struct StandingBar: View {
     let counts: [StandingCount]
     let picked: Standing?
     let pick: (Standing) -> Void
     @Environment(\.theme.inRow) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private static let shape = RoundedRectangle(cornerRadius: Corner.row, style: .continuous)
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                if counts.isEmpty { Text("All quiet").font(font).foregroundStyle(theme.said).frame(minHeight: height) }
-                ForEach(counts) { count in button(count) }
+        // At the largest text sizes a third of a phone holds no word of it.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            ForEach(counts) { count in
+                part(count).overlay(alignment: typeSize.isAccessibilitySize ? .top : .leading) {
+                    if count.id != counts.first?.id { line }
+                }
             }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollClipDisabled()
+        .background(theme.cards(\.card))
+        .clipShape(Self.shape)
+        .overlay { Self.shape.strokeBorder(theme.cards(\.edge), lineWidth: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inbox-counts")
     }
 
-    private var font: Font { .ah(MacCheck.on ? .callout : .footnote).monospacedDigit() }
-    private var height: CGFloat { MacCheck.on ? 24 : 30 }
+    private var line: some View {
+        Rectangle().fill(theme.cards(\.edge)).frame(width: typeSize.isAccessibilitySize ? nil : 1, height: typeSize.isAccessibilitySize ? 1 : nil)
+    }
 
-    private func button(_ count: StandingCount) -> some View {
-        let on = picked == count.standing
+    private func part(_ count: StandingCount) -> some View {
+        let on = picked == count.standing, none = count.count == 0
         return Button {
             Haptics.selection()
             pick(count.standing)
         } label: {
-            Text(count.said).font(font.weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.accentInk : theme.text)
-                .contentTransition(.numericText(value: Double(count.count)))
-                .padding(.horizontal, 11)
-                .frame(minHeight: height)
-                .background(on ? theme.accentStrong : theme.text.opacity(0.07), in: Capsule())
-                // A finger's height.
-                .contentShape(Rectangle().inset(by: MacCheck.on ? 0 : -7))
+            HStack(spacing: 6) {
+                Text(count.said).contentTransition(.numericText(value: Double(count.count)))
+                if on { Image(systemName: "xmark").font(.ah(.caption2).weight(.bold)).accessibilityHidden(true) }
+            }
+            .font(.ah(.footnote).weight(on ? .semibold : .medium).monospacedDigit())
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(on ? theme.accentInk : none ? theme.faint : theme.text)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: MacCheck.on ? 36 : 44)
+            .background { if on { theme.answer(\.filled) } }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.ahPress)
+        // Pressed, it can always be let go.
+        .disabled(none && !on)
         .accessibilityLabel(count.said)
         .accessibilityHint(on ? "Shows every session" : "Shows only these")
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -63,7 +77,7 @@ struct SettlesOnOpening: ViewModifier {
             .onAppear { here = true }
             .onDisappear { here = false }
             .task(id: Look(project: project, looked: here && !inBackground)) {
-                guard here, !inBackground else { return page.letGo() }
+                guard here, !inBackground else { return page.still.letGo() }
                 page.open(hub.rows)
                 for _ in 0..<100 where hub.awaitingState || hub.showingCached || hub.phase != .live {
                     guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return }
@@ -74,39 +88,61 @@ struct SettlesOnOpening: ViewModifier {
     }
 }
 
-/// "14 more · 3 working", under a Chief's first workers; pressed, all of them, as you leave it on this device.
-struct MoreWorkers: View {
+/// "19 workers · 5 working · 2 finished", under its Chief: pressed, all of them, as you leave it on this device.
+struct TeamLine: View {
     let scene: SceneModel
     let chief: SessionRow
     let workers: [SessionRow]
     let open: Bool
     var sidebar = false
     @Environment(\.theme.inRow) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if targetEnvironment(macCatalyst)
     private static let height = MacSidebar.row
     #else
-    private static let height: CGFloat = 44
+    private static let height: CGFloat = InboxView.teamRow
     #endif
 
     var body: some View {
-        let words = InboxCardRow.more(workers, open: open)
+        let words = InboxCardRow.team(workers, open: open)
         Button {
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                scene.app.preferences.wholeTeams.removeAll { $0 == chief.key }
-                if !open { scene.app.preferences.wholeTeams.append(chief.key) }
+                scene.app.preferences.openTeams.removeAll { $0 == chief.key }
+                if !open { scene.app.preferences.openTeams.append(chief.key) }
             }
         } label: {
-            Text(words).font(.ah(sidebar || MacCheck.on ? .callout : .footnote)).foregroundStyle(sidebar || MacCheck.on ? theme.muted : theme.said)
-                .contentTransition(.numericText())
-                .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                // One line at every size but the largest: what they do changes no row's height.
+                Text(words).font(.ah(MacCheck.on ? .callout : .footnote)).foregroundStyle(sidebar ? theme.muted : theme.said)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(sidebar ? theme.muted : theme.said)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .frame(width: 12)
+            }
+            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+            .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.ahPress)
-        .accessibilityLabel(open ? "Show fewer workers of \(chief.title)" : "\(words), workers of \(chief.title)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(words), under \(chief.title)")
         .accessibilityValue(open ? "Expanded" : "Collapsed")
-        .accessibilityIdentifier("more:\(chief.title)")
+        .accessibilityIdentifier("team:\(chief.title)")
+    }
+}
+
+/// The page between two cards of one group.
+struct CardGap: View {
+    var body: some View {
+        Color.clear.frame(height: InboxView.cardStep)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .accessibilityHidden(true)
     }
 }
 

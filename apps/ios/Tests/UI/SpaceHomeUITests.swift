@@ -292,9 +292,9 @@ final class SpaceHomeUITests: XCTestCase {
         // A worker's header says nothing of who manages it.
         let worker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:' AND identifier != %@", "session:\(chief)")).firstMatch
         app.swipeDown()
-        // Its workers stand under it, unless they were folded away: its line opens them.
+        // Its workers stand under it once its line opens them.
         let team = app.buttons["team:\(chief)"].firstMatch
-        if !worker.waitForExistence(timeout: 5), team.exists, team.value as? String == "Collapsed" { team.tap() }
+        if team.waitForExistence(timeout: 5), !worker.exists, team.value as? String == "Collapsed" { team.tap() }
         XCTAssertTrue(worker.waitForExistence(timeout: 5), "a worker in the Space")
         worker.tap()
         // Open once the Inbox's title has gone: a worker may be an agent or a shell, and a shell

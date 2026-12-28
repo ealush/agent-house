@@ -61,11 +61,11 @@ struct MacInbox: View {
                     }
                 }
                 if !lists.everyone.isEmpty {
-                    StandingLine(counts: sections.counts(picked: page.pick?.standing), picked: page.pick?.standing) { standing in
+                    StandingBar(counts: sections.counts, picked: page.pick?.standing) { standing in
                         page.still.letGo()
                         page.tap(standing, of: sections)
                     }
-                    .padding(.leading, MacInboxRow.edge)
+                    .padding(.horizontal, MacSpace.l)
                     .padding(.vertical, MacSpace.s)
                     .modifier(Plain())
                 }
@@ -298,20 +298,21 @@ struct MacInbox: View {
 
     private func lines(_ group: Group) -> [InboxCardRow] {
         if group.older, !scene.app.preferences.olderOpen { return [] }
-        return InboxCardRow.rows(group.rows, on: group.id, workers: group.workers, whole: Set(scene.app.preferences.wholeTeams))
+        return InboxCardRow.rows(group.rows, on: group.id, workers: group.workers, opened: Set(scene.app.preferences.openTeams))
     }
 
     private func list(_ group: Group, of lists: InboxSections) -> some View {
         Section {
             if group.older { older(group.rows, open: scene.app.preferences.olderOpen) } else { heading(group.title, nil) }
             ForEach(lines(group)) { line in
-                if case .more(let workers, let open) = line.part {
-                    MoreWorkers(scene: scene, chief: line.row, workers: workers, open: open)
-                        .padding(.leading, MacInboxRow.edge + 32)
+                if case .team(let workers, let open) = line.part {
+                    TeamLine(scene: scene, chief: line.row, workers: workers, open: open)
+                        .padding(.leading, MacInboxRow.edge)
+                        .padding(.trailing, MacSpace.l)
                         .modifier(Plain())
                 } else {
                     let row = line.row, chief = line.chief
-                    MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: page.pick == nil ? lists.teams[row.key] ?? [] : [], lit: keyRow == row.key, from: scene.from(row), under: chief, elsewhere: chief == nil ? row.chief(among: hub.rows)?.title : nil, heading: group.title) { scene.openClicked(row.key) }
+                    MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, lit: keyRow == row.key, from: scene.from(row), under: chief, elsewhere: chief == nil ? row.chief(among: hub.rows)?.title : nil, heading: group.title) { scene.openClicked(row.key) }
                         .padding(.leading, chief == nil ? 0 : 32)
                         .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                         .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -323,7 +324,7 @@ struct MacInbox: View {
 
     /// "6 older · 1 working": the sessions you haven't been in for a day, one row until it's opened.
     private func older(_ rows: [SessionRow], open: Bool) -> some View {
-        let words = ["\(rows.count) older", rows.atWork > 0 ? "\(rows.atWork) working" : nil].compactMap { $0 }.joined(separator: " · ")
+        let words = InboxSections.older(rows, open: open)
         return Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { scene.app.preferences.olderOpen = !open } } label: {
             HStack(spacing: 10) {
                 Image(systemName: "chevron.forward").font(.system(size: 10, weight: .semibold))
@@ -519,7 +520,6 @@ struct MacInboxRow: View {
     let row: SessionRow
     let multiHost: Bool
     let shownSpace: String?
-    var workers: [SessionRow] = []
     var lit = false
     var from: String? = nil
     var under: SessionRow? = nil
@@ -527,11 +527,13 @@ struct MacInboxRow: View {
     var elsewhere: String? = nil
     /// The heading it stands under: what that says, its mark doesn't.
     var heading: String? = nil
+    /// What it asks, where no card over the list does.
+    var question = false
     let open: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, under: under, elsewhere: elsewhere) {}
+        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, under: under, elsewhere: elsewhere, question: question) {}
         Button(action: open) {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
@@ -542,7 +544,7 @@ struct MacInboxRow: View {
                         Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                     // Always there, said or not: what a session does changes no row's height.
-                    Text(said ?? " ").font(.ah(.callout)).foregroundStyle(theme.muted)
+                    (words.said(theme) ?? Text(verbatim: " ")).font(.ah(.callout)).foregroundStyle(theme.muted)
                 }
                 .lineLimit(1)
                 Spacer(minLength: MacSpace.m)
@@ -557,7 +559,7 @@ struct MacInboxRow: View {
                 }
                 // Nothing to mark, nothing there: the time ends where the others' marks do.
                 let evident = row.word.isSaid(under: heading)
-                if row.word != .idle, !evident || row.word == .working { MacStatusMark(row: row, evident: evident) }
+                if row.word != .idle, !words.told, !evident || row.word == .working { MacStatusMark(row: row, evident: evident, list: true) }
             }
             .padding(.horizontal, MacSpace.l)
             .frame(minHeight: 48)
@@ -570,13 +572,6 @@ struct MacInboxRow: View {
         .accessibilityLabel(words.spoken)
         .accessibilityIdentifier("session:\(row.title)")
         .accessibilityAddTraits(.isButton)
-    }
-
-    /// The last thing said in it, and how a Chief of Staff's workers are doing.
-    private var said: String? {
-        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.atWork) working"
-        let line = [team, SessionSnippet.line(row.dto)].compactMap { $0 }.joined(separator: " · ")
-        return line.isEmpty ? nil : line
     }
 
     /// The keyboard's row: a neutral tint, as every selection is.

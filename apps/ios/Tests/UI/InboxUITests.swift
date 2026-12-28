@@ -53,8 +53,6 @@ final class InboxUITests: XCTestCase {
     /// the bottom, where a swipe is the bar's.
     private func unfold() {
         if team.value as? String == "Collapsed" { team.tap() }
-        let more = app.buttons["more:" + team.identifier.dropFirst("team:".count)].firstMatch
-        if more.exists, more.value as? String == "Collapsed" { app.reach(more); more.tap() }
         Thread.sleep(forTimeInterval: 0.6)
         let chief = app.buttons["session:" + team.identifier.dropFirst("team:".count)].firstMatch, bar = app.navigationBars.firstMatch
         let top = (bar.exists ? bar.frame.maxY : 100) + 24
@@ -76,11 +74,11 @@ final class InboxUITests: XCTestCase {
     }
 
     /// The Chief, the line under it and the workers follow one another with nothing between, the
-    /// workers moved in, open until they're folded.
+    /// workers moved in, closed until they're opened.
     func testAChiefAndItsWorkersAreOneCard() throws {
         try launch()
         let chief = app.buttons["session:" + team.identifier.dropFirst("team:".count)].firstMatch
-        XCTAssertEqual(team.value as? String, "Expanded", "open until you fold them")
+        XCTAssertEqual(team.value as? String, "Collapsed", "closed until you open them")
         XCTAssertEqual(chief.frame.maxY, team.frame.minY, accuracy: 1, "its workers' line right under it")
         XCTAssertGreaterThanOrEqual(team.frame.height, 44, "a finger's height")
         let count = try XCTUnwrap(Int(team.label.prefix { $0.isNumber }), team.label)

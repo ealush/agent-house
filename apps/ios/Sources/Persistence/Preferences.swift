@@ -134,10 +134,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var inboxGrouping: InboxGrouping = .status
     var sessionSort: SessionSort = .project
     var sessionOrder: SessionOrder = .yours
-    /// The Chiefs whose workers are folded away, by their sessions' keys; open until you fold them.
-    var foldedTeams: [String] = []
-    /// The Chiefs shown with every worker, not only the first few.
-    var wholeTeams: [String] = []
+    /// The Chiefs whose workers you've opened, by their sessions' keys; closed until you do.
+    var openTeams: [String] = []
     /// The Inbox's older sessions, shown under their line.
     var olderOpen = false
     var pictureLook: PictureLook = .stack
@@ -235,7 +233,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", foldedTeams, wholeTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", openTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
 
     private enum LegacyKeys: String, CodingKey { case keyBarVisible, sessionOrder }
 
@@ -266,8 +264,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         // The first name's "latest message" was the default, written down as if chosen: whoever has it goes to
         // the order no agent's message moves. Chosen from here on, it stays.
         sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? ((try? legacy.decode(SessionOrder.self, forKey: .sessionOrder)) == .manual ? .manual : .yours)
-        foldedTeams = (try? c.decode([String].self, forKey: .foldedTeams)) ?? []
-        wholeTeams = (try? c.decode([String].self, forKey: .wholeTeams)) ?? []
+        openTeams = (try? c.decode([String].self, forKey: .openTeams)) ?? []
         olderOpen = (try? c.decode(Bool.self, forKey: .olderOpen)) ?? false
         queueFolded = (try? c.decode(Bool.self, forKey: .queueFolded)) ?? false
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true

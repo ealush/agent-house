@@ -33,42 +33,54 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(sections.everyone.count == rows.count && Set(sections.everyone.map(\.key)).count == rows.count, "each session once")
     #expect(rows[2].chief(among: rows)?.key == "chief", "and says whose it is")
 
-    let team = try #require(sections.teams["chief"])
-    #expect(Set(team.map(\.key)) == Set(SpacePortalLogic.workersOf(rows, chiefUid: "chief", host: "studio").map(\.key)), "its line counts all of them, the pinned one too")
-    #expect(team.atWork == 1, "a request, a queue or news isn't work")
+    let team = try #require(sections.workers["chief"])
+    #expect(InboxCardRow.team(team, open: false) == "4 workers · 1 working · 1 finished", "a request or a queue isn't work")
+    #expect(InboxCardRow.team(team, open: true) == "4 workers", "their rows say the rest")
 
     // One whose machine can't be reached is a worker still; whether it works, nobody knows (web/status.ts).
     let away: [String: Any] = ["id": "h-mini", "name": "mini", "online": false], back = away.merging(["online": true]) { $1 }
-    func mixed(_ machine: [String: Any]) throws -> [SessionRow] { try #require(inbox([rows[0], rows[1], session("there", status: "busy", on: machine)]).teams["chief"]) }
-    #expect(try mixed(away).count == 2 && mixed(away).atWork == 1)
-    #expect(try mixed(back).count == 2 && mixed(back).atWork == 2)
+    func mixed(_ machine: [String: Any]) throws -> String { InboxCardRow.team(try #require(inbox([rows[0], rows[1], session("there", status: "busy", on: machine)]).workers["chief"]), open: false) }
+    #expect(try mixed(away) == "2 workers · 1 working" && mixed(back) == "2 workers · 2 working")
 
     // Narrowed to a Space, a worker that went to another is its Chief's all the same.
     let narrowed = InboxSections(rows: [rows[0], rows[1]], among: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
-    #expect(narrowed.teams["chief"]?.count == 5 && narrowed.workers["chief"]?.count == 5)
+    #expect(narrowed.workers["chief"]?.count == 5, "the pinned one too, which has no other row on this page")
     // And in that other Space, without its Chief, it stands with the rest.
     #expect(inbox([rows[1]]).rest.map(\.key) == ["d-works"])
 }
 
-@Test func aFamilyIsOneCard() throws {
-    let chief = try session("chief", status: "busy", worker: false), other = try session("other", status: "busy", worker: false)
-    let team = try [session("a", status: "busy"), session("b")]
-    let card = CardName(group: "working")
-    let closed = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], teams: [:], folded: ["chief"])
-    #expect(closed.map(\.id) == ["chief", "team:chief", "other"])
-    #expect(closed.map(\.place) == [CardPlace(0, of: 3, on: card, joins: true), CardPlace(1, of: 3, on: card, line: .none), CardPlace(2, of: 3, on: card, line: .words)])
+@Test func aChiefWithItsWorkersIsACardOfItsOwn() throws {
+    let chief = try session("chief", status: "busy", worker: false), others = try ["p", "q", "r"].map { try session($0, status: "busy", worker: false) }
+    let team = try [session("a", status: "busy"), session("b")], own = CardName(group: "pinned:chief")
+    let closed = InboxCardRow.rows([chief] + others, on: "pinned", workers: ["chief": team], apart: true)
+    #expect(closed.map(\.id) == ["chief", "team:chief", "gap:chief", "p", "q", "r"], "closed until you open it")
+    #expect(closed[0].place == CardPlace(0, of: 2, on: own, joins: true) && closed[1].place == CardPlace(1, of: 2, on: own, line: .none), "nothing parts a Chief from its workers' line")
+    #expect(closed.suffix(3).map(\.place) == (0..<3).map { CardPlace($0, of: 3, on: CardName(group: "pinned", part: 1)) }, "the others share one")
 
-    let open = InboxCardRow.rows([chief, other], on: "working", workers: ["chief": team], teams: [:])
-    #expect(open.map(\.id) == ["chief", "team:chief", "a", "b", "other"])
-    #expect(open.map(\.place.first) == [true, false, false, false, false] && open.map(\.place.last) == [false, false, false, false, true])
-    #expect(open.map(\.place.line) == [.none, .none, .worker, .worker, .words], "nothing parts a Chief from its workers' line")
-    #expect(open.allSatisfy { $0.place.card == card && $0.place.count == 5 }, "the same card, now of five rows")
-    #expect(open[2].part == .worker(under: chief))
+    let open = InboxCardRow.rows([others[0], chief, others[1]], on: "pinned", workers: ["chief": team], opened: ["chief"], apart: true)
+    #expect(open.map(\.id) == ["p", "gap:p", "chief", "team:chief", "a", "b", "gap:chief", "q"], "where you arranged it")
+    #expect(open.filter { $0.part != .gap }.map(\.place.first) == [true, true, false, false, false, true])
+    #expect(open.filter { $0.part != .gap }.map(\.place.last) == [true, false, false, false, true, true])
+    #expect(open[4].part == .worker(under: chief) && open[4].place.line == .worker)
+    #expect(Set(open.filter { $0.part != .gap }.map(\.place.card)).count == 3)
+    #expect(Set(open.map(\.id)).count == open.count)
 
-    let alone = InboxCardRow.rows([chief], on: "quiet", workers: ["chief": team], teams: [:])
-    #expect(alone.last?.place == CardPlace(3, of: 4, on: CardName(group: "quiet"), line: .worker) && alone.last?.place.last == true, "the last worker ends the card")
-    let more = InboxCardRow.rows([chief], on: "finished", workers: [:], after: 1)
-    #expect(more.map(\.place) == [CardPlace(0, of: 2, on: "finished")] && more[0].place.last == false, "a note ends the card")
+    // Two Chiefs, one under the other; without workers they share a card, as any two sessions.
+    #expect(InboxCardRow.rows([chief, others[0]], on: "chiefs", workers: ["chief": team, "p": team], apart: true).map(\.id) == ["chief", "team:chief", "gap:chief", "p", "team:p"])
+    #expect(InboxCardRow.rows([chief, others[0]], on: "chiefs", workers: [:], apart: true).map(\.place.count) == [2, 2])
+
+    // On a page without cards nothing parts them.
+    let flat = InboxCardRow.rows([chief, others[0]], on: "x", workers: ["chief": team])
+    #expect(flat.map(\.id) == ["chief", "team:chief", "p"] && flat.allSatisfy { $0.place.count == 3 })
+
+    // A Space's notes end its last card, or have one of their own after a Chief's.
+    let shared = InboxCardRow.rows(others, on: "x", workers: [:], apart: true, after: 2)
+    #expect(shared.map(\.place.last) == [false, false, false])
+    #expect((0..<2).map { InboxCardRow.after($0, of: 2, rows: shared, on: "x") } == (3..<5).map { CardPlace($0, of: 5, on: "x") })
+    let led = InboxCardRow.rows([chief], on: "x", workers: ["chief": team], apart: true, after: 2)
+    #expect(led.map(\.id) == ["chief", "team:chief", "gap:chief"] && led[1].place.last)
+    #expect(InboxCardRow.after(1, of: 2, rows: led, on: "x") == CardPlace(1, of: 2, on: CardName(group: "x:after")))
+    #expect(InboxCardRow.after(0, of: 1, rows: [], on: "x").first)
 }
 
 @Test func theOpenRequestPartsTheOthersCards() {

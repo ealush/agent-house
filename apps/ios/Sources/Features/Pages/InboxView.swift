@@ -43,7 +43,7 @@ struct InboxView: View {
     /// "6 older": the sessions nobody has been in for a day, one row until it's opened. One of them that starts
     /// to work stays there, and the row says so.
     @ViewBuilder private func olderRow(_ rows: [SessionRow], open: Bool) -> some View {
-        let words = ["\(rows.count) older", rows.atWork > 0 ? "\(rows.atWork) working" : nil].compactMap { $0 }.joined(separator: " · ")
+        let words = InboxSections.older(rows, open: open)
         if scene.narrow {
             olderButton(words, open: open) { CardHeading(title: words, open: open) }.cardHeading()
         } else {
@@ -82,12 +82,11 @@ struct InboxView: View {
     /// setting asks; or, with a count pressed, those alone.
     @ViewBuilder private func lists(_ lists: InboxSections, now: InboxSections, space: String?, project: InboxProject?, needs: SpaceNeeds) -> some View {
         Section {
-            StandingLine(counts: now.counts(picked: page.pick?.standing), picked: page.pick?.standing) { standing in
+            StandingBar(counts: now.counts, picked: page.pick?.standing) { standing in
                 page.still.letGo()
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { page.tap(standing, of: now) }
             }
-            .modifier(InboxTextEdge())
-            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 0, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
@@ -124,15 +123,15 @@ struct InboxView: View {
         .flatSection()
     }
 
-    /// A group's sessions, a Chief with its workers under it, all on one card.
+    /// A group's sessions, on cards: a Chief with its workers has one of its own.
     @ViewBuilder private func group(_ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, heading: String? = nil, teams: Bool = true) -> some View {
-        let shown = InboxCardRow.rows(rows, on: name, workers: teams ? inbox.workers : [:], teams: inbox.teams, folded: Set(scene.app.preferences.foldedTeams), whole: Set(scene.app.preferences.wholeTeams))
+        let shown = InboxCardRow.rows(rows, on: name, workers: teams ? inbox.workers : [:], opened: Set(scene.app.preferences.openTeams), apart: scene.standsOnCards)
         ForEach(shown) { item in
             switch item.part {
             case .session: sessionLink(item.row, space: space, leads: item.place.joins, heading: heading).inboxRow(item.place)
             case .worker(let chief): sessionLink(item.row, space: space, under: chief).modifier(UnderNames()).inboxRow(item.place)
-            case .team(let workers, let open): teamLine(workers, of: item.row, open: open).inboxRow(item.place)
-            case .more(let workers, let open): MoreWorkers(scene: scene, chief: item.row, workers: workers, open: open).modifier(UnderNames()).inboxRow(item.place)
+            case .team(let workers, let open): TeamLine(scene: scene, chief: item.row, workers: workers, open: open).modifier(UnderNames()).inboxRow(item.place)
+            case .gap: CardGap()
             }
         }
     }
@@ -142,41 +141,6 @@ struct InboxView: View {
             .equatable()
             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
             .sessionSwipes(row: row, scene: scene, hub: hub)
-    }
-
-    /// "7 workers · 1 working", under its Chief's words: all of them, with a green dot while one has news and
-    /// they're folded.
-    private func teamLine(_ workers: [SessionRow], of chief: SessionRow, open: Bool) -> some View {
-        let running = workers.atWork
-        let news = open ? 0 : workers.filter { $0.word == .done || $0.word == .newOutput }.count
-        return Button {
-            Haptics.selection()
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-                scene.app.preferences.foldedTeams.removeAll { $0 == chief.key }
-                if open { scene.app.preferences.foldedTeams.append(chief.key) }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                (Text("\(workers.count) worker\(workers.count == 1 ? "" : "s")").fontWeight(.semibold).foregroundStyle(theme.text)
-                    + Text(running > 0 ? " · \(running) working" : "").foregroundStyle(theme.said))
-                    .font(.ah(.footnote)).multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                if news > 0 { StatusMark(word: .done) }
-                Image(systemName: "chevron.right").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.said)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .frame(width: 12)
-            }
-            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
-            .frame(maxWidth: .infinity, minHeight: Self.teamRow, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.ahPress)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(["\(workers.count) worker\(workers.count == 1 ? "" : "s") of \(chief.title)", running > 0 ? "\(running) working" : nil, news > 0 ? "\(news) with news" : nil].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
-        .accessibilityIdentifier("team:\(chief.title)")
-        .modifier(UnderNames())
     }
 
     #if targetEnvironment(macCatalyst)
@@ -1008,6 +972,7 @@ struct SessionRowView: View, Equatable {
             && lhs.leads == rhs.leads
             && lhs.elsewhere == rhs.elsewhere
             && lhs.heading == rhs.heading
+            && lhs.question == rhs.question
             && lhs.under?.title == rhs.under?.title
             && lhs.under?.spaceName == rhs.under?.spaceName
             && lhs.under?.dto.project == rhs.under?.dto.project
@@ -1033,6 +998,8 @@ struct SessionRowView: View, Equatable {
     var elsewhere: String? = nil
     /// The heading it stands under: what that says, its marks don't.
     var heading: String? = nil
+    /// What it asks, in its second line: where no card over the list does (a search).
+    var question = false
     let open: () -> Void
     @Environment(\.theme) private var theme
     /// Increased when the row is selected in a focused list (filled with the accent).
@@ -1068,6 +1035,8 @@ struct SessionRowView: View, Equatable {
         if row.dto.supervision?.role == .chief { parts.append("Chief of Staff") }
         if let under { parts.append("Worker of \(under.title)") }
         if let openOn { parts.append("Open on \(openOn)") }
+        // That it needs you is said first already.
+        let detail = asks ? place.joined(separator: " · ") : detail
         if !detail.isEmpty { parts.append(detail) }
         if row.dto.pinned { parts.append("Pinned") }
         if row.dto.unsent > 0 { parts.append("\(row.dto.unsent) not confirmed") }
@@ -1214,13 +1183,13 @@ struct SessionRowView: View, Equatable {
         return HStack(spacing: 6) {
             if row.unavailable {
                 Text("Offline").font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).fixedSize()
-            } else if !evident || row.word == .working {
-                StatusMark(word: row.word, since: row.dto.workingSince, short: short, evident: evident)
+            } else if dense || !told, !evident || row.word == .working {
+                StatusMark(word: row.word, since: row.dto.workingSince, short: short, evident: evident, list: onAccent ? .white : theme.accent)
             }
             if let machine {
                 Text(machine).font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).lineLimit(1)
             } else {
-                if !dense, row.word == .idle || row.word == .done || row.word == .newOutput {
+                if !dense, row.word != .working {
                     Elapsed(seconds: row.lastActive, short: true)
                         .font(.ah(.caption).monospacedDigit())
                         .foregroundStyle(onAccent ? .white.opacity(0.8) : theme.said)
@@ -1249,18 +1218,36 @@ struct SessionRowView: View, Equatable {
         return [elsewhere.map { "Under \($0)" } ?? "", spaceLabel].filter { !$0.isEmpty }
     }
 
-    private var snippet: String? { SessionSnippet.line(row.dto, open: isOpen) }
+    private var snippet: String? { asks ? "Needs you" : SessionSnippet.line(row.dto, open: isOpen) }
 
-    /// `detail` as drawn, paths kept whole: a draft's label in the accent, as a chat list marks
-    /// one (not on the accent's own fill, where it would vanish).
+    /// It waits for you, and its card over the list says for what: here it's two words.
+    private var asks: Bool { row.word == .needsYou && !question }
+
+    /// "Session limit", where the line begins with it.
+    private var limit: String? { row.word == .limited ? SessionSnippet.limitLead(row.dto, open: isOpen) : nil }
+
+    /// Its second line says how it stands: no mark says it again.
+    var told: Bool { asks || limit != nil }
+
+    /// What the last thing said begins with, in a color of its own: that it needs you, a draft's label, a limit.
+    var lead: (words: String, color: KeyPath<Theme, Color>)? {
+        if asks { return ("Needs you", \.accent) }
+        if SessionSnippet.showsDraft(row.dto, open: isOpen) { return (SessionSnippet.draftLabel, \.accent) }
+        return limit.map { ($0, \.danger) }
+    }
+
+    /// The last thing said alone, as drawn.
+    func said(_ theme: Theme) -> Text? {
+        guard let snippet else { return nil }
+        guard let lead, snippet.hasPrefix(lead.words) else { return Text(AskParts.keepingPaths(snippet)) }
+        return Text(lead.words).foregroundStyle(theme[keyPath: lead.color]) + Text(AskParts.keepingPaths(String(snippet.dropFirst(lead.words.count))))
+    }
+
+    /// `detail` as drawn, paths kept whole; on the accent's own fill in one color, where the lead's would vanish.
     private func detailText(_ onAccent: Bool) -> Text {
         if detail.isEmpty { return Text("") }
-        let label = SessionSnippet.draftLabel
-        guard !onAccent, SessionSnippet.showsDraft(row.dto, open: isOpen), let snippet, snippet.hasPrefix(label) else {
-            return Text(AskParts.keepingPaths(detail))
-        }
-        let lead = place.isEmpty ? "" : place.joined(separator: " · ") + " · "
-        return Text(AskParts.keepingPaths(lead)) + Text(label).foregroundStyle(theme.accent) + Text(AskParts.keepingPaths(String(snippet.dropFirst(label.count))))
+        guard !onAccent, lead != nil, let said = said(theme) else { return Text(AskParts.keepingPaths(detail)) }
+        return Text(AskParts.keepingPaths(place.isEmpty ? "" : place.joined(separator: " · ") + " · ")) + said
     }
 }
 
@@ -1587,15 +1574,17 @@ struct SessionBlocks: View {
             let recent = section.id == SessionOrdering.recentSection
             let under = notes.inSections[section.id] ?? []
             let families = section.families
-            let lines = InboxCardRow.rows(families.sessions, on: "block:\(section.id)", workers: families.workers, whole: Set(scene.app.preferences.wholeTeams), open: openKey, after: under.count)
+            let lines = InboxCardRow.rows(families.sessions, on: "block:\(section.id)", workers: families.workers, opened: Set(scene.app.preferences.openTeams), open: openKey, apart: cards, after: under.count)
             AhSection {
                 if recent || onlyOutside { InboxLead() }
                 // A folded block keeps its header alone, so the blocks below it come up.
                 if recent || !scene.isGroupCollapsed(section.id) {
                     ForEach(lines) { line in
                         let row = line.row
-                        if case .more(let workers, let open) = line.part {
-                            MoreWorkers(scene: scene, chief: row, workers: workers, open: open, sidebar: sidebar)
+                        if line.part == .gap {
+                            CardGap().moveDisabled(true)
+                        } else if case .team(let workers, let open) = line.part {
+                            TeamLine(scene: scene, chief: row, workers: workers, open: open, sidebar: sidebar)
                                 .modifier(UnderNames(narrow: sidebar))
                                 .moveDisabled(true)
                                 .inboxRow(line.place, on: !sidebar)
@@ -1615,7 +1604,7 @@ struct SessionBlocks: View {
                     .onMove { from, to in if let from = from.first { move(section.rows, lines: lines.map(\.id), from: from, to: to, order: order(recent)) } }
                     // The project's notes, under its sessions, as if they were in its folder.
                     ForEach(under) { note in
-                        noteRow(note, showsProject: hub.multiHost, place: CardPlace(lines.count + (under.firstIndex { $0.key == note.key } ?? 0), of: lines.count + under.count, on: "block:\(section.id)"))
+                        noteRow(note, showsProject: hub.multiHost, place: InboxCardRow.after(under.firstIndex { $0.key == note.key } ?? 0, of: under.count, rows: lines, on: "block:\(section.id)"))
                     }
                 }
             } header: {
@@ -2512,11 +2501,11 @@ struct SearchResults: View {
                 group("Sessions", live.count) {
                     ForEach(Array(live.enumerated()), id: \.element.id) { index, row in
                         #if targetEnvironment(macCatalyst)
-                        MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil, lit: model.pick == row.key) { scene.openClicked(row.key) }
+                        MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: nil, lit: model.pick == row.key, question: true) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .modifier(MacSearchPlace())
                         #else
-                        SessionRowView(row: row, multiHost: hub.multiHost) { scene.openClicked(row.key) }
+                        SessionRowView(row: row, multiHost: hub.multiHost, question: true) { scene.openClicked(row.key) }
                             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                             .sessionSwipes(row: row, scene: scene, hub: hub)
                             .inboxRow(CardPlace(index, of: live.count, on: "sessions"))

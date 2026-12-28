@@ -1261,11 +1261,14 @@ struct WorkingTime: View {
     let since: Double
     /// Where a heading says that it works.
     var quiet = false
+    /// "1m", as a list has it: no seconds.
+    var brief = false
     @Environment(\.theme) private var theme
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let value = WorkingRow.elapsed(context.date.timeIntervalSince1970 - since)
+        TimelineView(.periodic(from: .now, by: brief ? 15 : 1)) { context in
+            let now = context.date.timeIntervalSince1970
+            let value = brief ? ElapsedWords.working(since: since, now: now) : WorkingRow.elapsed(now - since)
             Text(verbatim: value)
                 .font(.ah(.caption).monospacedDigit())
                 .foregroundStyle(quiet ? theme.said : theme.run)

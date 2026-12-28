@@ -5,10 +5,14 @@ import Foundation
 
 extension SceneModel {
     /// The sessions ⌘1–⌘9 open: the first nine the sidebar shows, top to bottom (a folded
-    /// block's rows aren't shown, so they aren't counted).
+    /// block's rows aren't shown, nor a Chief's closed workers, so they aren't counted).
     var numberedSessions: [SessionRow] {
         let shown = sidebarSections.filter { $0.id == SessionOrdering.recentSection || !isGroupCollapsed($0.id) }
-        return Array(shown.flatMap(\.rows).prefix(9))
+        let opened = Set(app.preferences.openTeams)
+        return Array(shown.flatMap { section in
+            let families = section.families
+            return InboxCardRow.rows(families.sessions, on: section.id, workers: families.workers, opened: opened).filter(\.isSession).map(\.row)
+        }.prefix(9))
     }
 
     /// ⌘1–⌘9: open the sidebar's `number`th session (1-based), if it has that many.
