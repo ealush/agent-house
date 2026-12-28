@@ -35,8 +35,10 @@ them for new code.
 | Brand (marks) / accent (text) / accent-strong (fills) | `#e91e63` `#f47199` `#d81b60` | `#e91e63` `#c2185b` `#d81b60` |
 | Working / done / limited / danger | `#4dd9ea` `#81d88a` `#f5b84b` `#ff8a80` | `#00737d` `#276b2b` `#8a5a00` `#c62828` |
 | Agents | `--c-<agent>`: one tint each, logos are the agents' own | darker tints |
+| Projects | seven, by the name (`projectTones.ts`): no pink, cyan, green or red, which mean something | the same hues, darker |
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
 
+A project's color reads at 4.5 to 1 or more on a card and on the page, in both of these and in every palette (held by its test).
 What's worked out from a palette so that words read on it is on the web a part of its own (`fitted.ts`), loaded once one is worn
 and kept on the device: the next visit opens in the colors this one had.
 
