@@ -430,7 +430,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
   The filled one has an edge of its own color, a step further off the card where the fill alone stands nearer than 3:1 (`--ask-lead-edge`: ah's own dark), and
   the one that's in the box its own. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
-  It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
+  Held down, by a finger, a mouse or a key, it only sinks into the card: it never moves, shrinks or fades. In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny, and a job's Go Ahead and Stop Here, are equally wide on every device. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a

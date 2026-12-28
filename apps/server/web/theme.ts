@@ -107,6 +107,8 @@ export function omarchyVars(p: OmarchyPalette): Record<string, string> {
     '--accent': c.accent,
     '--accent-strong': c.accent,
     '--accent-hover': c.accent,
+    '--accent-press': c.accent,
+    '--ask-lead-edge': c.accent,
     '--accent-ink': c.background,
     '--accent-bg': alpha(c.accent, 0.12),
     '--accent-line': alpha(c.accent, 0.4),
