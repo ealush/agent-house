@@ -418,6 +418,7 @@ export class Core {
     withInput: (uid, fn) => this.withInput(uid, fn),
     agreed: async (root, line) => !this.setupNow || (await this.setupNow(root)) === line,
     starting: (w, then) => this.startsAfterSetup(w, then),
+    runs: async (uid) => !!(await this.tick()).windows.find((w) => w.uid === uid)?.agent || (this.agentSession(uid) ? false : null),
     over: async (w, exit) => this.setupEnded(w.uid, exit),
     held: (w, held) => this.registry.setMeta(w.uid, 'ah.setup', { ...(this.registry.get(w.uid)?.meta['ah.setup'] as object), held: held ?? undefined }),
   });

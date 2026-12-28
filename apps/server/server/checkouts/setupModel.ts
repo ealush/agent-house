@@ -94,17 +94,20 @@ const inFish = (text: string) => `'${text.replace(/[\\']/g, '\\$&')}'`;
  * What was typed while the setup ran was for the setup. Left there, words stand in the agent's box (seen with Codex), and an Enter
  * could answer the first question of an agent that reads it (Codex, Claude Code and Copilot don't). So it's read away right
  * before the agent starts, unfinished lines too, wherever the terminal keeps it: Ctrl-C as well, a key like any other here.
- * `quiet`: until nothing has come for so many tenths of a second.
+ * `quiet`: until nothing has come for so many tenths of a second, or a key is held down: thirty times at most.
  */
-const readAway = (quiet: number) => `was=$(stty -g) && { stty -isig -icanon -echo min 0 time ${quiet}; cat >/dev/null; stty "$was"; }`;
+const readAway = (quiet: number) =>
+  `was=$(stty -g) && { stty -isig -icanon -echo min 0 time ${quiet}; n=0; while [ $n -lt 30 ] && [ $(dd bs=9999 count=1 2>/dev/null | wc -c) -gt 0 ]; do n=$((n + 1)); sleep 0.1; done; stty "$was"; }`;
 /**
  * Waits for `next` in `$1`, which ah writes once it has heard of the setup's end. No Ctrl-C ends it: the one that stopped the
  * setup is seldom the last. After ten seconds it does, as ah may never come. Then until nobody has pressed anything for half a
  * second, so that the next one doesn't meet the agent's line on its way.
  */
 const WAIT = `[ -s "$1/ended" ] || exit; trap "" INT; n=0; until [ -e "$1/next" ]; do [ -d "$1" ] || exit; [ $n -lt 50 ] || trap - INT; n=$((n + 1)); sleep 0.2; done; trap "" INT; ${readAway(5)}; [ -e "$1/next" ]`;
-/** As `next` in `$1` is read. That it was is the last thing it says: cut short before, nothing was taken, and the session says what to enter. */
+/** As `next` in `$1` is read. That it was is the last thing it says: cut short before, nothing was taken. */
 const TAKE = `trap "" INT; ${readAway(0)}; mv "$1/next" "$1/got"`;
+/** Behind the agent's line: that ran to its end, however soon. A shell that dropped it, at a Ctrl-C say, doesn't come here. */
+const RAN = '[ ! -d "$1" ] || : >"$1/ran"';
 
 /**
  * How a new window's shell comes to run a setup's line: the files in `dir`, a folder of this start alone, and what's typed
@@ -167,7 +170,7 @@ const elsewhere = (uid: string) => `${inIts(uid)} || echo 'Nothing was run: ente
  * and it's read once. Read by a shell of its own (`sh`), which has nothing to return from, it ends that.
  */
 export const agentLine = (dir: string, line: string, uid: string): string =>
-  `${elsewhere(uid)}; ${inIts(uid)} && command sh -c '${TAKE}' sh ${word(dir)} || return 1 2>/dev/null || exit 1\n${line}\n`;
+  `${elsewhere(uid)}; ${inIts(uid)} && command sh -c '${TAKE}' sh ${word(dir)} || return 1 2>/dev/null || exit 1\n${line}\ncommand sh -c '${RAN}' sh ${word(dir)}\n`;
 /** The line a person enters to have the agent started, where nothing waits for it any more. `typed`: what was typed for its setup. */
 export const nextByHand = (dir: string, typed: string): string => `${typed.trim().split(' ')[0]} ${word(dir)}/next`;
 

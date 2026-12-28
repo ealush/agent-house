@@ -21,6 +21,8 @@ const LOOK_MS = 400;
 const TAKEN_MS = 5000;
 /** One that isn't at its prompt by then may be asking something as it starts. */
 const STARTS_MS = 15_000;
+/** Its agent's line was read this long ago, and there's no agent: a shell at its prompt has dropped it. */
+const DROPPED_MS = 10_000;
 
 type Window = { id: string; uid: string };
 type Runtime = {
@@ -29,6 +31,8 @@ type Runtime = {
   agreed(root: string, line: string): Promise<boolean>;
   /** Its agent's line is about to be there for its shell. */
   starting(w: Window, then: t.AfterSetup): Promise<void>;
+  /** Whether its agent runs there by now; null: that's an agent ah can't tell. */
+  runs(uid: string): Promise<boolean | null>;
   /** The setup is over: `exit` is how, null when that can't be told. */
   over(w: Window, exit: number | null): Promise<void>;
   /** What the session says a person has to do in its window; null: nothing any more. */
@@ -37,18 +41,19 @@ type Runtime = {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Whether a window's shell is at its prompt, nothing running in it; null: the window is gone. */
-async function atPrompt(id: string): Promise<boolean | null> {
+/** What a window has in front: its shell at its prompt, nothing running in it (`free`); a program; or neither, as far as can be told. Null: the window is gone. */
+async function inFront(id: string): Promise<'free' | 'program' | 'shell' | null> {
   let said: string;
   try {
     said = await t.tmux('display-message', '-p', '-t', id, '#{window_id}\t#{pane_current_command}\t#{pane_pid}');
   } catch {
     // tmux too busy to say, or the window went.
-    return (await t.windowExists(id)) ? false : null;
+    return (await t.windowExists(id)) ? 'shell' : null;
   }
   const [window, command = '', pid] = said.trim().split('\t');
   if (window !== id) return null;
-  return shellPromptCommand(command) && atShellPrompt(command, await procTree(), Number(pid), true) && (await takesCommand(id, basename(command).replace(/^-/, ''), '').catch(() => false));
+  if (!shellPromptCommand(command) || !atShellPrompt(command, await procTree(), Number(pid), true)) return 'program';
+  return (await takesCommand(id, basename(command).replace(/^-/, ''), '').catch(() => false)) ? 'free' : 'shell';
 }
 
 const isThere = (file: string) => lstat(file).then(() => true, () => false);
@@ -131,33 +136,45 @@ export class SetupRuns {
     await this.drop(then);
   }
 
+  /** Its agent's line was read `ago`: whether an agent came of that, however soon it ended. `busy`: how often in a row a program was in front. */
+  private async started(w: Window, then: t.AfterSetup, busy: number, ago: number): Promise<boolean> {
+    if (await isThere(join(then.dir, 'ran'))) return true;
+    const runs = await this.rt.runs(w.uid);
+    return runs || (busy >= 2 && (runs === null || ago > DROPPED_MS));
+  }
+
   /**
    * Until its agent has started, or its window is gone. However long that takes and whatever goes wrong, the session says
    * what it waits for: only a setup that still runs, in front in its window, is left to itself.
    */
   private async followed(w: Window, then: t.AfterSetup): Promise<void> {
-    const [since, next] = [Date.now(), join(then.dir, 'next')];
-    // What the last ah said is looked at once more, too.
-    let [calm, began, over, handed, wrong, says] = [0, false, false, 0, '', undefined as string | null | undefined];
+    const [since, next, got] = [Date.now(), join(then.dir, 'next'), join(then.dir, 'got')];
+    // What the last ah said is looked at once more, too. `took`: since when its agent's line counts as read.
+    let [calm, busy, began, over, handed, took, wrong, says] = [0, 0, false, false, 0, 0, '', undefined as string | null | undefined];
     while (!this.stopped) {
       await pause(LOOK_MS);
-      const free = await atPrompt(w.id);
-      if (free === null) return;
-      calm = free ? calm + 1 : 0;
+      const front = await inFront(w.id);
+      if (front === null) return;
+      [calm, busy] = [front === 'free' ? calm + 1 : 0, front === 'program' ? busy + 1 : 0];
       try {
         // At rest before that, it only waited for its line: that says nothing about how the setup goes.
         if (!began && (began = await setupBegan(then.note))) calm = 0;
         if (began) {
           const exit = await endedIn(then.dir);
-          const starts = await isThere(join(then.dir, 'got'));
+          if (!took && (await isThere(got))) took = Date.now();
           // A shell's session has no agent to start: back at its prompt without a word of how it ended, nobody can say.
-          if (!over && (exit !== null || starts || (!then.line && calm >= 2))) {
+          if (!over && (exit !== null || took || (!then.line && calm >= 2))) {
             await this.rt.withInput(w.uid, () => this.rt.over(w, exit));
             over = true;
           }
-          if (starts || (over && !then.line)) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
+          if ((over && !then.line) || (took && (await this.started(w, then, busy, Date.now() - took)))) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
+          // Its shell read that line and dropped it, or nobody can say what it does: it's there again, for a person to enter.
+          if (took && Date.now() - took > (calm >= 2 ? DROPPED_MS : STARTS_MS)) {
+            if (await isThere(got)) await rename(got, next);
+            [took, handed] = [0, since];
+          }
           // Back at its prompt it waits for nothing, but a person can still have it read this.
-          if ((exit !== null || calm >= 2) && !(await isThere(next)) && !(await isThere(join(then.dir, 'got')))) {
+          if ((exit !== null || calm >= 2) && !(await isThere(next)) && !took) {
             await this.rt.starting(w, then);
             // One that took ah's own folder away too.
             await mkdir(then.dir, { recursive: true, mode: 0o700 });
@@ -177,6 +194,7 @@ export class SetupRuns {
       const rests = calm >= 2 && waited > TAKEN_MS;
       const text = wrong
         ? waited > TAKEN_MS ? `${NOT_HANDED} ${wrong}` : null
+        : took ? null
         : !began ? (rests ? NOT_TAKEN : waited > STARTS_MS ? STARTS : null)
         : handed ? (rests || Date.now() - handed > STARTS_MS ? NOT_STARTED : null)
         : rests ? LEFT : null;

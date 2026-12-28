@@ -645,6 +645,70 @@ test('a setup that fails or is stopped: the agent starts, and is told with its f
   }
 });
 
+test('an agent’s line that its shell drops is there again: the session says so, and it starts one agent', { timeout: 180_000 }, async () => {
+  const { ah, project } = await bed(undefined, `PS1='$ '\nPATH="$HOME/odd:$PATH"\n`);
+  const screen = (id: string) => ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', id);
+  const agents = (id: string) => screen(id).split('READY claude').length - 1;
+  const folder = () => join(ah.dir, 'state', 'ah', 'setups', readdirSync(join(ah.dir, 'state', 'ah', 'setups'))[0]);
+  try {
+    await set(ah, project, 'true');
+    // Its last step before the agent goes as it should, and the shell stops reading there: what a Ctrl-C does at the wrong moment.
+    const odd = join(ah.dir, 'home', 'odd');
+    mkdirSync(odd);
+    writeFileSync(join(odd, 'mv'), '#!/bin/sh\n/bin/mv "$@" && rm "$0"\nexit 1\n', { mode: 0o755 });
+    const one = await open(ah, project, 'Dropped');
+    const w = await until(async () => { const w = await one.row(); return w?.ask?.gate ? w : null; }, 30_000, 'it says so');
+    assert.ok(!existsSync(join(odd, 'mv')), 'the line was read');
+    assert.match(w.ask.text, /^The setup is over, but its shell no longer waits to start the agent\./);
+    assert.deepEqual([w.status, w.agent, agents(w.id)], ['waiting', null, 0]);
+    // The next ah has it too. Entered twice, it's one agent.
+    ah.proc.kill('SIGKILL');
+    const next = await ah.restart();
+    Object.assign(ah, { port: next.port, proc: next.proc });
+    assert.equal((await until(async () => (await one.row())?.ask?.gate, 20_000, 'it says so still')).code, w.ask.gate.code);
+    ah.tmux('send-keys', '-t', w.id, w.ask.gate.code, 'Enter', w.ask.gate.code, 'Enter');
+    assert.deepEqual([(await up(one.row)).setup.state, agents(w.id)], ['done', 1]);
+
+    // Entered while the shell still waits, twice: it starts by itself, once, and nothing of that reaches it.
+    await set(ah, project, 'sleep 600');
+    const two = await open(ah, project, 'Entered early');
+    const its = (await setting(two.row)).id;
+    await until(() => screen(its).includes('sleep 600'), 10_000, 'it runs');
+    await sleep(500);
+    ah.tmux('send-keys', '-t', its, 'C-c');
+    await until(() => { ah.tmux('send-keys', '-t', its, 'x'); return existsSync(join(folder(), 'next')); }, 10_000, 'its agent’s line');
+    for (let i = 0; i < 2; i++) ah.tmux('send-keys', '-t', its, `source ${join(folder(), 'next')}`, 'Enter');
+    await up(two.row);
+    await sleep(1500);
+    assert.equal(agents(its), 1);
+    assert.doesNotMatch(screen(its).split('READY claude')[1], /source|next|x/, screen(its));
+
+    // Ctrl-C held down: that puts its start off for some seconds, and never leaves it silent.
+    const held = await open(ah, project, 'Held');
+    const its3 = (await setting(held.row)).id;
+    await until(() => screen(its3).includes('sleep 600'), 10_000, 'it runs');
+    await sleep(500);
+    for (const end = Date.now() + 6000; Date.now() < end; await sleep(30)) ah.tmux('send-keys', '-t', its3, 'C-c');
+    const there = async () => { const w = await held.row(); return w?.agent === 'claude' && w.setup.state !== 'running' ? w : null; };
+    const after = await until(async () => { const w = await held.row(); return w?.ask?.gate ? w : there(); }, 30_000, 'it starts, or says how');
+    if (after.ask?.gate) ah.tmux('send-keys', '-t', its3, after.ask.gate.code, 'Enter');
+    await until(there, 20_000, 'its agent');
+
+    // One that ends at once by itself did start: its session waits for nothing, and its terminal says what went wrong.
+    await set(ah, project, 'true');
+    const claude = join(ah.dir, 'bin', 'claude');
+    rmSync(claude);
+    writeFileSync(claude, '#!/bin/sh\necho "no licence"\nexit 1\n', { mode: 0o755 });
+    const last = await open(ah, project, 'Ends at once');
+    const done = await until(async () => { const w = await last.row(); return w?.setup?.state === 'done' ? w : null; }, 15_000, 'its setup is over');
+    assert.deepEqual([done.ask ?? null, screen(done.id).split('no licence').length], [null, 2]);
+    await sleep(12_000);
+    assert.deepEqual([(await last.row()).setup.state, (await last.row()).ask ?? null], ['done', null], 'nor later');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a setup runs once for its checkout: a restart runs nothing, also when it’s no longer agreed to', { timeout: 90_000 }, async () => {
   const { ah, project } = await bed();
   try {

@@ -48,7 +48,7 @@ test('what’s typed for a setup names a file, and nothing of the setup', () => 
   for (const shell of ['sh', 'dash']) assert.equal(setupFiles(shell, 'make', o).typed, ` . ${at}/sh`);
   for (const shell of ['tcsh', 'nu', 'mksh', '']) assert.equal(setupFiles(shell, 'make', o).typed, ` sh ${at}/sh`);
   assert.equal(nextByHand('/s/a b', ' source /s/a\\ b/go'), 'source /s/a\\ b/next');
-  assert.match(agentLine('/s/a b', 'claude --resume x', 'u1'), /; test "\$AH_SESSION_UID" = 'u1' && command sh -c 'trap "" INT; [^'\n]*cat >\/dev\/null[^'\n]*; mv "\$1\/next" "\$1\/got"' sh \/s\/a\\ b \|\| return 1 2>\/dev\/null \|\| exit 1\nclaude --resume x\n$/);
+  assert.match(agentLine('/s/a b', 'claude --resume x', 'u1'), /; test "\$AH_SESSION_UID" = 'u1' && command sh -c 'trap "" INT; [^'\n]*dd bs=9999 [^'\n]*; mv "\$1\/next" "\$1\/got"' sh \/s\/a\\ b \|\| return 1 2>\/dev\/null \|\| exit 1\nclaude --resume x\ncommand sh -c '[^'\n]*\/ran"' sh \/s\/a\\ b\n$/);
 });
 
 test('a setup’s file is one chain on one line: its note is taken before anything runs', () => {
