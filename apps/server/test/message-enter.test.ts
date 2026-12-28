@@ -90,7 +90,7 @@ for (const box of [true, false])
       s.ask();
       for (const end = Date.now() + 10_000; !screen().includes('Do you want to'); ) assert.ok(Date.now() < end, 'it asks');
       return false;
-    }, { text: NOTE });
+    }, { text: NOTE, agent: true });
     await new Promise((r) => setTimeout(r, 300));
     assert.deepEqual([pressed, looks, s.sent()], [false, 2, []], 'nothing pressed, and looked again');
     await s.end();
