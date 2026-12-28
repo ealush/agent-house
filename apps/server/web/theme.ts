@@ -174,10 +174,9 @@ let painted: string[] = [];
 // What's worked out from a palette loads once one is worn, and is kept: the next visit opens in the colors this one had.
 const FITTED_KEY = 'ah.palette.fitted';
 let fit: ((vars: Record<string, string>) => Record<string, string>) | null = null;
-/** The part that works out what reads on a ground: a palette's, and a project's color on it. */
-export const loadRooms = onceHere(() => import('./rooms.ts'));
+const loadFitted = onceHere(() => import('./fittedTones.ts'));
 /** Loads it, so that a palette put on after it is whole at once (Appearance.tsx). */
-export const readyToFit = (): Promise<unknown> => loadRooms().then((m) => (fit = m.fittedTones));
+export const readyToFit = (): Promise<unknown> => loadFitted().then((m) => (fit = m.fittedTones));
 const lastFit = (of: string): Record<string, string> => {
   try {
     const last = JSON.parse(localStorage.getItem(FITTED_KEY) ?? 'null');
@@ -233,8 +232,7 @@ export function paintBar(): void {
   const meta = doc?.querySelector('meta[name="theme-color"]');
   if (!doc || !meta) return;
   const root = doc.documentElement;
-  const now = getComputedStyle(root);
-  const color = (root.dataset.reading === undefined ? '' : now.getPropertyValue('--room-edge').trim() || now.getPropertyValue('--reading').trim()) || now.getPropertyValue('--bg').trim();
+  const color = getComputedStyle(root).getPropertyValue(root.dataset.reading === undefined ? '--bg' : '--reading').trim();
   meta.setAttribute('content', color || (root.dataset.theme === 'light' ? '#eef0f4' : '#191a25'));
 }
 
