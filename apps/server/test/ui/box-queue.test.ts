@@ -13,7 +13,7 @@ import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { chrome } from './reviewHost.ts';
 import { overHttp } from './overHttp.ts';
 import { withoutWorker } from './withoutWorker.ts';
-import { PAUSE_MS } from '../../web/askGuard.ts';
+import { PAUSE_MS, SETTLE_MS } from '../../web/askGuard.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -82,6 +82,8 @@ async function open(options: BrowserContextOptions, uid: string, theme: 'light' 
   const box = page.getByRole('form', { name: 'Message composer' });
   return { ctx, page, errors, box, words: box.getByRole('textbox', { name: 'Message', exact: true }) };
 }
+/** As long as a person takes to see that the rows have moved, or come: a pointer counts there from then on (still.ts). */
+const noticed = (page: Page) => page.waitForTimeout(SETTLE_MS + 100);
 const still = (l: Locator) => l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))).then(() => {}));
 const at = async (l: Locator) => (await l.boundingBox())!;
 const shot = async (page: Page, name: string) => void (shots && (await page.waitForTimeout(350), await page.screenshot({ path: join(shots, `${name}.png`) })));
@@ -182,6 +184,7 @@ test('desktop: by keys: a message is moved, taken out, put back by Undo, and cha
   await until(async () => (await list.locator('.queue-row').count()) === 3, 5000, 'and the list still open');
   await until(() => second.getByRole('button', { name: 'Remove' }).evaluate((el) => el === document.activeElement), 3000, 'the keyboard on its row again');
   // Changed: in the box, the list closed, and queued again it goes back where it was.
+  await noticed(page);
   await list.getByRole('button', { name: /^Change: Then make the total/ }).click();
   await until(async () => (await words.inputValue()) === THREE[0], 5000, 'in the box');
   await list.waitFor({ state: 'detached' });
@@ -193,6 +196,7 @@ test('desktop: by keys: a message is moved, taken out, put back by Undo, and cha
   assert.deepEqual(ended, [], 'none of it stopped the turn');
   // To send one now: it goes to the box, and you choose that there.
   await line.click();
+  await noticed(page);
   await list.getByRole('button', { name: /^Change: Then make it stick/ }).click();
   await until(async () => (await words.inputValue()) === 'Then make it stick', 5000, 'in the box again');
   await box.getByRole('button', { name: /^When it goes/ }).click();
@@ -204,6 +208,169 @@ test('desktop: by keys: a message is moved, taken out, put back by Undo, and cha
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// Each is a moment that a slow computer or a slow line makes: the page draws its next frame late, or a list the host read before the move comes after it.
+for (const late of ['the next frame', 'a list from before the move'])
+  test(`desktop: ${late} comes late: a message moved by keys stays where it went, and Remove by key takes out that one`, T, async () => {
+    const uid = await session(`Late ${late}`);
+    await works(uid);
+    for (const text of THREE) await say(uid, text);
+    const { ctx, page, errors, box } = await open(desktop, uid);
+    const line = box.locator('.queue-fold');
+    await line.getByText('+2').waitFor();
+    await line.focus();
+    await page.keyboard.press('Enter');
+    const list = box.getByRole('list', { name: 'Queued messages' });
+    await list.waitFor();
+    await page.keyboard.press('Tab');
+    let comes = async () => {};
+    if (late === 'the next frame') await page.evaluate(() => {
+      const next = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (f) => next(() => setTimeout(() => f(performance.now()), 500));
+    });
+    else {
+      const [asked, free, came, moved] = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+      let first = true;
+      await page.route(/\/api\/sessions\/[^/]+\/queue(\?.*)?$/, async (route) => {
+        if (route.request().method() !== 'GET' || !first) return route.continue();
+        first = false;
+        const response = await route.fetch();
+        asked.resolve();
+        await free.promise;
+        await route.fulfill({ response });
+        came.resolve();
+      });
+      await page.route(/\/queue\/[^/]+\/move$/, async (route) => {
+        const response = await route.fetch();
+        await moved.promise;
+        await route.fulfill({ response });
+      });
+      await asked.promise;
+      comes = async () => { free.resolve(); await came.promise; await page.waitForTimeout(200); };
+      setTimeout(() => moved.resolve(), 3000);
+    }
+    await page.keyboard.press('ArrowDown');
+    await until(async () => (await waits(uid)).join() === [THREE[1], THREE[0], THREE[2]].join(), 5000, 'one place down');
+    await comes();
+    assert.deepEqual(await list.locator('.queue-text').allInnerTexts(), [THREE[1], THREE[0], THREE[2]], 'it stays there');
+    // Its handle, its words, Send now, Remove.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    const on = () => page.evaluate(() => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.closest('.queue-row')?.querySelector('.queue-text')?.textContent]);
+    assert.deepEqual(await on(), ['Remove', THREE[0]]);
+    await page.waitForTimeout(700);
+    assert.deepEqual(await on(), ['Remove', THREE[0]], 'and the keyboard where you took it');
+    await page.keyboard.press('Enter');
+    await until(async () => (await waits(uid)).join() === [THREE[1], THREE[2]].join(), 5000, 'that one is out');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+// A slow line, or none for a while: the host has moved it, and the page hears of that only later.
+test('desktop: while a move waits for its answer the list still says who is there: one you remove, one the agent has, one from elsewhere; the order stays yours', T, async () => {
+  const uid = await session('A move held');
+  await works(uid);
+  for (const text of [...THREE, 'And the tax']) await say(uid, text);
+  const { ctx, page, errors, box } = await open(desktop, uid);
+  const line = box.locator('.queue-fold');
+  await line.getByText('+3').waitFor();
+  await line.click();
+  const list = box.getByRole('list', { name: 'Queued messages' });
+  const rows = list.getByRole('listitem');
+  const shown = () => list.locator('.queue-text').allInnerTexts();
+  await until(async () => (await rows.count()) === 4, 5000, 'all four');
+  // The host hears of it only later: every list until then has the order from before.
+  const free = Promise.withResolvers<void>();
+  await page.route(/\/queue\/[^/]+\/move$/, async (route) => (await free.promise, route.continue()));
+  await rows.nth(0).getByRole('button', { name: /^Move/ }).focus();
+  await page.keyboard.press('ArrowDown');
+  const moved = [THREE[1], THREE[0], THREE[2], 'And the tax'];
+  assert.deepEqual(await shown(), moved);
+  await noticed(page);
+  const from = Date.now();
+  await rows.nth(2).getByRole('button', { name: 'Remove' }).click();
+  await until(async () => (await rows.count()) === 3, 2000, 'the one you removed is gone at once');
+  assert.deepEqual(await shown(), [THREE[1], THREE[0], 'And the tax']);
+  await say(uid, 'And one from the phone');
+  await until(async () => (await rows.count()) === 4, 5000, 'one from another device');
+  const tax = (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().find((q: { text: string }) => q.text === 'And the tax');
+  await http(ah, 'DELETE', `/api/sessions/${uid}/queue/${tax.id}`);
+  await until(async () => (await rows.count()) === 3, 5000, 'one taken elsewhere');
+  assert.deepEqual(await shown(), [THREE[1], THREE[0], 'And one from the phone']);
+  assert.deepEqual(await waits(uid), [THREE[0], THREE[1], 'And one from the phone'], 'and the host had heard nothing of the move');
+  assert.ok(Date.now() - from < 20_000);
+  free.resolve();
+  await until(async () => (await waits(uid)).join() === [THREE[1], THREE[0], 'And one from the phone'].join(), 5000, 'the host has it');
+  assert.deepEqual(await shown(), [THREE[1], THREE[0], 'And one from the phone']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: beside the chat too, a press where another one stood a moment ago takes nothing out, and the row you pressed says so', T, async () => {
+  const uid = await session('Beside the chat');
+  await works(uid);
+  for (const text of THREE) await say(uid, text);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => (localStorage.setItem('ah.view', 'gui'), localStorage.setItem('ah.panel', 'queue')));
+  await page.goto(`http://localhost:${ah.port}/#${uid}`);
+  const rows = page.locator('.queue-dock .queue-rows > li');
+  await until(async () => (await rows.count()) === 3, 15_000, 'all three');
+  await page.waitForTimeout(800);
+  const { x, y, width, height } = await at(rows.nth(0).getByRole('button', { name: 'Remove' }));
+  const press = () => page.mouse.click(x + width / 2, y + height / 2);
+  await press();
+  await page.waitForFunction(() => document.querySelectorAll('.queue-dock .queue-rows > li').length === 2, null, { polling: 5, timeout: 10_000 });
+  await page.waitForTimeout(60);
+  await press();
+  const said = await rows.evaluateAll((all) => all.map((li) => {
+    const at = li.querySelector('.queue-text')!;
+    const over = getComputedStyle(at, '::after');
+    return [over.content.split(' / ')[0], getComputedStyle(at).color.replace(/^.*, /, ''), at.scrollWidth <= at.clientWidth];
+  }));
+  assert.deepEqual(said[0], ['"Not changed: the page had just moved."', '0)', true], 'in place of its words, whole');
+  assert.equal(said[1][0], 'none');
+  await page.getByRole('status').getByText('Not changed: the page had just moved.').waitFor({ state: 'attached', timeout: 2000 });
+  await shot(page, 'not-changed-beside');
+  await page.waitForTimeout(SETTLE_MS + 200);
+  assert.deepEqual(await waits(uid), THREE.slice(1), 'nothing more is taken out');
+  await press();
+  await until(async () => (await waits(uid)).join() === THREE[2], 5000, 'once you can have seen it, the press counts');
+  await ctx.close();
+});
+
+// Pressed at the very point where the middle one's Remove stood until the rows moved: by then it's another message's.
+for (const what of ['another comes', 'the last goes'])
+  test(`desktop: ${what} as you press Remove: the one that slid there stays, and it says so; once you can have seen it, a press counts`, T, async () => {
+    const uid = await session(`Slides ${what}`);
+    await works(uid);
+    for (const text of THREE) await say(uid, text);
+    const { ctx, page, errors, box } = await open(desktop, uid);
+    const line = box.locator('.queue-fold');
+    await line.getByText('+2').waitFor();
+    await line.click();
+    const rows = box.getByRole('list', { name: 'Queued messages' }).getByRole('listitem');
+    await until(async () => (await rows.count()) === 3, 5000, 'all three');
+    await page.waitForTimeout(600);
+    const { x, y, width, height } = await at(rows.nth(1).getByRole('button', { name: 'Remove' }));
+    const press = () => page.mouse.click(x + width / 2, y + height / 2);
+    await page.mouse.move(x + width / 2, y + height / 2);
+    const comes = what === 'another comes';
+    if (comes) await say(uid, 'And one more');
+    else await http(ah, 'DELETE', `/api/sessions/${uid}/queue/${(await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json()[2].id}`);
+    await page.waitForFunction((n) => document.querySelectorAll('.queue-rows > li').length === n, comes ? 4 : 2, { polling: 5, timeout: 10_000 });
+    const now = await waits(uid);
+    await page.waitForTimeout(60);
+    await press();
+    assert.equal(await box.locator('.queue-line').evaluate((e) => getComputedStyle(e, '::after').content.split(' / ')[0]), '"Not changed: the page had just moved."');
+    await shot(page, `not-changed-${comes ? 'comes' : 'goes'}`);
+    await page.waitForTimeout(SETTLE_MS + 200);
+    assert.deepEqual(await waits(uid), now, 'nothing is taken out');
+    await press();
+    const slid = THREE[comes ? 2 : 0];
+    await until(async () => (await waits(uid)).join() === now.filter((t) => t !== slid).join(), 5000, 'the one that stands there now');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
 
 test('desktop: Enter held, or pressed twice, does one thing to what waits: opens it, removes one, brings one back without sending it', T, async () => {
   const uid = await session('Held on what waits');
@@ -252,6 +419,7 @@ test('desktop: Enter held, or pressed twice, does one thing to what waits: opens
   await page.waitForTimeout(PAUSE_MS + 100);
   await page.keyboard.press('Enter');
   await until(async () => (await waits(uid)).length === 2 && (await list.getByRole('button', { name: 'Remove' }).count()) === 2, 5000, 'put back, and in the list');
+  await noticed(page);
   await list.getByRole('button', { name: 'Remove' }).first().click();
   await until(async () => (await waits(uid)).length === 1 && (await list.getByRole('button', { name: 'Remove' }).count()) === 1, 5000, 'out again');
   await list.getByRole('button', { name: `Change: ${THREE[2]}` }).focus();

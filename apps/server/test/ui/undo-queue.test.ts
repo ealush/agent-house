@@ -13,6 +13,7 @@ import { launch, startBed, windows } from '../fake-agents.ts';
 import { asOlderHost } from './olderHost.ts';
 import { chrome, shotsDir } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { SETTLE_MS } from '../../web/askGuard.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -117,10 +118,13 @@ for (const [name, options] of [['desktop', WIDE], ['phone', devices['iPhone 13']
     assert.deepEqual(await words(), THREE);
     assert.deepEqual(await queue(), was, 'the same message, its id and its place');
     await takenFirst(page);
+    // The rows have just moved: a pointer counts there once you can have seen it (still.ts).
+    await page.waitForTimeout(SETTLE_MS + 100);
     await row.getByRole('button', { name: /^Change/ }).click();
     await toast(page).filter({ hasText: TAKEN }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '', 'not in the box too: it would go twice');
     await unfold();
+    await page.waitForTimeout(SETTLE_MS + 100);
     await rows.filter({ hasText: THREE[2] }).getByRole('button', { name: 'Remove' }).click();
     await until(async () => (await rows.count()) === 1, 5_000, 'one left');
     assert.equal(await toast(page).getByRole('button', { name: 'Undo' }).count(), 0);
