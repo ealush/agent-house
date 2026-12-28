@@ -212,7 +212,8 @@ struct UsageView: View {
 
     @ViewBuilder
     private var limits: some View {
-        let claudeHint = hub.shownState?.supports("usage", version: 2) == true
+        // Another machine's ah may be an older one, which can't read it.
+        let claudeHint = model.machine == nil && hub.shownState?.supports("usage", version: 2) == true
             && model.byModel?.rows.contains(where: { $0.harness == "claude" }) == true
             && model.limits?.windows.contains(where: { $0.harness == "claude" }) == false
         if let limits = model.limits, claudeHint || !limits.windows.isEmpty || !limits.cooldowns.isEmpty {
@@ -222,7 +223,7 @@ struct UsageView: View {
                         HStack {
                             Text(UsageModel.windowWords(w, agent: agent(w.harness))).font(.ah(.callout))
                             Spacer()
-                            Text(w.usedPercent.map { "\($0.formatted(.number.precision(.fractionLength(0...2))))% used" } ?? "Use unknown")
+                            Text(w.usedPercent.map { "\(Int(min(max($0, 0), 100)))% used" } ?? "Use unknown")
                                 .font(.ah(.callout).monospacedDigit()).foregroundStyle(tint(w.usedPercent)).layoutPriority(1)
                         }
                         if let used = w.usedPercent { ProgressView(value: min(max(used, 0), 100), total: 100).tint(tint(used)) }

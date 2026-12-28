@@ -38,9 +38,12 @@ test('tokens per model and conversation, list-price estimates, unknown left unkn
     assert.equal(primary.usedPercent, 12.5);
     assert.equal(primary.source, 'provider_telemetry');
     assert.equal(lim.windows.find((w: any) => w.harness === 'claude').usedPercent, 81);
-    writeFileSync(report, JSON.stringify({ cachedUsageUtilization: cache(84) }));
-    const again = (await http(ah, 'GET', '/api/usage/limits')).json();
-    assert.equal(again.windows.find((w: any) => w.harness === 'claude').usedPercent, 84);
+    // As /usage shows it: whole and down, so 100 is only said once it's reached, and over it, it's reached.
+    for (const [told, shown] of [[84, 84], [33.333333333333336, 33], [99.996, 99], [104, 100]]) {
+      writeFileSync(report, JSON.stringify({ cachedUsageUtilization: cache(told) }));
+      const again = (await http(ah, 'GET', '/api/usage/limits')).json();
+      assert.equal(again.windows.find((w: any) => w.harness === 'claude')?.usedPercent, shown);
+    }
     const session = (await http(ah, 'GET', `/api/sessions/${c.uid}/usage`)).json();
     assert.equal(session.models[0].messages, 2);
     const csv = await http(ah, 'GET', '/api/usage/export?format=csv');

@@ -25,11 +25,12 @@ function observation(ms: unknown): number | null {
 
 function report(harness: string, source: string, observedAt: number) {
   const windows = new Map<string, UsageWindow>();
+  // Claude's whole and down, as its own /usage shows it: 100 is only said once it's reached. Over it, it's reached too.
   function add(window: string, windowMinutes: number | null, percent: unknown, reset: unknown) {
-    if (windows.has(window) || typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) return;
+    if (windows.has(window) || typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0) return;
     const resetsAt = reset == null || reset === '' ? null : typeof reset === 'string' ? Math.floor(Date.parse(reset) / 1000) : NaN;
     if (resetsAt !== null && !Number.isFinite(resetsAt)) return;
-    windows.set(window, { harness, provider: providerOf('', harness), window, usedPercent: percent, windowMinutes, resetsAt, source, observedAt });
+    windows.set(window, { harness, provider: providerOf('', harness), window, usedPercent: Math.min(100, harness === 'claude' ? Math.floor(percent) : percent), windowMinutes, resetsAt, source, observedAt });
   }
   return { add, windows };
 }

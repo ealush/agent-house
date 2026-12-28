@@ -104,7 +104,8 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
   const read = byModel !== null;
   // What stands under a part still being read keeps its place (states.tsx): this machine's own heights.
   const here = other?.id ?? '';
-  const claudeHint = (state.features?.usage ?? 0) >= 2 && byModel?.rows.some((r) => r.harness === 'claude') && !limits?.windows.some((w) => w.harness === 'claude');
+  // Another machine's ah may be an older one, which can't read it.
+  const claudeHint = !other && (state.features?.usage ?? 0) >= 2 && byModel?.rows.some((r) => r.harness === 'claude') && !limits?.windows.some((w) => w.harness === 'claude');
   const anyLimits = !!limits && (limits.windows.length > 0 || limits.cooldowns.length > 0 || claudeHint);
   const limitsRoom = useRoom<HTMLElement>(`usage.limits.${here}`, limits && (anyLimits ? limits : 'none'), [0, 0]);
   const chartRoom = useRoom(`usage.chart.${here}`, byDay && (asTable ? false : byDay), [181, 213]);
@@ -159,7 +160,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
               return (
                 <li key={`${w.harness}:${w.window}`} title={w.source === 'omarchy' ? 'From the Omarchy usage panel' : 'Reported by the provider'}>
                   <span>{name}</span>
-                  <span className="usage-number">{w.usedPercent === null ? 'Use unknown' : `${w.usedPercent}% used`}</span>
+                  <span className="usage-number">{w.usedPercent === null ? 'Use unknown' : `${Math.floor(w.usedPercent)}% used`}</span>
                   {w.usedPercent !== null && (
                     <span className="usage-bar" data-level={w.usedPercent >= 90 ? 'full' : w.usedPercent >= 80 ? 'high' : undefined} role="meter" aria-label={`${name}, used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}>
                       <span style={{ inlineSize: `${Math.min(100, Math.max(0, w.usedPercent))}%` }} />

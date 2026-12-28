@@ -15434,6 +15434,7 @@ label:has(> input[type='checkbox'][switch]) {
 .usage-limits li {
   overflow-wrap: anywhere;
   display: grid;
+  align-content: start;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 12px;
 }
