@@ -29,6 +29,7 @@ import {
 } from './api.ts';
 import { askConfirm, canUndoDelete, offerUndo } from './ask.tsx';
 import { sayNotStarted } from './askMore.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
 import { sendAgain } from './outbox.ts';
@@ -1438,13 +1439,7 @@ function SpaceContextDialog({ spaceName, client, onClose }: { spaceName: string;
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
           {ctx && (
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => void copyText(ctx.markdown).then((ok) => toast(ok ? 'Copied Space context' : 'Copy failed'))}
-            >
-              Copy Markdown
-            </button>
+            <CopyButton text={ctx.markdown} word="Copy Markdown" className="btn ghost small" />
           )}
           <button type="button" className="btn small desk-close" onClick={dismiss}>
             Done

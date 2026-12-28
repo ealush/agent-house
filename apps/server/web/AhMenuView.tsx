@@ -5,7 +5,9 @@ import { menuRoot, useLevels, useSteady, type AhMenuProps, type MenuAction, type
 import { ActionSheet } from './sheet.tsx';
 import { Icon } from './icons.tsx';
 // Nothing of a menu's: it comes with it once the page is idle, instead of with its first load.
+import './menuGlide.ts';
 import './pressLight.ts';
+import './rollDigits.ts';
 
 // AhMenu's behaviour, on React Aria's Menu (loaded on its own, AhMenu.tsx). Styled by the
 // stylesheet's .menu rules, as the hand-built menus were.
