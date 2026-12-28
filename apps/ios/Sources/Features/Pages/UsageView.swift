@@ -44,8 +44,8 @@ struct UsageView: View {
                     if !model.loaded && model.error == nil {
                         ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).afterABeat(.milliseconds(300))
                     } else if model.loaded {
-                        perDay
                         limits
+                        perDay
                         byModel
                         byProvider
                         busiest
@@ -81,8 +81,8 @@ struct UsageView: View {
                         if model.refreshing { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     }
                     .tint(.primary)
-                    .accessibilityLabel("Read the Transcripts Again")
-                    .help("Read the Transcripts Again")
+                    .accessibilityLabel("Refresh Usage")
+                    .help("Refresh Usage")
                     .disabled(model.refreshing)
                 }
                 .macFlat()
@@ -212,17 +212,21 @@ struct UsageView: View {
 
     @ViewBuilder
     private var limits: some View {
-        if let limits = model.limits, !(limits.windows.isEmpty && limits.cooldowns.isEmpty) {
+        let claudeHint = hub.shownState?.supports("usage", version: 2) == true
+            && model.byModel?.rows.contains(where: { $0.harness == "claude" }) == true
+            && model.limits?.windows.contains(where: { $0.harness == "claude" }) == false
+        if let limits = model.limits, claudeHint || !limits.windows.isEmpty || !limits.cooldowns.isEmpty {
             AhSection {
                 ForEach(limits.windows) { w in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(UsageModel.windowWords(w, agent: agent(w.harness))).font(.ah(.callout))
                             Spacer()
-                            Text(w.usedPercent.map { "\(Int($0.rounded()))% used" } ?? "Use unknown").font(.ah(.callout).monospacedDigit()).foregroundStyle(tint(w.usedPercent))
+                            Text(w.usedPercent.map { "\($0.formatted(.number.precision(.fractionLength(0...2))))% used" } ?? "Use unknown")
+                                .font(.ah(.callout).monospacedDigit()).foregroundStyle(tint(w.usedPercent)).layoutPriority(1)
                         }
                         if let used = w.usedPercent { ProgressView(value: min(max(used, 0), 100), total: 100).tint(tint(used)) }
-                        Text((w.resetsAt.map { "Resets \(JobsModel.when($0)) · " } ?? "") + "reported by the provider").font(.ah(.caption)).foregroundStyle(theme.faint)
+                        Text(UsageModel.windowDetail(w)).font(.ah(.caption)).foregroundStyle(theme.faint)
                     }
                     .padding(.vertical, 2)
                 }
@@ -235,6 +239,10 @@ struct UsageView: View {
                     }
                     .disabled(hub.row(c.uid) == nil)
                 }
+                if claudeHint {
+                    Text("No recent Claude limits. Open /usage in Claude Code, then refresh Usage.")
+                        .font(.ah(.callout)).foregroundStyle(theme.text2)
+                }
             } header: {
                 AhSectionHeader(title: "Limits")
             }
@@ -243,7 +251,7 @@ struct UsageView: View {
 
     private func tint(_ used: Double?) -> Color {
         guard let used else { return theme.muted }
-        return used >= 90 ? theme.danger : used >= 70 ? theme.limited : MacCheck.on ? theme.text2 : theme.done
+        return used >= 90 ? theme.danger : used >= 80 ? theme.limited : MacCheck.on ? theme.text2 : theme.done
     }
 
     // MARK: Breakdowns
@@ -348,7 +356,7 @@ struct UsageView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(notes.tokens)
                     Text(notes.cost)
-                    if !unmetered.isEmpty { Text("Running here without usage records: \(unmetered.joined(separator: ", ")).") }
+                    if !unmetered.isEmpty { Text("Running here without token records: \(unmetered.joined(separator: ", ")).") }
                 }
             }
         }

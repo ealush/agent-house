@@ -58,7 +58,7 @@ ones this page is about:
 | `supervision` | 1 | `PUT /api/sessions/:uid/supervision`, `GET /api/system/audit`, `X-AH-Session` actor attribution, strict unidirectional control (`CoS > session`: children cannot control parents/chiefs or siblings, only communicate up or broadcast to siblings), transitive spawn hierarchy inheritance, cycle prevention, fail-open alert muting, external approval guardrails, `WindowView.supervision`/`busySince`/`contentAt` |
 | `fleet` | 2 | `/api/fleet/mailbox/*` (durable cross-session async mailbox with `siblings` broadcast scope) and `/api/fleet/tasks/*` (durable fleet work ledger) |
 | `recovery` | 1 | windows' and history's `recovery`, `/api/recovery`, `/api/sessions/:uid/recovery` |
-| `usage` | 1 | `/api/usage`, `/api/usage/limits`, `/api/usage/export`, `/api/sessions/:uid/usage` |
+| `usage` | 2 | `/api/usage`, `/api/usage/limits`, `/api/usage/export`, `/api/sessions/:uid/usage` |
 | `activityPush` | 1 | `PUT /api/push/apns/activity`, `DELETE /api/push/apns/activity/:uid` |
 | `interruptions` | 2 | history's `interrupted` (v2: its `failed`), state `interruptions`, `/api/interruptions/*`, `POST /api/sessions/:uid/restore`; v2: brought back by themselves (CND-8) |
 
@@ -771,16 +771,21 @@ recovery: { state, reason, evidence, attempts, maxAttempts, nextAttemptAt, reset
 - **CLI:** `ah recovery` (what's being recovered), `ah recovery <target>` (its history),
   `--retry`, `--pause`, `--resume`, `--cancel`, `--auto on|off`.
 
-## CND-6 Usage, limits and cost (`usage` v1)
+## CND-6 Usage, limits and cost (`usage` v2)
 
-Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, incrementally.
+The host reads new transcript lines every minute (`server/usage/ingest.ts`, `service.ts`).
+`local.ts` and `windows.ts` handle plan reports. Opening or refreshing Usage also reads local plan reports. A window is identified by
+its harness and name, including its scope. Keep 0% readings. Omit expired windows and reports
+older than a day. The report time is when the agent learned the number. A refresh reads what is
+on disk without sending commands or requesting a new reading from a provider.
 
 **Where each number comes from**, said beside it:
 
 | Field | Source | Means |
 |---|---|---|
 | tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message); of its cache writes, those kept for an hour are told apart, as they cost more. Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
-| rate-limit windows | `provider_telemetry` | what Codex recorded the provider told it (`used_percent`, window length, reset) |
+| rate-limit windows | `provider_telemetry` | Codex's `token_count` windows (shared and named), Claude Code's cached `/usage` report (all models and scoped allowances) |
+| other plan windows | `omarchy` | current agent usage panel records when available, including Gemini (`agy`). A fresher Claude reading is used only for the same account. Stale reports are ignored |
 | cooldowns | `screen` / `transcript` | a limit notice or error line (from recovery, CND-5) with its reset |
 | `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's as of 2026-12-27, OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
 | `cost.billing` | your config | `api`, `subscription` or `unknown` per provider: a subscription doesn't bill per token |
@@ -788,7 +793,9 @@ Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, increment
 
 ah never calls a provider's private endpoints, and never makes a decision about money:
 the only use of limits is that **jobs wait** for an agent whose provider stated a limit
-(any session of that agent at a limit, or a reported window at 100%), until its reset.
+(any session of that agent at a limit, or a shared transcript window at 100%), until its reset.
+Model-specific windows and local plan reports are for display only. Usage flags a window at
+80% used and calls it reached at 100%.
 Nothing switches provider or model.
 
 **Bounded.** Daily rows per conversation and model (`usage.retentionDays`, 400); limit

@@ -9,7 +9,7 @@ import { errorText } from './errors.ts';
 import { whenWords } from './jobWords.ts';
 import { ReadFailed } from './review/ReadFailed.tsx';
 import { Loading, useRoom } from './loadingStates.tsx';
-import { modelName, short, usd } from './usageWords.ts';
+import { limitWarning, modelName, short, usd, windowName } from './usageWords.ts';
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: text }));
 /** This browser hands a file to the device's share sheet (an iPhone, an iPad, Android, a Mac's Safari). */
@@ -104,7 +104,8 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
   const read = byModel !== null;
   // What stands under a part still being read keeps its place (states.tsx): this machine's own heights.
   const here = other?.id ?? '';
-  const anyLimits = !!limits && (limits.windows.length > 0 || limits.cooldowns.length > 0);
+  const claudeHint = (state.features?.usage ?? 0) >= 2 && byModel?.rows.some((r) => r.harness === 'claude') && !limits?.windows.some((w) => w.harness === 'claude');
+  const anyLimits = !!limits && (limits.windows.length > 0 || limits.cooldowns.length > 0 || claudeHint);
   const limitsRoom = useRoom<HTMLElement>(`usage.limits.${here}`, limits && (anyLimits ? limits : 'none'), [0, 0]);
   const chartRoom = useRoom(`usage.chart.${here}`, byDay && (asTable ? false : byDay), [181, 213]);
   const restRoom = useRoom(`usage.rest.${here}`, bySession, [0, 0]);
@@ -153,17 +154,22 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
           <SectionLabel first>Limits</SectionLabel>
           <ul className="usage-limits">
             {limits.windows.map((w) => {
-              const name = `${look(w.harness).name}, ${spanWords(w.windowMinutes) ?? `${w.window} window`}`;
+              const name = `${look(w.harness).name}, ${windowName(w.harness, w.window, w.windowMinutes)}`;
+              const warning = limitWarning(w.usedPercent);
               return (
-                <li key={`${w.harness}:${w.window}`} title="Reported by the provider">
+                <li key={`${w.harness}:${w.window}`} title={w.source === 'omarchy' ? 'From the Omarchy usage panel' : 'Reported by the provider'}>
                   <span>{name}</span>
-                  <span className="usage-number">{w.usedPercent === null ? 'Use unknown' : `${Math.round(w.usedPercent)}% used`}</span>
+                  <span className="usage-number">{w.usedPercent === null ? 'Use unknown' : `${w.usedPercent}% used`}</span>
                   {w.usedPercent !== null && (
-                    <span className="usage-bar" data-level={w.usedPercent >= 95 ? 'full' : w.usedPercent >= 80 ? 'high' : undefined} role="meter" aria-label={`${name}, used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}>
+                    <span className="usage-bar" data-level={w.usedPercent >= 90 ? 'full' : w.usedPercent >= 80 ? 'high' : undefined} role="meter" aria-label={`${name}, used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}>
                       <span style={{ inlineSize: `${Math.min(100, Math.max(0, w.usedPercent))}%` }} />
                     </span>
                   )}
-                  {w.resetsAt && <span className="usage-note">Resets {whenWords(w.resetsAt)}</span>}
+                  <span className="usage-note">
+                    {warning && <strong>{warning} · </strong>}
+                    {w.resetsAt ? `Resets ${whenWords(w.resetsAt)} · ` : ''}
+                    {w.source === 'omarchy' ? 'Omarchy' : 'Reported'} {whenWords(w.observedAt)}
+                  </span>
                 </li>
               );
             })}
@@ -176,6 +182,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
               </li>
             ))}
           </ul>
+          {claudeHint && <p className="hint">No recent Claude limits. Open /usage in Claude Code, then choose Read again.</p>}
         </section>
       )}
 
@@ -268,7 +275,7 @@ export function UsageView({ state, client: hub, onOpenSession }: Props) {
           <p className="hint usage-basis">
             Read from {machine}'s own transcripts. Costs are estimates at list price, not your bill{sum.billing.includes('subscription') ? ': your plan bills differently' : ''}.
             {sum.unpriced > 0 && ` ${short(sum.unpriced)} tokens have no price set.`}
-            {unmetered.length > 0 && ` Running here without usage records: ${unmetered.join(', ')}.`}
+            {unmetered.length > 0 && ` Running here without token records: ${unmetered.join(', ')}.`}
           </p>
         )}
         {!read && !error && restRoom.height > 0 && <p className="hint usage-basis" style={{ height: restRoom.height }} />}
@@ -344,13 +351,6 @@ function Stat({ label, value, title }: { label: string; value: string; title: st
       <dd className="stat-value">{value}</dd>
     </div>
   );
-}
-
-/** How long a limit's window is, in words: "5 hours", "7 days". */
-function spanWords(minutes: number | null): string | null {
-  if (!minutes) return null;
-  const [n, unit] = minutes >= 1440 ? [Math.round(minutes / 1440), 'day'] : [Math.round(minutes / 60), 'hour'];
-  return `${n} ${unit}${n === 1 ? '' : 's'}`;
 }
 
 /** A day of the chart ("2026-12-22", in UTC as the host counts them) as "Dec 22". */

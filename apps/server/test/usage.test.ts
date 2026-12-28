@@ -3,13 +3,15 @@
 // it can't, and reports the provider's rate-limit windows with their source.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, http } from './helpers.ts';
 import { launch, say, startBed } from './fake-agents.ts';
 
 test('tokens per model and conversation, list-price estimates, unknown left unknown, limits with their source, export', async () => {
   const ah = await startBed({ usage: { billing: { anthropic: 'subscription' } } }, { AH_USAGE: '0' });
   try {
-    assert.equal((await http(ah, 'GET', '/api/hello')).json().features.usage, 1);
+    assert.equal((await http(ah, 'GET', '/api/hello')).json().features.usage, 2);
     const c = await launch(ah, 'claude', ah.project, 'Metered');
     await say(ah, c.uid, 'first');
     await say(ah, c.uid, 'second');
@@ -28,10 +30,17 @@ test('tokens per model and conversation, list-price estimates, unknown left unkn
     assert.equal(gpt.cost.estimateUsd, null, 'no OpenAI price built in: no number, not zero');
     assert.equal(gpt.tokens.cacheRead, 1500);
     assert.match(rep.notes.cost, /not a bill/);
+    const report = join(ah.dir, 'claude', '.claude.json');
+    const cache = (percent: number) => ({ fetchedAtMs: Date.now(), utilization: { limits: [{ kind: 'weekly_all', percent }] } });
+    writeFileSync(report, JSON.stringify({ cachedUsageUtilization: cache(81) }));
     const lim = (await http(ah, 'GET', '/api/usage/limits')).json();
     const primary = lim.windows.find((w: any) => w.harness === 'codex' && w.window === 'primary');
     assert.equal(primary.usedPercent, 12.5);
     assert.equal(primary.source, 'provider_telemetry');
+    assert.equal(lim.windows.find((w: any) => w.harness === 'claude').usedPercent, 81);
+    writeFileSync(report, JSON.stringify({ cachedUsageUtilization: cache(84) }));
+    const again = (await http(ah, 'GET', '/api/usage/limits')).json();
+    assert.equal(again.windows.find((w: any) => w.harness === 'claude').usedPercent, 84);
     const session = (await http(ah, 'GET', `/api/sessions/${c.uid}/usage`)).json();
     assert.equal(session.models[0].messages, 2);
     const csv = await http(ah, 'GET', '/api/usage/export?format=csv');

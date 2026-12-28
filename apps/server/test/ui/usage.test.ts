@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,12 @@ test('desktop: Usage shows estimates as estimates, a chart with a readout and a 
   await say(ah, c.uid, 'first');
   const x = await launch(ah, 'codex', ah.project, 'Codex');
   await say(ah, x.uid, 'one');
+  const resets_at = new Date(Date.now() + 86400_000).toISOString();
+  const limits = [
+    { kind: 'weekly_all', percent: 81, resets_at },
+    { kind: 'weekly_scoped', scope: { model: { display_name: 'Fable' } }, percent: 0, resets_at },
+  ];
+  writeFileSync(join(ah.dir, 'claude', '.claude.json'), JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: Date.now(), utilization: { limits } } }));
   await http(ah, 'POST', '/api/usage/refresh');
   for (const theme of ['light', 'dark'] as const) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: theme });
@@ -71,7 +77,12 @@ test('desktop: Usage shows estimates as estimates, a chart with a readout and a 
     assert.match(await page.locator('.usage-tip').innerText(), /tokens · in/);
     // Each limit: how long its window is, how much is used, and a bar of it.
     const limit = page.locator('.usage-limits li').first();
-    assert.match(await limit.innerText(), /^Codex, \d+ (hours?|days?)\n\d+% used/);
+    assert.match(await limit.innerText(), /^Codex, (5 hours\n12\.5|7 days\n40)% used/);
+    const shared = page.locator('.usage-limits li', { hasText: 'Weekly (all models)' });
+    assert.match(await shared.innerText(), /81% used[\s\S]*Near limit · Resets .* · Reported /);
+    const fable = page.locator('.usage-limits li', { hasText: 'Weekly (Fable)' });
+    assert.match(await fable.innerText(), /0% used/);
+    assert.equal(await fable.getByRole('meter').getAttribute('aria-valuenow'), '0');
     assert.equal(await limit.getAttribute('title'), 'Reported by the provider');
     const [bar, row] = [await limit.getByRole('meter').boundingBox(), await limit.boundingBox()];
     assert.ok(bar!.width >= row!.width - 1, 'the bar has the row');
