@@ -151,7 +151,11 @@ export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost
         if (e.button || latest.current.listening || latest.current.writing) return;
         held = false;
         const down = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), mic: e.currentTarget };
-        void import('./micHold.ts').then((m) => m.hold(down, live, () => (held = true)));
+        // Let go before the part is here, it was a tap: a hold that never saw its end would take the mouse's next way left for a cancel.
+        const over = new AbortController();
+        const up = (u: globalThis.PointerEvent) => u.pointerId === down.id && over.abort();
+        for (const end of ['pointerup', 'pointercancel'] as const) addEventListener(end, up, { capture: true, signal: over.signal });
+        void import('./micHold.ts').then((m) => over.signal.aborted || m.hold(down, live, () => (held = true)));
       },
     };
   }, [shown, listening, writing, armed, heard, levels, tidied]);
@@ -169,9 +173,10 @@ export const ComposerMic = memo(function ComposerMic({ mic, className = 'icon-bt
 });
 
 // The waves and the halo are drawn from the microphone's loudness (voiceWaves.tsx): loaded when a dictation starts.
-// A picture only: without it you dictate on, never a page that broke while you spoke.
+// A picture only: without it you dictate on, never a page that broke while you spoke, and ✓ stays where it was, away from ✕.
 const none = { default: (_: { levels: Levels }): ReactNode => null };
-const Waves = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none => ({ default: m.Waves })).catch(() => none));
+const noWaves: typeof none = { default: () => <span className="dictation-waves" /> };
+const Waves = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none => ({ default: m.Waves })).catch(() => noWaves));
 const Halo = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none => ({ default: m.Halo })).catch(() => none));
 
 /**
