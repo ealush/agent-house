@@ -4,7 +4,7 @@ import type { DraftPart } from './snippets.ts';
 import { watchStream } from './streamWatch.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
-import { clientLog, messageDetail } from './clientLog.ts';
+import { devLog } from './devLog.ts';
 import { CROWDED, reachText } from './errors.ts';
 import { hostAnswered, openStream, type HostStream } from './live.ts';
 import { otherTabs, outOfConnections } from './otherTabs.ts';
@@ -754,7 +754,7 @@ async function postFile(url: string, file: File, progress?: (fraction: number) =
   const body = await res.json();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw new Error(body.error ?? res.statusText);
-  clientLog.uploaded(body.path, file.size, file.type);
+  devLog.it?.uploaded(body.path, file.size, file.type);
   return body.path as string;
 }
 
@@ -772,7 +772,7 @@ function postFileWithProgress(url: string, file: File, progress: (fraction: numb
       } catch {}
       if (x.status === 401) onUnauthorized();
       if (x.status < 200 || x.status >= 300 || !body.path) return reject(new Error(body.error ?? (x.statusText || `HTTP ${x.status}`)));
-      clientLog.uploaded(body.path, file.size, file.type);
+      devLog.it?.uploaded(body.path, file.size, file.type);
       resolve(body.path);
     };
     // As fetch's: no answer at all.
@@ -901,10 +901,10 @@ export function hostApi(base: string, machine = '') {
     send: async (ref: string, text: string, enter: boolean, id?: string, prompt?: string) => {
       try {
         const out = await r<SendResult>('POST', `/api/sessions/${enc(ref)}/send`, { text, enter, id, prompt }, { outlives: true });
-        clientLog.event('send', { host: base || 'local', ref, outcome: out.outcome, queued: out.queued, resumed: out.resumed, ...(out.held ? { held: out.held } : {}), enter, ...messageDetail(text) });
+        devLog.it?.event('send', { host: base || 'local', ref, outcome: out.outcome, queued: out.queued, resumed: out.resumed, ...(out.held ? { held: out.held } : {}), enter }, text);
         return out;
       } catch (e) {
-        clientLog.event('send', { host: base || 'local', ref, outcome: 'failed', error: (e as Error).message, status: (e as ApiError).status, enter, ...messageDetail(text) });
+        devLog.it?.event('send', { host: base || 'local', ref, outcome: 'failed', error: (e as Error).message, status: (e as ApiError).status, enter }, text);
         throw e;
       }
     },
@@ -1344,7 +1344,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     // The whole state on connect, then patches of the fields that changed.
     last = null;
     const onFull = (e: Event) => {
-      if (!up) clientLog.event('stream', { host: client.base || 'local', phase: 'connected' });
+      if (!up) devLog.it?.event('stream', { host: client.base || 'local', phase: 'connected' });
       // Back after a drop: the host may have restarted on a new build (web/update.tsx asks).
       if (!up && dropped && client.base === api.base) window.dispatchEvent(new Event('ah:host-back'));
       up = true;
@@ -1377,7 +1377,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     askStuck(live);
     unwatch = watchStream(live, ['state', 'patch'], () => {
       if (es !== live) return;
-      clientLog.event('stream', { host: client.base || 'local', phase: 'silent' });
+      devLog.it?.event('stream', { host: client.base || 'local', phase: 'silent' });
       live.close();
       if (own) otherTabs.lost();
       dropped ||= up;
@@ -1393,7 +1393,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     es.onerror = () => {
       if (own) otherTabs.lost();
       askStuck(live);
-      if (up) clientLog.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
+      if (up) devLog.it?.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
       dropped ||= up;
       up = false;
       // EventSource reconnects by itself; poll meanwhile so the UI never goes stale.
