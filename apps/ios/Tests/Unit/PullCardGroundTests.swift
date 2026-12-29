@@ -170,15 +170,17 @@ private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1)
         files.stands = stands
         let reading = theme.forReading, said = (place == .top ? "" : "Two are ready to look at:\n\n") + "- **#3 Smaller pictures:** half the size and the same look, on the front page and in the search.\n- **#1 Gift cards** at checkout, paid in part or in full."
         let page = VStack(alignment: .leading, spacing: 20) {
-            if place == .foot || place == .low { Spacer() }
             if place != .top { UserBubble(text: "Which of these can go out today?").frame(maxWidth: .infinity, alignment: .trailing) }
             MarkdownView(said).said().environment(\.drawsPoints, true).environment(\.textMenu, TextMenu { _ in [] }).environment(\.selectsAcross, true)
             UserBubble(text: "And the emails, do they link to the new checkout?").frame(maxWidth: .infinity, alignment: .trailing)
             MarkdownView("Yes, since this morning. The old address still works for a week.").said()
-            if place == .top || place == .middle { Spacer() }
         }
-        return UIHostingController(rootView: page.frame(maxWidth: 720).padding(20).padding(.top, place == .top ? 0 : 40).padding(.bottom, place == .top ? 0 : place == .low ? 340 : 40).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: place == .foot || place == .low ? .bottom : .top)
-            .background(reading.readingPage).environment(\.theme, reading).environment(\.hostFiles, files).font(.ah(.body)))
+        // Longer than the screen (a phone, at the largest text), it hangs from the top, as an answer you've scrolled to does.
+        let hung = Color.clear.overlay(alignment: place == .foot || place == .low ? .bottom : .top) {
+            page.frame(maxWidth: 720).padding(20).padding(.top, place == .top ? 0 : 40).padding(.bottom, place == .top ? 0 : place == .low ? 340 : 40).frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        return UIHostingController(rootView: hung.background(reading.readingPage).environment(\.theme, reading).environment(\.hostFiles, files).font(.ah(.body)))
     }
 
     /// Opens the first one's card, as a tap on its name does.
