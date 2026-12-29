@@ -2,9 +2,10 @@ import type { Locator } from 'playwright-core';
 
 /**
  * Until what's to be pressed stands still where it is: a press of a finger or a mouse gives an answer only where
- * it has stood for 400 ms (web/still.ts). Longer than that here, so what's pressed next is taken.
+ * it has stood for 400 ms (web/still.ts), and on a phone in a card that came by itself for 750 (askGuard.ts, COMES_MS). Longer than that
+ * here, so what's pressed next is taken.
  */
-export async function stood(on: Locator, ms = 500): Promise<void> {
+export async function stood(on: Locator, ms = 900): Promise<void> {
   await on.waitFor();
   await on.evaluate((el, ms) => new Promise<void>((done, fail) => {
     const began = performance.now();

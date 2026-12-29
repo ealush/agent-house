@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
+import { filterSays } from './filterMenu.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -175,7 +176,7 @@ for (const width of [393, 1180, 1440]) {
       assert.match(await row.ariaSnapshot(), /done/, 'a screen reader has it');
       assert.equal(await row.locator('.name').evaluate((e) => getComputedStyle(e).fontWeight), '600');
     }
-    assert.deepEqual((await page.locator('.inbox-counts button').allInnerTexts()).slice(0, 3), ['All', 'Working 1', 'Finished 2']);
+    assert.deepEqual((await filterSays(page)).slice(0, 3), ['All', 'Working 1', 'Finished 2']);
     const [doing, quiet] = await Promise.all(['.sub .doing', '.sub'].map((s) => page.locator(`.session-entry-link:has(.doing) ${s}`).first().evaluate((e) => getComputedStyle(e).color)));
     assert.notEqual(doing, quiet, 'what one is doing reads a step stronger');
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-less-${width}.png`) });

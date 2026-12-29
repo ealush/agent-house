@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
+import { filterSays, filterTo } from './filterMenu.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
 
@@ -82,7 +83,7 @@ export async function open(browser: Browser, dist: string, options: Parameters<B
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
     return route.fulfill({ json: api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities')
-      : api.endsWith('/prompts') ? (api === '/api/prompts' ? [] : { prompts: [] }) : api.endsWith('/spaces') ? { spaces, projects: [], folders: [] } : {} });
+      : api.endsWith('/prompts') ? (api === '/api/prompts' ? [] : { prompts: [] }) : api.endsWith('/spaces') ? { spaces, projects: [], folders: [] } : api.endsWith('/fleet/tasks') ? { tasks: [] } : api.endsWith('/notes') ? { notes: [], total: 0 } : {} });
   });
   await page.goto('https://ah.test/');
   await page.locator('h1.page-title').waitFor();
@@ -220,96 +221,180 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK], ['wide win
   });
 }
 
-/** The chips over the lists: what each says, where it is, whether its words are in it and in one line, and whether a finger 21 px over or under its middle is on it. */
-const chips = (page: Page) => page.evaluate(() => {
-  const line = document.querySelector<HTMLElement>('.inbox-counts')!, out: string[] = [];
-  const all = [...line.querySelectorAll('button')].map((b) => {
-    b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const r = b.getBoundingClientRect(), words = document.createRange();
-    words.selectNodeContents(b.querySelector('span') ?? b);
-    const w = words.getBoundingClientRect(), says = b.innerText.trim();
-    if (w.left < r.left || w.right > r.right || w.top < r.top - 0.5 || w.bottom > r.bottom + 0.5) out.push(`${says}: its words are outside`);
-    for (const y of [-21, 21]) if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + y) !== b) out.push(`${says}: a finger ${y} px from its middle isn't on it`);
-    return { says, x: r.left + line.scrollLeft, y: Math.round((r.top - line.getBoundingClientRect().top) * 2) / 2, width: r.width, height: Math.round(r.height) };
-  });
-  line.scrollLeft = 0;
-  if (document.documentElement.scrollWidth > innerWidth) out.push('the page goes over its side');
-  return { says: all.map((c) => c.says), at: all.map((c) => [Math.round(c.x), c.y, Math.round(c.width)]), gaps: all.slice(1).map((c, i) => Math.round(c.x - all[i].x - all[i].width)), height: all[0].height, runs: line.scrollWidth > line.clientWidth, out };
-});
 const webkitPath = process.env.AH_WEBKIT || webkit.executablePath();
-for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath]] as const) {
-  test(`${name}: the four chips stand still whatever the counts, on one line at every size of text, 44 px to a finger`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+const ENGINES = [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()]] as const;
+const place = (page: Page, of: string) => page.locator(of).evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, middle: r.y + r.height / 2 }; });
+const textAt = (page: Page, percent: number) => page.evaluate((percent) => { const root = document.documentElement, w = window as unknown as { base?: number }; w.base ??= parseFloat(getComputedStyle(root).fontSize); root.style.fontSize = `${(w.base * percent) / 100}px`; }, percent);
+const shown = (page: Page) => page.locator('.inbox-lists .session-entry-link .name').allInnerTexts();
+const SOME: Many = { Builds: { is: 'busy', you: 60 }, Tests: { is: 'busy', you: 120 }, Reads: { is: 'attention', you: 180 }, Rests: { you: 240 } };
+
+for (const [name, engine, path] of ENGINES) {
+  test(`${name}: one button filters the lists; while it does it is filled and a heading says so, with the way back`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
     const mine = withoutWorker(await engine.launch({ executablePath: path }));
-    const of = (n: number): Many => ({ Rests: { you: 60 }, ...Object.fromEntries((['busy', 'attention', 'limited'] as const).flatMap((is) => Array.from({ length: n }, (_, i) => [`${is} ${i}`, { is, you: 60 * (i + 1) }]))) });
     try {
-      const { page, errors, push } = await open(mine, dist, PHONE, of(0));
-      await page.locator('.inbox-counts').waitFor();
-      const base = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-      const runs: Record<string, boolean> = {};
-      for (const [width, size] of [[320, 100], [320, 200], [390, 100], [390, 150], [390, 230]] as const) {
-        const why = `${width} px, text at ${size} %`;
-        await push(of(0));
-        await page.setViewportSize({ width, height: 844 });
-        await page.evaluate((px) => { document.documentElement.style.fontSize = `${px}px`; }, (base * size) / 100);
-        await page.waitForTimeout(250);
-        const none = await chips(page);
-        assert.deepEqual([none.says, none.out, none.gaps], [['All', 'Working', 'Finished', 'Held up'], [], [8, 8, 8]], why);
-        assert.ok(size > 100 || none.height === 32, `${why}: ${none.height} high`);
-        assert.equal(await page.locator('.inbox-counts > button:enabled').count(), 1, `${why}: a nought takes no press`);
-        runs[why] = none.runs;
-        for (const [n, tick] of [[7, 1], [24, 2]] as const) {
-          await push(of(n), tick);
-          await page.locator('.inbox-counts > button', { hasText: `Held up ${n}` }).waitFor();
-          const now = await chips(page);
-          assert.deepEqual(now, { ...none, says: ['All', `Working ${n}`, `Finished ${n}`, `Held up ${n}`] }, `${why}, ${n} of each`);
-        }
-        for (const [i, word] of [[1, 'Working 24'], [3, 'Held up 24'], [0, 'All']] as const) {
-          // (A second press on it changes nothing.)
-          for (let press = 0; press < 2; press++) await page.locator('.inbox-counts > button').nth(i).tap();
-          await page.locator('.inbox-counts > button[aria-pressed=true]', { hasText: word }).waitFor();
-          assert.equal(await page.locator('.inbox-counts > button[aria-pressed=true]').count(), 1);
-          assert.deepEqual((await chips(page)).at, none.at, `${why}, ${word} picked`);
-        }
-      }
-      // Where they don't fit they run on to the side, to the page's edge.
-      assert.deepEqual(runs, { '320 px, text at 100 %': true, '320 px, text at 200 %': true, '390 px, text at 100 %': false, '390 px, text at 150 %': true, '390 px, text at 230 %': true });
+      const { page, errors, push } = await open(mine, dist, { viewport: { width: 390, height: 844 } }, SOME);
+      const button = page.locator('.filter-btn'), heading = page.locator('.section-row');
+      const says = async () => (await heading.innerText()).replace(/\s+/g, ' ').trim();
+      // Off: a button among the round ones at the top, and nothing in the list for it.
+      const was = await place(page, '.filter-btn'), first = await place(page, '.inbox-lists .rows');
+      assert.equal(await heading.count(), 0);
+      assert.equal(await button.getAttribute('aria-label'), 'Filter sessions: All');
+      assert.deepEqual(await filterSays(page), ['All', 'Working 2', 'Finished 1', 'Held up 0']);
+      await push({ ...SOME, Reads: { is: 'busy', you: 180 }, Rests: { is: 'limited', you: 240 } }, 1);
+      assert.deepEqual([await place(page, '.filter-btn'), (await place(page, '.inbox-lists .rows')).y], [was, first.y], 'a count moves nothing');
+      await push(SOME, 2);
+      // By keys alone: one that nobody does takes no press.
+      await button.focus();
+      await page.keyboard.press('Enter');
+      const choice = (says: string) => page.getByRole('menuitemradio', { name: says });
+      await choice('All').waitFor();
+      await page.waitForFunction(() => document.activeElement?.closest('[role=menu]'));
+      assert.equal(await choice('Held up').getAttribute('aria-disabled'), 'true');
+      assert.equal(await choice('All').getAttribute('aria-checked'), 'true');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await heading.waitFor();
+      assert.deepEqual([await says(), await shown(page)], ['Working 2 Show all', ['Builds', 'Tests']]);
+      assert.deepEqual([await button.getAttribute('aria-label'), await button.getAttribute('data-on')], ['Filter sessions: Working', 'working']);
+      assert.deepEqual(await place(page, '.filter-btn'), was, 'it stands where it stood');
+      await page.waitForFunction(() => document.activeElement?.matches('.filter-btn'));
+      // Those you were shown stay, whatever they do next, and the heading counts what stands under it: never "Nothing" over a row.
+      await push({ ...SOME, Tests: { you: 120 } }, 3);
+      await page.getByText('1 changed').waitFor();
+      assert.deepEqual([await says(), await shown(page)], ['Working 1 · 1 changed Show all', ['Builds', 'Tests']]);
+      await push({ ...SOME, Builds: { you: 60 }, Tests: { you: 120 } }, 4);
+      await page.getByText('2 changed').waitFor();
+      assert.deepEqual([await says(), await shown(page)], ['Working 0 · 2 changed Show all', ['Builds', 'Tests']]);
+      // Once they've ended too it's still not an empty page.
+      await push({ Reads: SOME.Reads!, Rests: SOME.Rests! }, 5);
+      await page.locator('.inbox-lists .session-entry-link').first().waitFor({ state: 'detached' });
+      assert.equal(await says(), 'Nothing working Show all');
+      await page.getByRole('button', { name: 'Show all' }).focus();
+      await page.keyboard.press('Enter');
+      await heading.waitFor({ state: 'detached' });
+      assert.deepEqual(await shown(page), ['Reads', 'Rests']);
+      assert.equal(await page.evaluate(() => document.activeElement?.matches('.filter-btn')), true, 'the keyboard is on the button that brings it back');
       assert.deepEqual(errors, []);
     } finally { await mine.close(); }
   });
 }
 
-for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()]] as const) {
-  test(`${name}: a chip cut at the edge comes whole into sight with its ring, picked or reached by a key, and the page stays`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
-    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+test("beside what needs you the filter's heading is level with that one, and so are the cards under both", T, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, { ...DESK, reducedMotion: 'reduce' }, { ...SOME, Asks: { is: 'waiting', you: 60 } });
+  try {
+    await filterTo(page, 'Working');
+    await push({ ...SOME, Tests: { you: 120 }, Asks: { is: 'waiting', you: 60 } }, 1);
+    await page.getByText('1 changed').waitFor();
+    const [needs, only] = [await place(page, '.inbox-col .section-label'), await place(page, '.section-row .section-label')];
+    assert.ok(Math.abs(needs.middle - only.middle) <= 1, JSON.stringify({ needs, only }));
+    const [card, rows] = [await place(page, '.requests'), await place(page, '.inbox-lists .rows')];
+    assert.ok(Math.abs(card.y - rows.y) <= 1, JSON.stringify({ card, rows }));
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); }
+});
+
+test('the filter is 44 px to a finger and on the page at every size of text, on or off', T, async () => {
+  for (const [width, percent] of [[320, 100], [320, 160], [320, 200], [390, 100], [390, 230]] as const) {
+    const { ctx, page, errors, push } = await open(browser, dist, { ...PHONE, viewport: { width, height: 844 } }, SOME);
     try {
-      const { page, errors } = await open(mine, dist, { viewport: { width: 390, height: 844 } }, at(TEN, 0, DOES.slice(0, 5)));
-      await page.evaluate(() => { document.documentElement.style.fontSize = `${parseFloat(getComputedStyle(document.documentElement).fontSize) * 2}px`; });
-      await page.waitForTimeout(300);
-      const look = (n: number) => page.evaluate((n) => {
-        const line = document.querySelector('.inbox-counts')!.getBoundingClientRect(), c = document.querySelectorAll('.inbox-counts > button')[n].getBoundingClientRect(), up = (e: Element | null): number => (e ? e.scrollTop + up(e.parentElement) : 0);
-        // (The ring is 3 px round it.)
-        return { left: c.left, y: c.top + c.height / 2, cut: Math.max(line.left - (c.left - 3), c.right + 3 - line.right, 0), page: up(document.querySelector('.inbox-counts')!.parentElement) };
-      }, n);
-      const rest = async (n: number) => { let was = await look(n); for (;;) { await page.waitForTimeout(150); const now = await look(n); if (now.left === was.left) return now; was = now; } };
-      const cut = await look(2);
-      assert.ok(cut.cut > 20 && cut.left < 340, `cut at first: ${JSON.stringify(cut)}`);
-      // By hand, on the part in sight. (The browser's helper would scroll to it by itself.)
-      await page.mouse.click(cut.left + 30, cut.y);
-      await page.locator('.inbox-counts > button[aria-pressed=true]', { hasText: 'Finished' }).waitFor();
-      const picked = await rest(2);
-      assert.deepEqual([picked.cut, picked.page], [0, cut.page], 'picked');
-      // By key, there and back.
-      await page.evaluate(() => { const all = document.querySelectorAll<HTMLElement>('.inbox-counts > button'); document.querySelector('.inbox-counts')!.scrollLeft = 0; all[0].focus({ preventScroll: true }); });
-      for (const [key, n] of [['Tab', 1], ['Tab', 2], ['Tab', 3], ['Shift+Tab', 2], ['Shift+Tab', 1], ['Shift+Tab', 0]] as const) {
-        await page.keyboard.press(key);
-        const now = await rest(n);
-        assert.equal(await page.evaluate((n) => document.activeElement === document.querySelectorAll('.inbox-counts > button')[n], n), true, `${key} to ${n}`);
-        assert.deepEqual([now.cut, now.page], [0, cut.page], `${key} to ${n}`);
+      await textAt(page, percent);
+      for (const on of [false, true]) {
+        if (on) {
+          await filterTo(page, 'Working');
+          await push({ ...SOME, Tests: { you: 120 } }, 1);
+          await page.locator('.section-row').waitFor();
+        }
+        await page.waitForTimeout(300);
+        const out = await page.evaluate(() => {
+          const out: string[] = [];
+          for (const b of document.querySelectorAll<HTMLElement>('.filter-btn, .section-row .btn')) {
+            const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            if (r.left < 0 || r.right > innerWidth) out.push(`${b.className} is off the page`);
+            for (const [dx, dy] of [[0, -21], [0, 21], ...(b.matches('.filter-btn') ? [[-21, 0], [21, 0]] : [])]) if (!b.contains(document.elementFromPoint(x + dx, y + dy))) out.push(`${b.className}: a finger ${dx}, ${dy} px from its middle isn't on it`);
+          }
+          const head = [...document.querySelectorAll<HTMLElement>('.title-pick, .page-head .icon-btn')].map((e) => e.getBoundingClientRect());
+          if (head.some((r, i) => head.slice(0, i).some((q) => r.left < q.right && r.top < q.bottom))) out.push('the buttons at the top lie on each other');
+          if (new Set(head.slice(1).map((r) => Math.round(r.top + r.height / 2))).size > 1) out.push('the buttons at the top are not in one line');
+          const title = document.querySelector<HTMLElement>('.title-name')!;
+          if (title.scrollWidth > title.clientWidth + 1) out.push(`the title is cut: ${title.clientWidth} of ${title.scrollWidth}`);
+          const [label, all] = ['.section-row .section-label', '.section-row .btn'].map((q) => document.querySelector(q)?.getBoundingClientRect());
+          if (label && all && label.right > all.left && label.bottom > all.top) out.push('the heading runs into Show all');
+          for (const e of document.querySelectorAll<HTMLElement>('.section-row .section-label, .section-row .section-label > *')) if (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 1.7 * parseFloat(getComputedStyle(e).fontSize)) out.push(`cut or broken: ${e.textContent}`);
+          if (document.documentElement.scrollWidth > innerWidth) out.push('the page goes over its side');
+          return out;
+        });
+        assert.deepEqual(out, [], `${width} px, text at ${percent} %, ${on ? 'on' : 'off'}`);
       }
       assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
+
+// The button and the heading leave the screen with the rows, but not that some are left out.
+for (const [name, engine, path] of ENGINES) for (const [where, options, percent] of [['phone', PHONE, 100], ['phone, large text', { ...PHONE, viewport: { width: 320, height: 844 } }, 160], ['computer', DESK, 100]] as const) {
+  test(`${name}, ${where}: scrolled down, the bar at the top says the filter after a name that may be cut`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async (t) => {
+    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+    try {
+      const long = 'Orbit and all of its many smaller moons, near and far';
+      const many: Many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`Work ${i + 1}`, { is: 'busy', you: 60 * (i + 1), space: long }]));
+      const spaces = [{ id: long, name: long, kind: 'space', path: '~/spaces/Orbit', contextPath: '~/spaces/Orbit', exists: true, live: 1, conversations: 1, lastActivityAt: Math.floor(Date.now() / 1000), roots: [], projects: [], memory: [], artifacts: [] }];
+      const { isMobile: _, ...plain } = options as typeof options & { isMobile?: boolean };
+      for (const [title, kept] of [['Inbox', {}], [long, { 'ah.inboxProject': JSON.stringify({ name: long, host: 'host' }) }]] as const) {
+        const { ctx, page, errors } = await open(mine, dist, name === 'Firefox' ? plain : options, many, kept, spaces);
+        if (!(await page.evaluate(() => CSS.supports('animation-timeline: scroll()')))) { await ctx.close(); return t.skip('no bar in this browser'); }
+        await textAt(page, percent);
+        const head = await place(page, '.title-pick');
+        await filterTo(page, 'Working');
+        const bar = page.locator('.page-bar');
+        const sees = () => bar.evaluate((e) => {
+          const r = e.getBoundingClientRect(), [name, what] = [...e.children].map((c) => c.getBoundingClientRect());
+          return { says: e.textContent, opacity: Number(getComputedStyle(e).opacity), top: Math.round(r.top - e.parentElement!.getBoundingClientRect().top), whole: e.lastElementChild!.scrollWidth <= Math.ceil(what.width), apart: what.left >= name.right - 1, on: what.left >= 0 && what.right <= innerWidth };
+        });
+        assert.deepEqual(await sees().then((s) => [s.says, s.opacity]), [`${title} · Working`, 0], 'not over the title itself');
+        assert.deepEqual(await place(page, '.title-pick'), head, 'the title stands where it stood');
+        await page.locator('.page.mission-inbox').evaluate((e) => e.scrollTo(0, 700));
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.page-bar')!).opacity === '1', undefined, { timeout: 5000 });
+        assert.deepEqual(await sees(), { says: `${title} · Working`, opacity: 1, top: 0, whole: true, apart: true, on: true }, title);
+        assert.equal(await page.locator('.page.mission-inbox').evaluate((e) => getComputedStyle(e, '::before').content), 'none', 'one bar');
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      }
     } finally { await mine.close(); }
   });
 }
+
+test("on a Space's page the filter stands right of Sessions and Notes, as high; on Notes it goes and the switch stays; it lasts into another Space, not over a reload", T, async () => {
+  const names = ['Orbit', 'Atlas'];
+  const spaces = names.map((name) => ({ id: name, name, kind: 'space', path: `~/spaces/${name}`, contextPath: `~/spaces/${name}`, exists: true, live: 1, conversations: 1, lastActivityAt: now, roots: [], projects: [], memory: [], artifacts: [] }));
+  const there: Many = { ...Object.fromEntries(Object.entries(SOME).map(([k, v]) => [k, { ...v, space: 'Orbit' }])), Draws: { is: 'busy', you: 60, space: 'Atlas' }, Waits: { you: 60, space: 'Atlas' } };
+  for (const [where, options, percent] of [['phone', PHONE, 100], ['phone, large text', { ...PHONE, viewport: { width: 320, height: 844 } }, 160], ['computer', DESK, 100]] as const) {
+    const { ctx, page, errors } = await open(browser, dist, options, there, { 'ah.inboxProject': JSON.stringify({ name: 'Orbit', host: 'host' }) }, spaces);
+    try {
+      await textAt(page, percent);
+      await page.locator('.space-portal-tabs').waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.filter-btn').count(), 1, `${where}: one of it`);
+      const seg = await place(page, '.space-portal-tabs'), button = await place(page, '.filter-btn');
+      assert.ok(Math.abs(button.height - seg.height) <= 4 && Math.abs(button.middle - seg.middle) <= 1 && button.x - seg.right >= 8 && button.x - seg.right <= 12, `${where}: ${JSON.stringify({ seg, button })}`);
+      await page.locator('.space-portal-tabs button', { hasText: 'Notes' }).click();
+      await page.locator('.filter-btn').waitFor({ state: 'detached' });
+      const { x, y, height } = await place(page, '.space-portal-tabs');
+      assert.deepEqual([x, y, height], [seg.x, seg.y, seg.height], `${where}: the switch stands still`);
+      await page.locator('.space-portal-tabs button', { hasText: 'Sessions' }).click();
+      await filterTo(page, 'Working');
+      assert.deepEqual(await shown(page), ['Builds', 'Tests'], where);
+      await page.locator('button.title-pick').click();
+      await page.getByRole('menuitemradio', { name: /^Atlas/ }).click();
+      await page.locator('.section-row', { hasText: 'Working' }).waitFor();
+      assert.deepEqual(await shown(page), ['Draws'], `${where}: in another Space`);
+      await page.reload();
+      await page.locator('.filter-btn').waitFor();
+      // (This device starts in Orbit, each time.)
+      assert.deepEqual([await page.locator('.section-row').count(), await shown(page)], [0, ['Builds', 'Tests', 'Reads', 'Rests']], `${where}: a new start shows all`);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
 
 test("what's pinned stands first with a pin under its time, after what it's at, and no heading", T, async () => {
   for (const [where, options] of [['phone', PHONE], ['a window without columns', { viewport: { width: 1100, height: 900 } }], ['computer', DESK], ['wide window', WIDE]] as const) {
@@ -460,13 +545,13 @@ for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['We
     } finally { await mine.close(); }
   });
 }
-test('a row opens at once where no card moved it: after a count you pressed, beside the cards on a computer, and by a key', T, async () => {
+test('a row opens at once where no card moved it: after a filter you chose, beside the cards on a computer, and by a key', T, async () => {
   const phone = await open(browser, dist, PHONE, QUIET);
   const desk = await open(browser, dist, DESK, QUIET);
   const key = await open(browser, dist, PHONE, QUIET);
   try {
     await soon(phone.page);
-    await phone.page.locator('.inbox-counts > button:enabled').nth(1).tap();
+    await filterTo(phone.page, 'Working');
     const { x, y } = (await phone.page.locator('.inbox-lists a.row').last().boundingBox())!;
     await phone.page.touchscreen.tap(x + 80, y + 20);
     const went = await opened(phone.page);

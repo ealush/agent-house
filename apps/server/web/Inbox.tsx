@@ -1,8 +1,7 @@
 import { workingSince } from './activity.ts';
-import { memo, Suspense, type SyntheticEvent, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
-import { calm } from './motion.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
@@ -199,14 +198,15 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   useEffect(() => setSpaceTool(null), [toolFor]);
   const chosenHostState = chosen ? (hostStateFor?.(chosen.host) ?? all) : all;
   const spacePage = usePortal(!!chosen?.name);
-  const spaceMenu = !chosen?.name ? null : !spacePage ? (
+  const abilities = chosen?.name && spacePage ? spacePage.spaceAbilities({ space: chosenSpace, spaceName: chosen.name, host: chosen.host, home: hostHome ? hostHome(chosen.host) : all.home, windows: state.windows, allWindows: all.windows, hostState: chosenHostState }) : null;
+  const spaceMenu = !chosen?.name ? null : !spacePage || !abilities ? (
     // Its place is kept until it's here, so nothing in the header moves.
     <span className={narrow ? 'icon-btn round' : 'icon-btn'} aria-hidden />
   ) : (
     <spacePage.SpaceMenu
       spaceName={chosen.name}
       path={chosenSpace?.path ? canonicalProjectPath(chosenSpace.path) : null}
-      abilities={spacePage.spaceAbilities({ space: chosenSpace, spaceName: chosen.name, host: chosen.host, home: hostHome ? hostHome(chosen.host) : all.home, windows: state.windows, allWindows: all.windows, hostState: chosenHostState })}
+      abilities={abilities}
       narrow={narrow}
       onTool={setSpaceTool}
       onSettings={chosenSpace ? () => setSpaceDialog('settings') : undefined}
@@ -255,7 +255,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const cards = reviews.length + decisions.length + incidents.length;
   // (The sessions waiting are counted from the layout below, which may hold a new one back.)
   const rule = useSessionOrder();
-  // The line over the lists says how many work, finished or are held up; a press on one shows those. One stays there, whatever it does next, until you press again.
+  // The filter shows those that work, finished or are held up. One stays there, whatever it does next, until you choose again.
   const [only, setOnly] = useState<Doing | null>(null);
   const kept = useRef(new Set<string>());
   const pick = (what: Doing | null) => {
@@ -465,8 +465,18 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     </div>
   );
 
+  // The heading counts the rows under it: those that do it, and those that stayed though they no longer do.
+  const rowsShown = [...pinned, ...chiefs].flatMap((t) => [t.w, ...t.workers]).concat(rest);
+  const showing = rowsShown.filter((w) => doing(w) === only).length;
+  const changed = rowsShown.length - showing;
+  const title = chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox';
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const filter = !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
+
   return (
-    <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
+    <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={title} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
+      {/* The bar the title settles into (styles.css), with the filter: only the name in it is cut. */}
+      {only && !searching && <div className="page-bar"><span dir="auto">{title}</span><b> · {capital(only)}</b></div>}
       <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
@@ -493,6 +503,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           )}
           {narrow && searching ? chosen && <p className="tagline">In {chosenLabel}.</p> : tagline && <p className="tagline">{tagline}</p>}
         </div>
+        <div className="page-acts">
+        {/* A Space's page has it beside its switch (SpacePortal.tsx). */}
+        {!searching && (!chosen?.name || (abilities && !abilities.absPath)) && filter}
         {narrow ? (
           <>
             {spaceMenu}
@@ -508,6 +521,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {(!sidebar || chosen) && <NewButton label="New session" command="new-session" onClick={onNew} />}
           </>
         )}
+        </div>
       </header>
       {/* Outside the title: a dialog there would wear the heading's type. */}
       <Suspense fallback={null}>
@@ -575,21 +589,27 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
             </div>
-            {/* Over the lists, under the cards: a press on a count shows what it changes. */}
-            {state.windows.length > 0 && <Counts windows={listed} only={only} onPick={pick} />}
+            {/* What isn't there isn't lost. */}
+            {only && filter && (
+              <SectionLabel count={rowsShown.length ? showing : null} also={!!changed && `· ${changed} changed`} rolls={only} first={!asks.length} flip="h:only" action={
+                <button type="button" className="btn ghost small" onClick={() => { pick(null); filterButton.current?.focus({ preventScroll: true }); }}>Show all</button>
+              }>
+                {rowsShown.length ? capital(only) : `Nothing ${only}`}
+              </SectionLabel>
+            )}
             {!chosen && by !== 'status' ? (
-              <Grouped windows={[...pinned, ...chiefs].flatMap((t) => [t.w, ...t.workers]).concat(rest)} by={by} {...rows} />
+              <Grouped windows={rowsShown} by={by} {...rows} />
             ) : (
               <>
                 {top && (
                   <div className="inbox-col">
                     <Cards teams={pinned} {...rows} />
-                    {chiefs.length > 0 && <SectionLabel first={!pinned.length} flip="h:chiefs">{chiefs.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>}
+                    {!only && chiefs.length > 0 && <SectionLabel first={!pinned.length} flip="h:chiefs">{chiefs.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>}
                     <Cards teams={chiefs} {...rows} />
                   </div>
                 )}
                 <div className="inbox-col">
-                {rest.length > 0 && <SectionLabel first={!top} flip="h:rest">Sessions</SectionLabel>}
+                {!only && rest.length > 0 && <SectionLabel first={!top} flip="h:rest">Sessions</SectionLabel>}
                 {recently.length > 0 && <Rows windows={recently} {...rows} />}
                 {folded.length > 0 && (
                   <>
@@ -629,6 +649,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             tool={spaceTool}
             onTool={setSpaceTool}
             refresh={refresh ?? (async () => null)}
+            filter={filter}
           >
             {sessionContent}
           </spacePage.SpacePortal>
@@ -1036,33 +1057,20 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
-/** A chip cut at the line's edge comes whole into sight, with its ring, once it's picked or a key reaches it: the line scrolls, never the page. */
-const intoLine = ({ type, target, currentTarget: line }: SyntheticEvent<HTMLElement>) => {
-  const chip = (target as HTMLElement).closest('button');
-  if (!chip || (type === 'focus' && !chip.matches(':focus-visible'))) return;
-  const at = chip.getBoundingClientRect(), of = line.getBoundingClientRect();
-  line.scrollBy({ left: Math.max(at.right + 16 - of.right, 0) || Math.min(at.left - 16 - of.left, 0), behavior: type === 'focus' || calm() ? 'instant' : 'smooth' });
-};
+const capital = (d: Doing | null) => (d ? d[0].toUpperCase() + d.slice(1) : 'All');
 
-/** The chips over the lists: every session, or only those that work, finished or are held up, and how many. All four are always there, each as wide picked as not and for one as for ninety-nine, and faint at nought: nothing moves for a count or a press. */
-function Counts({ windows, only, onPick }: { windows: Win[]; only: Doing | null; onPick: (d: Doing | null) => void }) {
+/** Which sessions the lists show: all, or only those that work, finished or are held up. One button, filled while it's on. */
+function Filter({ button, windows, only, narrow, onPick }: { button: React.RefObject<HTMLButtonElement | null>; windows: Win[]; only: Doing | null; narrow: boolean; onPick: (d: Doing | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const says = 'Filter sessions';
+  const items = [[null, null] as const, ...counts(windows)].map(([d, n]): MenuAction => ({ id: capital(d), label: capital(d), checked: d === only, disabled: n === 0 && d !== only, end: d && <span className="menu-value">{n}</span>, onAction: () => onPick(d) }));
   return (
-    <div className="inbox-counts" role="group" aria-label="Show only" onFocus={intoLine} onClick={intoLine}>
-      <button type="button" aria-pressed={!only} data-room="All" onClick={() => onPick(null)}>
-        All
+    <span className="menu-wrap">
+      <button ref={button} type="button" className="icon-btn round filter-btn" data-on={only} aria-haspopup="menu" aria-expanded={open} aria-label={`${says}: ${capital(only)}`} title={says} onClick={() => setOpen(!open)}>
+        <Icon name="filter" size={18} />
       </button>
-      {counts(windows).map(([d, n]) => {
-        const word = d[0].toUpperCase() + d.slice(1);
-        return (
-          <button key={d} type="button" aria-pressed={d === only} data-doing={d} data-room={`${word} 00`} disabled={!n && d !== only} onClick={() => onPick(d)}>
-            <span>
-              {word}
-              {n > 0 && <> <span>{n}</span></>}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+      <AhMenu label={says} trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="end" items={[{ section: '', id: says, label: says, radio: true, items }]} />
+    </span>
   );
 }
 

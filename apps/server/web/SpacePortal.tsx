@@ -149,6 +149,8 @@ type Props = {
   onTool: (tool: SpaceTool | null) => void;
   refresh: (host?: string) => Promise<State | null>;
   /** Overview session cards & rows rendered by Inbox. */
+  /** Which of its sessions are shown: the Inbox's own button, beside the switch. */
+  filter: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -235,6 +237,7 @@ export function SpacePortal({
   tool,
   onTool,
   refresh,
+  filter,
   children,
 }: Props) {
   const effectiveHostState = hostState ?? state;
@@ -347,6 +350,7 @@ export function SpacePortal({
   return (
     <div className="space-portal">
       {tabs.length > 1 && (
+        <div className="space-portal-bar">
         <div className="seg space-portal-tabs" role="tablist" aria-label={`${spaceName}: sessions or notes`}>
           <Glide match=".on" className="thumb" />
           {tabs.map((t) => (
@@ -355,6 +359,9 @@ export function SpacePortal({
               {t.count !== undefined && t.count > 0 && <span className="tab-count">{t.count}</span>}
             </button>
           ))}
+        </div>
+        {/* On Notes it has nothing to filter; the switch stays where it is. */}
+        {tab === 'overview' && filter}
         </div>
       )}
 

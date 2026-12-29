@@ -121,12 +121,15 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   hasn't read it yet, and moves nothing.
 - **A session that needs you keeps its row** and has its card besides: a request and its answer each move nothing but the card. The row
   has the pink ring and says "Needs you" where its last words were; what it asks stands on the card only.
-- **Four chips over the lists**, under the cards: **All**, **Working**, **Finished**, **Held up**, each but All with how many do it, over every session of
-  the page. Held up is stopped by something other than you: a limit, or a message that hasn't gone in. They're small (32 px high, 28 under a pointer, 44 to a
-  finger), 8 px apart and always the same four in the same places: each has room for its word as it is when picked and for two figures, so neither a count nor a press moves
-  another. What's nought has no figure, stands there faint and takes no press. The picked one is lighter, semibold and has a line of 3:1; the others have a hairline. A press on one shows only those, in the same order, each Chief's workers too;
-  All shows all, and a second press on the picked one nothing new. One that was shown stays until then, whatever it does next, and one that comes to do the same joins.
-  Where they don't fit, on a narrow phone or with large text, the line runs on to the side, to the page's edge; one that's cut there comes whole into sight once it's picked or a key reaches it.
+- **One filter button**, and no room in the list for it: beside a Space's Sessions and Notes, to their right and as high; on the Inbox over all Spaces,
+  which has no such switch, among the round buttons at the top. On Notes it goes, and the switch stays where it is. Its menu has **All**, **Working**,
+  **Finished** and **Held up**, each but All with how many do it, over every session of the page; one nobody does can't be chosen. Held up is stopped by
+  something other than you: a limit, or a message that hasn't gone in. While it's on it can't be missed: the button is filled as the switch's chosen half is, with an edge of 3:1,
+  never pink, and the list begins with what it shows and how many, "Working 2", and **Show all** at the end of that line. The sessions stand in the same order, each Chief's workers
+  too, without the headings Chiefs and Sessions. What needs you is never filtered. One that was shown stays until you choose again, whatever it does next, and one
+  that comes to do the same joins; the line counts the rows under it, those that do it and those that
+  only stayed: "Working 1 · 2 changed", "Working 0 · 2 changed"; "Nothing working" stands over no row. Scrolled down, where the button and that line have left the screen, the bar at the top
+  says it after the page's name, "Inbox · Working": a long name is cut, the filter's word never. It lasts while the Inbox is open, into another Space too; a new start shows all.
 - **Every row is as high as before whatever its session does**: a line of words under its name, two in a column (below). A
   name takes a second line for its own length, never for what stands beside it.
 - **Group by** None | Host | Space: at the end of the title's menu, per device

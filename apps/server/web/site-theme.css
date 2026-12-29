@@ -844,89 +844,62 @@ a.card-title::after {
   grid-column: 2 / -1;
   grid-row: 2;
 }
-/* The chips over the lists, under the cards: as wide as their words, on one line that scrolls sideways where they don't fit, to the page's edge. */
-.inbox-counts {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  /* The room for a finger over and under them, and for the first one's ring, taken from the space around. */
-  padding: 6px 4px;
-  margin: -6px -4px 14px;
-  overflow-x: auto;
-  scrollbar-width: none;
+.mission-inbox .page-acts {
+  gap: var(--space-12);
 }
-.inbox-counts::-webkit-scrollbar {
-  display: none;
+/* With one more button beside it the title stays whole: where they don't fit, with large text, the buttons go under it. */
+.narrow .mission-inbox .page-head:has(.filter-btn) {
+  flex-wrap: wrap;
 }
-.narrow .inbox-counts {
-  margin-inline: calc(-1 * var(--space-16));
-  padding-inline: var(--space-16);
-  scroll-padding-inline: var(--space-16);
+.narrow .mission-inbox .page-head:has(.filter-btn) > .grow {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
-.inbox-col:not(:empty) + .inbox-counts {
-  margin-top: 10px;
+.narrow .mission-inbox .page-head:has(.filter-btn) .tagline {
+  width: 0;
+  min-width: 100%;
 }
-.inbox-counts > button {
+.narrow .mission-inbox .page-head:has(.filter-btn) > .page-acts {
+  margin-inline-start: auto;
+}
+/* The filter: as high as the switch it stands beside, 44 px to a finger. On, it's lit as that switch's choice is (.seg), its icon a disc. */
+.app .filter-btn {
   position: relative;
-  flex: none;
-  display: inline-grid;
-  align-content: center;
-  justify-items: center;
-  min-height: 28px;
-  padding: 0 11px;
-  /* The switch's own track and thumb (.seg): one that's picked is lit as its choice is. */
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-full);
-  background: var(--sunken);
-  --word: var(--text-2);
-  --quiet: var(--muted);
-  color: var(--word);
-  font-size: var(--type-13);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
-:is(.narrow, [data-touch]) .inbox-counts > button {
-  min-height: 32px;
+.app:not(.narrow) .page-head .filter-btn {
+  width: 40px;
+  height: 40px;
 }
-/* The page's greys are toned for the page: on this fill, darker than it in a light theme, they take a step toward the text. */
-:root[data-theme='light'] .inbox-counts > button {
-  --word: color-mix(in srgb, var(--text-2) 55%, var(--text));
-  --quiet: color-mix(in srgb, var(--muted) 55%, var(--text));
+:is(.mission-inbox .page-acts, .space-portal-bar) > .menu-wrap {
+  display: flex;
 }
-/* 44 px to a finger, up to halfway to the next one. */
-.inbox-counts > button::before {
+.space-portal-bar > .menu-wrap {
+  align-self: stretch;
+}
+.app .space-portal-bar .filter-btn {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1;
+}
+.filter-btn::before {
   content: '';
   position: absolute;
-  inset: -7px -5px;
+  inset: -3px;
 }
-/* The room of the word as it is when picked and two digits, whatever the number is, and none: it moves no other. */
-.inbox-counts > button::after {
-  content: attr(data-room);
-  font-weight: 600;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-}
-.inbox-counts > button > span > span,
-.inbox-counts > button:disabled {
-  color: var(--quiet);
-}
-.inbox-counts > button:focus-visible {
-  outline-offset: 1px;
-}
-:where(:root:not([data-touch])) .inbox-counts > button[aria-pressed='false']:enabled:hover {
-  color: var(--text);
-}
-.inbox-counts > button[aria-pressed='true'] {
-  /* 3:1 on the page in every theme: the answers' edge is made for a lighter ground than a phone's. */
+.filter-btn[data-on] {
+  /* 3:1 on the page in every theme. */
   border-color: color-mix(in srgb, var(--text) 18%, var(--read-edge));
   background: var(--raised);
-  color: var(--text);
-  font-weight: 600;
 }
-:root[data-theme='light'] .inbox-counts > button[aria-pressed='true'] {
+:root[data-theme='light'] .filter-btn[data-on] {
   background: var(--surface);
+}
+.filter-btn[data-on] > .icon {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--text);
+  color: var(--bg);
 }
 .quiet-toggle {
   display: flex;
@@ -1070,7 +1043,7 @@ a.card-title::after {
   font-size: var(--type-13);
   line-height: 1.4;
 }
-.narrow .mission-inbox .section-label:not(.first) {
+.narrow .mission-inbox :not(.section-row) > .section-label:not(.first) {
   margin-top: 24px;
 }
 /* Plain rows between hairlines, as the requests are: only the open one has a surface. */
@@ -1595,15 +1568,11 @@ a.card-title::after {
   gap: var(--space-24) 16px;
   align-items: start;
 }
-.inbox-lists.columns > .inbox-col {
+.inbox-lists.columns > * {
   grid-column: 2;
 }
 .inbox-lists.columns > .inbox-col:first-child {
-  grid-area: 2 / 1 / 4;
-}
-.inbox-lists.columns > .inbox-counts {
-  grid-area: 1 / 1 / 2 / -1;
-  margin: -6px -4px;
+  grid-area: 1 / 1 / 4;
 }
 /* The empty room that keeps your answers in place (stay.ts) is under all of it: beside the cards it would make the page no longer. */
 .inbox-lists.columns[data-stay-last]::after {
@@ -1617,7 +1586,10 @@ a.card-title::after {
     grid-template: auto auto / minmax(0, 4fr) repeat(2, minmax(0, 3fr));
   }
   .inbox-lists.columns.three > .inbox-col {
-    grid-area: 2 / auto;
+    grid-column: auto;
+  }
+  .inbox-lists.columns.three > .section-row {
+    grid-column: 2 / -1;
   }
 }
 .inbox-lists.columns .inbox-col > .section-label:first-child {
@@ -1626,6 +1598,39 @@ a.card-title::after {
 /* What's pinned has no heading: its first card is level with those beside it, under theirs. */
 .inbox-lists.columns .inbox-col > .rows:first-child {
   margin-top: calc(var(--type-13) * 20 / 14 + var(--space-8));
+}
+/* What needs you and the lists under it are apart as groups are. */
+.inbox-lists:not(.columns) > .inbox-col:not(:empty) + :not(.section-row) {
+  margin-top: var(--space-24);
+}
+/* With large text Show all goes under it, whole as well. */
+.inbox-lists:not(.columns) > .section-row {
+  flex-wrap: wrap;
+}
+.section-label .count {
+  white-space: nowrap;
+}
+.section-label .count + .count {
+  margin-inline-start: calc(-1 * var(--space-4));
+}
+/* 44 px to a finger. */
+.inbox-lists > .section-row > .btn {
+  position: relative;
+  z-index: 1;
+}
+.inbox-lists > .section-row > .btn::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+/* The filter's heading takes that room: the cards under it stay level with those beside them. */
+.inbox-lists.columns > .section-row {
+  min-height: 0;
+  height: calc(var(--type-13) * 20 / 14);
+  margin: 0 0 calc(var(--space-8) - var(--space-24));
+}
+.inbox-lists.columns > .section-row ~ .inbox-col > .rows:first-child {
+  margin-top: 0;
 }
 /* A card for each Chief. */
 .inbox-col > .rows + .rows {
