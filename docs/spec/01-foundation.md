@@ -312,6 +312,13 @@ The warning changes neither the request's id nor its clock.
   `harnesses.json`, `hidden.json`, `spaces.json` (removed Spaces), `audit.log`.
 - `~/.cache/ah/uploads/`: files sent from devices.
 
+Another program may have `ah.db` open: a backup, a query (`server/sqliteAdapter.ts`). One that reads it keeps ah from
+saving, one that writes keeps ah from reading too. ah tries again for up to 25 s, in short tries with the rest of the
+server going on; what needs the database waits. After that each write is refused at once (`503`, "another program is
+using ah's database") until the file is free, and nothing of it is kept. A send that couldn't be queued on disk is
+refused the same way; one already typed in is "delivered". However a transaction ends (saved, undone, out of time, a full
+disk), the next one starts clean.
+
 ## FND-15 · Security — shipped
 
 Summarised here, specified in [SECURITY.md](../../SECURITY.md):
