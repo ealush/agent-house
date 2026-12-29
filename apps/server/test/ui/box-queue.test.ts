@@ -544,6 +544,49 @@ for (const [name, options, before] of [
     await ctx.close();
   });
 
+for (const [name, options, others] of [['phone', phone, 0], ['phone', phone, 2], ['desktop', desktop, 0], ['desktop', desktop, 2], ['phone, with less motion', { ...phone, reducedMotion: 'reduce' }, 1]] as const)
+  test(`${name}, ${others || 'none'} waiting: your words come to the line from where you wrote them, once, and nothing else moves for it`, T, async () => {
+    const uid = await session(`flies ${name} ${others}`);
+    await works(uid);
+    for (const text of THREE.slice(0, others)) await say(uid, text);
+    const { ctx, page, box, words } = await open(options as BrowserContextOptions, uid);
+    if (others) await box.locator('.queue-fold').waitFor();
+    await words.fill(YOURS);
+    await still(box);
+    const wrote = await at(words);
+    const seen = page.evaluate((text) => new Promise<Array<{ ms: number; x: number; y: number; label: number }>>((done) => {
+      const out: Array<{ ms: number; x: number; y: number; label: number }> = [];
+      let since = 0;
+      const look = () => {
+        const el = document.querySelector('.composer .queue-words');
+        if (el?.textContent === text) {
+          since ||= performance.now();
+          const r = el.getBoundingClientRect();
+          out.push({ ms: Math.round(performance.now() - since), x: Math.round(r.left), y: Math.round(r.top), label: Math.round(document.querySelector('.composer .queue-label')!.getBoundingClientRect().left) });
+        }
+        // Until "Queuing…" may stand under them, 600 ms on: a slow host's.
+        if (since && performance.now() - since > 550) return done(out);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }), YOURS);
+    await box.getByRole('button', { name: 'Send after this turn' }).click();
+    const frames = await seen;
+    const [first, last] = [frames[0], frames.at(-1)!];
+    const how = JSON.stringify([wrote, frames.filter((f, i) => !i || f.y !== frames[i - 1].y || f.x !== frames[i - 1].x)]);
+    if (name.endsWith('less motion')) assert.ok(frames.every((f) => f.y === last.y && f.x === last.x), how);
+    else {
+      assert.ok(first.y > last.y + 15 && first.y >= wrote.y && first.y < wrote.y + 14, `from the box: ${how}`);
+      assert.ok(first.x < last.x - 10 && first.x >= wrote.x && first.x < wrote.x + 14, `and its left: ${how}`);
+      assert.ok(frames.findLast((f) => f.y > last.y + 2)!.ms < 400, `there soon: ${how}`);
+    }
+    assert.equal(new Set(frames.map((f) => f.label)).size, 1, 'the word before them stands');
+    // What the line says next (the one before yours, or yours again after a reload) is just there.
+    if (others) await until(async () => /^Next Then make/.test((await box.locator('.queue-fold').innerText()).replace(/\s+/g, ' ')), 15_000, 'the next one again');
+    assert.equal(await box.locator('.queue-words').evaluate((el) => el.getAnimations().length), 0);
+    await ctx.close();
+  });
+
 for (const others of [0, 1])
   test(`phone: the queue's own part is still on its way, ${others ? 'one waits' : 'nothing waits yet'}: what you send stands there all the same`, T, async () => {
     const uid = await session(`Late part ${others}`);

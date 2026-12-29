@@ -3,6 +3,7 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useR
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, removeQueued, showError, takeQueued } from './ask.tsx';
 import { Icon } from './icons.tsx';
+import { AfterABeat } from './loadingStates.tsx';
 import { removeOutgoing, useOutbox, type Outgoing } from './outbox.ts';
 import { pendingQueue, misplaced, uploadWords } from './outboxQueue.ts';
 import { uploadSummary } from './uploads.ts';
@@ -426,9 +427,10 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           <QueueLine
             open={open}
             added={!!added}
+            mine={(added ?? (next ? undefined : first))?.id}
             next={added ? uploadSummary(added.text) : next ? (next.from ? fromLine(next.from) : uploadSummary(next.text)) : first && uploadSummary(first.text)}
             behind={count - 1}
-            line={open ? says : sending.current.size ? 'Sending…' : added?.upload !== undefined ? comes(added) : !items.length && first && !first.queueId ? comes(first) : other ? heldLine(why) : ''}
+            line={open ? says : sending.current.size ? 'Sending…' : added?.upload !== undefined ? comes(added) : !items.length && first && !first.queueId ? <AfterABeat ms={600}>{comes(first)}</AfterABeat> : other ? heldLine(why) : ''}
           />
         </button>
       )}

@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
 import { Icon } from './icons.tsx';
 import { heldBy, heldLine } from './queueHeld.ts';
-import type { Outgoing } from './outbox.ts';
+import { spring } from './motion.ts';
+import { flights, type Outgoing } from './outbox.ts';
 import { uploadSummary } from './uploads.ts';
 
 /** Under a message that was typed in and never seen in the conversation. */
@@ -15,13 +16,25 @@ export function UnsentNote() {
 }
 
 /** What waits, in one line of the box: the next one's words and how many are behind it; opened, when they go. `line`: what they wait for, when it's not this turn.
- *  `added`: these are the words you've just sent, which go in after others. */
-export function QueueLine({ next, behind, line, open = false, added = false }: { next: ReactNode; behind: number; line?: string; open?: boolean; added?: boolean }) {
+ *  `added`: these are the words you've just sent, which go in after others. `mine`: the message they are, when it's one of
+ *  yours on its way: they come here from the box, where you wrote them, as one that goes in at once flies to the conversation. */
+export function QueueLine({ next, behind, line, open = false, added = false, mine }: { next: ReactNode; behind: number; line?: ReactNode; open?: boolean; added?: boolean; mine?: string }) {
+  const words = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const [el, from] = [words.current, flights.get(mine!)];
+    if (!el || !from) return;
+    flights.delete(mine!);
+    const to = el.getBoundingClientRect();
+    if (performance.now() - from.at > 600) return;
+    // Across first, then up: past the label, not over it.
+    el.animate([{ translate: `${from.left + 10 - to.left}px` }, { translate: '0px' }], spring({ duration: 0.18, bounce: 0 }));
+    el.animate([{ transform: `translateY(${from.top - to.top}px)` }, { transform: 'none' }], spring({ duration: 0.36, bounce: 0.2 }));
+  }, [mine]);
   return (
     <>
       {!open && <span className="queue-label">{added ? 'Queued' : 'Next'}</span>}
       <span className="queue-said">
-        {!open && <bdi className="queue-words">{next || '\u00a0'}</bdi>}
+        {!open && <bdi ref={words} className="queue-words">{next || '\u00a0'}</bdi>}
         {line && <span className="queue-line">{line}</span>}
       </span>
       {!open && behind > 0 && <span className="queue-behind">+{behind}<span className="sr-only"> more</span></span>}
@@ -45,7 +58,7 @@ type Props = {
   heldSince?: number;
   heldOver?: string;
   /** The words you've just sent, one of the `queued` (`added`: behind others): they stand here until the messages do. */
-  sent?: string;
+  sent?: Outgoing;
   added?: boolean;
   /** What stands there when it couldn't be read. */
   children?: ReactNode;
@@ -72,7 +85,7 @@ export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, hel
       ))}
       {children ? <div className="queue-fold">{children}</div> : queued > 0 && (
         <div className="queue-fold" aria-hidden="true">
-          <QueueLine next={sent && uploadSummary(sent)} added={added} behind={queued - 1} line={heldBy(heldReason) ? heldLine({ reason: heldReason!, since: heldSince ?? Infinity, by: heldOver }) : ''} />
+          <QueueLine next={sent && uploadSummary(sent.text)} mine={sent?.id} added={added} behind={queued - 1} line={heldBy(heldReason) ? heldLine({ reason: heldReason!, since: heldSince ?? Infinity, by: heldOver }) : ''} />
         </div>
       )}
     </div>
@@ -107,5 +120,5 @@ export function QueueStandIn({ client, mine, ...room }: Pick<Props, 'uid' | 'que
   const waits = list ? items.length + yours.filter((o) => !has(items, o)).length : Math.max(queued, mine.length);
   const last = yours.at(-1);
   if (!waits && !unsent) return null;
-  return <QueueRoom {...room} queued={waits} sent={last?.text} added={!!last && waits > 1 && (!items.length || !has(items.slice(0, 1), last))} />;
+  return <QueueRoom {...room} queued={waits} sent={last} added={!!last && waits > 1 && (!items.length || !has(items.slice(0, 1), last))} />;
 }
