@@ -1,7 +1,7 @@
 // The second reader's six data-loss probes, made into assertions on disposable hosts.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ensureMigrated, getDb, disconnectAll } from '../server/db.ts';
@@ -71,12 +71,11 @@ test('a fresh unnamed upload survives Clear after a host restart', async () => {
   } finally { await cleanup(ah); }
 });
 
-for (const owner of ['drafts', 'queue'] as const) test(`unreadable saved ${owner} make Clear refuse before deleting anything`, async () => {
+test('an unreadable saved queue makes Clear refuse before deleting anything', async () => {
   const f = await fixture();
   const file = f.put('needed.png');
   const unused = f.put('old-control.png');
-  if (owner === 'drafts') writeFileSync(join(f.state, 'drafts.json'), '{"draft":');
-  else await f.db.session.create({ data: { uid: 'broken', harness: 'shell', cwd: f.dir, lifecycle: 'ended', metaJson: '{"ah.queue":' } });
+  await f.db.session.create({ data: { uid: 'broken', harness: 'shell', cwd: f.dir, lifecycle: 'ended', metaJson: '{"ah.queue":' } });
   const ah = await startAh({}, f.dir);
   try {
     const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie: await signIn(ah), body: {} });
@@ -84,6 +83,29 @@ for (const owner of ['drafts', 'queue'] as const) test(`unreadable saved ${owner
     assert.match(r.json().error, /could not be read/i);
     assert.equal(readFileSync(file, 'utf8'), 'original bytes');
     assert.equal(existsSync(unused), true, 'a failed scan removes nothing, including the control');
+  } finally { await cleanup(ah); }
+});
+
+test('a drafts file cut short is set aside: its raw text keeps the file it names, Clear clears the rest, and drafts are saved again', async () => {
+  const f = await fixture();
+  const named = f.put('draft.png');
+  const unused = f.put('other.png');
+  const raw = JSON.stringify({ s: { text: named, at: Date.now(), device: 'Browser', client: 'test' } }).slice(0, -1);
+  writeFileSync(join(f.state, 'drafts.json'), raw);
+  const ah = await startAh({}, f.dir);
+  try {
+    const cookie = await signIn(ah);
+    const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie, body: {} });
+    assert.equal(r.status, 200, r.body);
+    assert.deepEqual(r.json(), { ok: true, removed: 1, kept: 1 });
+    assert.deepEqual([existsSync(named), existsSync(unused)], [true, false]);
+    const aside = readdirSync(f.state).filter((name) => name.startsWith('drafts.json.damaged-'));
+    assert.equal(aside.length, 1);
+    assert.equal(readFileSync(join(f.state, aside[0]), 'utf8'), raw);
+    await f.db.session.create({ data: { uid: 'atlas', title: 'Atlas', harness: 'shell', cwd: f.dir, lifecycle: 'ended', metaJson: '{}' } });
+    const saved = await http(ah, 'PUT', '/api/sessions/atlas/draft', { cookie, body: { text: 'written after', device: 'Browser', client: 'test' } });
+    assert.equal(saved.status, 200, saved.body);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(f.state, 'drafts.json'), 'utf8'))), ['atlas']);
   } finally { await cleanup(ah); }
 });
 

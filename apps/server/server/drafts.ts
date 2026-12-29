@@ -2,13 +2,13 @@
 // phone and finish it at the desk, or reload without losing it. Drafts change
 // at typing speed, so they live in memory with a small owner-only file of their own,
 // not in the session registry (which rewrites every record per flush).
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { MESSAGE_MAX } from './http.ts';
 import { plain } from './replies.ts';
-import { Owned } from './uploadReferences.ts';
+import { Owned, unescaped } from './uploadReferences.ts';
 
 /**
  * A chip the draft's box held over its words (a quoted reply, a reused prompt, a long paste),
@@ -54,19 +54,69 @@ export class Drafts {
   private writing: Promise<unknown> = Promise.resolve(true);
   private next: Promise<boolean> | null = null;
   private file: string;
-  private unreadable = false;
+  /**
+   * The raw text of drafts files that couldn't be read as drafts and were moved aside (`drafts.json.damaged-<time>`),
+   * for as long as a draft in them would have been kept: Clear still spares the files they name.
+   */
+  private aside: string[] = [];
+  /** A file of drafts that can't be read at all, and why: until it can, Clear deletes nothing. */
+  private unreadable: string | null = null;
 
   constructor(file = FILE) {
     this.file = file;
+    let raw: string | null = null;
     try {
-      const rows = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Kept>;
-      if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('invalid draft store');
-      const cutoff = Date.now() - KEEP_MS;
-      for (const [uid, d] of Object.entries(rows)) {
-        if (!d || typeof d.text !== 'string' || typeof d.at !== 'number') throw new Error('invalid saved draft');
-        if (d.at > cutoff) this.map.set(uid, d);
+      raw = readFileSync(file, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') this.moveAside();
+    }
+    if (raw?.trim()) {
+      let rows: unknown = null;
+      try {
+        rows = JSON.parse(raw);
+      } catch {}
+      if (!rows || typeof rows !== 'object' || Array.isArray(rows)) this.moveAside();
+      else {
+        // A row that makes no sense is left out, not the file: the other drafts are as good as ever.
+        const cutoff = Date.now() - KEEP_MS;
+        for (const [uid, d] of Object.entries(rows as Record<string, Kept>)) if (d && typeof d.text === 'string' && typeof d.at === 'number' && d.at > cutoff) this.map.set(uid, d);
       }
-    } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') this.unreadable = true; }
+    }
+    this.readAside();
+  }
+
+  /**
+   * A file that is no drafts is kept as it was under another name, never written over: whoever wants it back
+   * finds it, and drafts go on being saved meanwhile.
+   */
+  private moveAside(): void {
+    const aside = `${this.file}.damaged-${Date.now()}`;
+    try {
+      renameSync(this.file, aside);
+      console.error(`${this.file} couldn't be read as drafts: it's kept as ${aside}, and drafts start afresh`);
+    } catch (err) {
+      console.error(`${this.file} couldn't be read as drafts, nor moved aside:`, err);
+    }
+  }
+
+  private readAside(): void {
+    const dir = dirname(this.file);
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {}
+    for (const name of names) {
+      if (!name.startsWith(`${basename(this.file)}.damaged-`)) continue;
+      const path = join(dir, name);
+      try {
+        if (statSync(path).mtimeMs < Date.now() - KEEP_MS) continue;
+        const raw = readFileSync(path, 'utf8');
+        this.aside.push(raw);
+        if (unescaped(raw) !== raw) this.aside.push(unescaped(raw));
+      } catch (err) {
+        this.unreadable = `${path} could not be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`;
+      }
+    }
   }
 
   /** `signin`: the one asking, if it's a person's. Its own draft names the device as its page did, which an older page compares. */
@@ -97,8 +147,9 @@ export class Drafts {
    * session's own (`titleOf`: the name it goes by): a draft about the whole upload folder keeps all of it.
    */
   uploadContent(titleOf: (uid: string) => string = () => ''): unknown[] {
-    if (this.unreadable) throw new Error('Clear stopped: saved drafts could not be read. Restore them before clearing uploads.');
-    return [...this.map].map(([uid, draft]) => new Owned({ kind: 'draft', title: titleOf(uid) }, [draft]));
+    if (this.unreadable) throw new Error(`Clear stopped: ${this.unreadable}. Nothing was deleted.`);
+    // What was set aside is read for the files it names only: nobody will send it as it stands.
+    return [...[...this.map].map(([uid, draft]) => new Owned({ kind: 'draft', title: titleOf(uid) }, [draft])), ...this.aside];
   }
 
   /** What lists show of it (`WindowView.draft`): its words plain and clipped, as a last message is. */
@@ -141,7 +192,6 @@ export class Drafts {
    * that dies in the middle leaves the last whole one.
    */
   save(): Promise<boolean> {
-    if (this.unreadable) return Promise.resolve(false); // Preserve the damaged file for recovery.
     this.next ??= this.writing.then(() => {
       this.next = null;
       return this.write();
