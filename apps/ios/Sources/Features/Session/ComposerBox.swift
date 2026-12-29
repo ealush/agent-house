@@ -169,6 +169,8 @@ struct ComposerBox<Action: View>: View {
     var givesWay = false
     /// The / and @ suggestions are up over it, with less than two rows' room (`folded`).
     var givesWayToList = false
+    /// Send says in words what it does, which leaves a phone's box no room beside them: the message has a line of its own.
+    var sendSays = false
     /// Told where the words start, from the box's leading edge, and again when that changes: a line
     /// over the box stands over them.
     var wordsStart: ((CGFloat) -> Void)? = nil
@@ -217,7 +219,7 @@ struct ComposerBox<Action: View>: View {
     private var narrow: Bool {
         let controls = control * (role.dictation == nil ? 2 : 3)
         // Narrower than one of them, it has no width of its own yet: measured then, it had the line too.
-        return width > control && width - controls < line * 4
+        return width > control && width - controls < line * (sendSays ? 20 : 4)
     }
     /// Where the words have a line of their own, an empty box under a request is that line alone, so the answers
     /// have the room. + and the microphone are back with the keyboard, a tap away.

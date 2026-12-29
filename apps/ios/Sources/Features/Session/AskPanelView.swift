@@ -29,6 +29,8 @@ struct AskSummaryView: View {
             }
             // A screen in front of the prompt is read whole: its words are the instructions.
             if let gate = parts.gate {
+                // Why a folder you know asks again.
+                if gate.another == true { Text(SetupWords.anotherCopy).font(.ah(.callout)).foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true) }
                 GateTextView(lines: parts.gateLines, gate: gate)
             }
             if let description = parts.description {

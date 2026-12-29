@@ -463,6 +463,8 @@ struct AskDTO: Codable, Equatable, Sendable {
         var callback: String? = nil
         /// Esc goes back a step, as the screen says.
         var back: Bool? = nil
+        /// `trust`: you've trusted a project at this path before, and this is another one.
+        var another: Bool? = nil
     }
 
     enum Kind: String, Codable, Sendable {
