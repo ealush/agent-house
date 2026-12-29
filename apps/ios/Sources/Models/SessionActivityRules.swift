@@ -33,6 +33,14 @@ enum SessionActivityRules {
         return state
     }
 
+    /// What stands for its name with "Hide what it says on the lock screen" on.
+    static let hiddenTitle = "A session"
+
+    /// The same moment with nothing said and nothing to answer.
+    static func wordless(_ state: SessionActivityState) -> SessionActivityState {
+        .init(phase: state.phase, detail: nil, answerable: false, since: state.since, queued: state.queued)
+    }
+
     /// One activity being followed.
     struct Follow: Equatable, Sendable {
         /// When it started (you sent the message), seconds since 1970.
