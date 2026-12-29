@@ -86,6 +86,8 @@ model Session {
   exitCode       Int?
   tmuxJson       String?
   metaJson       String  @default("{}")
+
+  @@index([cwd, uid])
 }
 
 model Snapshot {
@@ -104,6 +106,8 @@ model Snapshot {
   skippedJson   String @default("[]")
   submodules    Boolean @default(false)
 
+  @@index([kind, createdAt, id])
+  @@index([uid, createdAt])
   @@unique([uid, turn])
   @@index([uid, turn])
 }

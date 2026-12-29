@@ -1721,6 +1721,7 @@
     "sessions": []
   },
   "features": {
+    "briefing": 1,
     "attachedTerminal": 2,
     "capabilities": 1,
     "uploads": 2,

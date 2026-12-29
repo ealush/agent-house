@@ -1005,3 +1005,45 @@ you say `all`. Restores and dismissals are in the audit log.
 - **Native:** state `interruptions` and history's `interrupted`; the incident's alert
   (route `interrupted`); the Live Activity's `interrupted` end.
 
+
+
+## CND-9 Briefing (`briefing` v1)
+
+`GET /api/briefing?from=<epoch seconds>&to=<epoch seconds>` reads only this host’s
+retained `kind=turn` snapshots within `[from,to)`. Both bounds are required, integral
+and nonnegative; `to` must be later and no more than 90,000 seconds after `from`.
+The web client supplies its selected local day’s midnights, so daylight saving days
+work too. Invalid bounds are `400 invalid_range`, before any database read.
+
+The response is `{ from, to, retention: { days, turns }, sessions }`. Groups are in
+newest-turn order, ties by snapshot id descending. Each has `uid`, `title`, `agent`
+(nullable), `project`, `ended`, `available` (the registry record still exists) and
+newest-first `turns`. Each turn has `id`, `turn`, `createdAt`, `promptExcerpt` and `changes`:
+`{ files, insertions, deletions }` describing the folder’s change until the
+session’s next snapshot (taken from the immediately following snapshot in the
+same session), or null when nothing changed, no later snapshot exists yet (the
+newest turn), the next capture is more than 24 hours later, the session is
+forgotten (no known `Session.cwd`), or another session sharing that `Session.cwd`
+(and not ended before the turn began) captured a snapshot anywhere from 24 hours
+before the turn through the next capture. Where sessions share a folder, counts
+are therefore omitted rather than misattributed. Blank prompts and
+`<ah-message kind="event">` turns are omitted from the list, though their
+snapshots still supply the preceding turn’s diff. Only `<ah-message … kind="…">`
+with a known kind (`event`, `message`, `mail`, `answer`) counts as ah’s tag, and
+only `<pasted_content id="…">` counts as a paste wrapper; words before a known ah
+tag stay and the tag after them goes (so a person quoting a whole ah tag loses the
+words from the tag on). Other known `<ah-message>` turns read as “Message from
+&lt;title&gt;” (or “Message from another session” if the title was clipped) or
+“Your answer” for `kind="answer"`. Cut half-tags are trimmed only at the
+120-character boundary. Sessions whose every turn falls away are omitted. Safety
+snapshots are not listed as turns. Orphaned snapshots retain a group named
+“Session no longer kept” with `available=false`.
+
+The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
+primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus
+primary key, and checks overlapping sessions via `Session(cwd,uid)` (reading
+`endedAt`) and covering index `Snapshot(uid,createdAt)`. It reads only display
+columns and uses no full-text tables, transcript files, git or live-state tick.
+`scripts/briefing-cost.mjs` makes a throwaway database larger than 1 GiB, with
+1,001,500 snapshots and real FTS content, and measures the service’s first query
+plus 100 warm queries over 1,000 day rows.

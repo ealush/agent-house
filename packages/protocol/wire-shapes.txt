@@ -22,6 +22,7 @@ GET /api/capabilities.features.activityPush: number
 GET /api/capabilities.features.answerOnce: number
 GET /api/capabilities.features.askUser: number
 GET /api/capabilities.features.attachedTerminal: number
+GET /api/capabilities.features.briefing: number
 GET /api/capabilities.features.capabilities: number
 GET /api/capabilities.features.checkoutSetup: number
 GET /api/capabilities.features.checkouts: number
@@ -132,6 +133,7 @@ GET /api/hello.features.activityPush: number
 GET /api/hello.features.answerOnce: number
 GET /api/hello.features.askUser: number
 GET /api/hello.features.attachedTerminal: number
+GET /api/hello.features.briefing: number
 GET /api/hello.features.capabilities: number
 GET /api/hello.features.checkoutSetup: number
 GET /api/hello.features.checkouts: number
@@ -284,6 +286,7 @@ GET /api/state.features.activityPush: number
 GET /api/state.features.answerOnce: number
 GET /api/state.features.askUser: number
 GET /api/state.features.attachedTerminal: number
+GET /api/state.features.briefing: number
 GET /api/state.features.capabilities: number
 GET /api/state.features.checkoutSetup: number
 GET /api/state.features.checkouts: number
@@ -728,6 +731,7 @@ House GET /api/state.features.activityPush: number
 House GET /api/state.features.answerOnce: number
 House GET /api/state.features.askUser: number
 House GET /api/state.features.attachedTerminal: number
+House GET /api/state.features.briefing: number
 House GET /api/state.features.capabilities: number
 House GET /api/state.features.checkoutSetup: number
 House GET /api/state.features.checkouts: number
@@ -1178,6 +1182,7 @@ SSE /api/events state.features.activityPush: number
 SSE /api/events state.features.answerOnce: number
 SSE /api/events state.features.askUser: number
 SSE /api/events state.features.attachedTerminal: number
+SSE /api/events state.features.briefing: number
 SSE /api/events state.features.capabilities: number
 SSE /api/events state.features.checkoutSetup: number
 SSE /api/events state.features.checkouts: number
