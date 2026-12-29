@@ -54,9 +54,9 @@ const AGAIN_MS = 30_000;
  * conversation yet (`confirming`). Past `queue.maxWait` its turn alone holds nothing any more, for
  * an agent that takes messages during it: only text somebody left in its box (`box`) or a screen
  * over that box (`covered`) does. `terminal`: its screen shows a list ah knows for no request, or
- * something it can't tell from one.
+ * something it can't tell from one. `unsaved`: its record can't be written, so what's typed now would be typed again after a restart.
  */
-export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered' | 'unread' | 'terminal';
+export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered' | 'unread' | 'terminal' | 'unsaved';
 
 /** How long a screen ah can't read holds a message, in all, before it goes in all the same. */
 const UNREAD_SECONDS = 60;
@@ -75,6 +75,7 @@ export function holdWords(reason: QueueHold, by?: string): string {
     case 'covered': return by ? `Close ${by} in its terminal, then it goes` : "Close what's open in its terminal (Esc), then it goes";
     case 'unread': return "ah can't read its terminal yet: it goes in within a minute";
     case 'terminal': return 'Its terminal may be asking something: look there';
+    case 'unsaved': return "ah can't save right now (its disk is full, or another program has its database): it goes in once it can";
   }
 }
 
@@ -548,9 +549,26 @@ export class QueueManager {
     this.unconfirmed.set(uid, { ...first, ...(after.length ? { after } : {}) }, along);
   }
 
-  /** The session's record as it is now is on disk: a message is typed only then. One that can't be written holds up no message. */
-  async kept(uid: string): Promise<void> {
-    await this.registry.written(uid).catch(() => {});
+  /** Sessions whose record couldn't be written the last time one of their messages was to go in. */
+  private cantSave = new Set<string>();
+
+  /**
+   * Whether the session's record as it is now is on disk. One of its queue is typed only then: on disk it would still
+   * wait in line, and go in a second time after a restart. `anew`: asked before anything is changed, or stopped for it.
+   */
+  async kept(uid: string, anew = false): Promise<boolean> {
+    const saved = await this.registry.written(uid, anew).then(() => true, () => false);
+    if (saved) this.cantSave.delete(uid);
+    else this.cantSave.add(uid);
+    return saved;
+  }
+
+  /** Taken out to be typed, and that couldn't be saved: first in line again, as it still is on disk. */
+  putBack(uid: string, item: QueueItem): void {
+    this.requeue(uid, item);
+    this.leave(uid, item);
+    this.typed(uid);
+    devlog.event('queue', { action: 'unsaved', uid, item: item.id });
   }
 
   /** Typing `item` failed after some of it was in: still watched, and shown as not confirmed if its conversation never has it. */
@@ -1092,6 +1110,7 @@ export class QueueManager {
     this.unconfirmed.delete(uid);
     this.more.delete(uid);
     this.refused.delete(uid);
+    this.cantSave.delete(uid);
     this.outOfBox(uid);
     this.setNotSent(uid, []);
   }
@@ -1161,11 +1180,13 @@ export class QueueManager {
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
         // Not typed: it isn't at its prompt yet, a screen is in front of it, or words from before stay in its box.
         const why = async (): Promise<QueueHold | { by: string }> =>
-          (await this.rt.asksFirst?.(w)) ?? (this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
+          this.cantSave.has(w.uid) ? 'unsaved' : (await this.rt.asksFirst?.(w)) ?? (this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Looked at each pass, and not tried: it goes in once that's gone from the screen.
         const asks = await this.rt.asksFirst?.(w);
         if (asks && (asks !== 'unread' || this.waitsUnread(w.uid))) return hold(asks);
         if (await this.stillRefused(w)) return hold(await why());
+        // It couldn't be saved a moment ago: tried again before anything is touched. Nothing is owed otherwise, and nothing waits.
+        if (this.cantSave.has(w.uid) && !(await this.kept(w.uid))) return hold('unsaved');
         const typed = await this.typeFirst(w, false);
         if (typed) w.status = 'busy';
         if (w.queued) hold(typed ? 'working' : await why());
@@ -1217,8 +1238,9 @@ export class QueueManager {
     if (box === null) return hold(!over || over === 'unread' ? 'working' : typeof over === 'object' ? over : 'covered');
     if (box) return hold('box');
     const waited = now() - (this.oldest(w.uid) ?? now());
+    if (this.cantSave.has(w.uid) && !(await this.kept(w.uid))) return hold('unsaved');
     if (await this.typeFirst(w, true)) devlog.event('queue', { action: 'mid-turn', uid: w.uid, waited });
-    if (w.queued) hold('working');
+    if (w.queued) hold(this.cantSave.has(w.uid) ? 'unsaved' : 'working');
   }
 
   /** Whether `item`, first in line, goes into the running turn: another session's, or anyone's once one has waited too long. */
@@ -1293,7 +1315,12 @@ export class QueueManager {
     // Watched from before it's typed: ah stopping halfway still owes it. Behind what else is
     // watched, in a turn that runs; one that starts a turn has nothing before it (deliverDue).
     const { next, rest } = this.take(w.uid, first.id, mark && { mark })!;
-    await this.kept(w.uid);
+    if (!(await this.kept(w.uid))) {
+      this.rt.notSent?.(w.uid);
+      this.putBack(w.uid, next);
+      w.queued = rest.length + 1;
+      return false;
+    }
     let typed = false;
     try {
       await this.rt.paste(w.id, next.text, next.enter, w, next.id);
@@ -1343,7 +1370,7 @@ export class QueueManager {
       if (await this.wroteLate(w, next)) continue;
       const mark = await this.markFor(w, next);
       if (!mark || this.rt.stopping?.() || !this.take(w.uid, next.id, { mark })) return;
-      await this.kept(w.uid);
+      if (!(await this.kept(w.uid))) return this.putBack(w.uid, next);
       try {
         await this.rt.paste(w.id, next.text, next.enter, w, next.id);
       } catch (err) {

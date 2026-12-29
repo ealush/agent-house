@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -116,6 +116,76 @@ test('the queue changed while it could not be saved (one removed, one moved, one
     await until(() => [1, 3, 4].every((n) => told(ah, `lantern-${n}-`) === 1), 70_000, 'the other three in the conversation');
     await sleep(2000);
     assert.deepEqual([1, 2, 3, 4].map((n) => told(ah, `lantern-${n}-`)), [1, 0, 1, 1]);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+for (const [how, what] of [['SIGKILL', 'killed'], ['SIGTERM', 'stopped'], [null, 'left running']] as const) {
+  test(`a turn ends while its queue cannot be saved: nothing of it goes in, nor with Send Now, which stops no turn for it; ah ${what} and the file free, each goes in once`, { timeout: 170_000 }, async () => {
+    const slow = { ...config, presets: [{ ...config.presets[0], command: `exec env FAKE_TURNS=1 ${process.execPath} ${file('session-agent.js')}` }] };
+    let ah = await startAh(slow);
+    try {
+      const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } })).json();
+      await until(async () => ['idle', 'attention'].includes((await view(ah, uid))?.status), 30_000, 'the agent is at its prompt');
+      const say = (text: string, id: string) => ask(ah, 'POST', `/api/sessions/${uid}/send`, { text, id });
+      assert.equal((await say('SLOW 30000', 'w0')).status, 200);
+      for (const n of [1, 2]) assert.equal((await say(`about lantern-${n}- please`, `q${n}`)).status, 200);
+
+      const other = spawn(process.execPath, ['--no-warnings', file('db-holder.js'), join(ah.dir, 'state', 'ah', 'ah.db'), 'read'], { stdio: ['pipe', 'pipe', 'inherit'] });
+      others.add(other);
+      await once(other.stdout, 'data');
+      const now = await ask(ah, 'POST', `/api/sessions/${uid}/queue/q2/send-now`, undefined);
+      assert.deepEqual([now.status, (await view(ah, uid)).status], [503, 'busy'], now.body);
+      assert.match(now.body, /stays queued/);
+      await until(async () => (await view(ah, uid)).queueHeld?.reason === 'unsaved', 40_000, 'its turn over, and the queue held');
+      await sleep(4000);
+      const after = await ask(ah, 'POST', `/api/sessions/${uid}/queue/q2/send-now`, undefined);
+      assert.equal(after.status, 503, after.body);
+      const w = await view(ah, uid);
+      assert.deepEqual([told(ah, 'lantern-1-'), told(ah, 'lantern-2-'), w.queued, w.queueHeld?.reason], [0, 0, 2, 'unsaved']);
+
+      const died = how && once(ah.proc, 'exit');
+      if (how) ah.proc.kill(how);
+      await died;
+      other.stdin.write('go\n');
+      await once(other, 'exit');
+      if (how) ah = await startAh(slow, ah.dir);
+      await until(() => [1, 2].every((n) => told(ah, `lantern-${n}-`) > 0), 40_000, 'both in the conversation');
+      await sleep(3000);
+      assert.deepEqual([1, 2].map((n) => told(ah, `lantern-${n}-`)), [1, 1]);
+    } finally {
+      await cleanup(ah);
+    }
+  });
+}
+
+test('sent to an agent at its prompt while nothing can be saved: yours goes in, another session’s waits in line until it can be, as its sender may ask again', { timeout: 120_000 }, async () => {
+  const ah = await startAh({ ...config, presets: [...config.presets, { id: 'sh', name: 'Shell', command: '' }] });
+  try {
+    const open = async (preset: string) => (await http(ah, 'POST', '/api/windows', { body: { preset, cwd: `${ah.dir}/files` } })).json().uid as string;
+    const [mine, theirs, shell] = [await open('claude'), await open('claude'), await open('sh')];
+    for (const uid of [mine, theirs]) await until(async () => ['idle', 'attention'].includes((await view(ah, uid))?.status), 30_000, 'at its prompt');
+    // The other session: a shell that sends with its own credentials.
+    const answer = join(ah.dir, 'files', 'answer');
+    writeFileSync(join(ah.dir, 'files', 'send.sh'), `curl -s -o /dev/null -w '%{http_code}' -H "x-ah: 1" -H "origin: http://127.0.0.1:${ah.port}" -H "content-type: application/json" -H "x-ah-session: $AH_SESSION_UID" -H "x-ah-session-token: $AH_SESSION_TOKEN" -d '{"text":"about lantern-b- please","id":"b1"}' http://127.0.0.1:${ah.port}/api/sessions/${theirs}/send > ${answer}.part; mv ${answer}.part ${answer}\n`);
+
+    const other = spawn(process.execPath, ['--no-warnings', file('db-holder.js'), join(ah.dir, 'state', 'ah', 'ah.db'), 'read'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    others.add(other);
+    await once(other.stdout, 'data');
+    ah.tmux('send-keys', '-t', (await view(ah, shell)).id, 'sh send.sh', 'Enter');
+    const yours = await ask(ah, 'POST', `/api/sessions/${mine}/send`, { text: 'about lantern-a- please', id: 'a1' });
+    assert.deepEqual([yours.status, JSON.parse(yours.body).outcome], [200, 'delivered']);
+    await until(() => existsSync(answer), 15_000, 'the other session has its answer');
+    assert.equal(readFileSync(answer, 'utf8'), '503');
+    await sleep(3000);
+    const w = await view(ah, theirs);
+    assert.deepEqual([told(ah, 'lantern-a-'), told(ah, 'lantern-b-'), w.queued, w.queueHeld?.reason], [1, 0, 1, 'unsaved']);
+    other.stdin.write('go\n');
+    await once(other, 'exit');
+    await until(() => told(ah, 'lantern-b-') > 0, 30_000, 'in once it could be saved');
+    await sleep(3000);
+    assert.deepEqual([told(ah, 'lantern-a-'), told(ah, 'lantern-b-')], [1, 1]);
   } finally {
     await cleanup(ah);
   }

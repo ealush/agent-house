@@ -316,7 +316,8 @@ Another program may have `ah.db` open: a backup, a query (`server/sqliteAdapter.
 saving, one that writes keeps ah from reading too. ah tries again for up to 25 s, in short tries with the rest of the
 server going on; what needs the database waits. After that each write is refused at once (`503`, "another program is
 using ah's database") until the file is free, and nothing of it is kept. A send that couldn't be queued on disk is
-refused the same way; one already typed in is "delivered". However a transaction ends (saved, undone, out of time, a full
+refused the same way; yours to an idle agent goes in and is "delivered". Nothing goes in from a queue that can't be
+saved: on disk it would still wait, and go in again after a restart. However a transaction ends (saved, undone, out of time, a full
 disk), the next one starts clean.
 
 ## FND-15 · Security — shipped
