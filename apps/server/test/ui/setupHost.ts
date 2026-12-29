@@ -39,7 +39,7 @@ export let ah: Ah;
 export let project: string;
 export let browser: Browser;
 let scratch: string;
-export const git = (...a: string[]) => execFileSync('git', a, { cwd: project, encoding: 'utf8' }).trim();
+export const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: project, encoding: 'utf8' }).trim();
 export const propose = (setup?: string, env?: Record<string, string>) => {
   mkdirSync(join(project, '.ah'), { recursive: true });
   writeFileSync(join(project, '.ah', 'workspace.json'), JSON.stringify({ setup, env }));
