@@ -522,6 +522,28 @@ test("a screen ah can't read holds a message for a minute in all, whatever comes
   assert.equal(await two.looks(5), 0);
 });
 
+test("a program seen over the agent begins the minute anew for a look that can't tell", async (t) => {
+  holdClock(t);
+  const typed: string[] = [];
+  let over: 'unread' | { by: string } = 'unread';
+  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), { asksFirst: async () => over });
+  const looks = async (n: number, reason: string) => {
+    for (let i = 0; i < n; i++) {
+      const w = win();
+      await q.deliverDue([w]);
+      assert.deepEqual([typed, w.queueHeld?.reason], [[], reason], `${reason}, look ${i + 1}`);
+      t.mock.timers.tick(1000);
+    }
+  };
+  await looks(1, 'unread');
+  over = { by: 'tee' };
+  await looks(90, 'covered');
+  over = 'unread';
+  await looks(60, 'unread');
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a'], 'nor for good');
+});
+
 test('an idle Claude with no prompt keeps the queue intact, even across a restart, until its box returns', async () => {
   const block = (text: string, preset: Parameters<typeof messageBlock>[1]) => messageBlock({ text, width: 48 }, preset);
   const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;

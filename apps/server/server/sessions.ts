@@ -519,30 +519,60 @@ function detectAgent(w: Pick<RawWindow, 'panePid'>, procs: Awaited<ReturnType<ty
 
 /** How soon (s) after the agent a program under it is still part of its start: what its launcher runs. */
 const WITH_ITS_START = 3;
+/** Editors and pagers are nobody's launcher: one is over the agent however soon it's opened. (No age for them: a Mac tells starts in whole seconds, so 3.9 s can read as 3, and by a clock that can be set back.) */
+const OVER_IT = /^(?:n?vim?|n?vim[.-][\w.-]+|view|r?nano|pico|emacs(?:client)?(?:[.-][\w.-]+)?|helix|hx|micro|kak|joe|jed|mcedit|less|more|most|man)$/;
 
 /**
  * The program an agent has handed its terminal to, by name, and null while the agent itself is in front: the editor it opens
  * for what you write (Ctrl+G in Claude Code, Codex and Gemini CLI), a pager, a shell. It's a child in the agent's own process
  * group, so tmux still names the agent; what tells it from the servers and tools an agent runs is that the terminal is its
  * input and its output. The agent itself may be such a child: under a launcher that goes by its name too, or that ran it as
- * it started. Put aside (Ctrl+Z), it has whatever you run from its shell in front of it; that shell at its prompt isn't said here.
+ * it started. Put aside (Ctrl+Z), it has whatever you run from its shell in front of it, since whenever; that shell at its prompt
+ * isn't said here. A command the agent runs in a terminal of its own (Codex, a dev server) isn't over it.
+ * One look; throws when that can't tell, which isn't "nobody" (`lookOver`).
  */
 export async function programOver(panePid: number, presets: Preset[], tree = procTree(), reads = onTerminal, began = processStarted): Promise<string | null> {
   const procs = await withArgv(await tree, [panePid]);
+  if (!procs.size) throw new Error('no list of processes');
   const matchers = compileMatchers(presets);
   const agent = detectAgent({ panePid }, procs, matchers);
   if (!agent) return null;
   const is = matchers.find(([id]) => id === agent.id)![1];
-  const aside = descendants(procs, panePid, true).find((p) => p.pid === agent.pid)?.fg === false;
-  const under = descendants(procs, aside ? panePid : agent.pid).filter((p) => p.fg && !processNames(p.argv).some((n) => is.test(n) || (aside && SHELLS.test(n))));
+  const its = descendants(procs, panePid, true).find((p) => p.pid === agent.pid);
+  const aside = its?.fg === false;
+  const under = descendants(procs, aside ? panePid : agent.pid).filter((p) => p.fg && p.tty === its?.tty && !processNames(p.argv).some((n) => is.test(n) || (aside && SHELLS.test(n))));
   const there = await reads(under.map((p) => p.pid));
   if (!there.size) return null;
-  const at = seconds(await began(agent.pid));
   for (const p of under.reverse()) {
-    if (!there.has(p.pid) || !(seconds(await began(p.pid)) - at > WITH_ITS_START)) continue;
-    return (processNames(p.argv).at(-1) ?? '').replace(/^-|[^\w.+-]/g, '').slice(0, 30) || 'a program';
+    if (!there.has(p.pid)) continue;
+    const name = processNames(p.argv).at(-1) ?? '';
+    if (!aside && !OVER_IT.test(name)) {
+      const after = seconds(await began(p.pid)) - seconds(await began(agent.pid));
+      if (Number.isNaN(after)) throw new Error('no start time');
+      // Before the agent that runs it: the clock was set back.
+      if (after >= 0 && after <= WITH_ITS_START) continue;
+    }
+    return name.replace(/^-|[^\w.+-]/g, '').slice(0, 30) || 'a program';
   }
   return null;
+}
+
+/** A look that took longer (ms) may have missed what was opened meanwhile. */
+const LATE_LOOK = 300;
+
+/** programOver's `look`, taken again when it failed or came late with nobody: three at most, none begun after 3 s. Throws when the last can't tell either. */
+export async function lookOver(look: () => Promise<string | null>): Promise<string | null> {
+  const from = performance.now();
+  for (let left = 2; ; left--) {
+    const t0 = performance.now();
+    const last = () => !left || performance.now() - from > 3000;
+    try {
+      const by = await look();
+      if (by !== null || performance.now() - t0 <= LATE_LOOK || last()) return by;
+    } catch (err) {
+      if (last()) throw err;
+    }
+  }
 }
 
 /** When a process began (procs.ts processStarted), in seconds: the kernel's ticks, a hundred each, or the date `ps` says. */

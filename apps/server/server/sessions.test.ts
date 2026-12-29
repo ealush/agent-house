@@ -1055,12 +1055,13 @@ test('Claude Code asks how to go on with an old conversation: known by its rows,
 test('the program an agent handed its terminal to, by name; never the agent itself, whatever it runs', async () => {
   const { programOver } = await import('./sessions.ts');
   /** `at`: seconds after the agent's start. `tty`: the terminal is its input and output. */
-  type P = [pid: number, ppid: number, command: string, o?: { at?: number; tty?: boolean; fg?: boolean }];
-  const over = (...list: P[]) => {
+  type P = [pid: number, ppid: number, command: string, o?: { at?: number; tty?: boolean; fg?: boolean; /** Which terminal, where not the agent's. */ on?: string }];
+  const over = (...list: P[]) => look(list);
+  const look = (list: P[], how: { reads?: () => Promise<Set<number>>; began?: (pid: number) => string | undefined; tree?: Map<number, Proc[]> } = {}) => {
     const tree = new Map<number, Proc[]>();
-    for (const [pid, ppid, command, o = {}] of list) tree.set(ppid, [...(tree.get(ppid) ?? []), { pid, ppid, argv: command.split(' '), fg: o.fg ?? true }]);
+    for (const [pid, ppid, command, o = {}] of list) tree.set(ppid, [...(tree.get(ppid) ?? []), { pid, ppid, argv: command.split(' '), fg: o.fg ?? true, tty: o.on ?? 'ttys001' }]);
     const of = (pid: number) => list.find((p) => p[0] === pid)![3] ?? {};
-    return programOver(10, DEFAULT_PRESETS, Promise.resolve(tree), async (pids) => new Set(pids.filter((p) => of(p).tty ?? true)), async (pid) => String(100_000 + (of(pid).at ?? 0) * 100));
+    return programOver(10, DEFAULT_PRESETS, Promise.resolve(how.tree ?? tree), how.reads ?? (async (pids) => new Set(pids.filter((p) => of(p).tty ?? true))), async (pid) => (how.began ? how.began(pid) : String(100_000 + (of(pid).at ?? 0) * 100)));
   };
   const shell: P = [10, 1, 'zsh', { fg: false }];
   const late = { at: 600 };
@@ -1070,6 +1071,8 @@ test('the program an agent handed its terminal to, by name; never the agent itse
   assert.equal(await over([10, 1, 'agy'], [12, 10, 'less notes.md', late]), 'less', 'started in its shell\'s place');
   assert.equal(await over([10, 1, 'agy'], [12, 10, 'bash -i', late]), 'bash', 'a shell opened from it');
   assert.equal(await over([10, 1, 'agy'], [12, 10, '-«»', late]), 'a program');
+  // Opened as soon as the agent is there: no launcher is an editor or a pager. A Mac says 0 for one opened 0.9 s after.
+  for (const [run, by] of [['vim -u NONE x.md', 'vim'], ['/usr/bin/vim.basic x.md', 'vim.basic'], ['vi x.md', 'vi'], ['emacs-nox x.md', 'emacs-nox'], ['/bin/sh -c less', null]] as const) assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, run, { at: by ? 0 : 1 }]), by, run);
   // In front itself.
   assert.equal(await over(shell, [11, 10, 'claude']), null);
   assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, 'node server.js', { ...late, tty: false }], [13, 11, 'python hook.py', { ...late, fg: false }]), null, 'its servers and tools');
@@ -1080,4 +1083,45 @@ test('the program an agent handed its terminal to, by name; never the agent itse
   assert.equal(await over([10, 1, 'zsh', { fg: false }], [11, 10, 'claude', { fg: false }], [12, 10, 'vim notes.md', late]), 'vim');
   assert.equal(await over([10, 1, 'zsh'], [11, 10, 'claude', { fg: false }]), null, 'its shell, which is told by itself');
   assert.equal(await over([10, 1, 'zsh'], [12, 10, 'vim notes.md', late]), null, 'no agent there');
+  const before = { at: -600 };
+  assert.equal(await over(shell, [11, 10, 'claude', { fg: false }], [12, 10, 'vim notes.md', before]), 'vim', 'begun before the agent, and brought back over it');
+  assert.equal(await over(shell, [11, 10, 'claude', { fg: false }], [12, 10, 'tail -f x.log', before]), 'tail');
+  // The clock was set back since (a Mac's starts are dates).
+  assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, 'vim x.md', before]), 'vim');
+  assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, 'tee x.md', before]), 'tee');
+  // In a terminal of its own, whatever it is.
+  const own = { ...late, on: 'ttys002' };
+  assert.equal(await over(shell, [11, 10, 'codex'], [12, 11, 'sleep 300', own], [13, 11, 'vim x.md', own], [14, 11, 'npm run dev', { ...late, on: '??' }]), null);
+  assert.equal(await over(shell, [11, 10, 'codex'], [12, 11, 'sleep 300', own], [13, 11, 'vim x.md', late]), 'vim');
+  // A look that failed isn't "nobody".
+  const vim: P[] = [shell, [11, 10, 'claude'], [12, 11, 'vim x.md', late]];
+  const tee: P[] = [shell, [11, 10, 'claude'], [12, 11, 'tee x.md', late]];
+  await assert.rejects(look(vim, { tree: new Map() }), /no list/);
+  await assert.rejects(look(vim, { reads: async () => { throw new Error('no answer'); } }), /no answer/);
+  await assert.rejects(look(tee, { began: () => undefined }), /no start time/);
+  await assert.rejects(look(tee, { began: (pid) => (pid === 12 ? undefined : '100000') }), /no start time/);
+  assert.equal(await look(vim, { began: () => undefined }), 'vim', 'by its name alone');
+  assert.equal(await look([shell, [11, 10, 'claude']], { began: () => undefined }), null, 'nothing there to ask about');
+});
+
+test('a look at who has the terminal is taken again when it failed, or came late with nobody', async () => {
+  const { lookOver } = await import('./sessions.ts');
+  const looks = async (...answers: Array<{ by?: string | null; ms?: number }>) => {
+    let n = 0;
+    const by = await lookOver(async () => {
+      const a = answers[n++];
+      if (a.ms) await new Promise((r) => setTimeout(r, a.ms));
+      if (a.by === undefined) throw new Error('no answer');
+      return a.by;
+    }).catch((err: Error) => err.message);
+    return [by, n];
+  };
+  assert.deepEqual(await looks({ by: null }), [null, 1]);
+  assert.deepEqual(await looks({ by: 'vim', ms: 350 }), ['vim', 1]);
+  assert.deepEqual(await looks({ by: null, ms: 350 }, { by: 'vim' }), ['vim', 2]);
+  assert.deepEqual(await looks({}, { by: null }), [null, 2]);
+  assert.deepEqual(await looks({}, {}, { by: 'vim' }), ['vim', 3]);
+  assert.deepEqual(await looks({}, {}, {}), ['no answer', 3], 'nor for ever');
+  assert.deepEqual(await looks({ ms: 3050 }, { by: null }), ['no answer', 1], 'nor long');
+  assert.deepEqual(await looks({ by: null, ms: 350 }, { by: null, ms: 350 }, { by: null, ms: 350 }), [null, 3], 'a slow computer locks nothing');
 });

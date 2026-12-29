@@ -10,6 +10,8 @@
 //   "under": […]      these lines under its box, a status line of one's own
 //   "editor": […]     Ctrl+G opens this program over it, on its terminal, and it hears nothing until that ends (as Claude Code,
 //                     Codex and Gemini CLI do: a child in its own process group, with the terminal for its input and output)
+//   "apart": […]      5 s after its start it runs this program in a terminal of the program's own (as Codex runs a command); told
+//                     "Wait …" its turn then runs until Escape
 //   "helper": […]     a program it runs beside itself from the start, its input and output a pipe's (an MCP server)
 //   "inner": true     what you start is only its launcher: itself it runs under that, with the same terminal
 //   "late": <file>    at its prompt until that file is there; the list comes then
@@ -21,7 +23,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, over, under = [], editor, helper, inner, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
+const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, over, under = [], editor, apart, helper, inner, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
 if (inner && !process.env.ORBIT_INNER) process.exit(spawnSync(process.execPath, [process.argv[1]], { stdio: 'inherit', env: { ...process.env, ORBIT_INNER: '1' } }).status ?? 1);
 const log = (line) => appendFileSync('keys.log', `${line}\n`);
 // Who it is to ah, for a test that has it speak as itself.
@@ -58,6 +60,7 @@ const pick = (i) => {
   asking = false;
 };
 
+if (apart) setTimeout(() => import('node-pty').then(({ default: pty }) => (pty.spawn(apart[0], apart.slice(1), {}), log('APART'))), 5000);
 if (helper) spawn(helper[0], helper.slice(1), { stdio: 'pipe' });
 process.stdin.setRawMode(true);
 process.stdout.write('\x1b[?2004h');
@@ -110,13 +113,14 @@ process.stdin.on('data', (chunk) => {
       said('user', text);
       words.push(`❯ ${text}`, '');
       report('working');
-      setTimeout(() => {
+      if (!apart || !text.startsWith('Wait')) setTimeout(() => {
         said('assistant', [{ type: 'text', text: `Got: ${text}` }]);
         words.push(`● Got: ${text}`, '');
         report('done');
         draw();
       }, 400);
-    } else if (c >= ' ') input += c;
+    } else if (c === '\x1b' && apart) report('done');
+    else if (c >= ' ') input += c;
   }
   draw();
 });

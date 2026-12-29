@@ -10,9 +10,10 @@ const exec = promisify(execFile);
 
 /**
  * `fg`: the process's group holds its terminal's foreground (a shell at its prompt, or the command it runs).
+ * `tty`: its terminal; a command an agent runs in one of its own isn't in front of the agent.
  * `started`: when it began, in the kernel's ticks: with the pid, one process and no later one. Not where only `ps` says.
  */
-export type Proc = { pid: number; ppid: number; argv: string[]; fg?: boolean; started?: string };
+export type Proc = { pid: number; ppid: number; argv: string[]; fg?: boolean; tty?: string; started?: string };
 
 /**
  * The process tree (parent → children) from each process's stat, without argv: a
@@ -38,7 +39,7 @@ export async function procTree(): Promise<Map<number, Proc[]>> {
         const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
         const ppid = Number(f[1]);
         const list = children.get(ppid) ?? [];
-        list.push({ pid, ppid, argv: [], fg: Number(f[5]) > 0 && f[2] === f[5], started: f[19] });
+        list.push({ pid, ppid, argv: [], fg: Number(f[5]) > 0 && f[2] === f[5], tty: f[4], started: f[19] });
         children.set(ppid, list);
       } catch {
         // process exited mid-scan
@@ -106,16 +107,16 @@ async function psSnapshot(): Promise<Map<number, Proc[]>> {
   const children = new Map<number, Proc[]>();
   let out: string;
   try {
-    ({ stdout: out } = await promisify(execFile)('ps', ['-axww', '-o', 'pid=,ppid=,pgid=,tpgid=,command='], { maxBuffer: 16 * 1024 * 1024 }));
+    ({ stdout: out } = await promisify(execFile)('ps', ['-axww', '-o', 'pid=,ppid=,pgid=,tpgid=,tty=,command='], { maxBuffer: 16 * 1024 * 1024 }));
   } catch {
     return children;
   }
   for (const row of out.split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(.*)$/.exec(row);
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+(.*)$/.exec(row);
     if (!m) continue;
     const [pid, ppid, pgid, tpgid] = [m[1], m[2], m[3], m[4]].map(Number);
     const list = children.get(ppid) ?? [];
-    list.push({ pid, ppid, argv: programWhole(m[5].split(' ').filter(Boolean)), fg: tpgid > 0 && pgid === tpgid });
+    list.push({ pid, ppid, argv: programWhole(m[6].split(' ').filter(Boolean)), fg: tpgid > 0 && pgid === tpgid, tty: m[5] });
     children.set(ppid, list);
   }
   return children;
@@ -169,8 +170,8 @@ export function listeningSockets(table: string): Bound[] {
  * What lsof prints for `args`, or null when it couldn't look. Nothing found is an exit code 1 and no
  * error; so is an answer less what it was asked for and didn't find. macOS keeps it out of a service's PATH.
  */
-export async function lsof(args: string[], bin = process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof'): Promise<string | null> {
-  return exec(bin, ['-w', '-nP', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 10_000 }).then((r) => r.stdout, (err: { code?: unknown; stdout?: string; stderr?: string }) => (err.code === 1 && !err.stderr?.trim() ? (err.stdout ?? '') : null));
+export async function lsof(args: string[], bin = process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof', timeout = 10_000): Promise<string | null> {
+  return exec(bin, ['-w', '-nP', ...args], { maxBuffer: 16 * 1024 * 1024, timeout }).then((r) => r.stdout, (err: { code?: unknown; stdout?: string; stderr?: string }) => (err.code === 1 && !err.stderr?.trim() ? (err.stdout ?? '') : null));
 }
 
 /** The names in `lsof -Fn`, as they are: without a locale (a service has none) it spells what isn't ASCII in hex. */
@@ -282,7 +283,7 @@ export function afresh<T>(look: (key: string) => Promise<T>): (key: string) => P
   };
 }
 
-/** Which of these processes read and write a terminal themselves, their input and output no pipe's. None where that can't be told. */
+/** Which of these processes read and write a terminal themselves, their input and output no pipe's. Throws where that can't be told. */
 export async function onTerminal(pids: number[]): Promise<Set<number>> {
   if (!pids.length) return new Set();
   if (process.platform === 'linux') {
@@ -290,7 +291,9 @@ export async function onTerminal(pids: number[]): Promise<Set<number>> {
     const there = await Promise.all(pids.map(async (pid) => (await on(pid, 0)) && (await on(pid, 1))));
     return new Set(pids.filter((_, i) => there[i]));
   }
-  return terminalsIn((await lsof(['-a', '-p', pids.join(','), '-d', '0,1', '-Fpfn'])) ?? '');
+  const text = await lsof(['-a', '-p', pids.join(','), '-d', '0,1', '-Fpfn'], undefined, 3000);
+  if (text === null) throw new Error('lsof gave no answer');
+  return terminalsIn(text);
 }
 
 /** Parses `lsof -Fpfn` of inputs and outputs (0 and 1): the processes that have a terminal for both. */

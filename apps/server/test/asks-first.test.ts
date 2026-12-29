@@ -197,8 +197,8 @@ test('an editor opened over the agent (Ctrl+G): messages wait as long as it is o
     const shows = () => ah.tmux('capture-pane', '-p', '-t', s.id);
     const notes = () => (existsSync(join(s.cwd, 'notes.txt')) ? readFileSync(join(s.cwd, 'notes.txt'), 'utf8') : '');
     await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
-    // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
-    await sleep(3500);
+    // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START; a Mac counts whole seconds). An editor known by name never is.
+    if (by === 'tee') await sleep(4500);
     ah.tmux('send-keys', '-t', s.id, 'C-g');
     await until(() => (by === 'tee' ? !shows().includes('? for shortcuts') : shows().includes('notes.txt')), 10_000, `${what}: open`);
     const before = shows();
@@ -229,7 +229,7 @@ test('an answer in words to a question that waits: not a letter goes into an edi
   const answer = (text: string, more = {}) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text, ...more } });
   await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
   // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
-  await sleep(3500);
+  await sleep(4500);
   const set = (name: string, value: string) => ['set-option', '-w', '-t', s.id, name, value];
   ah.tmux(...set('@ah-state', 'waiting'), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000))), ';', ...set('@ah-ask', JSON.stringify({ kind: 'question', text: 'What shall the list be called?' })));
   const w = await until(async () => { const v = await view(s.uid); return v?.status === 'waiting' && v; }, 15_000, 'it waits');
@@ -346,4 +346,31 @@ test('the session that started it may say how it goes on, but not that it never 
   assert.equal(summary.status, 200, summary.body);
   await until(() => s.picked().length > 0, 10_000, 'picked');
   assert.deepEqual(s.picked(), [RESUME.rows[0]]);
+});
+
+test('a command the agent runs in a terminal of its own is not over it: messages go in at once, Send Now too', { timeout: 90_000 }, async () => {
+  const apart = { ...FREE, apart: ['sleep', '300'] };
+  await Promise.all([
+    // One whose box ah has never seen: only who has the terminal could hold it.
+    (async () => {
+      const s = await open({ ...apart, hook: false, preset: 'atlas', boxless: ['  orbit: ready', '  »'] }, 'orbit: ready');
+      await until(() => s.keys().includes('APART'), 15_000, 'its command runs');
+      await sleep(1500);
+      const from = Date.now();
+      await send(s.uid, 'Check the usage report');
+      await got(s, 'Check the usage report');
+      assert.ok(Date.now() - from < 20_000, `${Date.now() - from} ms`);
+    })(),
+    (async () => {
+      const s = await open(apart, '? for shortcuts');
+      await until(() => s.keys().includes('APART'), 15_000, 'its command runs');
+      await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+      assert.equal((await send(s.uid, 'Wait for the tests')).outcome, 'delivered');
+      await until(async () => (await view(s.uid))?.status === 'busy', 15_000, 'its turn runs');
+      const { queueId } = await send(s.uid, 'Then the docs');
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${queueId}/send-now`);
+      assert.equal(now.status, 200, now.body);
+      await got(s, 'Then the docs');
+    })(),
+  ]);
 });

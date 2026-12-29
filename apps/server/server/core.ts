@@ -19,7 +19,8 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { devlog } from './devlog.ts';
+import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, lookOver, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -339,6 +340,12 @@ class BoxCovered extends t.PromptUp {
     this.message = by ? `${by} is open in its terminal, over the agent` : BOX_COVERED;
   }
 }
+class CantTellOver extends BoxCovered {
+  constructor() {
+    super();
+    this.message = 'ah can’t tell whether another program is open over the agent';
+  }
+}
 /** How long (s) a new agent session may take to come up before it's typed into regardless (sessions.ts promptUp). */
 const SLOW_START = 120;
 
@@ -619,7 +626,7 @@ export class Core {
       markSent: (uid) => this.markSent(uid),
       notSent: (uid) => void this.sentAt.delete(uid),
       asksFirst: async (w) => {
-        const block = await this.asksFirst(w);
+        const block = await this.asksFirst(w).then((b) => (b === 'unsure' ? 'unread' : b));
         if (!block || block === 'covered' || block === 'unread' || typeof block === 'object') return block;
         // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
         return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
@@ -2075,7 +2082,7 @@ export class Core {
           if (answering && enter && typedNothing) this.answers.release(w.uid, w.askId ?? null);
           if (err instanceof t.BoxHeld) throw new CoreError(409, err.message);
           // Your answer goes in now or not at all: later it would be a message to whatever runs by then.
-          if (answering && owner && err instanceof BoxCovered) throw new CoreError(409, `${err.message}; your answer wasn’t sent`);
+          if (answering && owner && err instanceof BoxCovered) throw new CoreError(409, `${err.message}; your answer wasn’t sent${err instanceof CantTellOver ? '. Send it again, and it goes in all the same' : ''}`);
           // Its agent exited meanwhile, or asks something now: queued like one sent after it had (below).
           if (!(err instanceof AgentExited || err instanceof t.PromptUp)) throw err;
           exited = true;
@@ -2777,7 +2784,9 @@ export class Core {
     if (await this.exitedSince(w)) throw new t.ShellBehind();
     let asks = await this.asksFirst(w);
     // Caught half drawn, or a screen ah doesn't know, waited for by now (queue.ts UNREAD_SECONDS): that one is typed into.
-    if (asks === 'unread') asks = await sleep(300).then(() => this.asksFirst(w));
+    if (asks === 'unread' || asks === 'unsure') asks = await sleep(300).then(() => this.asksFirst(w));
+    // An answer never waits in line for that minute.
+    if (asks === 'unsure' && w.status === 'waiting' && !this.saidAgain(`${w.uid}/${w.askId ?? ''}`)) throw new CantTellOver();
     if (asks === 'covered') throw new BoxCovered();
     if (asks && typeof asks === 'object') throw new BoxCovered(asks.by);
     if (asks === 'list' || (asks === 'maybe' && !anyway)) throw new t.PromptUp();
@@ -2790,8 +2799,9 @@ export class Core {
    * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
    * no hook. `maybe`: it can't be told from its prompt. `covered`, `unread`: no message box is seen (messageBlock).
    * `by`: another program has its terminal, an editor opened from it; whatever that shows, what's typed would go into it.
+   * `unsure`: whether one has can't be told. It's waited for as a screen that can't be read is, a minute at most.
    */
-  private async asksFirst(w: WindowView): Promise<MessageBlock | { by: string }> {
+  private async asksFirst(w: WindowView): Promise<MessageBlock | { by: string } | 'unsure'> {
     if (!w.agent) return null;
     // What it asks is what the words answer.
     const waiting = w.status === 'waiting';
@@ -2800,12 +2810,30 @@ export class Core {
     const preset = this.preset(w.agent);
     if (!waiting && block === null && preset.feed === 'claude' && preset.midTurnInput) return null;
     const by = await this.programOver(w);
-    return by === null ? block : { by };
+    return by === 'unsure' ? (block === null || block === 'unread' ? by : block) : (by ?? block);
   }
 
-  /** The program that has its agent's terminal (sessions.ts programOver); null too where that can't be told. */
-  private programOver(w: WindowView): Promise<string | null> {
-    return t.panePid(w.id).then((pid) => programOver(pid, this.config.presets)).catch(() => null);
+  /** The program that has its agent's terminal (sessions.ts programOver). */
+  private programOver(w: WindowView): Promise<{ by: string } | 'unsure' | null> {
+    return lookOver(async () => programOver(await t.panePid(w.id), this.config.presets)).then((by) => {
+      if (by === null) return null;
+      for (const key of this.saidUnsure.keys()) if (key.startsWith(`${w.uid}/`)) this.saidUnsure.delete(key);
+      return { by };
+    }, (err) => {
+      devlog.event('queue', { action: 'cant-tell-over', uid: w.uid, window: w.id, error: (err as Error).message });
+      return 'unsure' as const;
+    });
+  }
+
+  /** Send Now's messages and answers in words refused once because ah couldn't tell what's over their agent, and when. */
+  private saidUnsure = new Map<string, number>();
+
+  /** Refused for that within the last minute, and sent all the same: it goes, unless a program was seen there since. */
+  private saidAgain(key: string): boolean {
+    const again = now() - (this.saidUnsure.get(key) ?? -Infinity) < 60;
+    if (again) this.saidUnsure.delete(key);
+    else this.saidUnsure.set(key, now());
+    return again;
   }
 
   private async screenAsks(w: WindowView, agent: string): Promise<MessageBlock> {
@@ -4106,7 +4134,8 @@ export class Core {
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
       // Nothing to stop, and it asks something: said now, before it reads as working. A program over it would take the stop key too.
       const over = stopping && live.agent ? await this.programOver(live) : null;
-      const asks = over !== null ? { by: over } : stopping ? null : await this.asksFirst(live);
+      const asks = over ?? (stopping ? null : await this.asksFirst(live));
+      if (asks === 'unsure' && !this.saidAgain(`${uid}/${itemId}`)) throw new CoreError(409, `${new CantTellOver().message}; the message stays queued. Send it now again, and it goes in all the same`);
       if (asks === 'covered' || (asks && typeof asks === 'object')) throw new CoreError(409, `${new BoxCovered(asks === 'covered' ? undefined : asks.by).message}; the message stays queued`);
       if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Its leaving the queue couldn't be saved: said before its turn is stopped for nothing.
@@ -4119,6 +4148,16 @@ export class Core {
       // Another message this one could still go in as one with: handed back later than anyone waited.
       let beside: string | undefined;
       let late: () => Promise<void> = async () => {};
+      // The prompt its stop handed back, which is in `text` now and nowhere else.
+      let handed: QueueItem | null = null;
+      /** The urgent one didn't go in: what its stop took from the agent waits again, by itself if the urgent one was let go of. */
+      const giveBack = () => {
+        const inLine = this.queues.items(uid).some((q) => q.id === itemId);
+        if (cutOff) this.queues.requeue(uid, cutOff, inLine ? 1 : 0);
+        if (!handed || inLine) return;
+        this.queues.leave(uid, handed);
+        this.queues.requeue(uid, handed);
+      };
       if (stopping && live.agent) {
         // Stop the live turn so the urgent message replaces it, then wait
         // for the stop to land: pasting into the teardown redraw drops the
@@ -4164,6 +4203,7 @@ export class Core {
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
           text = `${again}\n\n${next.text}`;
+          handed = owed && again === owed.text ? owed : { id: randomUUID().slice(0, 8), text: again, enter: true, at: now() };
           // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
           if (owed && again === owed.text) this.queues.clear(uid, owed.id);
           return true;
@@ -4195,12 +4235,15 @@ export class Core {
       const mark = live.agent ? await this.queues.markFor(live, said) : null;
       const going = mark && beside ? { ...said, since: { ...(said.since ?? { mark }), beside } } : said;
       // Only now out of the queue. Gone already: removed meanwhile (another device).
-      if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
+      if (!this.queues.take(uid, itemId, mark && { item: going, mark })) {
+        this.sentAt.delete(uid);
+        giveBack();
+        throw new CoreError(404, 'queued message not found', 'queue_item_gone');
+      }
       const left = await this.queues.outForGood(uid, going);
       if (left !== 'out') {
         this.sentAt.delete(uid);
-        // Behind the urgent one, which stays first.
-        if (cutOff) this.queues.requeue(uid, cutOff, left === 'unsaved' ? 1 : 0);
+        giveBack();
         throw left === 'gone' ? new CoreError(404, 'queued message not found', 'queue_item_gone') : new CoreError(503, NOT_SAVED);
       }
       try {
@@ -4217,6 +4260,7 @@ export class Core {
         if (err instanceof t.PasteError && !err.typed) {
           this.sentAt.delete(uid);
           this.queues.requeue(uid, going);
+          giveBack();
         } else {
           if (next.named) this.queues.noteDelivered(uid, next.id);
           if (live.agent) this.queues.mayBeLeft(uid, text);
