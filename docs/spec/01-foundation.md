@@ -120,7 +120,8 @@ Then:
 - **Usage limit:** Claude's session/weekly and Codex's usage-limit notices,
   and agy's "quota reached" while it's the last thing agy said (its "Resets in
   1h8m" read from when ah saw it), make a stopped session `limited`, with the
-  reset time, until that time passes.
+  reset time, until that time passes or the agent answers again (its own answer in
+  the conversation after the notice; a message to it or an error doesn't count).
 - **Needs you is conservative:** only permission and question prompts.
   Idle nags and anything unknown read as done. No model classifier.
 - **Background work:** a silent command in a tool shell keeps the agent

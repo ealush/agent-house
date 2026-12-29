@@ -55,6 +55,42 @@ test('what’s queued at a usage limit waits for the reset, and says so; yours g
   }
 });
 
+for (const agent of ['claude', 'codex']) {
+  test(`${agent}: a limit lifted early is off its row once it answers, though the notice still stands on its screen; a message alone doesn't take it off, and a new one sets it again`, async () => {
+    const ah = await startBed({ recovery: { auto: false } });
+    try {
+      const s = await launch(ah, agent, ah.project, 'Limited');
+      const view = async () => (await windows(ah)).find((w) => w.uid === s.uid);
+      const send = (text: string) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text } });
+      const screen = () => ah.tmux('capture-pane', '-p', '-t', s.id);
+      const marked = async () => { const w = await view(); return [!!w?.limit, !!w?.limitResetsAt, w?.detail === w?.limit]; };
+      const on = async (why: string) => until(async () => !!(await view())?.limit, 20_000, why);
+      await send('RATELIMIT 7200');
+      await on('its limit is on its row');
+      assert.deepEqual(await marked(), [true, true, true]);
+      // Refused once more: neither what you said nor its error is an answer.
+      await send('RATELIMIT 7200 again');
+      await until(() => screen().includes('DONE RATELIMIT 7200 again'), 20_000, 'refused again');
+      await on('still on');
+      await new Promise((res) => setTimeout(res, 4000));
+      assert.deepEqual(await marked(), [true, true, true]);
+      // Another account signed in: it answers, two hours early.
+      await send('Count the boats');
+      await until(() => screen().includes('DONE Count the boats'), 20_000, 'answered');
+      await until(async () => { const w = await view(); return w && ['idle', 'attention'].includes(w.status) && !w.limit; }, 10_000, 'off its row');
+      assert.match(screen(), /hit your/, 'the notice still stands there');
+      const w = await view();
+      assert.deepEqual([w.limit, w.limitResetsAt, /limit/i.test(w.detail ?? '')], [null, null, false]);
+      // The same words again, by a new refusal.
+      await send('RATELIMIT 7200 anew');
+      await until(() => screen().includes('DONE RATELIMIT 7200 anew'), 20_000, 'refused anew');
+      await on('on again');
+    } finally {
+      await cleanup(ah);
+    }
+  });
+}
+
 test('left alone, it goes in at the reset, once, and with “Keep going” on nothing else does', async () => {
   const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
   const ah = await startBed({ recovery: { auto: false, jitterSeconds: 0 } }, { FAKE_HARNESS_LOG: log });
