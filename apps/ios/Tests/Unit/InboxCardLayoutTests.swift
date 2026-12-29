@@ -203,8 +203,8 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
             let given = size("Harbor lights and paper boats", filter, in: 140, text)
             #expect(given <= 140.5 && given > word, "\(filter), \(text): \(given)")
             // An iPad's narrowest window has room for the word alone, and no more than this.
-            let least = size("Orbit", filter, in: 44, text), alone = UIHostingController(rootView: Text(filter.title).font(.ah(.subheadline).weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xLarge).environment(\.dynamicTypeSize, text)).sizeThatFits(in: CGSize(width: 2000, height: 44)).width
-            #expect(least <= 44.5 && least > 30 && alone * 0.6 <= 44, "\(filter), \(text): \(least), \(alone)")
+            let least = size("Orbit", filter, in: 44, text), alone = UIHostingController(rootView: Text(filter.title).font(.ah(.subheadline).weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.large).environment(\.dynamicTypeSize, text)).sizeThatFits(in: CGSize(width: 2000, height: 44)).width
+            #expect(least <= 44.5 && least > 30 && alone * 0.7 <= 44, "\(filter), \(text): \(least), \(alone)")
         }
     }
 }

@@ -167,7 +167,7 @@ struct FilteredTitle: View {
                 word
             }
             // In the narrowest window of an iPad, whose own buttons stand in the bar too, there's room for nothing else.
-            Text(filter.title).minimumScaleFactor(0.6)
+            Text(filter.title).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.large)
         }
         .lineLimit(1)
         // A bar short of room gives a title only the least it asks for.
