@@ -27,7 +27,7 @@ type Props = {
   history: HistoryItem[];
   /** Host names to run content search against (each answers for itself). */
   hosts: string[];
-  onSearchContent: (host: string, q: SearchQuery) => Promise<SearchResponse>;
+  onSearchContent: (host: string, q: SearchQuery, signal: AbortSignal) => Promise<SearchResponse>;
   onPick: (key: string) => void;
   onResume: (host: string, ref: string) => void;
   /** Open a content hit: a transcript at its seq, or a chat at its message. */
@@ -143,6 +143,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
       setContentNote(null);
       return;
     }
+    const asked = new AbortController(); // the hosts stop a search nobody waits for
     const ask = async () => {
       const query: SearchQuery = {
         q: text,
@@ -153,7 +154,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
         ...(f.m ? { model: f.m } : {}),
         limit: 8,
       };
-      const settled = await Promise.allSettled(hosts.map((h) => onSearchContent(h, query)));
+      const settled = await Promise.allSettled(hosts.map((h) => onSearchContent(h, query, asked.signal)));
       if (runId.current !== id) return;
       const hits: SearchHit[] = [];
       let anyEnabled = false;
@@ -169,7 +170,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
       if (building && !hits.length) timer = setTimeout(ask, 2000); // until there's an answer, or nothing left to index
     };
     let timer = setTimeout(ask, 250);
-    return () => { clearTimeout(timer); runId.current++; };
+    return () => { clearTimeout(timer); runId.current++; asked.abort(); };
   }, [q, hosts, onSearchContent]);
 
   const choose = (r: Row) => (r.kind === 'win' ? onPick(r.w.key) : r.kind === 'note' ? onNote?.(r.n.id) : onResume(r.h.host, r.h.ref));

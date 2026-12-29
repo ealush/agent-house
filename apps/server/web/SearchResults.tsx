@@ -81,6 +81,8 @@ export function SearchResults({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const runId = useRef(0);
+  /** The search under way: the host stops one nobody waits for. */
+  const asked = useRef<AbortController | null>(null);
   const more = useRef(false);
   more.current = extra.length > 0;
   const filtersOn = countOn(filters);
@@ -90,6 +92,8 @@ export function SearchResults({
     /** `quietly`: asked again by the page itself, so nothing shows that it does. */
     async (offset: number, quietly = false) => {
       const id = ++runId.current;
+      asked.current?.abort();
+      const { signal } = (asked.current = new AbortController());
       if (queryText.length < 2) {
         setBusy(false);
         setResp(null);
@@ -105,6 +109,7 @@ export function SearchResults({
         const out = await client.search(
           { q: queryText, ...(project ? { project: project.name, host: project.host } : host ? { host } : {}), ...(scope !== 'all' ? { scope } : {}), ...(role ? { role } : {}), limit: 20, offset, ...(range.from !== null ? { from: range.from } : {}), ...(range.to !== null ? { to: range.to } : {}) },
           true,
+          signal,
         );
         if (runId.current !== id) return;
         if (quietly && more.current) {
@@ -129,7 +134,7 @@ export function SearchResults({
 
   useEffect(() => {
     const t = setTimeout(() => void run(0), 300);
-    return () => { clearTimeout(t); runId.current++; };
+    return () => { clearTimeout(t); runId.current++; asked.current?.abort(); };
   }, [run]);
 
   // The index was being brought up to date when it answered: asked again until it's whole, or the note would stay.

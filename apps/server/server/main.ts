@@ -101,7 +101,7 @@ import type { Past } from './hosts/protocol.ts';
 import { HALTED, Moves, mustRest, type End } from './hosts/move.ts';
 import { farEnd, localEnd } from './hosts/moveEnds.ts';
 import { decision } from './hosts/decision.ts';
-import { Elsewhere } from './hosts/elsewhere.ts';
+import { Elsewhere, HUB_WAITS_MS } from './hosts/elsewhere.ts';
 import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
@@ -1943,7 +1943,7 @@ const runner: Runner | null = joined
         listensOn,
         search: async (params, lineage) => {
           const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
-          return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs });
+          return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs }, AbortSignal.timeout(HUB_WAITS_MS));
         },
         said: saidHere,
         transcript: transcriptHere,
@@ -2033,6 +2033,7 @@ async function shutdown(sig: string) {
   launches.stop();
   core.stopStarting();
   scheduler.stop();
+  search.stop();
   await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);
   await unanswered.quiet(1000);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { endMigrator, migrator, NotBegun } from './migrator.ts';
 import { withoutWriters } from './updateWatchdog.ts';
+import { gateOf, throughGate } from './readGate.ts';
 import { PATIENCE_MS, sqliteAdapter } from './sqliteAdapter.ts';
 
 const require = createRequire(import.meta.url);
@@ -44,7 +45,7 @@ export function getDb(path = defaultDbPath()): PrismaClient {
     prepareFile(path);
     // Prisma 7 reaches SQLite through a driver adapter (better-sqlite3), not an engine of its own.
     // A transaction waits as long for its turn as the one before it may for the file (Prisma's own limit is 2 s).
-    client = new PrismaClient({ adapter: sqliteAdapter(path), transactionOptions: { maxWait: PATIENCE_MS + 5000 } });
+    client = new PrismaClient({ adapter: throughGate(sqliteAdapter(path), gateOf(path)), transactionOptions: { maxWait: PATIENCE_MS + 5000 } });
     clients.set(path, client);
   }
   return client;
