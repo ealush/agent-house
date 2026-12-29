@@ -113,7 +113,8 @@ import UIKit
                 field.becomeFirstResponder()
                 try await Task.sleep(for: .milliseconds(900))
             }
-            try await PullCardPage.press(in: window)
+            let name = try await PullCardPage.press(in: window)
+            try #require(window.bounds.intersects(name), "\(how): the name is off the page, at \(name)")
             let ground = try #require(all(FloatBackground.self, in: window).first, "\(how): the card's own ground")
             let place = ground.convert(ground.bounds, to: window)
             #expect(window.bounds.insetBy(dx: 4, dy: 4).contains(place) && place.width > 150 && place.height > 60, "\(how): \(place) in \(window.bounds)")
@@ -176,12 +177,12 @@ private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1)
             MarkdownView("Yes, since this morning. The old address still works for a week.").said()
             if place == .top || place == .middle { Spacer() }
         }
-        return UIHostingController(rootView: page.frame(maxWidth: 720).padding(20).padding(.top, place == .top ? 0 : 40).padding(.bottom, place == .top ? 0 : place == .low ? 340 : 40).frame(maxWidth: .infinity, maxHeight: .infinity)
+        return UIHostingController(rootView: page.frame(maxWidth: 720).padding(20).padding(.top, place == .top ? 0 : 40).padding(.bottom, place == .top ? 0 : place == .low ? 340 : 40).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: place == .foot || place == .low ? .bottom : .top)
             .background(reading.readingPage).environment(\.theme, reading).environment(\.hostFiles, files).font(.ah(.body)))
     }
 
     /// Opens the first one's card, as a tap on its name does.
-    static func press(in window: UIWindow) async throws {
+    static func press(in window: UIWindow) async throws -> CGRect {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
         for view in all(ProseTextView.self, in: window) {
@@ -192,11 +193,13 @@ private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1)
             guard let (url, at) = name, let from = view.position(from: view.beginningOfDocument, offset: at.location), let to = view.position(from: from, offset: at.length),
                   let words = view.textRange(from: from, to: to) else { continue }
             let press = try #require(view.delegate as? SelectableProse.Coordinator)
-            press.open(url, at: view.firstRect(for: words), in: view)
+            let place = view.firstRect(for: words)
+            press.open(url, at: place, in: view)
             try await Task.sleep(for: .milliseconds(900))
-            return
+            return view.convert(place, to: window)
         }
         Issue.record("no pull request's name on the page")
+        return .null
     }
 }
 #endif
