@@ -1026,7 +1026,7 @@ private struct NotificationsSection: View {
                 Banner(text: error, tone: .error).formBanner()
             }
             if !push.pushUnavailable, let status = model.status, !status.configured, relayOffer == .none {
-                Banner(text: "This host has no APNs key configured, so it can’t notify this device yet. Its owner adds one under `apns` in the host’s config.", tone: .warning).formBanner()
+                Banner(text: RelayWords.onlyWhileOpen(account.hostname), tone: .info).formBanner()
             }
             if push.authorization == .denied {
                 #if targetEnvironment(macCatalyst)

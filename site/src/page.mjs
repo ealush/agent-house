@@ -48,7 +48,7 @@ const FAQ = [
   ['Do I need new API keys?', `Your agents keep their own sign-ins. Only Side chat, the AI reviewer and the speech providers need <a href="${doc('docs/configuration.md#ai-providers')}">a key of yours</a>.`],
   ['Does my computer have to stay on?', 'Yes, that’s where the agents run. If it restarts, Agent House starts again and brings interrupted sessions back.'],
   ['Which agents work?', `${AGENTS.map(([, name]) => name).join(', ')}, any shell, and <a href="${doc('docs/agents.md#add-your-own')}">any other command-line agent you add</a>. All of them have a terminal view, and all but Crush and Qwen Code have a chat view too.`],
-  ['Will my iPhone tell me when an agent needs me?', `Yes. For alerts while it’s closed, add the web app to your Home Screen. The App Store app can alert you only while it’s open, because there is no Agent House server to send them through. <a href="${doc('docs/apps.md#notifications')}">Which client does what</a>`],
+  ['Will my iPhone tell me when an agent needs me?', `Yes. For alerts while it’s closed, add the web app to your Home Screen. The App Store app can alert you only while it’s open. <a href="${doc('docs/apps.md#notifications')}">Which client does what</a>`],
 ];
 
 const apple = `<a class="store" href="${APP_STORE}"><img src="assets/app-store.svg" width="150" height="50" alt="Download on the App Store"></a>`;
