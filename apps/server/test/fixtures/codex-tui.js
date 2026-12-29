@@ -12,6 +12,7 @@
 //                 cheaper model in its box's place (as the real one drew it on 2026-12-29). A paste there is
 //                 dropped, a number takes its row, Enter the highlighted one: the first, which writes
 //                 $CODEX_HOME/model-changed. Esc keeps the model. Each key is a line in $CODEX_HOME/offer-keys
+//   menu          answers, then opens another menu with the same foot, as somebody at its terminal would: its keys do the same
 //   anything      answers at once
 // With $CODEX_HOME/update-available there as it starts, it opens on its "Update available!" screen
 // (0.162's, captured): a picker that drops a paste and takes Enter as its highlighted row, "Update
@@ -66,7 +67,8 @@ let history = [];
 let working = null; // when the turn began
 const lost = new Set();
 let asking = null; // resolves with whether it was approved
-let offer = null; // the row the cursor is on in its offer of a cheaper model
+let offer = null; // the row the cursor is on in its offer of a cheaper model, or in another menu
+let menu = null; // that other menu
 const OFFER = ['1. Switch to gpt-6-luna                   Fast and affordable model for easier tasks.', '2. Keep current model', '3. Keep current model (never show again)  Hide future rate limit reminders about switching models'];
 
 const RULE = '─'.repeat(Math.max(20, (process.stdout.columns || 80) - 2));
@@ -80,7 +82,7 @@ function offerRow(row, on) {
   return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => `${i === 0 && on ? '›' : ' '} ${(a[i] ?? '').padEnd(col - 2)}${b[i] ?? ''}`.trimEnd());
 }
 function draw() {
-  if (offer !== null) return void process.stdout.write(`\x1b[2J\x1b[H${[...history.slice(-12), '', '  Approaching rate limits', '  Switch to gpt-6-luna for lower credit usage?', '', ...OFFER.flatMap((r, i) => offerRow(r, i === offer)), '', '  enter select · esc back'].join('\r\n')}`);
+  if (offer !== null) return void process.stdout.write(`\x1b[2J\x1b[H${[...history.slice(-12), '', ...(menu ? ['  Select a model'] : ['  Approaching rate limits', '  Switch to gpt-6-luna for lower credit usage?']), '', ...(menu ?? OFFER).flatMap((r, i) => offerRow(r, i === offer)), '', '  enter select · esc back'].join('\r\n')}`);
   const turn = working === null ? [] : [`• Working (${Math.floor((Date.now() - working) / 1000)}s • esc to interrupt)`, ''];
   const foot = asking
     ? ['  Would you like to run the following command?', '', '  Environment: local', '', '  Reason: List the runtimes outside the sandbox?', '', '  $ xcrun simctl list runtimes', '', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `xcrun simctl` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
@@ -153,6 +155,7 @@ async function turn(text) {
   root.line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Done: ${text}` }], phase: 'final_answer' });
   root.line('event_msg', { type: 'task_complete', turn_id: 't', last_agent_message: `Done: ${text}` });
   history.push(`• Done: ${text}`);
+  if (text === 'menu') [offer, menu] = [0, ['1. gpt-6-luna                             Fast and affordable model for easier tasks.', '2. gpt-6-codex (current)                  Best for long work across a whole repository, with tools.', '3. gpt-6-sol                              Thinks the longest before it answers, for the hardest problems you have.']];
   draw();
   notify(root.id);
   // The title's own thread, which has no rollout: it ends after a short first turn.
@@ -202,7 +205,7 @@ process.stdin.on('data', (d) => {
   }
   if (offer !== null) {
     appendFileSync(join(home, 'offer-keys'), `${JSON.stringify(s)}\n`);
-    const take = (row) => { offer = null; if (row === 0) writeFileSync(join(home, 'model-changed'), iso()); };
+    const take = (row) => { offer = menu = null; if (row === 0) writeFileSync(join(home, 'model-changed'), iso()); };
     for (const k of s.replace(/\x1b\[200~[\s\S]*?(?:\x1b\[201~|$)/g, '').match(/\x1b\[[AB]|[\s\S]/g) ?? []) {
       if (offer === null) break;
       if (k === '\x1b[A') offer = Math.max(0, offer - 1);
