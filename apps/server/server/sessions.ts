@@ -24,7 +24,7 @@ import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { menuFoot, modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { menuFoot, modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, asksModelSwitch, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -694,7 +694,7 @@ const screenWaits = (tail: string[], rules: RegExp[]) => ({
   asks: (rules.length > 0 && screenAsks(tail, rules)) || (pickerAtBottom(tail) && !ownBoxUp(tail)),
 });
 /** A request no hook speaks of is on the screen: read from there, whatever its hook said last. */
-const asksUntold = (preset: Pick<Preset, 'id' | 'feed'> | undefined, tail: string[]) => (preset?.feed ?? preset?.id) === 'claude' && asksHowToResume(tail) && !ownBoxUp(tail) && !isQuestionDialog(tail);
+const asksUntold = (preset: Pick<Preset, 'id' | 'feed'> | undefined, tail: string[]) => (preset?.feed ?? preset?.id) === 'claude' && (asksHowToResume(tail) || asksModelSwitch(tail)) && !ownBoxUp(tail) && !isQuestionDialog(tail);
 /** A question its hook reported has gone from the screen: cancelling it with Esc sends no hook. */
 const questionGone = (asked: Ask | null, tail: string[]) => asked?.kind === 'choice' && !asksOverBox(tail) && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2';
 const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail));

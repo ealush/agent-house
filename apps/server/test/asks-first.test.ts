@@ -21,6 +21,12 @@ const RESUME = {
   rows: ['Resume from summary (instant, recommended)', 'Resume full session as-is', "Don't ask again"],
   foot: 'enter to confirm · esc to cancel',
 };
+/** Claude Code's, before switching model mid-conversation. */
+const SWITCH = {
+  asks: ['Switch model?', 'Your next response will be slower and use more tokens', '', 'This conversation is cached for the current model. Switching to Fable 5.2 means the full history gets re-read.', ''],
+  rows: ['Yes, switch to Fable 5.2', 'No, go back'],
+  foot: 'enter to confirm · esc to cancel',
+};
 /** One ah has never heard of. */
 const UNKNOWN = { asks: ['Orbit has a new home for its notes.', ''], rows: ['Move them now', 'Keep them here'], foot: 'enter to go on' };
 
@@ -315,6 +321,31 @@ test('how to go on with an old conversation is a request like any other: each of
       await gone(s.uid);
       await got(s, text);
       assert.deepEqual(s.picked(), [RESUME.rows[Number(key) - 1]], what);
+    }),
+  );
+});
+
+test('switching model is a request like any other: Send now must not answer it with No, and each answer lets the message in once', { timeout: 90_000 }, async () => {
+  await Promise.all(
+    ['1', '2'].map(async (key) => {
+      const what = `${key} by page`;
+      const s = await open({ ...SWITCH, hook: true });
+      await until(() => ah.tmux('show-options', '-wqv', '-t', s.id, '@ah-state').trim() === 'idle', 10_000, `${what}: its hook spoke`);
+      await sleep(3000);
+      const w = await view(s.uid);
+      assert.deepEqual([w.status, w.ask?.kind, w.ask?.options?.map((o: any) => o.label)], ['waiting', 'screen', SWITCH.rows], `${what}: ${JSON.stringify(w.ask)}`);
+      assert.match(w.ask.text, /Switch model\?[^]*Fable 5\.2/, what);
+      const text = `After the switch question ${key}`;
+      const sent = await send(s.uid, text);
+      assert.deepEqual([sent.outcome, sent.held], ['queued', 'picker'], what);
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${sent.queueId}/send-now`);
+      assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
+      assert.deepEqual(s.keys(), [], `${what}: Send now typed no key, so it did not answer No`);
+      assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { body: { key, prompt: w.askId } })).status, 200, what);
+      await gone(s.uid);
+      await got(s, text);
+      assert.deepEqual(s.picked(), [SWITCH.rows[Number(key) - 1]], what);
+      assert.equal(ah.tmux('capture-pane', '-p', '-J', '-t', s.id).split(`Got: ${text}`).length - 1, 1, `${what}: the message went in once`);
     }),
   );
 });
