@@ -171,7 +171,7 @@ struct FilteredTitle: View {
         }
         .lineLimit(1)
         // A bar short of room gives a title only the least it asks for.
-        .frame(minWidth: 44)
+        .frame(minWidth: 46)
         .font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
         // A bar grows no higher.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)

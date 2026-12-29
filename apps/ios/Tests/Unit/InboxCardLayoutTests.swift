@@ -203,8 +203,8 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
             let given = size("Harbor lights and paper boats", filter, in: 140, text)
             #expect(given <= 140.5 && given > word, "\(filter), \(text): \(given)")
             // An iPad's narrowest window has room for the word alone, and no more than this.
-            let least = size("Orbit", filter, in: 44, text), alone = UIHostingController(rootView: Text(filter.title).font(.ah(.subheadline).weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.large).environment(\.dynamicTypeSize, text)).sizeThatFits(in: CGSize(width: 2000, height: 44)).width
-            #expect(least <= 44.5 && least > 30 && alone * 0.7 <= 44, "\(filter), \(text): \(least), \(alone)")
+            let least = size("Orbit", filter, in: 46, text), alone = UIHostingController(rootView: Text(filter.title).font(.ah(.subheadline).weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.large).environment(\.dynamicTypeSize, text)).sizeThatFits(in: CGSize(width: 2000, height: 44)).width
+            #expect(least <= 46.5 && least > 30 && alone * 0.7 <= 46, "\(filter), \(text): \(least), \(alone)")
         }
     }
 }
@@ -228,10 +228,21 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
     for unsent in [0, 2] {
         let with = try drawn(pinned: true, unsent: unsent), without = try drawn(pinned: false, unsent: unsent)
         #expect(with.width == without.width && with.height == without.height)
-        let changed = (0..<with.height * with.width).filter { with.bytes[$0 * 4 + 1] != without.bytes[$0 * 4 + 1] }
-        #expect(try #require(changed.first) / with.width >= with.height / 2, "\(unsent) unsent: the name's line is as it was")
+        // The green of a point is enough to tell ink. Each step has its type: an older Xcode takes too long to find them.
+        func green(_ bytes: [UInt8], _ x: Int, _ y: Int) -> UInt8 {
+            let point: Int = y * with.width + x
+            return bytes[point * 4 + 1]
+        }
+        let middle: Int = with.height / 2
+        let above = (0..<middle).contains { (y: Int) -> Bool in
+            (0..<with.width).contains { (x: Int) -> Bool in green(with.bytes, x, y) != green(without.bytes, x, y) }
+        }
+        #expect(with.bytes != without.bytes)
+        #expect(!above, "\(unsent) unsent: the name's line is as it was")
         // The row's last 6 points, on its second line: the pin's.
-        let ink = (with.height / 2..<with.height).contains { y in (with.width - 6..<with.width).contains { with.bytes[(y * with.width + $0) * 4 + 1] < 200 } }
+        let ink = (middle..<with.height).contains { (y: Int) -> Bool in
+            (with.width - 6..<with.width).contains { (x: Int) -> Bool in green(with.bytes, x, y) < 200 }
+        }
         #expect(ink, "\(unsent) unsent: the pin is last")
     }
 }
