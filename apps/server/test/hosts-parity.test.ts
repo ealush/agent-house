@@ -522,7 +522,7 @@ const LINE = `printf '%s\\n' "$GREETING" >made`;
 async function proposes(house: House): Promise<Ah> {
   mkdirSync(join(house.farProject, '.ah'));
   writeFileSync(join(house.farProject, '.ah', 'workspace.json'), JSON.stringify({ setup: LINE, env: { GREETING: 'ahoy' } }));
-  const db = new DatabaseSync(join(house.far.dir, 'state', 'ah', 'ah.db'));
+  const db = new DatabaseSync(join(house.far.dir, 'state', 'ah', 'ah.db'), { timeout: 5000 });
   db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(join(house.farProject, '.git'), 'yes');
   db.close();
   const far = await house.restartFar();
