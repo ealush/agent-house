@@ -134,6 +134,8 @@ final class SteadyPage {
     let still = UnderFinger<InboxSections>()
     /// The Chief whose box you write in, on which page, and that as it stood when you began.
     private(set) var writing: (chief: String, project: InboxProject?, since: InboxSections)?
+    /// That box's height, with what it shows over itself (suggestions).
+    var boxHeight: Double = 0
     /// What you closed meanwhile: the host lists it no more, and it doesn't come back for that.
     private var closed: Set<String> = []
 

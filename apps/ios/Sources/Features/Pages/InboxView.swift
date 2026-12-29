@@ -337,6 +337,7 @@ struct InboxView: View {
         .modifier(SettlesOnOpening(page: page, hub: hub, project: project, inBackground: scene.inBackground))
         .standsStill(page.still, drawn: drawn, over: needs.map(\.id) + (notices == nil ? [] : ["notices"]))
         .modifier(AsksAgain(scene: scene, model: search, on: searching))
+        .modifier(KeepsBoxInSight(page: page, end: listEnd, proxy: proxy))
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
         #endif

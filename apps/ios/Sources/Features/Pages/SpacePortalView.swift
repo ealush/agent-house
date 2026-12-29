@@ -220,6 +220,9 @@ struct SpaceChiefCards: View {
         }
         .padding(.top, 8)
         .padding(.bottom, line.place.joins ? 0 : 16)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if page.writing?.chief == line.row.key { page.boxHeight = height }
+        }
         #if targetEnvironment(macCatalyst)
         .padding(.leading, MacInboxRow.edge)
         .padding(.trailing, MacSpace.l)
@@ -264,6 +267,31 @@ struct SpaceChiefCards: View {
             let writes = orders.map { key, order in Task { @MainActor in try? await hub.client(forKey: key).order(SessionKey(key)?.uid ?? key, order) } }
             for write in writes { _ = await write.value }
             hub.refresh()
+        }
+    }
+}
+
+/// The box you write in stands clear of the keyboard, also as it grows: under another Chief's workers it was covered,
+/// for a list scrolls by itself only to a field of its own.
+struct KeepsBoxInSight: ViewModifier {
+    let page: SteadyPage
+    /// Where the list ends: over the keyboard, while that's up.
+    let end: CGFloat
+    let proxy: ScrollViewProxy
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Room: Equatable { let chief: String?, end: CGFloat, height: Double }
+
+    func body(content: Content) -> some View {
+        let room = Room(chief: page.writing?.chief, end: end, height: page.boxHeight)
+        content.task(id: room) {
+            guard let chief = room.chief else { return }
+            // The list has the row's new height a little later, an iPad's later still: at once, the last line stayed
+            // under the keys. In sight by then, the second moves nothing.
+            for wait in [50, 300] {
+                guard (try? await Task.sleep(for: .milliseconds(wait))) != nil else { return }
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { proxy.scrollTo("box:\(chief)") }
+            }
         }
     }
 }
