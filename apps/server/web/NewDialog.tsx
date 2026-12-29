@@ -624,9 +624,12 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   // chosen, where the arrows pick another (and never on the page underneath). Once.
   // No agent to choose (none installed): the Project field, or with a finger, where a
   // field would raise the on-screen keyboard, the screen itself, so Tab starts inside it.
+  // Already inside it by the time the frame comes (in its message box, say): leave the
+  // keyboard there, or what is typed next goes nowhere.
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       const box = screenRef.current;
+      if (box && document.activeElement instanceof Node && box.contains(document.activeElement)) return;
       const finger = document.documentElement.hasAttribute('data-touch');
       const to = box?.querySelector<HTMLElement>('[data-autofocus]') ?? (finger ? null : cwdInput.current) ?? box;
       to?.focus({ preventScroll: true });
