@@ -312,7 +312,8 @@ test('a COMMIT that waits for another program: a search asked meanwhile waits fo
   assert.equal(await soon(Promise.race([saved, given, asked]), 2000), 'still waiting');
   asker.abort();
   await assert.rejects(given, { name: 'AbortError' });
-  assert.equal(await soon(asked, 500), 'still waiting');
+  // Longer than it tries by itself for a file that is held: it waits for its turn, and doesn't fail.
+  assert.equal(await soon(asked.catch((err: Error) => err.message), 5000), 'still waiting');
   clearInterval(beat);
   assert.ok(beats > 40, `ah goes on meanwhile: ${beats}`);
   await free();
