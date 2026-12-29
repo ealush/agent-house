@@ -24,6 +24,7 @@ import { sqliteAdapter } from './sqliteAdapter.ts';
 /** ah's own writes have work between them; without any, nothing else in this process would get to run. */
 const breath = () => new Promise((done) => setImmediate(done));
 const ROWS = 2000;
+const TIDE = { table: 'transcript_fts' as const, where: 'transcript_fts MATCH ?', values: ['"tide"*'] };
 const WORDS = 'tide harbour lantern anchor pier gull rope'.split(' ');
 
 /** An index with a word in every entry, and the statements that go over the server's own connection. */
@@ -109,29 +110,61 @@ test('letting go on the way changes nothing of what it finds, and writes get in 
   assert.ok(written > 0, 'written while it searched');
 });
 
-test('conversations made again, added and removed while it searches: each entry there is found once, and it comes to an end', async () => {
+/** A conversation is made again: its entries go, and come back at the end. */
+async function madeAgain(db: PrismaClient, ref: string): Promise<void> {
+  const rows = await db.$queryRaw<Array<{ text: string; seq: string; title: string }>>`SELECT text, title, CAST(seq AS TEXT) AS seq FROM transcript_fts WHERE ref = ${ref} ORDER BY rowid`;
+  await db.$transaction([
+    db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${ref}`,
+    db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) SELECT value ->> 'text', value ->> 'title', 'u', ${ref}, 'claude', '', '/x', '', CAST(value ->> 'seq' AS INTEGER), 'user', 1700000000000 + CAST(value ->> 'seq' AS INTEGER) FROM json_each(${JSON.stringify(rows)})`,
+  ]);
+}
+/** Each conversation found: how many match, when the last was, its best three. */
+const byRef = (found: Array<Record<string, unknown>>) => new Map(found.map((m) => [m.ref as string, { matches: m.matches, latest: m.latest_at, best: found.filter((x) => x.ref === m.ref).map((x) => Number(x.seq)) }]));
+
+test('conversations made again while it searches: each entry is found once, the best three stay the best, and it comes to an end', async () => {
   const { path, db } = await bed();
-  const what = { table: 'transcript_fts' as const, where: 'transcript_fts MATCH ?', values: ['"tide"*'] };
-  const by = (found: Array<Record<string, unknown>>) => new Map(found.map((m) => [m.ref as string, { matches: m.matches, latest: m.latest_at, best: found.filter((x) => x.ref === m.ref).map((x) => x.seq) }]));
-  const before = by(await new SearchReader(path).matching(what));
+  const before = byRef(await new SearchReader(path).matching(TIDE));
   let over = false;
-  const often = new SearchReader(path, { leastMs: 0, mostMs: 0 }).matching(what).finally(() => (over = true));
-  // Steady writes: c1 to c9 go and come back at the end, one after another, as when a conversation is made again; c39 goes for good.
+  const often = new SearchReader(path, { leastMs: 0, mostMs: 0 }).matching(TIDE).finally(() => (over = true));
+  // c1 to c9, one after another without end. The index holds the same as before each time, so every rating stays.
   let made = 0;
-  for (let i = 1; !over; i = (i % 9) + 1, made++) {
-    const ref = `claude:c${i}`;
-    const rows = await db.$queryRaw<Array<{ text: string; seq: string }>>`SELECT text, CAST(seq AS TEXT) AS seq FROM transcript_fts WHERE rowid % 40 = ${i + 1} AND ref = ${ref} OR rowid > ${ROWS} AND ref = ${ref} ORDER BY rowid`;
-    await db.$transaction([
-      db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${ref}`,
-      db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, harness, harness_id, cwd, model, seq, role, at) SELECT value ->> 'text', 'T', 'u', ${ref}, 'claude', ${`c${i}`}, '/x', '', CAST(value ->> 'seq' AS INTEGER), 'user', 1700000000000 + CAST(value ->> 'seq' AS INTEGER) FROM json_each(${JSON.stringify(rows)})`,
-      db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, seq, role, at) VALUES ('tide new', 'N', 'n', ${`claude:new${made}`}, 1, 'user', 1)`,
-    ]);
+  for (; !over; made++) {
+    await madeAgain(db, `claude:c${(made % 9) + 1}`);
     await breath();
   }
-  const after = by(await often);
+  const after = byRef(await often);
   assert.ok(made > 0, 'made again while it searched');
+  assert.equal(after.size, before.size);
   for (const [ref, was] of before) assert.deepEqual(after.get(ref), was, `${ref}, ${made} made again`);
-  for (const [ref, is] of after) if (/new/.test(ref)) assert.equal(is.matches, 1);
+});
+
+test('an index that grows and shrinks while it searches: what matches of a conversation is found, counted once, and shown once', async () => {
+  const { path, db } = await bed();
+  const before = byRef(await new SearchReader(path).matching(TIDE));
+  let over = false;
+  const often = new SearchReader(path, { leastMs: 0, mostMs: 0 }).matching(TIDE).finally(() => (over = true));
+  // Short entries by the hundred change how every other is rated, and with that which three of a conversation come first.
+  let made = 0;
+  for (; !over; made++) {
+    if (made === 2) await db.$executeRaw`DELETE FROM transcript_fts WHERE ref = 'claude:c39'`;
+    await madeAgain(db, `claude:c${(made % 9) + 1}`);
+    await db.$executeRaw`INSERT INTO transcript_fts (text, title, uid, ref, seq, role, at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) SELECT 'tide', 'N', 'n', ${`claude:new${made}`}, i, 'user', i FROM n`;
+    await breath();
+  }
+  const after = byRef(await often);
+  assert.ok(made > 2, `changed while it searched: ${made}`);
+  for (const [ref, was] of before) {
+    const is = after.get(ref);
+    if (ref === 'claude:c39') {
+      // It went on the way: none of it twice, whatever of it was read.
+      assert.ok(!is || (is.matches as number) <= (was.matches as number), JSON.stringify(is));
+      continue;
+    }
+    assert.deepEqual([is!.matches, is!.latest, is!.best.length, new Set(is!.best).size], [was.matches, was.latest, 3, 3], `${ref}, ${made} times: ${JSON.stringify(is)}`);
+    // Its own entries: number i is one of c(i % 40).
+    assert.ok(is!.best.every((seq) => `claude:c${seq % 40}` === ref), `${ref}: ${is!.best}`);
+  }
+  for (const [ref, is] of after) if (/new/.test(ref)) assert.ok((is.matches as number) <= 100 && new Set(is.best).size === is.best.length, `${ref}: ${JSON.stringify(is)}`);
 });
 
 test('a process that dies fails the search it was at, holds no write up, and the next search has another', async () => {
@@ -270,7 +303,6 @@ async function hold(path: string, how: 'read' | 'write'): Promise<() => Promise<
 }
 /** ah's connection as db.ts makes it, but for how long it waits for a file another program holds. */
 const impatient = (path: string, ms: number) => new PrismaClient({ adapter: throughGate(sqliteAdapter(path, ms), gateOf(path)) });
-const TIDE = { table: 'transcript_fts' as const, where: 'transcript_fts MATCH ?', values: ['"tide"*'] };
 const put = (db: Pick<PrismaClient, 'setting'>, key: string) => db.setting.create({ data: { key, value: 'v' } });
 const soon = <T>(what: Promise<T>, ms = 3000) => Promise.race([what, sleep(ms, 'still waiting' as const, { ref: false })]);
 

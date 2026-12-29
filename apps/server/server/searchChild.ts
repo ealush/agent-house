@@ -101,7 +101,11 @@ const better = {
   chat_fts: (a: Match, b: Match) => a.rank - b.rank || Number(b.at) - Number(a.at) || Number(b.msg_id) - Number(a.msg_id),
 };
 
-/** Each conversation's best three, with how many match in it and when the last of them was. */
+/**
+ * Each conversation's best three, with how many match in it and when the last of them was. An entry is rated by the index as it
+ * is when it's read (how long entries are on average): one that grows a lot meanwhile can change which of a conversation's
+ * entries come first. Every one that matches is still found and counted once.
+ */
 async function matching({ table, where, values }: Matching, asked: Asked): Promise<Match[]> {
   const names = COLUMNS[table].split(', ').map((c) => c.split(' ').at(-1)!);
   const [rankAt, whoseAt, placeAt, timeAt] = ['rank', ...(table === 'chat_fts' ? ['uid', 'msg_id'] : ['ref', 'seq']), 'at'].map((c) => names.indexOf(c)) as [number, number, number, number];
