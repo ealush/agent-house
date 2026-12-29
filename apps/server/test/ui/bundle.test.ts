@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 /**
@@ -20,6 +21,14 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
  * the notes on this device with them: the limit stays, the room is for what the first screen needs.
  */
 const ENTRY_BUDGET = 195;
+
+/**
+ * The first script names every later file, each with eight characters of its contents' hash, and those compress a little
+ * better or worse by chance: the same code weighed 170 bytes more in one folder than in another. Here each has eight made
+ * from its name: as random, and the same in every build.
+ */
+const steady = (script: string) =>
+  script.replace(/([\w-]+?)-[\w-]{8}(\.(?:js|css)\b)/g, (_, name: string, ext: string) => `${name}-${createHash('sha256').update(name).digest('base64url').slice(0, 8)}${ext}`);
 
 test('the critical path stays under its budget, and the font is preloaded', { timeout: 300_000 }, () => {
   let dist = process.env.AH_UI_DIST;
@@ -33,7 +42,7 @@ test('the critical path stays under its budget, and the font is preloaded', { ti
     const html = readFileSync(join(dist, 'index.html'), 'utf8');
     const scripts = [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/g)].map((m) => m[1]);
     assert.ok(scripts.some((f) => /^assets\/index-/.test(f)), 'the entry');
-    const kib = scripts.reduce((n, f) => n + brotliCompressSync(readFileSync(join(dist!, f))).length, 0) / 1024;
+    const kib = scripts.reduce((n, f) => n + brotliCompressSync(steady(readFileSync(join(dist!, f), 'utf8'))).length, 0) / 1024;
     console.log(`critical path: ${scripts.length} scripts, ${kib.toFixed(1)} KiB brotli (budget ${ENTRY_BUDGET})`);
     assert.ok(kib <= ENTRY_BUDGET, `${kib.toFixed(1)} KiB of script before the page runs, over ${ENTRY_BUDGET}`);
     assert.ok(!scripts.some((f) => /MarkdownView|SpaceDialogs|SpacePortal|TerminalSurface|GuiSurface|NewDialog|CommandPalette|GateView|InterruptedCard|clientLog|launchChange|fittedTones|readingTones/.test(f)), `loaded on demand, not with the page: ${scripts.join(', ')}`);
