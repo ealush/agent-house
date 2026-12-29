@@ -76,6 +76,7 @@ GET /api/capabilities.features.sourceControl: number
 GET /api/capabilities.features.spaceChief: number
 GET /api/capabilities.features.spaces: number
 GET /api/capabilities.features.subagents: number
+GET /api/capabilities.features.summaryUsed: number
 GET /api/capabilities.features.supervision: number
 GET /api/capabilities.features.trustList: number
 GET /api/capabilities.features.trustOnce: number
@@ -185,6 +186,7 @@ GET /api/hello.features.sourceControl: number
 GET /api/hello.features.spaceChief: number
 GET /api/hello.features.spaces: number
 GET /api/hello.features.subagents: number
+GET /api/hello.features.summaryUsed: number
 GET /api/hello.features.supervision: number
 GET /api/hello.features.trustList: number
 GET /api/hello.features.trustOnce: number
@@ -336,6 +338,7 @@ GET /api/state.features.sourceControl: number
 GET /api/state.features.spaceChief: number
 GET /api/state.features.spaces: number
 GET /api/state.features.subagents: number
+GET /api/state.features.summaryUsed: number
 GET /api/state.features.supervision: number
 GET /api/state.features.trustList: number
 GET /api/state.features.trustOnce: number
@@ -779,6 +782,7 @@ House GET /api/state.features.sourceControl: number
 House GET /api/state.features.spaceChief: number
 House GET /api/state.features.spaces: number
 House GET /api/state.features.subagents: number
+House GET /api/state.features.summaryUsed: number
 House GET /api/state.features.supervision: number
 House GET /api/state.features.trustList: number
 House GET /api/state.features.trustOnce: number
@@ -1228,6 +1232,7 @@ SSE /api/events state.features.sourceControl: number
 SSE /api/events state.features.spaceChief: number
 SSE /api/events state.features.spaces: number
 SSE /api/events state.features.subagents: number
+SSE /api/events state.features.summaryUsed: number
 SSE /api/events state.features.supervision: number
 SSE /api/events state.features.trustList: number
 SSE /api/events state.features.trustOnce: number

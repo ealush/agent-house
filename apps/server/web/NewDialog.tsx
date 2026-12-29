@@ -39,6 +39,7 @@ import { addOutgoing, failSend, forBox, landed, removeOutgoing, sendAgain, updat
 import { leaveDraft } from './useDraftSync.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
+import { aimed, fromLine } from './sendTo.ts';
 import { moveMention, removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
@@ -495,6 +496,12 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   // A prompt that carries uploads already (a note's, "Start a Session from This"): each a tile
   // and a chip where it is, as if attached here.
   const [initial] = useState(() => shownText(initialPrompt, new Map()));
+  // Handed on from a session (Send to…): only its own ah knows it by its link, any other by its name.
+  const [from] = useState(() => {
+    const link = initialPrompt.split('\n', 1)[0]!;
+    const it = hostState(initialHost)?.windows.find((w) => link === fromLine('', w.uid));
+    return it && { link, name: fromLine(it.title, null) };
+  });
   const [prompt, setPrompt] = useState(left?.prompt ?? initial.text);
   // Files for the first message: uploading to the machine it will run on now, before the session exists.
   // They follow it to another machine of the House; a peer lets them go.
@@ -877,6 +884,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   function chooseHost(h: string) {
     if (h === host) return;
     letFilesGo('Attach the files again: they went to the other machine');
+    if (from) setPrompt((words) => aimed(words, host === initialHost ? from.link : from.name, h === initialHost ? from.link : from.name));
     setHost(h);
   }
 

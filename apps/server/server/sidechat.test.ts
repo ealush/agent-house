@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SideChatStore, changeContext, parseStructured, repoToolEnv, runRepoTool, type ChatContext } from './sidechat.ts';
+import { NO_SUMMARY, SideChatStore, changeContext, parseStructured, repoToolEnv, runRepoTool, type ChatContext } from './sidechat.ts';
 import { getDb, ensureMigrated } from './db.ts';
 
 const file = () => join(tmpdir(), `ah-sidechat-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
@@ -100,6 +100,25 @@ test('summarize: empty text and no subscription', async () => {
   await assert.rejects(store.summarize('  '), /text required/);
   const { store: bare } = await freshStore();
   await assert.rejects(bare.summarize('hello'), /no chat subscription/);
+});
+
+test('summaries: what wrote them, the last used first; one taken away is gone, and a slow one is as old as its question', async () => {
+  const { store, id: work } = await subscribed();
+  const put = async (name: string) => (await store.put({ name, baseUrl: 'https://api.example.com/v1', model: 'm', apiKey: 'k' })).id;
+  const [home, spare] = [await put('home'), await put('spare')];
+  assert.deepEqual(await store.usedForSummaries(), []);
+  await store.useForSummaries(work, 100);
+  await store.useForSummaries(home, 200);
+  assert.deepEqual(await store.usedForSummaries(), [home, work]);
+  await store.useForSummaries(NO_SUMMARY, 300);
+  await store.useForSummaries(work, 250);
+  assert.deepEqual(await store.usedForSummaries(), [NO_SUMMARY, work, home], 'asked before "No summary" was picked, answered after');
+  await store.useForSummaries(work, 90);
+  await store.useForSummaries(spare, 400);
+  assert.deepEqual(await store.usedForSummaries(), [spare, NO_SUMMARY, work, home]);
+  await store.remove(spare);
+  assert.deepEqual(await store.usedForSummaries(), [NO_SUMMARY, work, home]);
+  assert.equal((await store.list()).find((s) => s.isDefault)!.id, work, 'the active one stays what you made it');
 });
 
 test('listChats: newest first, with previews, counts, and search', async () => {

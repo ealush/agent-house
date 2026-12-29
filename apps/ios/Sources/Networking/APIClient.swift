@@ -393,6 +393,9 @@ struct APIClient: Sendable {
     func summarize(_ text: String, subscriptionId: String? = nil) async throws -> String {
         (try await call("POST", "/api/summarize", json: SummarizeBody(text: text, subscriptionId: subscriptionId), as: SummaryResult.self)).summary
     }
+    /// What wrote Send To's summaries, the last used first (`summaryUsed`): subscriptions' ids, and `SummaryUsed.none`.
+    func summaryUsed() async throws -> [String] { (try await call("GET", "/api/summarize/used", as: SummaryUsed.self)).used }
+    func useNoSummary() async throws { try await perform("PUT", "/api/summarize/used", json: ["id": SummaryUsed.none]) }
     func chat(_ uid: String) async throws -> ChatThread { try await call("GET", "\(s(uid))/chat") }
     func pickChatSubscription(_ uid: String, id: String) async throws { try await perform("PUT", "\(s(uid))/chat/subscription", json: ["id": id]) }
     func sendChat(_ uid: String, text: String, subscriptionId: String? = nil) async throws -> ChatReply {

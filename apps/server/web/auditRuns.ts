@@ -82,6 +82,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'queue.clear': 'Cleared queued messages',
   'chat.send': 'Asked a chat',
   'chat.summarize': 'Asked for a summary',
+  'summary.none': 'Chose no summary for Send to',
   'job.create': 'Created a job',
   'job.edit': 'Edited a job',
   'job.pause': 'Paused a job',

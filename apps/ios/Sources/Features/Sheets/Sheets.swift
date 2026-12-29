@@ -923,9 +923,6 @@ struct SendToSheet: View {
     let scene: SceneModel
     let session: SessionModel
     @State private var model: SendToModel
-    @State private var loading = true
-    @State private var subscriptions: [Subscription] = []
-    @State private var subscription: String?
     @Environment(\.theme.inRow) private var theme
 
     init(scene: SceneModel, session: SessionModel) {
@@ -955,21 +952,22 @@ struct SendToSheet: View {
                         }
                         Text("A new session").tag(SendToModel.Target.new)
                     }
-                    if !subscriptions.isEmpty {
-                        Picker("Summary by", selection: $subscription) {
-                            Text("No summary").tag(String?.none)
-                            ForEach(subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
+                    if !model.subscriptions.isEmpty {
+                        Picker("Summary by", selection: Binding(get: { model.pick }, set: { id in if let id { Task { await model.choose(id) } } })) {
+                            Text("No summary").tag(Optional(SendToWords.noSummary))
+                            ForEach(model.subscriptions) { s in Text(s.name).tag(Optional(s.id)) }
                         }
-                        .onChange(of: subscription) { _, _ in Task { await draft() } }
-                    } else if !loading {
+                    } else if model.begun {
                         Text("No chat subscription yet, so there’s no summary. Add one under Settings → Subscriptions.").font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
+                    if let why = model.summaryError { Label(why, systemImage: "exclamationmark.triangle.fill").font(.ah(.caption)).foregroundStyle(theme.danger).accessibilityIdentifier("summary-error") }
+                    if let note = model.note { Text(note).font(.ah(.caption)).foregroundStyle(theme.muted).accessibilityIdentifier("summary-note") }
                 } footer: {
-                    Text("A summary of this session, then its latest reply. A busy session queues it until the agent is free.")
+                    Text("Which session it’s from, a summary of it, then its latest reply. A busy session queues it until the agent is free.")
                 }
                 Section {
-                    if loading { ProgressView("Reading the session…") }
-                    TextEditor(text: $model.text).frame(minHeight: 220).font(.ah(.callout))
+                    if let doing = model.doing { ProgressView(doing) }
+                    TextEditor(text: $model.text).frame(minHeight: 220).font(.ah(.callout)).accessibilityIdentifier("send-to-text")
                 }
             }
             // An ellipsis is for the menu item that opens this, not the title of what it opened.
@@ -979,24 +977,21 @@ struct SendToSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.busy ? "Sending…" : "Send") { Task { await send() } }.keyboardShortcut(.return, modifiers: .command)
-                        .disabled(loading || !model.canSend)
+                        .disabled(!model.canSend)
                         .buttonStyle(.glassProminent)
                 }
             }
             .onChange(of: model.pickedEnded) { model.look() }
             .task {
                 if let preferred { model.target = .session(preferred.key) }
-                subscriptions = (try? await session.api.subscriptions()) ?? []
-                subscription = (subscriptions.first { $0.isDefault } ?? subscriptions.first)?.id
-                await draft()
+                let app = scene.app, host = session.host ?? ""
+                await model.open(SendToModel.Source(
+                    title: session.title, uid: session.ref, host: session.host, api: session.api,
+                    hostKeeps: scene.hub?.state(host: session.host)?.supports("summaryUsed") == true,
+                    kept: app.preferences.summaryUsed[host] ?? [], keep: { app.preferences.summaryUsed[host] = $0 }
+                ))
             }
         }
-    }
-
-    private func draft() async {
-        loading = true
-        model.text = await session.handoff(summarize: subscription != nil, subscription: subscription) ?? model.text
-        loading = false
     }
 
     private func send() async {
@@ -1004,7 +999,7 @@ struct SendToSheet: View {
         switch await model.send() {
         case .new:
             scene.sheet = nil
-            scene.beginNewSession(SceneModel.NewSessionContext(cwd: session.row?.dto.projectPath, host: session.row.flatMap { $0.isLocal ? nil : $0.host }, prompt: body))
+            scene.beginNewSession(SceneModel.NewSessionContext(cwd: session.row?.dto.projectPath, host: session.row.flatMap { $0.isLocal ? nil : $0.host }, prompt: body, from: model.from))
         case .sent(let queued, let title):
             scene.toast(queued ? "Queued for “\(title)”" : "Sent to “\(title)”")
             scene.sheet = nil

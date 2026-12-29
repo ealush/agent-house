@@ -355,13 +355,31 @@ Session menu row of agent marks, phone action sheet with names, palette.
 
 ## SES-18 · Send to… — shipped
 
-Hand something from this session to another one (or a new one): the last
-reply, or a summary written by a chat subscription. Prefers an agent in the
+Hand something from this session to another one (or a new one): which session
+it's from, a summary written by a chat subscription, the last reply. Prefers an agent in the
 same project, then any agent, then New session; never preselects a shell.
 On the web that choice is made once, as it opens, and is then yours: sessions
 that work, move or end never change it. If the one chosen ends, or its host
 can't be reached, the dialog says so and Send waits for another choice; a note
 handed to a session does the same. ⌃⌥T, session menu, palette.
+
+- **Summary by** starts with what you used last, "No summary" too, on every device: the session's
+  host keeps it (`GET /api/summarize/used`, `summaryUsed`; an older host doesn't, and each device
+  keeps its own). A model counts as used once a summary came from it to a person signed in; one that
+  fails never does, nor does one a session asked for. If the one it starts with fails, the next one
+  you've used is asked, once, and it says so ("muse couldn't: no credits. Summary by Claude.");
+  a model you never used isn't: it would get the conversation without your having picked it. One you
+  pick yourself says why it failed, and the last reply stands there. The active subscription (SET-6)
+  is what it starts with only while nothing was used, and nothing here changes it.
+- **The first line** is `From #<uid>` (17-spaces' session mention): the chat draws a link with the session's name, and
+  the host tells the agent how to print that conversation (`ah conversation`), on a joined machine too:
+  the hub names the session with the message. A session of another Agent House, whose ah doesn't know
+  it, gets `From "<title>"`; a shell gets no such line, since it would run it. The title is one line, its
+  double quotes single, cut at 80 characters.
+- What you write in it stays: the line taken out stays out, and another summary takes the place of the
+  one before it and of nothing else. Changed by hand, a summary is yours and stays; none is asked for.
+
+Both clients work this out by one list of cases, `packages/protocol/send-to-cases.json`.
 
 ## SES-19 · Terminate — shipped
 
