@@ -289,6 +289,30 @@ test('prompt titles skip injected context and keep the first line', () => {
   assert.equal(promptTitle('\n\n<pasted_content id="e3ce">\n# Mission\nmore\n</pasted_content>'), '# Mission', 'a paste is a prompt');
 });
 
+test('prompt titles skip Send to… boilerplate and take the first real line', () => {
+  assert.equal(
+    promptTitle('From #ab12cd34\n\nSession summary:\nFix the login form.\n\nLatest reply:\nDone.'),
+    'Fix the login form.',
+    'the whole handoff: provenance and both headings go',
+  );
+  assert.equal(promptTitle('Session summary:\nFix the login form.'), 'Fix the login form.', 'before the From line, the heading alone');
+  assert.equal(promptTitle('Latest reply:\nFixed it.'), 'Fixed it.');
+  assert.equal(promptTitle('From #ab12cd34\n\nLook at the tests first.'), 'Look at the tests first.', 'no summary: your own words under the From line');
+  assert.equal(
+    promptTitle('From "Fix the login"\n\nSession summary:\nIt keeps its words after a failed sign-in.'),
+    'It keeps its words after a failed sign-in.',
+    'by name, where the session it came from is not known there',
+  );
+  assert.equal(promptTitle('Session summary: Fix the login form.'), 'Fix the login form.', 'a heading with its words on the same line');
+  assert.equal(promptTitle('Latest reply: Fixed it.'), 'Fixed it.');
+  assert.equal(promptTitle('From #ab12cd34'), 'From #ab12cd34', 'nothing under it: still found, by the only line there is');
+  assert.equal(promptTitle('From #ab12cd34\n\nSession summary:'), 'From #ab12cd34', 'headings alone likewise');
+  assert.equal(promptTitle('From #ab12cd34\n\n/clear'), null, 'what stands under the boilerplate still has to be a prompt');
+  assert.equal(promptTitle('Fix the login form.\n\nSession summary:\nDone.'), 'Fix the login form.', 'a normal title is unchanged');
+  assert.equal(promptTitle('From the top, fix it\nmore'), 'From the top, fix it', 'From, but no boilerplate');
+  assert.equal(promptTitle('Session summary of the bug\nmore'), 'Session summary of the bug', 'no heading colon, no skip');
+});
+
 test("a conversation that opens with another session's message in ah's tag is a conversation, titled by its words", async () => {
   const tag = '<ah-message kind="message" session="eb1be01e" title="Audit" agent="claude" role="chief" read="ah conversation eb1be01e" reply="ah mail send eb1be01e &quot;&lt;message&gt;&quot; --wake" sig="lIHfTFmD_S1tJPZZWT-gQ7">';
   const message = `${tag}\nFix the flickering lamp.\nThen the bulb.\n</ah-message>`;

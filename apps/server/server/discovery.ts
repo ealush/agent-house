@@ -157,6 +157,24 @@ export function promptTitle(text: unknown): string | null {
   const asked = isEnvelopeLine(lines[0]) && lines[0].includes('kind="answer"') ? questionOf(t) : null;
   if (asked) t = asked;
   else if (isEnvelopeLine(lines[0])) t = lines.slice(1).filter((l) => !isEnvelopeLine(l)).join('\n').trim();
+  // Send to… opens a session with where it came from (web/sendTo.ts fromLine, by uid or,
+  // where that session isn't known there, by name) and headings over the summary and the
+  // latest reply (web/gui/reducer.ts handoffText). None of those names the conversation:
+  // the first line under them does, until the agent titles itself. Only the leading run
+  // goes; the same words later are part of the prompt. With nothing under them the
+  // boilerplate stays, so the session is still found at all.
+  const rest = t.split('\n');
+  while (rest.length) {
+    const line = rest[0]!.trim();
+    if (!line || /^From (?:#[0-9a-f]{8}|"[^"]+")$/.test(line) || line === 'Session summary:' || line === 'Latest reply:') {
+      rest.shift();
+      continue;
+    }
+    const headed = line.match(/^(?:Session summary|Latest reply):\s+(.+)$/);
+    if (headed) rest[0] = headed[1]!;
+    break;
+  }
+  if (rest.some((l) => l.trim())) t = rest.join('\n').trim();
   // A leading absolute path (an attached screenshot) is yours too, not a slash command:
   // it's left out of the title, but the prompt still counts.
   const path = /^\/[^\s/]*\//.test(t);
