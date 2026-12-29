@@ -24,7 +24,7 @@ import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { menuFoot, modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -714,7 +714,7 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
   // Not read (its window went meanwhile): the paste itself says so.
   if (screen === null) return false;
   const tail = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-TAIL);
-  return (o.new && notUp(tail, takes, o.launched)) || !tail.length || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+  return (o.new && notUp(tail, takes, o.launched)) || !tail.length || menuFoot(tail) >= 0 || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
 /** agy's question, with nothing on screen that names it: its conversation does (agyAskingFor). */
@@ -1078,7 +1078,7 @@ export function withoutField(tail: string[], before: string[], text: string): st
 export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns'>, text = '', before: string[] = []): boolean {
   if (inputBoxUp(tail)) return false;
   const rest = (withoutField(tail, before, text) ?? tail).slice(-40);
-  return pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+  return menuFoot(rest) >= 0 || pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
 /**

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { pickerAtBottom, pickerLast } from './agentgate.ts';
 import { messageBlock } from './sessions.ts';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { modelOffer, offersModel, leftOut, chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
+import { menuFoot, modelOffer, offersModel, leftOut, chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -612,4 +612,22 @@ test('Codex’s offer of a cheaper model is one list at every width, its rows in
   }
   assert.equal(modelOffer(['  Approaching rate limits', '  Switch to gpt-6-luna for lower credit usage?', '  enter select · esc back']), null, 'no rows');
   assert.equal(offersModel({ text: 'Do you want to create notes.md?' }), false);
+});
+
+test('any menu that ends in Codex’s "enter select · esc back" is one, however narrow its window folds it', () => {
+  const box = ['› Ask Codex to do anything', '  gpt-6-codex · ~/files'];
+  const wide = ['• Done: hello', '', '  Select a model', '', '› 1. gpt-6-luna                            Fast and affordable model for easier tasks.', '  2. gpt-6-codex (current)                 Best for long work across a whole repository, with', '                                           tools.', '', '  enter select · esc back'];
+  const phone = ['• Done: hello', '', '  Select a model', '', '› 1. gpt-6-luna            Fast and', '                           affordable model', '                           for easier tasks.', '  2. gpt-6-codex           Best for long work', '     (current)             across a whole', '                           repository, with', '                           tools, and for', '                           what takes many', '                           steps and a good', '                           deal of patience.', '', '  enter select · esc back'];
+  const block = (lines: string[]) => messageBlock({ text: lines.join('\n'), width: 45 }, { feed: 'codex' });
+  for (const lines of [wide, phone, [...phone.slice(0, -1), '  enter select ·', '  esc back']]) {
+    const shown = lines.filter((l) => l.trim());
+    const p = parsePicker(shown)!;
+    assert.deepEqual([p.options.map((o) => o.key), p.options.some((o) => /esc back/.test(o.label))], [['1', '2'], false]);
+    assert.deepEqual([pickerAtBottom(shown), block(lines)], [true, 'list']);
+    // In what was said, over its box: none is up.
+    assert.deepEqual([menuFoot([...shown, ...box]), pickerAtBottom([...shown, ...box]), block([...lines, '', ...box])], [-1, false, null]);
+  }
+  // Its rows drawn in a way ah can't read: no card, and nothing goes in.
+  const other = ['  Select a model', '', '  gpt-6-luna', '  gpt-6-codex', '', '  enter select · esc back'];
+  assert.deepEqual([parsePicker(other), pickerAtBottom(other.filter(Boolean)), block(other)], [null, false, 'list']);
 });

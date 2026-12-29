@@ -41,6 +41,16 @@ const OPTION = /^\s*(?:[❯›>▶●⟩]\s*)?(\d{1,2})(?:[.)]\s+|\s{2,})(\S.*?)
 const CURSOR = /^\s*[❯›>▶⟩]/;
 /** The line under a dialog's answers that says what its keys do ("Press enter to confirm or esc to cancel", Codex): never the end of its last answer. */
 const FOOT = /^\s*(?:press )?enter to (?:confirm|submit)\b/i;
+/**
+ * The line Codex's newer menus end with, the last thing on the screen: "enter select · esc back", in two where the window is
+ * narrower than that. Where it begins, or -1. It says that a menu is up, whatever its rows look like: folded beside what they
+ * mean, they may reach far over it.
+ */
+export function menuFoot(lines: string[]): number {
+  const last = lines.findLastIndex((l) => l.trim());
+  const ends = (from: number) => from >= 0 && /(?:^|[^a-z])enterselect[·•]escback$/i.test(lines.slice(from, last + 1).join('').replace(/\s+/g, ''));
+  return ends(last) ? last : ends(last - 1) ? last - 1 : -1;
+}
 /** A row inside a drawn box ("│ ● 1. Trust folder │", Gemini): its text, and that it was boxed. */
 const BOXED = /^\s*│\s?(.*?)\s*│?\s*$/;
 
@@ -61,7 +71,9 @@ export function parseScreenOptions(lines: string[]): ScreenOption[] {
 export function parsePicker(lines: string[], max = 8, begins?: Begins): Picker | null {
   const clipped = parseClipped(lines, max);
   if (clipped) return clipped;
-  const found: Picker | null = modelOffer(lines) ?? parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
+  const foot = menuFoot(lines);
+  const rows = foot < 0 ? lines : lines.slice(0, foot);
+  const found: Picker | null = modelOffer(lines) ?? parseNumbered(rows, max) ?? parseCursorList(rows, max) ?? parseHotkeyList(rows, max) ?? parseRadioList(rows) ?? parsePlanReview(rows);
   if (!found) return null;
   const picker = begins && approving(found.options) ? proven(lines, found, begins) : found;
   // More of it than its top edge is off the pane, by its own count: what looks like its beginning isn't.

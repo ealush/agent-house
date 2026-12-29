@@ -16,7 +16,7 @@ const later = () => {
 const NARROW = 45;
 
 /** A Codex at its limit, its offer up in a narrow window. */
-async function offered(t: TestContext, limit = `limit 1 ${later()}`) {
+async function offered(t: TestContext, limit = `limit 1 ${later()}`, columns = NARROW) {
   const ah = await startCodexAh({ recovery: { auto: true, backoffSeconds: 1, jitterSeconds: 0, maxAttempts: 3 } });
   t.after(() => cleanup(ah));
   const host = codexHost(ah);
@@ -24,9 +24,9 @@ async function offered(t: TestContext, limit = `limit 1 ${later()}`) {
   await host.send(uid, 'hello');
   await until(async () => (await host.said(uid)).includes('hello'), 20_000, 'its first turn');
   await host.settled(uid);
-  ah.tmux('resize-window', '-t', id, '-x', String(NARROW), '-y', '40');
+  ah.tmux('resize-window', '-t', id, '-x', String(columns), '-y', '40');
   await host.send(uid, limit);
-  await until(() => /Approaching rate limits[^]*esc back/.test(ah.tmux('capture-pane', '-p', '-t', id)), 20_000, 'the offer');
+  await until(() => /enter select Â· esc back/.test(ah.tmux('capture-pane', '-p', '-t', id)), 20_000, 'the offer');
   // A pass or two, for what ah makes of it.
   await new Promise((r) => setTimeout(r, 4000));
   const at = (file: string) => join(ah.dir, 'codex', file);
@@ -66,3 +66,17 @@ test('ah carries on by itself after a limit: the offer is closed first, then itâ
   await new Promise((r) => setTimeout(r, 3000));
   assert.equal((await host.said(uid)).filter(goesOn).length, 1);
 });
+
+for (const columns of [NARROW, 100]) {
+  test(`another menu with that foot, ${columns} columns wide: what you write waits, and Send Now closes it first`, { timeout: 120_000 }, async (t) => {
+    const { ah, host, uid, keys, switched } = await offered(t, 'menu', columns);
+    const { queueId, outcome } = await host.send(uid, 'my words');
+    assert.deepEqual([outcome, keys()], ['queued', []]);
+    const w = await host.win(uid);
+    assert.deepEqual([w.status, w.ask?.options?.map((o: any) => o.key)], ['waiting', ['1', '2', '3']]);
+    const sent = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queueId}/send-now`);
+    assert.equal(sent.status, 200, sent.body);
+    await until(async () => (await host.said(uid)).includes('my words'), 15_000, 'said');
+    assert.deepEqual([keys(), switched()], [['\x1b'], false]);
+  });
+}
