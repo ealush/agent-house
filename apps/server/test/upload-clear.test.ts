@@ -1,7 +1,7 @@
 // Clear through the real route, with durable references older than the UI's paginated lists.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, utimesSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureMigrated, getDb, disconnectAll } from '../server/db.ts';
@@ -10,6 +10,7 @@ import { uploadTexts } from '../server/uploadReferences.ts';
 import { cleanup, http, signIn, startAh } from './helpers.ts';
 
 after(disconnectAll);
+const age = (path: string) => utimesSync(path, new Date(Date.now() - 2 * 86400_000), new Date(Date.now() - 2 * 86400_000));
 
 test('Clear preserves drafts, pending input, jobs, questions and retryable moves; old unneeded files go', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-clear-it-'));
@@ -18,7 +19,7 @@ test('Clear preserves drafts, pending input, jobs, questions and retryable moves
   mkdirSync(uploads, { recursive: true });
   const path = (name: string) => join(uploads, name);
   const keep = ['draft.png', 'chip.txt', 'queued.png', 'unsent.txt', 'old-job.txt', 'question.png', 'moving.mp4', 'mail.png', 'delivering.png'];
-  for (const name of [...keep, 'unused.txt', 'finished-job.txt']) writeFileSync(path(name), name);
+  for (const name of [...keep, 'unused.txt', 'finished-job.txt']) writeFileSync(path(name), name), age(path(name));
   const dbPath = join(state, 'ah.db');
   await ensureMigrated(dbPath);
   const db = getDb(dbPath);
@@ -73,7 +74,7 @@ test('a job, mail and move created after their scans still retain their uploads'
   await ensureMigrated(file);
   const db = getDb(file);
   const paths = ['job.txt', 'mail.txt', 'move.txt', 'unneeded.txt'].map((n) => join(uploads, n));
-  for (const path of paths) writeFileSync(path, 'original bytes');
+  for (const path of paths) { writeFileSync(path, 'original bytes'); age(path); }
   let scans = 0;
   const removed = await clearUploadDir(uploads, async () => {
     scans++;
@@ -97,7 +98,7 @@ test('an uncommitted transaction already under way when Clear starts is journale
   const uploads = join(root, 'ah', 'uploads');
   mkdirSync(uploads, { recursive: true });
   const path = join(uploads, 'already-started.txt');
-  writeFileSync(path, 'original bytes');
+  writeFileSync(path, 'original bytes'); age(path);
   const file = join(root, 'ah.db');
   await ensureMigrated(file);
   const db = getDb(file);
@@ -132,6 +133,19 @@ test('mail protects unread receivers that still exist; reading needs no acknowle
   assert.equal((await mailbox.uploadContent(receivers)).length, 0);
 });
 
+test('a sender cannot supply another receiver’s read or acknowledgement receipts', async () => {
+  const { MailboxStore } = await import('../server/fleet/mailbox.ts');
+  const file = join(mkdtempSync(join(tmpdir(), 'ah-clear-receipts-')), 'ah.db');
+  await ensureMigrated(file);
+  const mailbox = new MailboxStore(getDb(file));
+  const mail = await mailbox.send({ toUid: '*', body: '/example/ah/uploads/shared.txt', meta: { readBy: { receiver: 1 }, 'ah.readBy': { receiver: 1 }, ackedBy: { receiver: 1 } } });
+  const receivers = [{ uid: 'receiver', group: null }];
+  assert.equal((await mailbox.uploadContent(receivers)).length, 1);
+  await mailbox.read([mail.id], 'receiver', null);
+  assert.equal((await mailbox.uploadContent(receivers)).length, 0);
+  assert.equal('ah.readBy' in (await mailbox.get(mail.id)).meta, false, 'internal receipts are not public metadata');
+});
+
 test('600 uploads and 10,000 one-KB mails are scanned once while unrelated saves continue', { timeout: 60_000 }, async (t) => {
   const { clearUploadDir } = await import('../server/files.ts');
   const { gateOf } = await import('../server/readGate.ts');
@@ -140,7 +154,7 @@ test('600 uploads and 10,000 one-KB mails are scanned once while unrelated saves
   const root = mkdtempSync(join(tmpdir(), 'ah-clear-cost-'));
   const uploads = join(root, 'ah', 'uploads');
   mkdirSync(uploads, { recursive: true });
-  for (let n = 0; n < 600; n++) writeFileSync(join(uploads, `unused-${n}.txt`), 'unneeded');
+  for (let n = 0; n < 600; n++) { const path = join(uploads, `unused-${n}.txt`); writeFileSync(path, 'unneeded'); age(path); }
   const file = join(root, 'ah.db');
   await ensureMigrated(file);
   const db = getDb(file);
@@ -181,8 +195,8 @@ for (const phase of ['scanning', 'deleting']) test(`kill -9 while ${phase} leave
   const uploads = join(root, 'ah', 'uploads');
   mkdirSync(uploads, { recursive: true });
   const file = join(uploads, 'pending.txt');
-  writeFileSync(file, 'original bytes');
-  if (phase === 'deleting') for (let n = 0; n < 600; n++) writeFileSync(join(uploads, `unused-${n}.txt`), 'unneeded');
+  writeFileSync(file, 'original bytes'); age(file);
+  if (phase === 'deleting') for (let n = 0; n < 600; n++) { const path = join(uploads, `unused-${n}.txt`); writeFileSync(path, 'unneeded'); age(path); }
   const child = fork(new URL('./fixtures/clear-crash.ts', import.meta.url), [uploads, phase], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
   try {
     await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error('child exited before its scan'); })]);

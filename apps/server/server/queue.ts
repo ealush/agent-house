@@ -1097,6 +1097,8 @@ export class QueueManager {
     return this.typing.get(uid) ?? owed.find((q) => !theirs(q)) ?? owed[0] ?? null;
   }
 
+  removedUploadContent(): unknown[] { return this.removed.values(); }
+
   /** A delivery to the session is still waiting to be seen in its conversation. */
   watching(uid: string): boolean {
     return this.unconfirmed.has(uid);

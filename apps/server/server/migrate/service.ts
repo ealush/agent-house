@@ -1,3 +1,5 @@
+import type { UploadCollect } from '../uploadScan.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // Moving a stopped session to another host (docs/spec/13-conductor.md, CND-3).
 //
 // The source drives; the destination checks, stages, restores and verifies. Each
@@ -192,15 +194,16 @@ export class MigrationService {
   }
 
   /** Failed moves are retryable; offered manifests may be read before a move has a database row. */
-  async uploadContent(): Promise<unknown[]> {
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
     const content: unknown[] = [];
+    const emit = keep ?? ((values: unknown[]) => { content.push(...values); });
     for (let after = ''; ;) {
       const rows = await this.db.migration.findMany({
         where: { id: { gt: after }, state: { notIn: ['completed', 'verified', 'cancelled'] } },
         orderBy: { id: 'asc' }, take: 100,
-        select: { id: true, manifestJson: true },
+        select: { id: true, manifestJson: true, sourceCwd: true, destCwd: true },
       });
-      content.push(...rows.map((r) => r.manifestJson));
+      emit(rows.flatMap((r) => [r.sourceCwd, r.destCwd, uploadJson(r.manifestJson, 'unfinished moves')]));
       if (rows.length < 100) break;
       after = rows.at(-1)!.id;
       await new Promise<void>((done) => setImmediate(done));

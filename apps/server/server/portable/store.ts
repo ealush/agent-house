@@ -1,3 +1,5 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // Durable side of portable conversations: identity rows, lineage edges (each one
 // also the record of the operation that made it), and the portable documents on
 // disk. Owner-only, like the rest of ah's state.
@@ -72,6 +74,13 @@ export class PortableStore {
   constructor(db: PrismaClient, dir = PORTABLE_DIR()) {
     this.db = db;
     this.dir = dir;
+  }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    const conversations = await uploadScan('', (after) => this.db.conversation.findMany({ where: { id: { gt: after } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, cwd: true, sourceFile: true, docPath: true } }), (row) => row.id, keep);
+    const values = (rows: Array<{ detailJson: string; limitationsJson: string }>) => rows.map((row) => ({ detail: uploadJson(row.detailJson, 'unfinished forks and continuations'), limitations: uploadJson(row.limitationsJson, 'unfinished forks and continuations') }));
+    const links = await uploadScan('', (after) => this.db.conversationLink.findMany({ where: { id: { gt: after }, state: { in: ['preparing', 'launching', 'delivering'] } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, detailJson: true, limitationsJson: true } }), (row) => row.id, keep ? (page) => keep(values(page)) : undefined);
+    return [...conversations, ...values(links)];
   }
 
   /** Records (or refreshes) a conversation's identity row from a document read from it. */

@@ -48,7 +48,7 @@ export async function clearUploads(): Promise<string | null> {
   if (
     !(await askConfirm({
       title: 'Clear the uploads folder?',
-      body: 'Pasted and dropped files are deleted, also ones your conversations still show. Files that drafts, waiting messages, jobs and moves need stay.',
+      body: 'Pasted and dropped files older than a day are deleted, also ones your conversations still show. Files that notes, drafts, waiting messages, tasks, jobs and moves need stay.',
       confirm: 'Clear uploads',
       danger: true,
     }))

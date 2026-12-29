@@ -1,3 +1,4 @@
+import { SharedSettings } from './sharedSettings.ts';
 // ah's HTTP/WebSocket front door.
 //
 // Invariants, in the order a request meets them:
@@ -588,6 +589,7 @@ const bumpFleet = () => {
   sessions.changed();
 };
 const mailbox = new MailboxStore(getDb(), bumpFleet);
+const storedSettings = new SharedSettings(getDb());
 const fleetTasks = new TaskStore(getDb(), bumpFleet);
 
 // What agents want you to know (server/notices). Its supervisor has it as mail, and is woken only for what's worth your attention.
@@ -610,7 +612,17 @@ const spacesStateDir = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.loca
 const spaces = new SpacesService({
   root: expandHome(config.spaces.root),
   stateFile: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'spaces.json'),
-  fs: nodeSpaceFs,
+  fs: {
+    ...nodeSpaceFs,
+    write: async (path, text) => {
+      const over = gateOf(defaultDbPath()).trackWrite([text]);
+      try { return await nodeSpaceFs.write(path, text); } finally { over(); }
+    },
+    saveJson: async (path, value) => {
+      const over = gateOf(defaultDbPath()).trackWrite([value]);
+      try { return await nodeSpaceFs.saveJson(path, value); } finally { over(); }
+    },
+  },
   current: async () => {
     const s = await core.published();
     return {
@@ -1279,8 +1291,24 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
-  pendingUploads: async () => ({ content: [...await scheduler.uploadContent(), ...await migrations.uploadContent(), ...await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })))], all: await portable.usesUploads() }),
-  currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent(), ...migrations.currentUploadContent()],
+  pendingUploads: async (keep) => {
+    await checkouts.uploadContent(keep);
+    await portable.uploadContent(keep);
+    await spaces.uploadContent(keep);
+    await envStore.uploadContent(keep);
+    await storedSettings.uploadContent(keep);
+    await setups.uploadContent(keep);
+    await review.uploadContent(keep);
+    await notices.uploadContent(keep);
+    await notes.uploadContent(keep);
+    await fleetTasks.uploadContent(keep);
+    await core.pendingUploadContent(keep);
+    await scheduler.uploadContent(keep);
+    await migrations.uploadContent(keep);
+    await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })), keep);
+    return { content: [], all: await portable.usesUploads() };
+  },
+  currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets],
   watchUploadWrites: (add) => gateOf(defaultDbPath()).watchWrites(add),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,

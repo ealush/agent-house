@@ -60,7 +60,6 @@ const underWay = new Map<string, { claims: Set<Claim>; counting: Set<number> }>(
 let counts = 0;
 
 const activeFiles = new Map<string, number>();
-const justUploaded = new Map<string, number>();
 const readers = new Map<string, number>();
 /** A portable read can discover attachment names later: keep its input folder readable until copying ends. */
 export function keepUploads(dir: string): () => void {
@@ -74,16 +73,12 @@ export function keepUploads(dir: string): () => void {
     if (n) readers.set(path, n); else readers.delete(path);
   };
 }
-/** The composer needs time to save the path an upload returns: Clear must not remove it between those requests. */
-const HAND_OVER_MS = 60_000;
 
 export function uploadInUse(path: string): boolean {
   const here = resolve(path);
   const below = here + '/';
   if ([...readers.keys()].some((dir) => here === dir || here.startsWith(dir + '/'))) return true;
-  const now = Date.now();
-  for (const [file, until] of justUploaded) if (until <= now) justUploaded.delete(file);
-  return [...activeFiles.keys(), ...justUploaded.keys()].some((file) => file === here || file.startsWith(below));
+  return [...activeFiles.keys()].some((file) => file === here || file.startsWith(below));
 }
 
 /**
@@ -165,7 +160,6 @@ export async function admit(dir: string, declared: number | null, limits: Upload
  * uploads into your folders have none.
  */
 export async function streamToFile(body: Readable, target: string | ((n: number) => string), limits: UploadLimits, opts: { declared?: number | null; quotaDir?: string | null } = {}): Promise<{ path: string; bytes: number }> {
-  for (const [path, until] of justUploaded) if (until <= Date.now()) justUploaded.delete(path);
   const held = new Set<string>();
   const name = typeof target === 'string' ? () => target : target;
   const track = (n: number) => {
@@ -180,7 +174,6 @@ export async function streamToFile(body: Readable, target: string | ((n: number)
   track(0);
   try {
     const out = await streamTracked(body, typeof target === 'string' ? target : track, limits, opts);
-    justUploaded.set(resolve(out.path), Date.now() + HAND_OVER_MS);
     return out;
   } finally {
     for (const path of held) {

@@ -29,6 +29,12 @@ export class Removed<T> {
     return this.rows.get(id)?.row ?? null;
   }
 
+  /** Still restorable: a reference owner must keep its inputs until Undo expires too. */
+  values(): T[] {
+    this.age();
+    return [...this.rows.values()].map((kept) => kept.row);
+  }
+
   /** Puts it back with `put`, once however many ask; one that fails can be asked for again. */
   async back<R>(id: string, put: (row: T) => Promise<R>): Promise<R | null> {
     this.age();

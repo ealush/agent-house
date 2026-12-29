@@ -41,10 +41,16 @@ export class ReadGate {
     for (const done of this.changed.splice(0)) done();
   }
 
-  /** A write waits here until nothing reads; the function it gets says that it's done. */
-  async toWrite(content: unknown[] = []): Promise<() => void> {
+  /** Filesystem-backed input owners use the same journal without holding a database turn. */
+  trackWrite(content: unknown[]): () => void {
     this.inputs.add(content);
     this.recordWrite(content);
+    return () => { this.inputs.delete(content); };
+  }
+
+  /** A write waits here until nothing reads; the function it gets says that it's done. */
+  async toWrite(content: unknown[] = []): Promise<() => void> {
+    const untrack = this.trackWrite(content);
     this.waiting++;
     while (this.reading) {
       this.letGo?.();
@@ -57,7 +63,7 @@ export class ReadGate {
       if (over) return;
       over = true;
       this.writing--;
-      this.inputs.delete(content);
+      untrack();
       this.writes++;
       this.tell();
     };

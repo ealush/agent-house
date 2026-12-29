@@ -1,3 +1,4 @@
+import type { UploadCollect } from '../uploadScan.ts';
 // Portable conversations, orchestrated: read a conversation into a portable
 // document, preview what continuing it elsewhere would transfer, do it, and keep
 // the lineage (docs/spec/13-conductor.md, "Portable conversations").
@@ -134,6 +135,8 @@ export class PortableService {
     this.store = store;
     this.deps = deps;
   }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> { return this.store.uploadContent(keep); }
 
   /** A continuation may still be collecting the parent's attachments: Clear waits until it is settled. */
   async usesUploads(): Promise<boolean> {

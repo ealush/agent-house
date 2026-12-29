@@ -104,10 +104,6 @@ export async function fleetApi(
       includeBroadcast: url.searchParams.get('broadcast') !== '0',
       limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : undefined,
     });
-    if (actor) {
-      const count = await o.mailbox.read(messages.map((m) => m.id), actor, siblingGroupOf(actor, g));
-      if (count) o.audit(req, 'fleet.mail.read', { count, recipient: actor });
-    }
     return send(res, 200, { messages });
   }
   if (route('POST', '/mailbox')) {
@@ -145,7 +141,13 @@ export async function fleetApi(
           : msg.body || `(No words: ah mail show ${msg.id})`
         : `You have mail${msg.sender === 'unknown' ? ', sender unknown' : ''}${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
       const from: Sender = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
-      await o.wake(msg.toUid, note, actor, from).catch(() => {});
+      try {
+        await o.wake(msg.toUid, note, actor, from);
+        if (msg.fromUid && msg.body.length <= MAIL_PREVIEW && /^[\w-]{1,40}$/.test(msg.toUid)) {
+          const count = await o.mailbox.read([msg.id], msg.toUid, siblingGroupOf(msg.toUid, g));
+          if (count) o.audit(req, 'fleet.mail.read', { count, recipient: msg.toUid });
+        }
+      } catch {} // A wake that failed has not handed the mail to its recipient.
     }
     return send(res, 201, msg);
   }

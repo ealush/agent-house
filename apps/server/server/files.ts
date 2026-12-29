@@ -301,7 +301,7 @@ const UPLOADS_SUFFIX = `${sep}ah${sep}uploads`;
  */
 export async function clearUploadDir(
   dir: string,
-  pending: () => Promise<UploadProtection> = async () => ({ content: [] }),
+  pending: (keep: (content: unknown[]) => void) => Promise<UploadProtection> = async () => ({ content: [] }),
   current: () => unknown[] = () => [],
   watch: (add: (content: unknown[]) => void) => () => void = () => () => {},
 ): Promise<number> {
@@ -311,6 +311,7 @@ export async function clearUploadDir(
   const stop = watch((content) => references ? references.add(content) : before.push([...content]));
   const giveWay = () => new Promise<void>((done) => setImmediate(done));
   try {
+    const initial = current(); // Refuse unreadable live owners before any candidate can be removed.
     let real: string;
     try { real = await realpath(dir); } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
@@ -340,10 +341,11 @@ export async function clearUploadDir(
       if (!home.startsWith('..') && !home.startsWith(sep)) aliases.push(`~/${home}`);
     }
     references = new UploadReferences(aliases, [...entries.keys()].map((path) => ({ path, relative: relative(real, path) })));
+    references.add(initial);
     for (const content of before) { references.add(content); await giveWay(); }
     before.length = 0;
-    const held = await pending(); // One durable scan. On failure, no file has yet been removed.
-    for (const content of held.content) { references.add([content]); await giveWay(); }
+    const held = await pending((content) => references!.add(content, false)); // One durable scan. On failure, no file has yet been removed.
+    for (const content of held.content) { references.add([content], false); await giveWay(); }
     const needed = (path: string): boolean => {
       for (let at = path; at !== real; at = dirname(at)) if (references!.kept.has(at)) return true;
       return false;
@@ -353,7 +355,7 @@ export async function clearUploadDir(
       if (!entries.has(path)) return false;
       // Journal updates are synchronous at the database boundary. No await between this live look and unlink.
       references!.add(current());
-      if (held.all || uploadInUse(path) || needed(path)) return false;
+      if (held.all || references!.all || uploadInUse(path) || needed(path)) return false;
       const parent = realpathSync(dirname(path));
       if (parent !== real && !parent.startsWith(real + sep)) throw new FsError(403, 'upload directory changed while clearing');
       let info;
@@ -361,7 +363,10 @@ export async function clearUploadDir(
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
         throw err;
       }
-      if (!info.isDirectory()) { unlinkSync(path); return true; }
+      if (!info.isDirectory()) {
+        if (info.mtimeMs > Date.now() - 86_400_000) return false;
+        unlinkSync(path); return true;
+      }
       for (const name of await readdir(path)) await remove(join(path, name));
       try { await rmdir(path); return true; } catch (err) {
         if (['ENOTEMPTY', 'EEXIST'].includes((err as NodeJS.ErrnoException).code ?? '')) return false;

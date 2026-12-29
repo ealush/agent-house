@@ -1,3 +1,5 @@
+import type { UploadCollect } from '../uploadScan.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // The scheduler: durable jobs that start agents, speak to sessions, and wait for your
 // decisions, on a time, a cron schedule, another job finishing, or a session going
 // idle or ending (docs/spec/13-conductor.md, CND-4).
@@ -585,8 +587,9 @@ export class Scheduler {
   }
 
   /** Not the paginated UI list: paused jobs, open decisions and unfinished runs still need their files. */
-  async uploadContent(): Promise<unknown[]> {
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
     const content: unknown[] = [];
+    const emit = keep ?? ((values: unknown[]) => { content.push(...values); });
     const jobIds = new Set<string>();
     for (let after = ''; ;) {
       const runs = await this.db.jobRun.findMany({
@@ -594,7 +597,7 @@ export class Scheduler {
         orderBy: { id: 'asc' }, take: 100,
         select: { id: true, jobId: true, deliveryJson: true, outcomeJson: true },
       });
-      for (const run of runs) { jobIds.add(run.jobId); content.push(run.deliveryJson, run.outcomeJson); }
+      for (const run of runs) { jobIds.add(run.jobId); emit([run.deliveryJson === null ? null : uploadJson(run.deliveryJson, 'pending job deliveries'), run.outcomeJson === null ? null : uploadJson(run.outcomeJson, 'pending job outcomes')]);  }
       if (runs.length < 100) break;
       after = runs.at(-1)!.id;
       await new Promise<void>((done) => setImmediate(done));
@@ -603,9 +606,9 @@ export class Scheduler {
       const jobs = await this.db.job.findMany({
         where: { id: { gt: after }, OR: [{ state: { notIn: ['done', 'failed', 'cancelled'] } }, { id: { in: [...jobIds] } }] },
         orderBy: { id: 'asc' }, take: 100,
-        select: { id: true, actionJson: true },
+        select: { id: true, name: true, actionJson: true, triggerJson: true, policyJson: true },
       });
-      content.push(...jobs.map((j) => j.actionJson));
+      emit(jobs.map((j) => ({ name: j.name, action: uploadJson(j.actionJson, 'pending jobs'), trigger: uploadJson(j.triggerJson, 'pending job triggers'), policy: uploadJson(j.policyJson, 'pending job policies') })));
       if (jobs.length < 100) break;
       after = jobs.at(-1)!.id;
       await new Promise<void>((done) => setImmediate(done));

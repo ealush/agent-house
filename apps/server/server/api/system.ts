@@ -58,7 +58,7 @@ export type SystemRouteDeps = {
   dist: string;
   uploadDir: string;
   /** Durable work, without the UI lists' pagination. Failure prevents deletion. */
-  pendingUploads: () => Promise<UploadProtection>;
+  pendingUploads: (keep: (content: unknown[]) => void) => Promise<UploadProtection>;
   /** Drafts and deliveries as they stand at the instant a file would be removed. */
   currentUploadContent: () => unknown[];
   watchUploadWrites: (add: (content: unknown[]) => void) => () => void;

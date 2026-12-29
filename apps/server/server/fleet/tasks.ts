@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // Durable fleet work ledger (SQLite via PrismaClient port): tracks tasks, assignments,
 // dependencies, verification commands and results outside any single agent's context window.
 import { randomUUID } from 'node:crypto';
@@ -115,6 +116,12 @@ export class TaskStore {
     this.db = db;
     this.onChange = onChange;
   }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan('', (after) => this.db.fleetTask.findMany({ where: { id: { gt: after }, status: { notIn: ['done', 'cancelled'] } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, title: true, description: true, verifyCmd: true, result: true } }), (row) => row.id, keep);
+  }
+
+  currentUploadContent(): unknown[] { return this.removed.values(); }
 
   async create(input: {
     title: string;

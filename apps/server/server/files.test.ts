@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, 
 
 // Tests browse under the system temp dir; nothing else is a root.
 setRoots([tmpdir()]);
+const age = (path: string) => utimes(path, new Date(Date.now() - 2 * 86400_000), new Date(Date.now() - 2 * 86400_000));
 
 test('paths are confined to the configured roots, symlinks included', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
@@ -50,8 +51,10 @@ test('clearUploadDir removes only the uploads directory contents', async () => {
   const uploads = join(root, 'ah', 'uploads');
   await mkdir(uploads, { recursive: true });
   await writeFile(join(uploads, 'shot.png'), 'png');
+  await age(join(uploads, 'shot.png'));
   await mkdir(join(uploads, 'sub'));
   await writeFile(join(uploads, 'sub', 'inner.txt'), 'in');
+  await age(join(uploads, 'sub', 'inner.txt'));
   await writeFile(join(root, 'keep.txt'), 'keep');
 
   assert.equal(await clearUploadDir(uploads), 2);
@@ -83,7 +86,7 @@ test('Clear keeps referenced files, referenced folders and upload parts, while r
   const uploads = join(root, 'ah', 'uploads');
   await mkdir(join(uploads, 'folder'), { recursive: true });
   const paths = ['draft.png', 'job with spaces.txt', 'unused.png', '.upload.part-abcd1234', 'folder/keep.txt'].map((name) => join(uploads, name));
-  for (const path of paths) await writeFile(path, 'content');
+  for (const path of paths) { await writeFile(path, 'content'); await age(path); }
   const removed = await clearUploadDir(uploads, async () => ({ content: [JSON.stringify({ then: { text: encodeURIComponent(paths[1]) } }), { files: [paths[4]] }] }), () => [{ parts: [{ body: paths[0] }] }]);
   assert.equal(removed, 1);
   assert.equal(existsSync(paths[2]), false);
@@ -95,6 +98,7 @@ test('Clear reads live drafts after the durable lookup, and a failed lookup pres
   await mkdir(uploads, { recursive: true });
   const file = join(uploads, 'keep.png');
   await writeFile(file, 'picture');
+  await age(file);
   let live: unknown[] = [];
   assert.equal(await clearUploadDir(uploads, async () => {
     await new Promise((r) => setImmediate(r));
@@ -113,6 +117,7 @@ test('Clear spares a receiving upload and its handover to the composer', async (
   const receiving = streamToFile(body, target, { ...DEFAULT_UPLOAD_LIMITS, minFreeBytes: 0 });
   body.write('first');
   await writeFile(join(uploads, 'unused.txt'), 'unused');
+  await age(join(uploads, 'unused.txt'));
   assert.equal(await clearUploadDir(uploads), 1);
   body.end('last');
   await receiving;
@@ -125,6 +130,7 @@ test('a portable read that has not discovered its attachments yet keeps the fold
   await mkdir(uploads, { recursive: true });
   const file = join(uploads, 'source.png');
   await writeFile(file, 'original bytes');
+  await age(file);
   const release = keepUploads(uploads);
   try { assert.equal(await clearUploadDir(uploads), 0); }
   finally { release(); }
@@ -136,7 +142,9 @@ test('one durable scan and a journal keep references added during the scan; unre
   await mkdir(uploads, { recursive: true });
   const file = join(uploads, 'new-job.png');
   await writeFile(file, 'still needed');
+  await age(file);
   await writeFile(join(uploads, 'unused.png'), 'unneeded');
+  await age(join(uploads, 'unused.png'));
   const gate = new ReadGate();
   let scans = 0;
   const removed = await clearUploadDir(uploads, async () => {

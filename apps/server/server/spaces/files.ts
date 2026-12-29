@@ -1,3 +1,4 @@
+import { spaceUploadContent } from './uploadFiles.ts';
 // The Spaces folder on disk: SpaceFs (service.ts) over node:fs. Every path comes in
 // absolute and already checked (model.ts names never hold "/" or "..").
 import { existsSync } from 'node:fs';
@@ -8,6 +9,7 @@ import type { SpaceFs } from './service.ts';
 const secs = (ms: number) => Math.floor(ms / 1000);
 
 export const nodeSpaceFs: SpaceFs = {
+  uploadContent: spaceUploadContent,
   isDir: async (path) => !!(await stat(path).catch(() => null))?.isDirectory(),
   exists: (path) => existsSync(path),
   folders: async (path) => {

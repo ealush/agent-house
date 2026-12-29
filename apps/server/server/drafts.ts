@@ -2,7 +2,7 @@
 // phone and finish it at the desk, or reload without losing it. Drafts change
 // at typing speed, so they live in memory with a small owner-only file of their own,
 // not in the session registry (which rewrites every record per flush).
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -53,16 +53,19 @@ export class Drafts {
   private writing: Promise<unknown> = Promise.resolve(true);
   private next: Promise<boolean> | null = null;
   private file: string;
+  private unreadable = false;
 
   constructor(file = FILE) {
     this.file = file;
     try {
-      if (existsSync(file)) {
-        const rows = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Kept>;
-        const cutoff = Date.now() - KEEP_MS;
-        for (const [uid, d] of Object.entries(rows)) if (d && typeof d.text === 'string' && d.at > cutoff) this.map.set(uid, d);
+      const rows = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Kept>;
+      if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('invalid draft store');
+      const cutoff = Date.now() - KEEP_MS;
+      for (const [uid, d] of Object.entries(rows)) {
+        if (!d || typeof d.text !== 'string' || typeof d.at !== 'number') throw new Error('invalid saved draft');
+        if (d.at > cutoff) this.map.set(uid, d);
       }
-    } catch {}
+    } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') this.unreadable = true; }
   }
 
   /** `signin`: the one asking, if it's a person's. Its own draft names the device as its page did, which an older page compares. */
@@ -90,6 +93,7 @@ export class Drafts {
 
   /** Every unsent box, including ones addressed to a discovered conversation rather than a registry uid. */
   uploadContent(): unknown[] {
+    if (this.unreadable) throw new Error('Clear stopped: saved drafts could not be read. Restore them before clearing uploads.');
     return [...this.map.values()];
   }
 
@@ -133,6 +137,7 @@ export class Drafts {
    * that dies in the middle leaves the last whole one.
    */
   save(): Promise<boolean> {
+    if (this.unreadable) return Promise.resolve(false); // Preserve the damaged file for recovery.
     this.next ??= this.writing.then(() => {
       this.next = null;
       return this.write();
