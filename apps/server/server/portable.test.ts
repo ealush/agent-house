@@ -2,7 +2,7 @@
 // hand-off's honesty and bounds, checkpoints, and restart recovery of an edge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, appendFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -10,7 +10,8 @@ import { extract, prefixSha, conversationId, PortableError } from './portable/ex
 import { buildHandoff } from './portable/handoff.ts';
 import { readableConversation } from './portable/readable.ts';
 import { PortableService, type PortableDeps } from './portable/service.ts';
-import type { Link } from './portable/store.ts';
+import { PortableStore, type Link } from './portable/store.ts';
+import { ensureMigrated, getDb } from './db.ts';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'ah-portable-'));
 const jsonl = (lines: unknown[]) => lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n';
@@ -401,6 +402,52 @@ test('retrying a failed continuation preserves an explicit worktree choice', asy
   const retried = await f.svc.retry(failed.id, 'owner');
   assert.equal(retried.state, 'delivering');
   assert.equal(f.worktrees.length, 1, 'retry kept worktree: true');
+});
+
+test('reading a conversation leaves nothing behind, however often it grows; a continuation keeps what it read, and is retried after a restart', async () => {
+  const d = dir();
+  const [kept, database] = [join(d, 'portable'), join(d, 'ah.db')];
+  await ensureMigrated(database);
+  const db = getDb(database);
+  const { deps } = (portableFixture({ sourceCwd: '/repo', existingDirs: new Set(['/repo']) }).svc) as unknown as { deps: PortableDeps };
+  const { file } = (await deps.resolve('u1'))!;
+  const files = () => (existsSync(kept) ? readdirSync(kept, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name) : []);
+  const svc = new PortableService(new PortableStore(db, kept), deps);
+  for (let i = 1; i <= 10; i++) {
+    appendFileSync(file!, jsonl([claude('user', [{ type: 'text', text: `Step ${i}` }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }])]));
+    const { doc, path } = await svc.export('u1');
+    assert.ok(JSON.stringify(doc.messages).includes(`Step ${i}`), 'what it just said is in it');
+    assert.equal(path, null, 'no file is named, as there is none');
+    const images = doc.attachments.filter((a) => a.kind === 'image');
+    assert.ok(images.length === i && images.every((a) => a.sha256 && !a.path), 'its pictures are named, not said to be anywhere');
+    assert.doesNotMatch(doc.limitations.find((l) => l.code === 'images_by_reference')!.message, /are stored|too many|too large/);
+  }
+  assert.deepEqual(files(), []);
+  assert.equal(await db.conversation.count(), 0);
+
+  // ah stops while the agent starts.
+  const start = deps.launch;
+  await new Promise<void>((begun) => {
+    deps.launch = () => (begun(), new Promise(() => {}));
+    void svc.continue('u1', { by: 'owner', to: 'codex' });
+  });
+  deps.launch = start;
+  assert.equal(files().length, 2, 'the document and its picture');
+  const first = (await svc.export('u1')).path!;
+  assert.ok(existsSync(first), 'and now a read names the file that holds just this');
+  const whole = readFileSync(first, 'utf8');
+
+  const store = new PortableStore(db, kept);
+  const after = new PortableService(store, deps);
+  assert.deepEqual(await after.recover(), { resumed: 0, failed: 1 });
+  appendFileSync(file!, jsonl([claude('user', 'Said since')]));
+  assert.equal((await after.export('u1')).path, null, 'it has grown: the kept one is an older one');
+  const retried = await after.retry((await store.recent())[0].id, 'owner');
+  assert.equal(retried.state, 'delivering');
+  const doc = await store.readDoc(retried.detail.parentDoc as string);
+  assert.ok(JSON.stringify(doc!.messages).includes('Said since') && doc!.attachments.every((a) => existsSync(a.path!)));
+  assert.equal(readFileSync(first, 'utf8'), whole, 'the one kept before stands');
+  assert.equal(files().length, 3);
 });
 
 test('a line inside an entry that heads one, as the record does, is set in: a reply holds no entry of yours', async () => {

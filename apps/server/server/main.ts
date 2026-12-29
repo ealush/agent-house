@@ -863,7 +863,7 @@ const migrations = new MigrationService(getDb(), {
   freshUid: () => core.registry.freshId(),
   presets: () => core.presets(),
   available: (id) => core.presetAvailable(id),
-  exportDoc: (ref) => portable.export(ref),
+  keepDoc: (ref) => portable.keep(ref),
   portable: portable.store,
   envNames: async () => (await envStore.list()).vars.map((v) => v.name),
   findTranscript: (harness, harnessId) => sessions.findTranscript(harness, harnessId, { fresh: true }),

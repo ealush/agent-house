@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptFile, transcriptOf, windows } from './fake-agents.ts';
 import { conversationId } from '../server/portable/extract.ts';
@@ -32,6 +33,8 @@ test('Claude → Codex → Claude: context carries, lineage holds, sources stay 
     const exportRes = await http(ah, 'GET', `/api/portable/conversations/${claude.uid}`);
     assert.equal(exportRes.status, 200, exportRes.body);
     const doc = exportRes.json().conversation;
+    assert.equal(exportRes.json().path, null);
+    assert.equal(existsSync(join(ah.dir, 'state', 'ah', 'portable')), false, 'reading it wrote nothing');
     assert.equal(doc.format, 'ah.portable-conversation');
     assert.equal(doc.source.harness, 'claude');
     assert.equal(doc.source.harnessId, claude.harnessId);

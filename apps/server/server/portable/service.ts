@@ -198,10 +198,18 @@ export class PortableService {
     return { doc, path };
   }
 
-  /** GET /portable/:ref: the conversation as a portable document (written beside ah's state too). */
-  async export(ref: string): Promise<{ doc: PortableConversation; path: string }> {
-    const r = await this.resolveOr404(ref);
-    const { doc, path } = await this.read(r);
+  /**
+   * GET /portable/:ref: the conversation as a portable document. Only read: agents ask for it again and again, and each
+   * time it has grown would be another copy of all of it. `path`: the file that holds just this, if a continuation or a move kept one.
+   */
+  async export(ref: string): Promise<{ doc: PortableConversation; path: string | null }> {
+    const { doc } = await this.read(await this.resolveOr404(ref), { write: false });
+    return { doc, path: await this.store.kept(doc) };
+  }
+
+  /** The same, kept as a file with its pictures: for a move, which sends it. */
+  async keep(ref: string): Promise<{ doc: PortableConversation; path: string }> {
+    const { doc, path } = await this.read(await this.resolveOr404(ref));
     return { doc, path: path! };
   }
 
