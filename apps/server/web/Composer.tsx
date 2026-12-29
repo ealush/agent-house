@@ -904,10 +904,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const { it, was } = aside ? { it: again, was: again?.was ?? [] } : asWas(hub.base, target, draft, again);
     // The host names the message by our id (`sendId`): asking again with it never types it twice.
     const named = !!w && (features(w.host)?.sendId ?? 0) > 0;
-    // A short message, typed in now, flies from the box to its place (the app's: up to 240 characters and
-    // 3 lines, no files or chips, not while the agent works, never under Reduce Motion).
+    // A short message flies from the box to its place, in the conversation or in the line of what waits (the app's:
+    // up to 240 characters and 3 lines, no files or chips, never under Reduce Motion).
     const field = area.current?.getBoundingClientRect();
-    const flies = !!field && !resend && !aside && !isShell && !working && !landing && !sentFiles.length && !sentSnippets.length && draft.length <= 240 && draft.split('\n').length <= 4 && !calm();
+    const flies = !!field && !resend && !aside && !isShell && !sentFiles.length && !sentSnippets.length && draft.length <= 240 && draft.split('\n').length <= 4 && !calm();
     const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', it?.id, {
       base: hub.base,
       named,
@@ -917,7 +917,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       lost: waitFor.map((f) => f.token ?? f.name),
       text: waitFor.length ? combine(sentSnippets, withFiles(sentFiles.filter((f) => f.path), typed)) : draft,
     });
-    if (flies && field) flights.set(id, { left: field.left, bottom: field.bottom, at: performance.now() });
+    if (flies && field) flights.set(id, { left: field.left, top: field.top + parseFloat(getComputedStyle(area.current!).paddingTop), bottom: field.bottom, at: performance.now() });
     const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
     let at = Date.now();
     const asked = asks.current;
