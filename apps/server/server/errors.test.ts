@@ -73,3 +73,13 @@ test('every code the sessions refuse with is in packages/protocol/errors.md', ()
   assert.ok(codes.size >= 15);
   assert.deepEqual([...codes].filter((c) => !doc.includes(`\`${c}\``)), []);
 });
+
+test('a database another program holds for too long: not "internal error", but what it is, and still in the log', () => {
+  const held = [Object.assign(new Error('Operation has timed out'), { name: 'PrismaClientKnownRequestError', code: 'P1008' }), Object.assign(new Error('SocketTimeout'), { name: 'DriverAdapterError', cause: { kind: 'SocketTimeout', originalCode: 'SQLITE_BUSY' } })];
+  for (const err of held) {
+    const r = errorReply(err);
+    assert.deepEqual([r.status, r.internal], [503, true]);
+    assert.match(r.body.error, /another program is using ah’s database/);
+  }
+  assert.equal(errorReply(Object.assign(new Error('no'), { name: 'PrismaClientKnownRequestError', code: 'P2002' })).status, 500);
+});

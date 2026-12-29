@@ -32,6 +32,7 @@ export function heldLine(held: QueueHold | null | undefined, now = Date.now() / 
       case 'covered': return held.by ? `Close ${held.by} in its terminal, then it goes` : 'Close what’s open in its terminal (Esc), then it goes';
       case 'unread': return 'ah can’t read its terminal yet: sent within a minute';
       case 'terminal': return 'Its terminal may be asking something: look there';
+      case 'unsaved': return 'ah can’t save right now: sent once it can';
       default: return 'Sent one by one when this turn ends';
     }
   })();

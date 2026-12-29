@@ -27,8 +27,17 @@ export type ErrorReply = {
   internal: boolean;
 };
 
+/** Another program has ah's database for longer than ah waits for it (sqliteAdapter.ts): Prisma's word for it, or the adapter's own from a COMMIT. */
+const databaseHeld = (err: unknown) => {
+  const e = err as { name?: string; code?: string; cause?: { kind?: string } } | null;
+  return (e?.name === 'PrismaClientKnownRequestError' && e.code === 'P1008') || (e?.name === 'DriverAdapterError' && e.cause?.kind === 'SocketTimeout');
+};
+
 /** What a failed request answers. Pure: the caller writes it. */
 export function errorReply(err: unknown): ErrorReply {
+  if (databaseHeld(err)) {
+    return { status: 503, body: { error: 'It couldn’t be saved: another program is using ah’s database, a backup perhaps. Try again in a moment.' }, close: false, internal: true };
+  }
   const status = err instanceof DomainError ? err.status : 500;
   const internal = status === 500;
   // A command's own complaint (git, tmux) says more than "Command failed: …".
