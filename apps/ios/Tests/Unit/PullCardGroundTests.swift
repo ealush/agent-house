@@ -180,7 +180,8 @@ private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1)
             page.frame(maxWidth: 720).padding(20).padding(.top, place == .top ? 0 : 40).padding(.bottom, place == .top ? 0 : place == .low ? 340 : 40).frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        return UIHostingController(rootView: hung.background(reading.readingPage).environment(\.theme, reading).environment(\.hostFiles, files).font(.ah(.body)))
+        // The page itself keeps its place when the keyboard comes: `low` is over it already.
+        return UIHostingController(rootView: hung.ignoresSafeArea(.keyboard).background(reading.readingPage).environment(\.theme, reading).environment(\.hostFiles, files).font(.ah(.body)))
     }
 
     /// Opens the first one's card, as a tap on its name does.
