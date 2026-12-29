@@ -238,6 +238,32 @@ import Testing
     #expect(LaunchState.tmuxChoices(sessions: [], defaultSession: "ah").initial == nil)
 }
 
+@Test func aNewSessionsTmuxSessionComesWithItsHostsState() throws {
+    func state(_ sessions: String) throws -> HubStateDTO {
+        try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"box","windows":[],"sessions":[\#(sessions)],"defaultSession":"ah"}"#.utf8))
+    }
+    let (none, two) = (try state(""), try state(#""work","ah""#))
+    var tmux = TmuxChoice()
+    #expect(tmux.session(on: nil) == nil && tmux.name(on: nil) == "", "nothing to start in yet")
+    // The field writes back what it was given: that's no name of yours.
+    tmux.write("", on: nil)
+    #expect(tmux.session(on: none) == nil && tmux.name(on: none) == "ah")
+    #expect(tmux.session(on: two) == "ah" && tmux.name(on: two) == "")
+    // Named before the state came: it stays a new one.
+    var named = tmux
+    named.write("mine", on: nil)
+    #expect(named.session(on: two) == nil && named.name(on: two) == "mine")
+    // Cleared to write another, the name isn't filled in again under your hands.
+    var cleared = tmux
+    cleared.write("", on: none)
+    #expect(cleared.name(on: none) == "")
+    // What you pick stays, "New…" too.
+    tmux.pick("work")
+    #expect(tmux.session(on: two) == "work")
+    tmux.pick(nil)
+    #expect(tmux.session(on: two) == nil && tmux.name(on: two) == "")
+}
+
 @Test func placesReadAndWriteTheWebHash() {
     // Pages, review and settings, as the web's fromHash reads them.
     #expect(Place(hash: "").route == .inbox)

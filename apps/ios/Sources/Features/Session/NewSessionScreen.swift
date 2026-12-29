@@ -80,8 +80,15 @@ final class NewSessionDraft {
     /// "Other model version", for agents that take any model id.
     var customModel = ""
     /// The tmux session it goes into; `newTmux` names a new one.
-    var tmuxSession: String?
-    var newTmux = ""
+    var tmuxSession: String? {
+        get { tmux.session(on: hub?.state(host: host)) }
+        set { tmux.pick(newValue) }
+    }
+    var newTmux: String {
+        get { tmux.name(on: hub?.state(host: host)) }
+        set { tmux.write(newValue, on: hub?.state(host: host)) }
+    }
+    private var tmux = TmuxChoice()
     var extraArgs = ""
     private(set) var projects: [String] = []
     /// The first message, typed (or dictated) in the box.
@@ -237,7 +244,6 @@ final class NewSessionDraft {
         } else {
             spaceName = context.spaceName.flatMap { $0.isEmpty ? nil : $0 }
         }
-        resetTmux()
         makeBox()
         if let first = context.preset.flatMap({ id in presets.first { $0.id == id } }) ?? presets.first {
             presetID = first.id
@@ -279,7 +285,8 @@ final class NewSessionDraft {
         before = nil
         placing = false
         placeChosen = true
-        resetTmux()
+        // Each host has its own tmux sessions.
+        tmux = TmuxChoice()
         makeBox()
         if words != text { text = words }
         projects = []
@@ -490,13 +497,6 @@ final class NewSessionDraft {
 
     /// Dictation, unless it starts a shell (a first command isn't spoken).
     var dictates: DictationModel? { preset?.isShell == true ? nil : dictation }
-
-    private func resetTmux() {
-        let state = hub?.state(host: host)
-        let tmux = LaunchState.tmuxChoices(sessions: state?.sessions ?? [], defaultSession: state?.defaultSession ?? "")
-        tmuxSession = tmux.initial
-        newTmux = tmux.initial == nil ? (state?.defaultSession ?? "") : ""
-    }
 
     private func loadProjects() async {
         guard let hub else { return }
