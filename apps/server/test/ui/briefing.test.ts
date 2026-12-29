@@ -60,6 +60,7 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
   let current: Recorded[] = sessions;
   let failNext = false;
   let hangNext = hang;
+  let hold: { wait: Promise<void>; arrived: () => void; release: () => void } | null = null;
   const asked: string[] = [];
   await overHttp(page);
   await page.addInitScript(({ state, theme }) => {
@@ -79,6 +80,12 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
     if (existsSync(path)) return route.fulfill({ path });
     if (url.pathname === '/api/briefing') {
       asked.push(url.search);
+      if (hold) {
+        const currentHold = hold;
+        hold = null;
+        currentHold.arrived();
+        await currentHold.wait;
+      }
       if (hangNext) return new Promise(() => {});
       if (failNext) return route.fulfill({ status: 500, json: { error: 'Temporary failure' } });
       const reqFrom = Number(url.searchParams.get('from'));
@@ -98,6 +105,14 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
     set: (s: Recorded[]) => { current = s; },
     setFail: (v: boolean) => { failNext = v; },
     setHang: (v: boolean) => { hangNext = v; },
+    holdNext: () => {
+      let arrived!: () => void;
+      let release!: () => void;
+      const inFlight = new Promise<void>((r) => { arrived = r; });
+      const wait = new Promise<void>((r) => { release = r; });
+      hold = { wait, arrived, release };
+      return { inFlight, release };
+    },
     end: async () => { assert.deepEqual(errors, []); await context.close(); },
   };
 }
@@ -156,7 +171,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
 
   test('Back from a conversation restores day, unfolded sessions and scroll place; Read again keeps what is shown', async () => {
     const yesterday = Array.from({ length: 12 }, (_, n) => record(n, n === 0 ? 7 : 3));
-    const { page, setFail, end } = await at(engine, { sessions: [record(0, 2)], yesterday });
+    const { page, setFail, holdNext, end } = await at(engine, { sessions: [record(0, 2)], yesterday });
     await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
     await page.getByRole('region', { name: 'Orbit 1', exact: true }).waitFor();
     const firstGroup = page.getByRole('region', { name: 'Atlas 0', exact: true });
@@ -171,15 +186,20 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.match(await page.locator('.page-head .tagline').innerText(), /December 28/);
     assert.equal(await page.getByRole('region', { name: 'Atlas 0', exact: true }).locator('.briefing-turn').count(), 7, 'unfolded session stays unfolded on Back');
     await page.waitForFunction(() => (document.querySelector('.briefing-page')?.scrollTop ?? 0) >= 240);
-    // A failed refresh shows Read again without dropping the list; clicking Read again keeps the list while retrying.
+    // A failed refresh shows Read again without dropping the list; hold the retry answer and check the list stays visible while held.
     setFail(true);
     await page.clock.fastForward(30_001);
     await page.locator('.briefing-error').waitFor();
     assert.equal(await page.locator('.briefing-session').count(), 12, 'list stays visible on refresh failure');
     setFail(false);
+    const held = holdNext();
     await page.getByRole('button', { name: 'Read again', exact: true }).click();
-    assert.equal(await page.locator('.briefing-session').count(), 12, 'Read again never clears shown list');
+    await held.inFlight;
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await page.locator('.briefing-session').count(), 12, 'Read again keeps shown list while the second read is held');
+    held.release();
     await page.waitForFunction(() => !document.querySelector('.briefing-error'));
+    assert.equal(await page.locator('.briefing-session').count(), 12);
     await end();
   });
 
