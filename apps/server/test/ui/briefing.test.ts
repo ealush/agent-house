@@ -1,0 +1,156 @@
+// A day's record, served by stand-ins over the built page. No real host or sessions.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium, firefox, webkit, type Browser } from 'playwright-core';
+import { build } from 'vite';
+import { overHttp } from './overHttp.ts';
+import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
+const engines = [['Chromium', chromium, chrome], ['WebKit', webkit, process.env.AH_WEBKIT || webkit.executablePath()], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()]] as const;
+const browsers = new Map<string, Browser>();
+let dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : '';
+let made = '';
+const date = new Date('2026-12-29T16:00:00Z');
+const from = Date.parse('2026-12-29T00:00:00Z') / 1000;
+const record = (n: number, turns = 1) => ({
+  uid: `atlas-${n}`, title: n % 2 ? `Orbit ${n}` : `Atlas ${n}`, agent: n % 2 ? 'claude' : 'codex', project: n % 2 ? 'Orbit' : 'Atlas', ended: n === 1, available: true,
+  turns: Array.from({ length: turns }, (_, i) => ({ id: n * 100 + i + 1, turn: turns - i, createdAt: from + 14 * 3600 + 40 * 60 - i * 600,
+    promptExcerpt: i === 1 ? '' : i === 0 ? 'Show me the plan before you touch the router' : 'Check the keyboard from the first line to the last',
+    changesBefore: i === 0 ? { files: 3, insertions: 24, deletions: 6 } : null,
+  })),
+});
+type Recorded = ReturnType<typeof record>;
+
+before(async () => {
+  if (dist) return;
+  dist = made = mkdtempSync(join(tmpdir(), 'ah-briefing-page-'));
+  await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+});
+after(async () => { for (const b of browsers.values()) await b.close(); if (made) rmSync(made, { recursive: true, force: true }); });
+
+async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], feature = true, start = 'briefing', needs = 0 } = {}) {
+  const [name, type, path] = engine;
+  if (!browsers.has(name)) browsers.set(name, withoutWorker(await type.launch({ executablePath: path })));
+  const context = await browsers.get(name)!.newContext({ viewport: { width, height: 860 }, timezoneId: 'UTC', colorScheme: theme as 'light' | 'dark' });
+  const page = await context.newPage();
+  await page.clock.install({ time: date });
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const base = fixture('state');
+  const features = { ...base.features, briefing: feature ? 1 : 0 };
+  const windows = Array.from({ length: needs }, (_, n) => ({ ...base.windows[0], uid: `orbit-needs-${n}`, title: `Orbit ${n}`, status: 'waiting', agent: 'claude', project: 'Orbit', detail: 'A question stays in the Inbox' }));
+  const state = { ...base, features, windows, jobs: null, review: null, interruptions: null };
+  let current: Recorded[] = sessions;
+  const asked: string[] = [];
+  await overHttp(page);
+  await page.addInitScript(({ state, theme }) => {
+    localStorage.setItem('ah.theme', theme);
+    localStorage.setItem('ah.view', 'gui');
+    window.EventSource = class extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      constructor() { super(); setTimeout(() => { this.dispatchEvent(new Event('open')); this.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(state) })); }, 10); }
+      close() { this.readyState = 2; }
+    } as unknown as typeof EventSource;
+  }, { state, theme });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'ah.test') return route.abort();
+    const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (existsSync(path)) return route.fulfill({ path });
+    if (url.pathname === '/api/briefing') {
+      asked.push(url.search);
+      const empty = Number(url.searchParams.get('from')) < from;
+      return route.fulfill({ json: { from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), sessions: empty ? [] : current } });
+    }
+    const json = url.pathname.endsWith('/auth/status') ? fixture('auth-status') : url.pathname.endsWith('/state') ? state :
+      url.pathname.endsWith('/capabilities') ? { ...fixture('capabilities'), features } : url.pathname.endsWith('/history') ? { items: [] } :
+      url.pathname.endsWith('/prompts') ? [] : url.pathname.endsWith('/jobs') ? { jobs: [] } : url.pathname.endsWith('/spaces') ? { spaces: [], projects: [] } : { tasks: [], notes: [], snapshots: [], commits: [], prompts: [] };
+    return route.fulfill({ json }).catch(() => {});
+  });
+  await page.goto(`https://ah.test/#${start === 'inbox' ? '' : start}`);
+  if (start === 'briefing') await page.locator('.briefing').waitFor();
+  if (start === 'briefing' && feature) await page.getByRole('button', { name: 'Yesterday', exact: true }).waitFor();
+  return { page, asked, set: (s: Recorded[]) => { current = s; }, end: async () => { assert.deepEqual(errors, []); await context.close(); } };
+}
+
+for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsSync(engine[2]) ? `no ${engine[0]}` : false }, () => {
+  test('what needs you is one line to the whole Inbox; a forgotten session keeps its record without a false link', async () => {
+    const { page, end } = await at(engine, { needs: 2, sessions: [{ ...record(0), title: 'Session no longer kept', available: false }] });
+    assert.equal(await page.getByRole('link', { name: '2 need you', exact: true }).getAttribute('href'), '#all');
+    assert.equal(await page.locator('.briefing-session a').count(), 0);
+    assert.equal(await page.locator('.briefing-turn').count(), 1);
+    assert.doesNotMatch(await page.locator('.briefing').innerText(), /A question stays in the Inbox/);
+    await end();
+  });
+
+  test('newest five, disclosure, before-start counts, unknown prompts and ended sessions stay honest; arrows and Enter open the conversation', async () => {
+    const { page, end } = await at(engine, { sessions: [record(1, 7), record(0)] });
+    const group = page.getByRole('region', { name: 'Orbit 1' });
+    assert.equal(await group.locator('.briefing-turn').count(), 5);
+    assert.match(await group.innerText(), /Ended/);
+    assert.match(await group.innerText(), /Prompt not recorded/);
+    assert.equal(await group.locator('.briefing-changes').count(), 1);
+    assert.match(await group.locator('.briefing-changes').innerText(), /3 files, \+24 −6 before start/);
+    assert.doesNotMatch(await group.innerText(), /0 files/);
+    await group.getByRole('button', { name: '2 more' }).click();
+    assert.equal(await group.locator('.briefing-turn').count(), 7);
+    const links = group.locator('a');
+    await links.first().focus();
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await links.nth(1).evaluate((el) => el === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    assert.match(new URL(page.url()).hash, /atlas-1\?view=gui/);
+    await end();
+  });
+
+  test('the day stands still; later turns wait behind a new line, then Yesterday reads only the preceding calendar day', async () => {
+    const { page, asked, set, end } = await at(engine);
+    set([record(1), record(0, 7)]);
+    await page.clock.fastForward(30_001);
+    await page.getByRole('button', { name: '1 new', exact: true }).waitFor();
+    assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Atlas 0']);
+    await page.getByRole('button', { name: '1 new', exact: true }).click();
+    assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Orbit 1', 'Atlas 0']);
+    await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
+    await page.getByText('Nothing recorded this day.', { exact: true }).waitFor();
+    const params = new URLSearchParams(asked.at(-1));
+    assert.equal(Number(params.get('from')), from - 86400);
+    assert.equal(Number(params.get('to')), from);
+    await end();
+  });
+
+  for (const width of [393, 1440]) test(`${width}: hidden without the feature; cold Inbox never asks for Briefing, and Inbox is first`, async () => {
+    const { page, asked, end } = await at(engine, { width, feature: false, start: 'inbox' });
+    const nav = page.locator(width < 500 ? '.tabbar' : '.side-nav');
+    await nav.getByRole('button', { name: 'Inbox' }).waitFor();
+    assert.equal(await nav.getByRole('button', { name: 'Briefing', exact: true }).count(), 0);
+    assert.deepEqual(asked, []);
+    assert.match(await nav.locator('button').first().innerText(), /Inbox/);
+    await end();
+  });
+
+  if (engine[0] === 'Chromium') for (const width of [393, 1440]) for (const theme of ['light', 'dark']) for (const count of [0, 1, 12]) test(`picture: ${width}, ${theme}, ${count} sessions`, async () => {
+    const { page, end } = await at(engine, { width, theme, sessions: Array.from({ length: count }, (_, n) => record(n, n === 0 ? 7 : 1)) });
+    assert.equal(await page.locator('.briefing-session').count(), count);
+    if (!count) await page.getByText('Nothing yet today.', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    const nav = page.locator(width < 500 ? '.tabbar' : '.side-nav');
+    assert.deepEqual((await nav.locator(':scope > button').allTextContents()).slice(0, 2).map((s) => s.trim()), ['Inbox', 'Briefing']);
+    await page.addStyleTag({ content: '.side-host { visibility: hidden !important; }' });
+    await page.evaluate(() => document.fonts.ready);
+    if (process.env.AH_BRIEFING_SHOTS) {
+      mkdirSync(process.env.AH_BRIEFING_SHOTS, { recursive: true });
+      await page.screenshot({ path: join(process.env.AH_BRIEFING_SHOTS, `${width}-${theme}-${count}.png`), fullPage: true });
+    }
+    await end();
+  });
+});

@@ -24,29 +24,6 @@ import { focusPage } from './rove.ts';
 import { FRESH_WINDOW, hasLegacy, isLegacyKey, upgradeKey, upgradeLayout, upgradeSpaces } from './sessionKeys.ts';
 
 
-const SUBMAP_KEYS: Record<'resize' | 'pane', Array<[string[], string]>> = {
-  resize: [
-    [['←', '↓', '↑', '→'], 'move the divider'],
-    [['H', 'J', 'K', 'L'], 'same'],
-    [[modLabel('shift')], 'bigger steps'],
-    [['Esc'], 'done'],
-  ],
-  pane: [
-    [['H', 'J', 'K', 'L'], 'focus'],
-    [[modLabel('shift'), 'HJKL'], 'move'],
-    [['V'], 'split right'],
-    [['S'], 'split below'],
-    [['P'], 'replace'],
-    [['X'], 'close'],
-    [['F'], 'maximize'],
-    [['T'], 'flip'],
-    [['R'], 'resize'],
-    [['O'], 'open here'],
-    [['N'], 'new session'],
-    [['1–9'], 'workspace'],
-    [['Esc'], 'done'],
-  ],
-};
 import { focusWhenThere } from './keepKeyboard.ts';
 import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
@@ -84,10 +61,10 @@ import { SessionActionsContext, type SessionActions } from './PressMenu.tsx';
 import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
 import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
-import { modLabel, runCommand } from './shortcuts.ts';
+import { runCommand } from './shortcuts.ts';
 import { statusWord, needsYou } from './status.ts';
 import { useAnswersHere } from './answersHere.ts';
-import { Keycaps, loadCommandViews, Shortcuts, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
+import { loadCommandViews, Shortcuts, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { cutOff, errorText } from './errors.ts';
@@ -116,6 +93,7 @@ const NewDialog = lazyPage(() => import('./NewDialog.tsx').then((m) => ({ defaul
 const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const ReviewPage = lazyPage(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyPage(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
+const Briefing = lazyPage(() => import('./Briefing.tsx').then((m) => ({ default: m.Briefing })));
 const UsageView = lazyPage(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
 const NotesView = lazyPage(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
@@ -215,11 +193,11 @@ function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void]
 // took in Search, which had taken in History).
 // "#security" still lands on settings, where Security lives now. Old links
 // ("#@12", a tmux window id) still open: App upgrades them once windows are known.
-const PAGES = ['settings', 'review', 'notes', 'jobs', 'usage'] as const;
+const PAGES = ['briefing', 'settings', 'review', 'notes', 'jobs', 'usage'] as const;
 /** The sidebar's pages, top to bottom (its sessions follow), so navigation knows which way it goes. */
-const NAV_PAGES = ['inbox', 'review', 'notes', 'jobs', 'usage', 'settings'] as const;
+const NAV_PAGES = ['inbox', 'briefing', 'review', 'notes', 'jobs', 'usage', 'settings'] as const;
 /** Each page's name in the tab's title. */
-const PAGE_TITLE: Record<string, string> = { inbox: 'Inbox', review: 'Review', notes: 'Notes', jobs: 'Jobs', usage: 'Usage', settings: 'Settings' };
+const PAGE_TITLE: Record<string, string> = { inbox: 'Inbox', briefing: 'Briefing', review: 'Review', notes: 'Notes', jobs: 'Jobs', usage: 'Usage', settings: 'Settings' };
 const sameRoute = (a: { page: Page; selected: string | null }, b: { page: Page; selected: string | null }) => a.page === b.page && a.selected === b.selected;
 
 /** A link to New session (the home-screen icon's shortcut, manifest.webmanifest): the Inbox, starting one. */
@@ -1662,7 +1640,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
   // A phone's tabs, as the app's (TabBar.tsx): each keeps what was pushed on it (Review's stack
   // and layer, a session opened there) while another is in front; Search is the Inbox searching.
-  const tabOf = (p: Page): Tab => (p === 'review' ? 'review' : p === 'inbox' || p === 'settings' ? 'inbox' : 'more');
+  const tabOf = (p: Page): Tab => (p === 'briefing' ? 'briefing' : p === 'review' ? 'review' : p === 'inbox' || p === 'settings' ? 'inbox' : 'more');
   const tab: Tab | 'search' = inboxSearch.open && shown === 'inbox' && !selected ? 'search' : tabOf(shown);
   const tabPlace = useRef<Partial<Record<Tab, { page: Page; selected: string | null; path: string }>>>({});
   /** The tab Search was tapped on: its Cancel goes back there. */
@@ -1778,7 +1756,9 @@ export function App({ onLock }: { onLock: () => void }) {
   // session while a swipe pulls the session away (backSwipe.ts).
   const pages = state && (
     <>
-      {shown === 'review' ? (
+      {shown === 'briefing' ? (
+        <Suspense fallback={<div className="page" />}><Briefing client={clientFor(state.hostname)} state={state} /></Suspense>
+      ) : shown === 'review' ? (
         <Suspense fallback={<div className="page" />}>
           <ReviewPage key={reviewTop} client={clientFor(state.hostname)} state={state} narrow={narrow} onOpenSession={(uid) => open(uid)} />
         </Suspense>
@@ -1837,7 +1817,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
       {narrow && (
         <>
-          <TabBar shown={tab} badges={{ inbox: waitingCount }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
+          <TabBar briefing={(state.features?.briefing ?? 0) > 0} shown={tab} badges={{ inbox: waitingCount }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
           <input ref={searchProxy} className="search-proxy" aria-hidden tabIndex={-1} />
         </>
       )}
@@ -1975,7 +1955,7 @@ export function App({ onLock }: { onLock: () => void }) {
       style={book && sideOpen ? ({ '--fold-x': `${fold!.at}px`, '--fold-gap': `${fold!.gap}px` } as React.CSSProperties) : undefined}
     >
       <Shortcuts />
-      <WhichKey />
+      <WhichKey submap={submap} />
       {!tight && sideOpen ? (
         sidebar
       ) : (
@@ -2254,19 +2234,7 @@ export function App({ onLock }: { onLock: () => void }) {
       </Suspense>
 
       {keymap && commandViews && <commandViews.ShortcutsDialog onClose={() => setKeymap(false)} />}
-      {submap && (
-        // Which-key, like Hyprland submaps in Omarchy: every key the mode answers, as keycaps.
-        <div className="submap" role="status">
-          <strong>{submap === 'resize' ? 'Resize' : 'Pane'}</strong>
-          <ul>
-            {SUBMAP_KEYS[submap].map(([keys, label]) => (
-              <li key={label}>
-                <Keycaps keys={keys} /> {label}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+
 
       {scratchWin && state && (
         <div className="scratchpad" role="dialog" aria-label="Scratchpad shell">

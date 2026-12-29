@@ -11,7 +11,7 @@ On the window's own ground beside the page (glass when it slides over one), top 
    button (⌃⇧E toggles the sidebar).
 2. **Search or jump** (opens the switcher, ATT-6); its shortcut is in its tooltip.
 3. **Inbox** with one quiet number for everything that needs you (questions, reviews,
-   job decisions, a crash's sessions), said once, here; then **Review**, **Notes**, **Jobs**.
+   job decisions, a crash's sessions), said once, here; then **Briefing** where the host supports it (ATT-9), **Review**, **Notes**, **Jobs**.
 4. **Spaces +** (New Space), a block per Space, then **Projects**, a block per folder
    for the sessions in no Space (SPC-6); with several hosts, by host, and one that
    is offline said so. A heading with nothing under it isn't drawn: + is then on
@@ -379,7 +379,33 @@ Opening the row continues it here; "Hide “From iPad”" in the row's menu stop
 
 A floating glass capsule above the home indicator: **Inbox** (needs-you
 badge; its search field holds every session and past conversation, ATT-5)
-**Review** and **More** (Notes, Jobs, Usage, Commands and the rest), and apart
+**Briefing** where the host supports it (ATT-9), **Review** and **More** (Notes, Jobs, Usage, Commands and the rest), and apart
 from them a round **Search**. Slide a finger along it to choose. Settings is reached from the Inbox's gear and opens as a sheet over
 the current page; the Inbox's header has the gear and **+** (New session),
 and no search button: the field is under it.
+
+
+## ATT-9 · Briefing — web, behind `briefing` v1
+
+A late-loaded page after Inbox in the sidebar and phone tab bar. Inbox remains first.
+It shows one local calendar day of this host’s retained turn-start snapshots (CND-9),
+today first. Sessions and their turns are newest first, one plain group per session;
+the heading has the agent’s mark, title and project. Ended sessions say Ended. The
+newest five turns show initially; “12 more” opens the rest in place. Each line gives
+the capture time and the prompt excerpt on one line, cut only at its end. An empty
+prompt says “Prompt not recorded”.
+
+Counts are explicitly changes captured **before** that start, since the preceding
+snapshot; the host does not store that turn’s result. A zero count says nothing.
+A line and its heading open the conversation, without claiming an exact message
+anchor: snapshots do not store transcript message IDs. A forgotten session’s retained
+rows have no link. The page says prompts keep up to 120 characters and that only
+retained snapshots appear: disabled or failed captures and pruned turns are absent.
+
+Rows do not change or reorder while read. A day-only poll, every 30 seconds while
+visible, announces added snapshots with “3 new”; pressing it adopts the new record.
+“Yesterday” at the end reads the preceding calendar day, then “Previous day”; Today
+returns to today. No records: “Nothing yet today.”, with the day-before button.
+The one count of what needs you links to the whole Inbox; no request is repeated here.
+Arrows walk session headings, turn links and disclosure buttons; Enter follows one.
+A host without `briefing` has no navigation item and receives no Briefing query.
