@@ -142,8 +142,10 @@ for (const [how, what] of [['SIGKILL', 'killed'], ['SIGTERM', 'stopped'], [null,
       await sleep(4000);
       const after = await ask(ah, 'POST', `/api/sessions/${uid}/queue/q2/send-now`, undefined);
       assert.equal(after.status, 503, after.body);
-      const w = await view(ah, uid);
-      assert.deepEqual([told(ah, 'lantern-1-'), told(ah, 'lantern-2-'), w.queued, w.queueHeld?.reason], [0, 0, 2, 'unsaved']);
+      assert.deepEqual([told(ah, 'lantern-1-'), told(ah, 'lantern-2-'), (await view(ah, uid)).queued], [0, 0, 2]);
+      // Pressed, it reads as working for a moment: a look at it just then says so until the next one, 1.6 s at the most when measured.
+      await until(async () => (await view(ah, uid)).queueHeld?.reason === 'unsaved', 8000, 'it says why it waits again');
+      assert.deepEqual([told(ah, 'lantern-1-'), told(ah, 'lantern-2-'), (await view(ah, uid)).queued], [0, 0, 2]);
 
       const died = how && once(ah.proc, 'exit');
       if (how) ah.proc.kill(how);
