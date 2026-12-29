@@ -4727,6 +4727,26 @@ a.btn {
   visibility: hidden;
 }
 
+.fs-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.fs-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.fs-row > .btn.fs-download {
+  display: inline-flex;
+  min-height: 44px;
+}
+
 .fs-foot {
   flex-wrap: wrap;
   row-gap: 6px;

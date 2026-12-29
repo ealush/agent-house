@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
 import { PathName } from './PathName.tsx';
+import { FileDownload, FileShare, downloadFiles } from './FileDownload.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
 // down to this device, push files up into any folder, and hand a path to the
@@ -54,6 +55,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
   const [dragging, setDragging] = useState(false);
   const [mention, setMention] = useState(() => MENTION_AGENTS.has(agent ?? ''));
   const [rootList, setRootList] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const crumbsRef = useRef<HTMLElement>(null);
 
   const load = (p = path) => {
@@ -71,6 +74,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       });
   };
   useEffect(() => load(path), [path, hidden]);
+  useEffect(() => setSelected(new Set()), [path, hidden]);
+  const chosen = (listing?.entries ?? []).filter((e) => e.type === 'file' && selected.has(e.name)).map((e) => ({ name: e.name, url: fs.url(`${listing!.path}/${e.name}`.replace(/\/+/g, '/'), true) }));
 
   function insert(abs: string) {
     const rel = relativeTo(cwd, abs);
@@ -191,6 +196,14 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
         </button>
       </div>
 
+      <div className="fs-transfer">
+        <button className="btn ghost small" aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>{selecting ? 'Done selecting' : 'Select files'}</button>
+        {selecting && <>
+          <button className="btn small" disabled={!chosen.length} onClick={() => downloadFiles(chosen)}>{chosen.length ? `Download ${chosen.length} ${chosen.length === 1 ? 'file' : 'files'}` : 'Download selected'}</button>
+          <FileShare files={chosen} />
+        </>}
+      </div>
+
       <div className="fs-list">
         {error && <p className="form-error" role="alert">{error}</p>}
         {listing && listing.entries.length === 0 && <p className="hint">Empty folder. Drop files here to upload them.</p>}
@@ -199,6 +212,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
             const abs = `${listing.path}/${e.name}`.replace(/\/+/g, '/');
             return (
               <li key={e.name} className={`fs-row ${e.type}`}>
+                {selecting && e.type === 'file' && <label className="fs-select"><input type="checkbox" aria-label={`Select ${e.name}`} checked={selected.has(e.name)} onChange={(ev) => setSelected((s) => { const next = new Set(s); if (ev.target.checked) next.add(e.name); else next.delete(e.name); return next; })} /></label>}
                 <button className="fs-name" onClick={() => open(e)}>
                   <span aria-hidden className="fs-icon">
                     {e.type === 'dir' ? '▸' : isImage(e.name) ? '▣' : ''}
@@ -226,9 +240,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
                   </button>
                 )}
                 {e.type === 'file' && (
-                  <a className="btn ghost small fs-act" href={fs.url(abs, true)} download={e.name} title="Download to this device" aria-label={`Download ${e.name}`}>
-                    ↓
-                  </a>
+                  <FileDownload url={fs.url(abs, true)} name={e.name} ariaLabel={`Download ${e.name}`} />
                 )}
               </li>
             );
@@ -269,9 +281,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
               <button className="btn small" onClick={() => insert(preview.path)}>
                 Insert
               </button>
-              <a className="btn ghost small" href={fs.url(preview.path, true)} download>
-                Download
-              </a>
+              <FileDownload url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
+              <FileShare files={[{ url: fs.url(preview.path, true), name: preview.path.split('/').at(-1)! }]} />
               <button className="btn ghost small" onClick={() => setPreview(null)}>
                 Close
               </button>
@@ -296,10 +307,7 @@ function RowMenu({ name, actions, download }: { name: string; actions: Array<{ l
             id: 'download',
             label: 'Download',
             onAction: () => {
-              const a = document.createElement('a');
-              a.href = download;
-              a.download = name;
-              a.click();
+              downloadFiles([{ url: download, name }]);
             },
           },
         ]

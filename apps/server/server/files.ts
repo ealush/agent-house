@@ -1,7 +1,7 @@
 // File explorer + transfer: browse the host, pull files to the device you're on,
 // push files from it into any folder, so a path can be handed to a shell or agent.
-import { createReadStream, existsSync, realpathSync, lstatSync, unlinkSync } from 'node:fs';
-import { open, readdir, realpath, stat, mkdir, rmdir, lstat } from 'node:fs/promises';
+import { constants, createReadStream, existsSync, realpathSync, lstatSync, unlinkSync } from 'node:fs';
+import { open, readdir, realpath, stat, mkdir, rm, rmdir, lstat, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { ServerResponse } from 'node:http';
@@ -128,16 +128,14 @@ const IMAGE: Record<string, string> = {
   '.avif': 'image/avif',
 };
 
-async function looksLikeText(path: string): Promise<boolean> {
-  const fh = await open(path, 'r');
-  try {
-    const buf = Buffer.alloc(4096);
-    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
-    return !buf.subarray(0, bytesRead).includes(0);
-  } finally {
-    await fh.close();
-  }
+async function looksLikeText(fh: FileHandle): Promise<boolean> {
+  const buf = Buffer.alloc(4096);
+  const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+  return !buf.subarray(0, bytesRead).includes(0);
 }
+
+/** RFC 5987's attr-char set is smaller than encodeURIComponent's (apostrophes too). */
+export const encodedFileName = (name: string) => encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 
 /**
  * Streams a file. Images show inline; anything that looks like text (HTML and SVG
@@ -146,22 +144,36 @@ async function looksLikeText(path: string): Promise<boolean> {
  */
 export async function sendFile(res: ServerResponse, input: string, download: boolean) {
   const path = await readablePath(input);
-  const s = await stat(path);
-  if (!s.isFile()) throw new FsError(400, 'not a file');
-  const image = IMAGE[extname(path).toLowerCase()];
-  const text = !image && (await looksLikeText(path));
-  const inline = !download && (image || text);
-  // Plain ASCII: a header can't carry the rest, and `filename*` has the real name.
-  const name = basename(path).replace(/[^\x20-\x7e]|["\\]/g, '_');
-  res.writeHead(200, {
-    'content-type': inline ? (image ?? 'text/plain; charset=utf-8') : 'application/octet-stream',
-    'content-length': s.size,
-    'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(basename(path))}`,
-    'content-security-policy': "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
-    'x-content-type-options': 'nosniff',
-    'cache-control': 'no-store',
+  const fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'EACCES' || e.code === 'EPERM') throw new FsError(403, 'permission denied');
+    if (e.code === 'ENOENT') throw new FsError(404, 'no such file');
+    throw e;
   });
-  await pipeline(createReadStream(path), res);
+  try {
+    const s = await fh.stat();
+    if (!s.isFile()) throw new FsError(400, 'not a file');
+    const current = await stat(await readablePath(path));
+    if (current.dev !== s.dev || current.ino !== s.ino) throw new FsError(409, 'file changed; download again');
+    const image = IMAGE[extname(path).toLowerCase()];
+    const text = !image && (await looksLikeText(fh));
+    const inline = !download && (image || text);
+    // Plain ASCII: a header can't carry the rest, and `filename*` has the real name.
+    const name = basename(path).replace(/[^\x20-\x7e]|["\\]/g, '_');
+    res.writeHead(200, {
+      'content-type': inline ? (image ?? 'text/plain; charset=utf-8') : 'application/octet-stream',
+      'content-length': s.size,
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"; filename*=UTF-8''${encodedFileName(basename(path))}`,
+      'content-security-policy': "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    });
+    if (!s.size) return void res.end();
+    // Read from the descriptor we checked, bounded by the size we announced. An agent
+    // appending to its log cannot extend this response into the next HTTP answer.
+    await pipeline(fh.createReadStream({ start: 0, end: s.size - 1, autoClose: false }), res);
+  } finally {
+    await fh.close();
+  }
 }
 
 const MEDIA: Record<string, string> = {
@@ -242,7 +254,7 @@ export async function sendMedia(res: ServerResponse, input: string, rangeHeader:
     'content-type': type,
     'content-length': end - start + 1,
     ...(range ? { 'content-range': `bytes ${start}-${end}/${s.size}` } : {}),
-    'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(path))}`,
+    'content-disposition': `inline; filename*=UTF-8''${encodedFileName(basename(path))}`,
   });
   if (end < start) return void res.end();
   await pipeline(createReadStream(path, { start, end }), res);

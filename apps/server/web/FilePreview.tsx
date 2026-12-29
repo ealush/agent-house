@@ -9,6 +9,7 @@ import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } fro
 import { Loading } from './loadingStates.tsx';
 import { calm, EASE_SHEET } from './motion.ts';
 import { PathName } from './PathName.tsx';
+import { FileDownload, FileShare } from './FileDownload.tsx';
 
 // A file on the session's host, read where you are: an @mention's chip in the composer or
 // the feed opens it here, and so does a link to a file on the host. Text and images show, a
@@ -91,9 +92,8 @@ export function FilePreview({ fs, path: first, title, media, from, onClose }: { 
             {source ? 'Rendered' : 'Source'}
           </button>
         )}
-        <a className="btn ghost small" href={kind ? src : fs.url(path, true)} download={kind ? name : true}>
-          Download
-        </a>
+        <FileDownload url={kind ? src : fs.url(path, true)} name={name} />
+        <FileShare files={[{ url: kind ? src : fs.url(path, true), name }]} />
         <button type="button" className="btn ghost small file-preview-close" onClick={onClose}>
           Close
         </button>

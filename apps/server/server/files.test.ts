@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { appendFile, chmod, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough, Readable } from 'node:stream';
+import { PassThrough, Readable, Writable } from 'node:stream';
 import { streamToFile, keepUploads, DEFAULT_UPLOAD_LIMITS } from './uploads.ts';
 import { ReadGate } from './readGate.ts';
 import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType, sendFile } from './files.ts';
@@ -14,6 +14,27 @@ import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, 
 // Tests browse under the system temp dir; nothing else is a root.
 setRoots([tmpdir()]);
 const age = (path: string) => utimes(path, new Date(Date.now() - 2 * 86400_000), new Date(Date.now() - 2 * 86400_000));
+
+test('a growing download sends only the length it announced, and unreadable files fail before headers', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
+  const path = join(dir, 'Orbit 🌍 "draft\'s".txt');
+  await writeFile(path, 'before');
+  const chunks: Buffer[] = [];
+  let ready: Promise<void>;
+  const res = new Writable({ write(chunk, _encoding, next) { chunks.push(chunk); next(); } }) as Writable & { writeHead: (status: number, headers: Record<string, string>) => void };
+  res.writeHead = (_status, headers) => { assert.match(headers['content-disposition'], /%27/); ready = appendFile(path, 'after'); };
+  // Hold the first filesystem read until the append is complete, as a busy agent can
+  // finish a write after the response's size was announced.
+  res.on('pipe', (source) => { source.pause(); void ready.then(() => source.resume()); });
+  await sendFile(res as unknown as ServerResponse, path, true);
+  assert.equal(Buffer.concat(chunks).toString(), 'before');
+  await chmod(path, 0);
+  let headers = false;
+  const denied = { writeHead() { headers = true; } } as unknown as ServerResponse;
+  try { await assert.rejects(sendFile(denied, path, true), (e: FsError) => e.status === 403); }
+  finally { await chmod(path, 0o600); }
+  assert.equal(headers, false);
+});
 
 test('paths are confined to the configured roots, symlinks included', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));

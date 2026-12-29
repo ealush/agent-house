@@ -653,6 +653,10 @@ else in the box of the next line you open. Footer: branch · files · +/−. She
 
 Browse the host from the session's folder, within `files.roots` (Go to… a
 root), go up, the session folder, show hidden files, new folder; download a file, preview it (CSP sandboxed);
+Download is written on every file row and in its preview, including conversation links.
+Select files downloads several in one action; a device may ask to allow several downloads.
+Save or share prepares up to 50 MB for a separate tap that opens the system sheet (Save to Files
+on iPad), including the home-screen page; larger files use the browser's download manager.
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 
