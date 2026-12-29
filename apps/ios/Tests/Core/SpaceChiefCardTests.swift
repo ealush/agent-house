@@ -186,6 +186,13 @@ private let orbit = InboxProject(host: "studio", name: "Orbit"), atlas = InboxPr
     #expect(lists.pinned.map(\.key) == ["pinned"] && lists.chiefs.map(\.key) == ["theirs"] && lists.workers["theirs"]?.map(\.key) == ["x"], "in the lists, as any other")
 }
 
+/// A pinned one has its own place, and stands under no Chief; filtered, or by Space, nobody of a card is in the lists.
+@Test func aWorkerIsOnACardOrInTheLists() throws {
+    let pinned = try session("w", "waiting", under("chief").merging(["pinned": true]) { $1 }), here = try [session("chief", "waiting", leads), pinned, session("a", "waiting", under("chief"))]
+    let lists = InboxSections(rows: here, among: here, leading: [here[0]], reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
+    #expect(drawn(lists) == ["chief", "a", "w"] && lists.listed.map(\.key) == ["w"])
+}
+
 @Test func theFiltersHeadingCountsTheChiefOverIt() throws {
     let here = try [session("chief", "busy", leads), session("a", "idle", under("chief"))]
     let lists = InboxSections(rows: here, among: here, leading: [here[0]], reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
