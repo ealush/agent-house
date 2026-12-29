@@ -85,10 +85,16 @@ final class SendToUITests: XCTestCase {
         XCTAssertTrue(tick.waitForExistence(timeout: 30), "the message is in the conversation:\n\(app.debugDescription)")
         tick.tap()
         try await Task.sleep(for: .seconds(1))
-        let link = app.links.matching(NSPredicate(format: "label CONTAINS %@", Self.third)).firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the session's name is a link in it:\n\(app.debugDescription)")
+        // The agent's answer names that session too, and its links open without this: the one in the message is the highest.
+        let links = app.links.matching(NSPredicate(format: "label CONTAINS %@", Self.third))
+        XCTAssertTrue(links.firstMatch.waitForExistence(timeout: 10), "the session's name is a link in it:\n\(app.debugDescription)")
+        let all = links.allElementsBoundByIndex.map(\.frame)
+        let link = try XCTUnwrap(all.min { $0.minY < $1.minY })
+        let screen = app.windows.firstMatch.frame
+        XCTAssertTrue(screen.insetBy(dx: 0, dy: 60).contains(link), "it's in sight: \(link) of \(all)")
         keep("right-to-left")
-        link.tap()
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: link.midX, dy: link.midY)).tap()
+        print("pressed the link at \(link), of \(all)")
         XCTAssertTrue(app.navigationBars.staticTexts[Self.third].firstMatch.waitForExistence(timeout: 15), "it opens the session it names")
     }
 
