@@ -26,6 +26,9 @@ On the window's own ground beside the page (glass when it slides over one), top 
    with 32 px rows; for a finger 304 with 60. ··· with the session menu's own rows
    (Open, Rename session, Pin, Send to…, Fork session…, Terminate session);
    hover ✕ terminates.
+   A Chief's workers stand behind one line while it is shut: exactly one of them waiting for
+   you, the line names it ("Checkout tests needs you", its name cut, "needs you" never);
+   two or more, it counts them; none, or open, it says what they do.
    In a group: what's pinned, each Chief with its workers under it, then the rest (ATT-2's order). Rows and blocks drag to
    reorder (SES-13): what's pinned and the Chiefs always, the rest when it's ordered as arranged; a worker stands by when it was opened. A row dragged
    onto a pane's edge splits there (WS-3).
