@@ -73,6 +73,11 @@ const CURSOR_DIR = join(process.env.CURSOR_HOME ?? join(homedir(), '.cursor'), '
 const DROID_DIR = join(process.env.FACTORY_HOME ?? join(homedir(), '.factory'), 'sessions');
 const VIBE_DIR = join(process.env.VIBE_HOME ?? join(homedir(), '.vibe'), 'logs');
 
+/** Storage counts metadata under these conversation stores; their bytes stay outside ah's own total. */
+export function conversationRoots(): string[] {
+  return [CLAUDE_DIR, CODEX_DIR, GROK_DIR, AGY_DIR, MUSE_DIR, OPENCODE_DIR, HERMES_DIR, COPILOT_DIR, PI_DIR, GOOSE_DIR, KIMI_DIR, CURSOR_DIR, DROID_DIR, VIBE_DIR];
+}
+
 // Per-file cache keyed by mtime+size: rescans only touch files that changed.
 const cache = new Map<string, { sig: string; value: Transcript | null }>();
 

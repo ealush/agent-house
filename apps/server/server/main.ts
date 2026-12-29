@@ -131,9 +131,12 @@ import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
 import { localWindows } from './usage/local.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
-import { discover, forgetTranscript } from './discovery.ts';
+import { discover, forgetTranscript, conversationRoots } from './discovery.ts';
 import { gateOf } from './readGate.ts';
 import { written } from './uploadReferences.ts';
+import { SearchReader } from './searchReader.ts';
+import { StorageService } from './storage/service.ts';
+import { storageFiles } from './storage/files.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -1299,6 +1302,15 @@ const houseUpdate = joined
     });
 houseUpdate?.resume();
 
+const storageReader = new SearchReader(defaultDbPath(), { leastMs: 0, mostMs: 20, waitedMs: 100, heldMs: 1000 });
+const storage = new StorageService({
+  host: () => hostTitle(),
+  files: async () => storageFiles(STATE_DIR, UPLOAD_DIR, conversationRoots(), (await portable.storageOwners()).map((o) => ({ ...o, ref: `${o.harness}:${o.harnessId}` }))),
+  index: () => storageReader.storage(),
+  checkouts: () => checkouts.storageRoots(core.registry.all().map((r) => r.cwd)),
+  sessions: () => core.registry.all().map((r) => ({ uid: r.id, ref: r.harnessId ? `${r.harness}:${r.harnessId}` : r.id, title: r.title, cwd: r.cwd, at: Math.max(r.lastActivityAt, r.endedAt ?? 0) * 1000 })),
+});
+
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
   briefing,
@@ -1315,7 +1327,7 @@ const { auth: authTable, routes } = apiRoutes({
     };
   },
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
-  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks,
+  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks, storage,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
   trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await knownProjects.forget(project); await setups.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
@@ -2151,6 +2163,7 @@ async function shutdown(sig: string) {
   core.stopStarting();
   scheduler.stop();
   search.stop();
+  storageReader.close();
   await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);
   await unanswered.quiet(1000);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');

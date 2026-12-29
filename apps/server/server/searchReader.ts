@@ -12,15 +12,17 @@ export type Matching = { table: Table; where: string; values: unknown[] };
 export type Passages = { table: Table; match: string; rows: number[]; marks: [string, string] };
 export type Match = { id: number; rank: number; matches: number; latest_at: number } & Record<string, unknown>;
 export type Passage = { id: number; whose: string; at: number; text: string };
+export type StorageUsage = { searchBytes: number; freeBytes: number; sources: Array<{ uid: string; ref: string; cwd: string; title: string; bytes: number; at: number }> };
+export type Reading = Matching | Passages | { storage: true };
 
 /** How long it reads on with a write waiting, at least; without letting go, at most. */
 type Turns = { leastMs?: number; mostMs?: number };
-export type Asked = { what: Matching | Passages; path: string } & Turns;
+export type Asked = { what: Reading; path: string } & Turns;
 /** `go`: its turn to read has come; `let go`: a write waits; `stop`: nobody waits for it. */
 export type ToChild = Asked | { is: 'go' | 'let go' | 'stop' };
 export type ToReader = { turn: 'wanted'; again: boolean } | { turn: 'over' } | { found: unknown } | { error: string };
 
-type Job = { what: Matching | Passages; dropped: boolean; done: (found: never) => void; failed: (err: Error) => void };
+type Job = { what: Reading; dropped: boolean; done: (found: never) => void; failed: (err: Error) => void };
 
 /** Kept so long after the last search, for the next letter typed. */
 const IDLE_MS = 60_000;
@@ -95,6 +97,10 @@ export class SearchReader {
     });
   }
 
+  storage(): Promise<StorageUsage> {
+    return this.ask({ storage: true });
+  }
+
   matching(what: Matching, signal?: AbortSignal): Promise<Match[]> {
     return this.ask(what, signal);
   }
@@ -103,7 +109,7 @@ export class SearchReader {
     return this.ask(what, signal);
   }
 
-  private ask<T>(what: Matching | Passages, signal?: AbortSignal): Promise<T> {
+  private ask<T>(what: Reading, signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (signal?.aborted) return reject(signal.reason);
       if (this.closed) return reject(new Error('ah is stopping'));
@@ -145,7 +151,7 @@ export class SearchReader {
   }
 
   /** Its process works through one question; it reads only when the gate says so, and what it holds never outlasts it. */
-  private once(what: Matching | Passages): Promise<unknown> {
+  private once(what: Reading): Promise<unknown> {
     const { leastMs, mostMs, waitedMs = WAITED_MS, heldMs = HELD_MS } = this.o;
     const child = (this.child ??= this.start());
     child.ref(); // someone waits for it

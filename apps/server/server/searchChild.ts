@@ -3,7 +3,7 @@
 // makes the list of words that begin so, and what the ratings go by, anew for each statement, over the whole
 // index. In 300 pieces that was over a minute, in one it's two seconds.
 import { DatabaseSync } from 'node:sqlite';
-import type { Asked, Match, Matching, Passages, Table, ToChild, ToReader } from './searchReader.ts';
+import type { Asked, Match, Matching, Passages, StorageUsage, Table, ToChild, ToReader } from './searchReader.ts';
 
 /** So long it goes on with a write waiting, once it has its first row: that took a while itself, and with writes without end it would hardly get on. */
 const LEAST_MS = 250;
@@ -33,10 +33,41 @@ process.on('message', (m: ToChild) => {
 async function answer(asked: Asked): Promise<void> {
   stopped = false;
   try {
-    say({ found: 'where' in asked.what ? await matching(asked.what, asked) : await passages(asked.what, asked) });
+    say({ found: 'storage' in asked.what ? await storageUsage(asked) : 'where' in asked.what ? await matching(asked.what, asked) : await passages(asked.what, asked) });
   } catch (err) {
     say({ error: err instanceof Stopped ? 'stopped' : String((err as Error)?.message ?? err) });
   }
+}
+
+/** The index is measured here too: no long SQLite statement on the server's event loop. Nothing is rebuilt or removed. */
+async function storageUsage(asked: Asked): Promise<StorageUsage> {
+  await new Promise<void>((may) => { go = may; say({ turn: 'wanted', again: false }); });
+  let searchBytes = 0;
+  let freeBytes = 0;
+  let tables: Set<string>;
+  try {
+    if (stopped) throw new Stopped();
+    db ??= new DatabaseSync(asked.path, { readOnly: true, timeout: 0 });
+    db.exec('PRAGMA query_only = ON');
+    tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')").all() as Array<{ name: string }>).map((r) => r.name));
+    const pages = db.prepare('SELECT name, SUM(pgsize) AS bytes FROM dbstat GROUP BY name').all() as Array<{ name: string; bytes: number }>;
+    searchBytes = pages.filter((p) => /^(?:transcript_fts|chat_fts|SearchSource)/.test(p.name)).reduce((n, p) => n + Number(p.bytes), 0);
+    freeBytes = Number((db.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count) * Number((db.prepare('PRAGMA page_size').get() as { page_size: number }).page_size);
+  } finally { say({ turn: 'over' }); }
+  const sources = new Map<string, StorageUsage['sources'][number]>();
+  for (const table of ['transcript_fts', 'chat_fts'] as const) {
+    if (!tables.has(table)) continue;
+    const cols = table === 'transcript_fts' ? 'uid, ref, cwd, title' : "uid, uid, '', title";
+    await pass(asked, table, `SELECT rowid, ${cols}, length(CAST(text AS BLOB)), at FROM ${table} WHERE 1=1`, [], (row) => {
+      const [, uid, ref, cwd, title, bytes, at] = row as [number, string, string, string, string, number, number];
+      const key = `${uid ?? ''}\0${ref ?? ''}\0${cwd ?? ''}`;
+      let source = sources.get(key);
+      if (!source) sources.set(key, (source = { uid: uid ?? '', ref: ref ?? '', cwd: cwd ?? '', title: title ?? '', bytes: 0, at: 0 }));
+      source.bytes += Number(bytes);
+      source.at = Math.max(source.at, Number(at));
+    });
+  }
+  return { searchBytes, freeBytes, sources: [...sources.values()] };
 }
 
 /**

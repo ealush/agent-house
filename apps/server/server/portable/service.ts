@@ -143,6 +143,8 @@ export class PortableService {
     return this.pending.size > 0 || (await this.store.unfinished()).length > 0;
   }
 
+  storageOwners() { return this.store.storageOwners(); }
+
   private preset(id: string): Preset | undefined {
     return this.deps.presets().find((p) => p.id === id);
   }

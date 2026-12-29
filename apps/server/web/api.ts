@@ -1,4 +1,6 @@
 import type { QueueHold } from './queueHeld.ts';
+import type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind } from '../server/storage/model.ts';
+export type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind };
 import type { FeedPage, FeedPrompt, MessageFrom } from '../server/feed/schema.ts';
 import type { DraftPart } from './snippets.ts';
 import { watchStream } from './streamWatch.ts';
@@ -1018,6 +1020,10 @@ export function hostApi(base: string, machine = '') {
     terminalText: (uid: string) =>
       r<{ terminal: AttachedTerminal | null; last: { command: string; line: string; output: string; running: boolean; truncated: boolean } | null; screen: string | null }>('GET', `/api/sessions/${enc(uid)}/terminal/text`),
     searchStatus: () => r<SearchStatus>('GET', '/api/search/status'),
+    storage: () => r<StorageSummary>('GET', on('/api/storage')),
+    storageProjects: (q = '', sort = 'size', limit = 50, offset = 0) => r<StoragePage<ProjectSummary>>('GET', on(`/api/storage/projects?q=${enc(q)}&sort=${enc(sort)}&limit=${limit}&offset=${offset}`)),
+    storageProject: (id: string, limit = 50, offset = 0) => r<StoragePage<StoredSession> & { project: ProjectSummary }>('GET', on(`/api/storage/projects/${enc(id)}?limit=${limit}&offset=${offset}`)),
+    storageFiles: (kind: StorageKind, q = '', limit = 50, offset = 0) => r<StoragePage<StoredFile>>('GET', on(`/api/storage/files/${kind}?q=${enc(q)}&limit=${limit}&offset=${offset}`)),
     searchRebuild: () => r<SearchStatus>('POST', '/api/search/rebuild', {}),
     searchSetEnabled: (enabled: boolean) => r<SearchStatus>('POST', '/api/search/enabled', { enabled }),
     /** Settings → System: bounce the daemon on this host (systemd brings it back). */
