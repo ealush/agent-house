@@ -467,11 +467,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
 
   const showing = only ? listed.filter((w) => doing(w) === only).length : 0;
   const filterButton = useRef<HTMLButtonElement>(null);
+  // A Space's page has it beside its switch (SpacePortal.tsx).
+  const filterHere = state.windows.length > 0 && !searching && (!chosen?.name || (abilities && !abilities.absPath));
   const filter = state.windows.length > 0 && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
 
   return (
     <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
-      <header className="page-head">
+      <header className={`page-head${filterHere ? ' breaks' : ''}`}>
         <div className="grow">
           {narrow && searching ? (
             <h1 className="page-title">
@@ -497,8 +499,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           )}
           {narrow && searching ? chosen && <p className="tagline">In {chosenLabel}.</p> : tagline && <p className="tagline">{tagline}</p>}
         </div>
-        {/* A Space's page has it beside its switch (SpacePortal.tsx). */}
-        {(!chosen?.name || (abilities && !abilities.absPath)) && !searching && filter}
+        <div className="page-acts">
+        {filterHere && filter}
         {narrow ? (
           <>
             {spaceMenu}
@@ -514,6 +516,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {(!sidebar || chosen) && <NewButton label="New session" command="new-session" onClick={onNew} />}
           </>
         )}
+        </div>
       </header>
       {/* Outside the title: a dialog there would wear the heading's type. */}
       <Suspense fallback={null}>

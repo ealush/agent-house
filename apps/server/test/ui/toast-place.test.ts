@@ -34,7 +34,7 @@ async function said(page: Page, text: string) {
 
 test('phone: a toast is under a page’s title, unless it would lie over something to press', { skip, timeout: 90_000 }, async () => {
   const pages: [string, string, 'under' | 'top'][] = [
-    ['inbox', '.page-title', 'top'], // The chips are under it.
+    ['inbox', '.page-title', 'under'],
     ['notes', '.page-title', 'under'],
     ['jobs', '.page-title', 'under'],
     ['usage', '.page-title', 'under'],

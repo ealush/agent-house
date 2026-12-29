@@ -21,6 +21,7 @@ import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { menuEntries, openLevel } from './menus.ts';
 import { stood } from './stood.ts';
+import { filterSays } from './filterMenu.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -111,8 +112,8 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   assert.equal(await busy.locator('.status-mark .dot.busy').count(), 1);
   assert.match((await busy.locator('.status-mark').textContent()) ?? '', /^working/);
   assert.equal(await busy.locator('.pill').count(), 0);
-  // The count is in the line over the lists, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
-  await page.locator('.inbox-counts button', { hasText: /^Working 1$/ }).waitFor();
+  // The count is in the filter, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
+  for (const end = Date.now() + 15_000; !(await filterSays(page)).includes('Working 1'); ) assert.ok(Date.now() < end, 'one works');
   assert.equal(await page.locator('.page-head .tagline').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -401,7 +402,7 @@ test('phone: an old link to History opens the Inbox searching, which lists every
   await page.getByText('No matches.').waitFor();
   assert.equal(await page.getByText('Nothing said matches.').count(), 0, 'one "No matches", not one per section');
   await page.getByRole('button', { name: 'Cancel' }).tap();
-  await page.locator('.inbox-counts button', { hasText: 'Working' }).waitFor();
+  await page.locator('.filter-btn').waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });

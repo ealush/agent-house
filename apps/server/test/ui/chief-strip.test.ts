@@ -9,6 +9,7 @@ import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
+import { filterSays } from './filterMenu.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -158,7 +159,7 @@ test("a Chief's workers are counted once: its row in the Inbox, its Space's page
     assert.equal((await line.innerText()).trim(), '6 workers', 'and their rows say what they do');
     assert.deepEqual((await page.locator('.team-rows .name').allInnerTexts()).map((x) => x.trim()), all.map((w) => w.title));
     assert.deepEqual(await page.evaluate(() => { const keys = [...document.querySelectorAll<HTMLElement>('.inbox-lists [data-flip]')].map((e) => e.dataset.flip); return keys.filter((k, i) => keys.indexOf(k) !== i); }), [], 'one place each, for what moves');
-    assert.deepEqual(await page.locator('.inbox-counts button').allInnerTexts(), ['All', 'Working 2', 'Finished 2', 'Held up 1']);
+    assert.deepEqual(await filterSays(page), ['All', 'Working 2', 'Finished 2', 'Held up 1']);
     // Its Space's page.
     await page.locator('button.title-pick').click();
     await page.getByRole('menuitemradio', { name: /^Launch/ }).click();

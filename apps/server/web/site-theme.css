@@ -844,6 +844,24 @@ a.card-title::after {
   grid-column: 2 / -1;
   grid-row: 2;
 }
+.mission-inbox .page-acts {
+  gap: var(--space-12);
+}
+/* With one more button beside it the title stays whole: where they don't fit, with large text, the buttons go under it. */
+.narrow .mission-inbox .page-head.breaks {
+  flex-wrap: wrap;
+}
+.narrow .mission-inbox .page-head.breaks > .grow {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.narrow .mission-inbox .page-head.breaks .tagline {
+  width: 0;
+  min-width: 100%;
+}
+.narrow .mission-inbox .page-head.breaks > .page-acts {
+  margin-inline-start: auto;
+}
 /* The filter: as high as the switch it stands beside, 44 px to a finger. On, it's lit as that switch's choice is (.seg), its icon a disc. */
 .app .filter-btn {
   position: relative;
@@ -852,8 +870,10 @@ a.card-title::after {
   width: 40px;
   height: 40px;
 }
-.space-portal-bar > .menu-wrap {
+:is(.mission-inbox .page-acts, .space-portal-bar) > .menu-wrap {
   display: flex;
+}
+.space-portal-bar > .menu-wrap {
   align-self: stretch;
 }
 .app .space-portal-bar .filter-btn {
@@ -1582,6 +1602,16 @@ a.card-title::after {
 /* What needs you and the lists under it are apart as groups are. */
 .inbox-lists:not(.columns) > .inbox-col:not(:empty) + :not(.section-row) {
   margin-top: var(--space-24);
+}
+/* 44 px to a finger. */
+.inbox-lists > .section-row > .btn {
+  position: relative;
+  z-index: 1;
+}
+.inbox-lists > .section-row > .btn::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
 }
 /* The filter's heading takes that room: the cards under it stay level with those beside them. */
 .inbox-lists.columns > .section-row {

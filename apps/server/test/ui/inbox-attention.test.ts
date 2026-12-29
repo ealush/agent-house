@@ -17,6 +17,7 @@ import { omarchyVars, type OmarchyPalette } from '../../web/theme.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { stood } from './stood.ts';
 import { overHttp } from './overHttp.ts';
+import { filterSays, filterTo } from './filterMenu.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -180,34 +181,20 @@ test('desktop: needs you, then every session in its own place; the old ones are 
   await ctx.close();
 });
 
-test('the chips over the lists count who works, who finished and who is held up; a press shows only those, and they stay while they change', { skip, timeout: 120_000 }, async () => {
+test('the filter counts who works, who finished and who is held up; it shows only those, and they stay while they change', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors, push } = await open(browser, dist, desktop, all, { wrote, limits: { Sleeps: 'Weekly limit' } });
-  const counts = page.locator('.inbox-counts');
-  const said = async (want: string) => { for (const end = Date.now() + 8000; ; await page.waitForTimeout(50)) { const got = (await counts.innerText()).replace(/\s+/g, ' ').trim(); if (got === want || Date.now() > end) return assert.equal(got, want); } };
-  await said('All Working 1 Finished 1 Held up 1');
-  await counts.getByRole('button', { name: 'Working 1' }).click();
-  await reads(page, ['Needs you', 'Asks', 'Sessions', 'Works'], 'only who works; what needs you stays');
-  assert.equal(await counts.locator('[aria-pressed="true"]').count(), 1);
+  await page.locator('.filter-btn').waitFor();
+  assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 1', 'Held up 1']);
+  await filterTo(page, 'Working');
+  await reads(page, ['Needs you', 'Asks', 'Working', 'Works'], 'only who works; what needs you stays');
   await push({ ...all, Works: 'attention', Rests: 'busy' }, { wrote, limits: { Sleeps: 'Weekly limit' } });
-  await said('All Working 1 Finished 2 Held up 1');
-  // (A hand on the lists holds them; this one is on the bar over them.)
-  await reads(page, ['Needs you', 'Asks', 'Sessions', 'Works', 'Rests'], 'one that is done stays, one that starts joins');
+  await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Rests'], 'one that is done stays, one that starts joins');
+  assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 2', 'Held up 1']);
   await push({ ...all, Works: 'idle' }, { wrote });
-  await said('All Working Finished 1 Held up');
-  await counts.getByRole('button', { name: 'All' }).click();
+  await reads(page, ['Needs you', 'Asks', 'Nothing working', 'Works', 'Rests'], 'none works now, and those you were shown stay');
+  await page.getByRole('button', { name: 'Show all' }).click();
   await reads(page, ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps'], 'all again');
-  await said('All Working Finished 1 Held up');
-  const place = async () => (await counts.getByRole('button', { name: /Finished/ }).boundingBox())!.x;
-  const stood = await place();
-  await push({ ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`More ${i}`, 'busy'])), ...all, Works: 'idle' }, { wrote });
-  await said('All Working 11 Finished 1 Held up');
-  assert.equal(await place(), stood, 'a count stays in its place, whatever the one before it says');
-  assert.equal(await counts.getByRole('button', { name: 'Held up' }).isDisabled(), true, 'a nought stands there, and takes no press');
-  const high = () => counts.evaluate((e) => e.getBoundingClientRect().height);
-  const was = await high();
-  await push({ Rests: 'idle', Sleeps: 'idle' }, { wrote });
-  await said('All Working Finished Held up');
-  assert.equal(await high(), was, 'it keeps its room');
+  assert.deepEqual(await filterSays(page), ['All', 'Working 0', 'Finished 1', 'Held up 0']);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1381,9 +1368,9 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what a 
 });
 
 test('a session at its limit is counted once, as held up', { skip, timeout: 60_000 }, async () => {
-  for (const [rests, says] of [[['Stops'], 'Held up 1'], [['Rests'], 'Held up'], [['Rests', 'Stops', 'Sleeps'], 'Held up 1']] as const) {
+  for (const [rests, says] of [[['Stops'], 'Held up 1'], [['Rests'], 'Held up 0'], [['Rests', 'Stops', 'Sleeps'], 'Held up 1']] as const) {
     const { ctx, page } = await open(browser, dist, { width: 1440, height: 900 }, { Works: 'busy', ...Object.fromEntries(rests.map((r) => [r, 'idle'])) }, { limits: { Stops: 'Resets at 5 pm' } });
-    assert.deepEqual((await page.locator('.inbox-counts button').allInnerTexts()).map((t) => t.trim()), ['All', 'Working 1', 'Finished', says]);
+    assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 0', says]);
     await ctx.close();
   }
 });
@@ -1419,7 +1406,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
     const ask = palette && fittedTones(omarchyVars(palette))['--ask'];
     await page.waitForFunction(({ mode, ask }) => (mode ? document.documentElement.dataset.theme === mode && !document.documentElement.style.getPropertyValue('--ask') : document.documentElement.style.getPropertyValue('--ask') === ask), { mode, ask });
     if (process.env.AH_UI_SHOTS && mode) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `ground-${phone ? 'phone' : 'desktop'}-${id}.png`) });
-    const found = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!;
       /** These colors, laid one over the other. */
       const laid = (colors: string[]) => {
@@ -1442,17 +1429,20 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
         put('an answer\'s line', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
         put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
       }
-      for (const el of lists.querySelectorAll<HTMLButtonElement>('.inbox-counts > [aria-pressed=false]')) {
-        el.disabled = true;
-        put(`"${el.innerText}" at nought`, el, getComputedStyle(el).color, el, 4.5);
-        el.disabled = false;
+      const filter = document.querySelector('.filter-btn[data-on]');
+      if (filter) {
+        put('the edge of the filter that\'s on', filter, getComputedStyle(filter).borderTopColor, filter.parentElement!, 3);
+        put('its icon', filter, getComputedStyle(filter.firstElementChild!).backgroundColor, filter, 3);
       }
-      for (const el of lists.querySelectorAll('.inbox-counts > [aria-pressed=true]')) put('the picked chip\'s edge', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
       for (const el of lists.querySelectorAll('.pin-mark')) put('the pin', el, getComputedStyle(el).color, el, 3);
       for (const el of lists.querySelectorAll('.ask-band')) put('the command\'s band', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.14);
       return out;
     });
-    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .held', '.rows .asks', '.inbox-counts button', '.pin-mark']) assert.ok(await page.locator(part).count(), part);
+    const found = await measure();
+    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .held', '.rows .asks', '.pin-mark']) assert.ok(await page.locator(part).count(), part);
+    await filterTo(page, 'Working');
+    await page.locator('.section-row .btn').waitFor();
+    found.push(...await measure());
     assert.ok(found.filter((f) => f.what.startsWith('an answer')).length >= 6 && found.some((f) => f.what.startsWith('the command')), `${found.map((f) => f.what)}`);
     // (Painted in whole steps of color: a hundredth is nobody's.)
     for (const { what, of, on, least } of found) if (contrast(of, on) < least - 0.01) faults.push(`${id}: ${what} is ${contrast(of, on).toFixed(2)}:1, ${of} on ${on}`);
