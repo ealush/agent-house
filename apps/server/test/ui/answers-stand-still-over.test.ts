@@ -834,7 +834,8 @@ test('phone: a finger that scrolls from an answer that only just moved is told n
   await sees(page, `document.querySelectorAll('.gui .ask-option')[1]?.getBoundingClientRect().y === ${was}`);
   go({});
   await change(page, {});
-  for (let i = 0; i < 200 && (await card()) === was; i++) await page.waitForTimeout(5);
+  // It moves in two steps (about 12 px, then about 100): at the first, the finger would still be on the same answer, which the guard rightly takes, so wait for the second.
+  for (let i = 0; i < 200 && Math.abs((await card()) - was) <= 40; i++) await page.waitForTimeout(5);
   const at = await page.evaluate(() => { const r = document.querySelectorAll('.gui .ask-option')[1]!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   const cdp = await ctx.newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at.x, y }] });
