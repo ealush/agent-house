@@ -1044,8 +1044,8 @@ export function hostApi(base: string, machine = '') {
      * `house`: on a hub, every joined machine goes to the commit it moved to, once it's back (houseUpdate 1).
      */
     update: (house = false) => r<{ ok: true; updated: boolean; from: string; to: string; restarting: boolean }>('POST', '/api/system/update', house ? { house: true } : {}),
-    /** Settings → System: delete everything in ~/.cache/ah/uploads. */
-    clearUploads: () => r<{ ok: true; removed: number }>('POST', '/api/system/uploads/clear', {}),
+    /** Settings → System: clear ~/.cache/ah/uploads. `kept`, `held` (who keeps the whole folder): from a host with uploads 3, which deletes only what nothing needs. */
+    clearUploads: () => r<{ ok: true; removed: number; kept?: number; held?: { kind: string; title: string } }>('POST', '/api/system/uploads/clear', {}),
     hooks: () => r<HooksStatus>('GET', '/api/system/hooks'),
     logging: () => r<LoggingStatus>('GET', '/api/system/logging'),
     setLogging: (server: boolean) => r<LoggingStatus>('PUT', '/api/system/logging', { server }),

@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // Checkouts' imperative shell (docs/spec/18-checkouts.md): atomic exclusive writer
 // ownership in SQLite, automatic worktree isolation & rollback, runtime port/temp
 // allocation, overlap & merge-tree integration checks, resume recreation, and
@@ -195,6 +196,11 @@ export class CheckoutsService {
     this.db = db;
     this.deps = deps;
   }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan('', (after) => this.db.checkout.findMany({ where: { id: { gt: after }, lifecycle: { not: 'reclaimed' } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, repoRoot: true, path: true, tempDir: true } }), (row) => row.id, keep);
+  }
+
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Math.floor(Date.now() / 1000);

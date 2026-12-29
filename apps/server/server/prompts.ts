@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from './uploadScan.ts';
 // Recently sent prompts, newest first, shared by every device (resend from
 // history). The table is the source of truth; memory mirrors it for sync reads.
 import type { PrismaClient } from '../generated/prisma/client.ts';
@@ -16,6 +17,11 @@ export class PromptStore {
 
   private client(): PrismaClient {
     return (this.db ??= getDb(this.dbPath));
+  }
+
+  /** Saved prompts can be sent again, including their attachment paths. Failure is not an empty list. */
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan(0, (after) => this.client().prompt.findMany({ where: { id: { gt: after } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, text: true } }), (row) => row.id, keep);
   }
 
   async load(): Promise<Prompt[]> {

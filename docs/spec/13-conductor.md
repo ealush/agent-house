@@ -49,7 +49,7 @@ ones this page is about:
 | Feature | Version | Routes |
 |---|---|---|
 | `capabilities` | 1 | `GET /api/capabilities` |
-| `uploads` | 2 | `POST /api/upload`, `POST /api/fs/upload` (streamed, limits, `code`) |
+| `uploads` | 3 | `POST /api/upload`, `POST /api/fs/upload` (streamed, limits, `code`); v3: `POST /api/system/uploads/clear` deletes only what nothing still needs, and says what stayed |
 | `concurrentCreate` | 1 | `POST /api/windows` safe under concurrent requests |
 | `portable` | 1 | `/api/portable/*` |
 | `migration` | 1 | `/api/migrations/*` |
@@ -62,7 +62,7 @@ ones this page is about:
 | `activityPush` | 1 | `PUT /api/push/apns/activity`, `DELETE /api/push/apns/activity/:uid` |
 | `interruptions` | 2 | history's `interrupted` (v2: its `failed`), state `interruptions`, `/api/interruptions/*`, `POST /api/sessions/:uid/restore`; v2: brought back by themselves (CND-8) |
 
-## CND-1 Uploads (`uploads` v2)
+## CND-1 Uploads (`uploads` v3)
 
 `POST /api/upload?name=<name>` and `POST /api/fs/upload?dir=<dir>&name=<name>` take a
 raw body (`application/octet-stream`) and answer `201 { path, bytes }`. The body is
@@ -79,6 +79,57 @@ streamed to a hidden part file and renamed when whole. Limits come from config
 
 Nothing is left on disk after any refusal. Progress is the client's (bytes sent);
 the server answers once the last byte is on disk.
+
+### Clear (v3)
+
+`POST /api/system/uploads/clear` deletes the files in ah's upload folder that nothing still
+needs, and answers `200 { ok, removed, kept, held? }`: how many entries went, how many are
+left. Before v3 it deleted everything and answered only `removed`; a client asks with
+"everything is deleted" unless the host announces `uploads` 3.
+
+What stays:
+
+- **Everything from the last day**, by the file's time on disk (a restart doesn't change it),
+  and an upload still arriving.
+- **A file named by its path** (also as `~/…`, `$HOME/…`, `${HOME}/…`, a `file:` URL or
+  escaped in JSON) in: a draft, a message waiting to be sent or just sent (the queue, what
+  you took out of it, what is being typed in), a job that isn't over and its unfinished runs,
+  a question waiting on you, a move that isn't finished, a note, an open task, unread mail to
+  a session that still exists, the prompt history (your recent prompts can be sent again), a
+  notice not dismissed, an open review's findings and messages, a session variable, a
+  checkout's setup, a preset, and a Space's preferences, memory and artifacts.
+- **The whole folder**, when words that will still run or be sent are about the folder
+  itself: a job, a waiting message, a draft. However they put it: the
+  folder at the end of a sentence, before a colon, with a slash, with a pattern under it
+  (`uploads/*.png`), in its `~` or `$HOME` form. Then nothing more is deleted and `held`
+  says whose words they are: `{ kind: "job" | "message" | "draft" | "copy", title }`,
+  the job's name or the session's (empty when only the kind is known), never the words.
+  `copy`: a conversation is still being copied to another agent and hasn't named all its
+  attachments. Everywhere else (notes, mail, tasks, Space files, the prompt history, notices,
+  reviews) the folder is often only spoken of, so only a named file counts there. A move is
+  not such words either: it names its files one by one, and every move's record carries the
+  folder's path by itself, so a move that failed long ago keeps only the files it names.
+
+A Space's files are read through links, as their readers follow them: a Spaces folder on
+another disk, one `AGENTS.md` shared by several Spaces. A link that leads nowhere has no
+words. Read are `AGENTS.md`, `memory/*.md`, and the files directly in `artifacts/` (as text:
+`.md`, `.txt`, `.json`, `.html`). **Files inside folders under `artifacts/` are not read**: an
+upload named only there is deleted once it's a day old.
+
+Nothing is deleted when something that may name a file can't be read: `500` with the reason,
+and for a file its path (`Clear stopped: <path> could not be read (EACCES). Nothing was
+deleted.`). A drafts file that is no drafts is not such a case: ah moved it aside at start
+(`drafts.json.damaged-<time>`, beside it), and its raw text keeps the files it names for as
+long as a draft would have been kept (14 days).
+
+The words (web; the app's are the same once it gates on `uploads` 3):
+
+| When | Words |
+|---|---|
+| Before, `uploads` ≥ 3 | Pasted and dropped files are deleted, also ones your conversations still show. Files a waiting message, draft, job, note or your recent prompts still need stay, and so does everything from the last day. |
+| Before, older host | Everything in ~/.cache/ah/uploads is deleted. |
+| After | Deleted 12 files. 5 stay: still needed, or newer than a day. |
+| After, `held` | Nothing deleted: the job “Sort pictures” works on the whole folder. |
 
 ## CND-2 Portable conversations (`portable` v1)
 

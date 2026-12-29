@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Drafts, draftParts } from './drafts.ts';
+import { Owned, uploadTexts } from './uploadReferences.ts';
 
 test('drafts are kept per session, cleared by blank text, and survive a restart', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
@@ -152,4 +153,88 @@ test('a relaunch: your draft goes along over one nobody’s, written under the n
     return now.text;
   };
   assert.deepEqual([await after(you, nobody), await after(you, you), await after(nobody, you), await after(nobody, nobody)], ['before it', 'meanwhile', 'meanwhile', 'meanwhile']);
+});
+
+test('a row that makes no sense is left out, not the file: the other drafts stay and saving goes on', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    const good = { text: 'half written', at: Date.now(), device: 'Mac', client: 'c1' };
+    writeFileSync(file, JSON.stringify({ good, timeless: { text: 'from before drafts had a time', device: 'Mac', client: 'c1' }, wordless: { at: Date.now() }, wrong: 'a string', nothing: null, old: { ...good, at: 1 } }));
+    const d = new Drafts(file);
+    assert.equal(d.get('good')?.text, 'half written');
+    for (const uid of ['timeless', 'wordless', 'wrong', 'nothing', 'old']) assert.equal(d.get(uid), null, uid);
+    assert.deepEqual(d.uploadContent((uid) => uid.toUpperCase()), [new Owned({ kind: 'draft', title: 'GOOD' }, [good])]);
+    d.set('next', 'one more', 'Mac', 'c1');
+    assert.equal(await d.save(), true);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8'))), ['good', 'next']);
+    assert.deepEqual(readdirSync(dir), ['drafts.json'], 'nothing was moved aside');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const [what, raw] of [['cut short', JSON.stringify({ s: { text: 'Look at /example/ah/uploads/draft.png', at: Date.now(), device: 'Mac', client: 'c1' } }).slice(0, -1)], ['a list', '["Look at \\/example\\/ah\\/uploads\\/draft.png"]']] as const) {
+  test(`a drafts file that is no drafts (${what}) is moved aside, not written over: saving goes on, and its raw text still names its files`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+    try {
+      const file = join(dir, 'drafts.json');
+      writeFileSync(file, raw, { mode: 0o600 });
+      const d = new Drafts(file);
+      const aside = readdirSync(dir).filter((name) => name !== 'drafts.json');
+      assert.equal(aside.length, 1);
+      assert.match(aside[0], /^drafts\.json\.damaged-\d+$/);
+      assert.equal(readFileSync(join(dir, aside[0]), 'utf8'), raw, 'as it was');
+      assert.equal(statSync(join(dir, aside[0])).mode & 0o777, 0o600, 'still only its owner’s');
+      const names = (drafts: Drafts) => uploadTexts(drafts.uploadContent()).some((text) => text.includes('/example/ah/uploads/draft.png'));
+      assert.equal(names(d), true);
+      d.set('a1', 'a new draft', 'Mac', 'c1');
+      assert.equal(await d.save(), true, 'drafts are saved again');
+      assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8'))), ['a1']);
+      // After a restart the file set aside is still read, for as long as a draft in it would have been kept.
+      const again = new Drafts(file);
+      assert.equal(again.get('a1')?.text, 'a new draft');
+      assert.equal(names(again), true);
+      assert.equal(readdirSync(dir).length, 2, 'a good file is not moved aside');
+      const long = new Date(Date.now() - 15 * 86400_000);
+      utimesSync(join(dir, aside[0]), long, long);
+      assert.equal(names(new Drafts(file)), false);
+      assert.equal(readFileSync(join(dir, aside[0]), 'utf8'), raw, 'and it stays where it is, for whoever wants it back');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('an empty drafts file is no drafts and nothing to set aside', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    writeFileSync(file, '\n');
+    const d = new Drafts(file);
+    assert.deepEqual(d.uploadContent(), []);
+    d.set('a1', 'a draft', 'Mac', 'c1');
+    assert.equal(await d.save(), true);
+    assert.deepEqual(readdirSync(dir), ['drafts.json']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a drafts file that can’t be read at all is moved aside too: saving goes on, and Clear is told which file it couldn’t read', { skip: process.getuid?.() === 0 && 'root reads every file' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    writeFileSync(file, '{}', { mode: 0o000 });
+    const d = new Drafts(file);
+    const aside = readdirSync(dir).filter((name) => name.startsWith('drafts.json.damaged-'));
+    assert.equal(aside.length, 1);
+    d.set('a1', 'a draft', 'Mac', 'c1');
+    assert.equal(await d.save(), true);
+    assert.throws(() => d.uploadContent(), (err: Error) => err.message.includes(join(dir, aside[0])) && /could not be read \(EACCES\)\. Nothing was deleted\.$/.test(err.message));
+    chmodSync(join(dir, aside[0]), 0o600);
+    assert.equal(new Drafts(file).uploadContent().length, 2, 'the draft, and the text set aside');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
