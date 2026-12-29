@@ -95,6 +95,7 @@ async function at([name, type, path]: (typeof ENGINES)[number], ws: W[] = window
     if (api.endsWith('/jobs') && late) await new Promise((r) => setTimeout(r, late));
     const json = api.endsWith('/queue') ? [] : api.endsWith('/state') ? state(ws) : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') :
       api === '/api/prompts' ? [] : api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [{ ...fixture('spaces').spaces[0], name: 'Launch' }] } : api.endsWith('/jobs') ? { jobs } :
+      api.startsWith('/api/search') ? { results: [], notes: [] } :
       { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
     return route.fulfill({ json }).catch(() => {});
   });
