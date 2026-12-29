@@ -233,7 +233,10 @@ test('computer: a list that moves under the highlight takes it along, beside its
   await rate(0.01);
   assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/pin`, { body: { pinned: true } })).status, 200);
   const seen = await moving(page);
-  assert.ok(seen.includes('glide transform 200'), `the list's time, not the page's: ${seen}`);
+  // One spring for both (--spring-smooth): in another time, the highlight would leave its row on the way.
+  assert.ok(seen.includes('glide transform 300'), `the list's time, not the page's: ${seen}`);
+  const rows = seen.filter((m) => m.includes(' flip '));
+  assert.ok(rows.length && rows.every((m) => m.endsWith(' 300')), `the rows in the same time: ${seen}`);
   const half = await heldAt(page, 45);
   assert.ok(Math.abs(half.lit - half.row) < 8, `beside its row on the way: ${JSON.stringify(half)}`);
   await page.evaluate(() => document.getAnimations().forEach((a) => a.play()));
