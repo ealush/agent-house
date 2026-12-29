@@ -9,7 +9,8 @@
 // prompt it takes is written to a Claude Code-shaped transcript, so ah can watch for it. With any
 // of these three it speaks as Claude Code's hooks: ah goes by what it says of its state, and not
 // by how long its screen has been still. --turn=<ms>: how long a turn
-// works. --deaf=<n>: its n-th paste won't submit, however often Enter is pressed (a busy
+// works. --hangs=<n>: that many turns hang until stopped (and hand their prompt back)
+// before one ends by itself, where --late/--keeps alone hang only the first. --deaf=<n>: its n-th paste won't submit, however often Enter is pressed (a busy
 // TUI), until the box is emptied with Ctrl+U. --images: a paste of image paths alone turns
 // into "[Image #N]"s a moment later, as Claude Code's does; one with words among its paths
 // keeps only its first picture and loses the rest, words and all, as Claude Code 2.1.300's does.
@@ -31,6 +32,8 @@ const transcribes = process.argv.includes('--transcript');
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const turnMs = Number(flag('turn') ?? 300);
 const late = flag('late');
+const hangs = flag('hangs') === undefined ? null : Number(flag('hangs'));
+let stops = 0;
 const asClaude = transcribes || keeps || late !== undefined;
 const deafOn = Number(flag('deaf') ?? 0);
 const images = process.argv.includes('--images');
@@ -86,6 +89,7 @@ process.stdin.on('data', (chunk) => {
     if (s[0] === '\x1b' && s[1] !== '[') {
       s = s.slice(1);
       if (asked) {
+        stops++;
         log.push('INTERRUPTED');
         const back = asked;
         asked = '';
@@ -113,7 +117,7 @@ process.stdin.on('data', (chunk) => {
     else if (c === '\r') {
       if (!input.trim()) continue;
       log.push(`RECEIVED:${input.trim().replace(/\n/g, ' ')}`);
-      const ends = !restore || ((late !== undefined || keeps) && log.includes('INTERRUPTED'));
+      const ends = !restore || (hangs !== null ? stops >= hangs : (late !== undefined || keeps) && log.includes('INTERRUPTED'));
       if (!ends) asked = input.trim();
       transcript?.('user', input.trim());
       input = '';

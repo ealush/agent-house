@@ -15,7 +15,7 @@ import { startAh, cleanup, http, until } from './helpers.ts';
 const boxed = fileURLToPath(new URL('./fixtures/boxed-agent.js', import.meta.url));
 
 /** A message in, and Send Now on the next before a word of answer: what the agent was given, and what ah shows as not sent after. */
-async function sendNow(flags: string) {
+async function sendNow(flags: string, first = 'Paint the fence green.', urgent = 'Then water the plants', then?: string) {
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
@@ -29,17 +29,24 @@ async function sendNow(flags: string) {
     await until(async () => (await window())?.harnessId, 15000, 'its transcript adopted');
     await sleep(5500);
     const received = () => ah.tmux('capture-pane', '-pJ', '-t', id).match(/RECEIVED:.*/g)?.map((l) => l.trimEnd()) ?? [];
-    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Paint the fence green.' } })).json().outcome, 'delivered');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: first } })).json().outcome, 'delivered');
     await until(() => received().length === 1, 10000, 'the agent took the first message');
-    // Its turn runs on without a word, past what counts as just sent.
-    await sleep(5500);
-    const queued = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Then water the plants' } })).json();
-    assert.equal(queued.outcome, 'queued');
-    const stopped = until(() => ah.tmux('show-options', '-wqv', '-t', id, '@ah-state').trim() === 'done', 20000, 'stopped').then(() => Date.now());
-    const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued.queueId}/send-now`, {});
-    assert.equal(now.status, 200, now.body);
-    const took = Date.now() - (await stopped);
-    await until(() => received().length > 1, 15000, 'the urgent message went in');
+    // Queue one behind the running turn and press Send Now on it: how long its stop took.
+    const press = async (text: string, before: number) => {
+      // Its turn runs on without a word, past what counts as just sent.
+      await sleep(5500);
+      const queued = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json();
+      assert.equal(queued.outcome, 'queued');
+      const stopped = until(() => ah.tmux('show-options', '-wqv', '-t', id, '@ah-state').trim() === 'done', 20000, 'stopped').then(() => Date.now());
+      const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued.queueId}/send-now`, {});
+      assert.equal(now.status, 200, now.body);
+      const took = Date.now() - (await stopped);
+      await until(() => received().length > before, 15000, 'the urgent message went in');
+      return took;
+    };
+    let took = await press(urgent, 1);
+    // A second Send Now right after, on the turn the first one started.
+    if (then) took = await press(then, 2);
     // Its turn over, ah settles what became of it: there, or it can't tell.
     await until(async () => { const w = await window(); return w.unsent || (['idle', 'attention'].includes(w.status) && !w.delivering); }, 30000, 'settled');
     return { received: received(), took, unsent: (await window()).unsent, left: (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length };
@@ -55,6 +62,29 @@ for (const late of [0, 300, 1500]) {
     assert.deepEqual([unsent, left], [0, 0], 'nothing shown as not sent, nothing owed');
   });
 }
+
+test('a handed-back prompt ending in a space joins the urgent message without it', { timeout: 90_000 }, async () => {
+  const { received, unsent, left } = await sendNow('--late=0', 'Paint the fence green. ', 'Then water the plants');
+  assert.deepEqual(received, [
+    'RECEIVED:Paint the fence green.',
+    'RECEIVED:Paint the fence green.  Then water the plants',
+  ]);
+  assert.deepEqual([unsent, left], [0, 0], 'nothing shown as not sent, nothing owed');
+});
+
+test('two Send nows in a row, each handed-back prompt ending in a space: each sentence once, joined without it', { timeout: 120_000 }, async () => {
+  const { received, unsent, left } = await sendNow('--late=0 --hangs=2', 'Paint the fence green. ', 'Then water the plants ', 'Then lock the gate');
+  // A blank line at each join reads as two spaces here; a kept trailing space would make three.
+  assert.deepEqual(received, [
+    'RECEIVED:Paint the fence green.',
+    'RECEIVED:Paint the fence green.  Then water the plants',
+    'RECEIVED:Paint the fence green.  Then water the plants  Then lock the gate',
+  ]);
+  for (const sentence of ['Paint the fence green.', 'Then water the plants', 'Then lock the gate']) {
+    assert.equal(received[2].split(sentence).length - 1, 1, `${sentence} once in what the second Send Now typed`);
+  }
+  assert.deepEqual([unsent, left], [0, 0], 'nothing shown as not sent, nothing owed');
+});
 
 test('a stop that hands nothing back is not waited for: the conversation says so', { timeout: 90_000 }, async () => {
   const { received, took, unsent, left } = await sendNow('--keeps');

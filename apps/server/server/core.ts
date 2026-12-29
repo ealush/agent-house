@@ -4238,7 +4238,8 @@ export class Core {
           if (!back || requeued) return !!back;
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
-          text = `${again}\n\n${next.text}`;
+          // Without its trailing space: Claude's line loses it, and the feed's join must match.
+          text = `${again.trimEnd()}\n\n${next.text}`;
           handed = owed && again === owed.text ? owed : { id: randomUUID().slice(0, 8), text: again, enter: true, at: now() };
           // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
           if (owed && again === owed.text) this.queues.clear(uid, owed.id);
