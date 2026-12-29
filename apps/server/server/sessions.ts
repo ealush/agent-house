@@ -1214,13 +1214,16 @@ let reading: Promise<unknown> = Promise.resolve();
 /** The tmux server whose windows the registry has: the last finished read's (its pid; 0 before the first). */
 let lastRead = 0;
 
-export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set(), launchLine: ReadonlyMap<string, string> = new Map()): Promise<WindowView[]> {
-  const run = reading.then(() => readWindows(config, viewerMap, registry, launching, launchLine));
+/** The agent has answered since the usage-limit notice on its screen, first seen at `at`: it isn't at that limit any more (RecoveryEngine.answeredAfter). */
+type WentOn = (uid: string, notice: string, at: number) => Promise<boolean>;
+
+export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set(), launchLine: ReadonlyMap<string, string> = new Map(), wentOn: WentOn = async () => false): Promise<WindowView[]> {
+  const run = reading.then(() => readWindows(config, viewerMap, registry, launching, launchLine, wentOn));
   reading = run.catch(() => {});
   return run;
 }
 
-async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>, launchLine: ReadonlyMap<string, string>): Promise<WindowView[]> {
+async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>, launchLine: ReadonlyMap<string, string>, wentOn: WentOn): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
   const server = serverSeen().pid;
   const sameServer = server > 0 && server === lastRead;
@@ -1425,8 +1428,10 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         // One that ah runs under another name (a preset of your own) words it as the agent it is.
         const { seen, notice } = limitSeen(preset?.feed ?? agent, tail, was, status === 'busy', now);
         if (seen !== was) registry.setMeta(uid, 'ah.limitSeen', seen);
-        limit = notice?.label ?? null;
-        limitResetsAt = notice?.resetsAt ?? null;
+        // The notice stands there on after it has gone on.
+        const at = notice && status !== 'busy' && status !== 'waiting' && !(await wentOn(uid, notice.label, seen!.at)) ? notice : null;
+        limit = at?.label ?? null;
+        limitResetsAt = at?.resetsAt ?? null;
       }
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
       const setup = rowSetup(rec.meta['ah.setup'], w.settingUp);

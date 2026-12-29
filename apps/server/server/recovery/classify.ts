@@ -142,6 +142,25 @@ export function standing(adapter: string, lines: string[], entry?: (line: unknow
   return { answered: said.findLast((is) => is !== 'asked') === 'answer', last: said.at(-1) ?? null, went: said.includes('answer') };
 }
 
+/** What a conversation says of its agent's usage limit: the notice it was refused with last, and when its model said or did something since (epoch seconds, 0 when the line doesn't say). */
+export type LimitStanding = { refused: string | null; answered: number | null };
+
+/** How these lines, which follow those behind `was`, leave it. A message to it changes nothing, nor an error that's no usage limit. */
+export function limitStanding(adapter: string, lines: string[], was: LimitStanding, entry?: (line: unknown, seq: number) => Entry | null): LimitStanding {
+  let now = was;
+  for (const line of lines) {
+    const is = lineOf(adapter, line, entry);
+    if (is !== 'answer' && is !== 'error') continue;
+    const at = Date.parse(read(line)?.timestamp) / 1000 || 0;
+    if (is === 'answer') now = { ...now, answered: at };
+    else {
+      const f = classify(errorIn(adapter, read(line))!, at || undefined, adapter);
+      if (f.reason === 'rate_limit' && (f.notice || f.resetsAt)) now = { refused: f.notice ?? null, answered: null };
+    }
+  }
+  return now;
+}
+
 /**
  * What an agent's own line says of its turn, where it marks that (Claude Code and Codex):
  * - `begins`: one begins, and its message comes next, whatever became of the one before;

@@ -177,6 +177,8 @@ export type CoreViews = {
   recoveryOf: (s: { uid: string; agent?: string | null; harness?: string; harnessId: string | null }) => RecoveryView | null;
   /** When its agent may go on, while it's at a usage limit; null when it isn't (RecoveryEngine.limitedUntil). */
   limitedUntil: (w: WindowView) => number | null;
+  /** Its agent has answered since the limit's notice on its screen (RecoveryEngine.answeredAfter). */
+  wentOn: (uid: string, notice: string, at: number) => Promise<boolean>;
 };
 
 /** Narrow port Core uses for checkout ownership, fork worktrees, and resume recreation. */
@@ -480,7 +482,7 @@ export class Core {
   private basePresets: Preset[];
   /** Variables each new session window starts with (Settings → Environment). */
   private launchEnv: () => Promise<Record<string, string>> = async () => ({});
-  private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null, limitedUntil: () => null };
+  private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null, limitedUntil: () => null, wentOn: async () => false };
   private checkoutPort: CoreCheckoutPort | null = null;
   private projects: CoreConnections['projects'] = { has: () => false, another: () => false, add: () => {} };
   private trustedSpaces: CoreConnections['trustedSpaces'] = { has: () => false, add: () => {} };
@@ -2889,7 +2891,7 @@ export class Core {
 
   /** The windows as they are now, each request with its id: what it asks, and how many this session had answered before it (answers.ts). */
   private async windowsNow(): Promise<WindowView[]> {
-    const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
+    const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine, this.views.wentOn);
     // Those the last ah left running, too.
     for (const w of windows) {
       if (settingUp(w)) this.setups.watch(w);

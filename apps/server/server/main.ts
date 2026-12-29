@@ -1187,6 +1187,7 @@ core.connect({
     interruptions: () => interruptions.state(),
     recoveryOf: (s) => recovery.viewOf(s),
     limitedUntil: (w) => recovery.limitedUntil(w),
+    wentOn: (uid, notice, at) => recovery.answeredAfter(uid, notice, at),
   },
   projects: knownProjects,
   trustedSpaces: knownSpaces,
