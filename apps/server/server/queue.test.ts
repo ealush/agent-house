@@ -1700,3 +1700,52 @@ test('several going in together: the one whose leaving could not be saved stays 
   assert.equal(typed.length, 1);
   again!();
 });
+
+test('a message removed while its leaving is being saved is out for good, saved or not; put back, it goes on; the others are left alone', async (t) => {
+  /** The first of two is in hand, its save hanging; `during` happens to the queue; then the save ends as said. */
+  const run = async (saves: boolean, during: (q: QueueManager) => void, paste?: () => Promise<void>) => {
+    const typed: string[] = [];
+    const { q, win, registry } = await setup(async (_id, text) => { await paste?.(); typed.push(text as string); }, { transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }) });
+    await registry.written('u1');
+    const real = (registry as any).persist.bind(registry);
+    let hangs!: () => void;
+    const hanging = new Promise<void>((r) => (hangs = r));
+    let end!: () => void;
+    const ended = new Promise<void>((r) => (end = r));
+    (registry as any).persist = async (...args: unknown[]) => {
+      hangs();
+      await ended;
+      if (!saves) throw new Error('database is locked');
+      return real(...args);
+    };
+    const w = win();
+    const pass = q.deliverDue([w]);
+    await hanging;
+    assert.deepEqual([q.items('u1').map((i) => i.id), typed], [['b'], []], 'in hand, not typed');
+    during(q);
+    end();
+    await pass;
+    const left = q.items('u1').map((i) => i.id);
+    assert.deepEqual([w.queued, q.inHand('u1', 'a') && !typed.length], [left.length, false]);
+    (registry as any).persist = real;
+    return [typed, left];
+  };
+  const ids = (list: QueueItem[]) => list.map((i) => i.id);
+  for (const saves of [false, true]) await t.test(saves ? 'saved in the end' : 'not saved', async () => {
+    assert.deepEqual(await run(saves, (q) => assert.deepEqual([ids(q.clear('u1', 'a')), ids(q.clear('u1', 'a'))], [['a'], []], 'said once')), [[], ['b']]);
+    assert.deepEqual(await run(saves, (q) => assert.deepEqual(ids(q.clear('u1')), ['a', 'b'])), [[], []]);
+    assert.deepEqual(await run(saves, (q) => { q.clear('u1', 'a'); assert.equal(q.restore('u1', 'a')?.id, 'a'); }), saves ? [['say a'], ['b']] : [[], ['a', 'b']]);
+    assert.deepEqual(await run(saves, (q) => assert.deepEqual(ids(q.clear('u1', 'b')), ['b'])), saves ? [['say a'], []] : [[], ['a']]);
+  });
+  await t.test('put back after all is over', async () => {
+    let q!: QueueManager;
+    assert.deepEqual(await run(false, (x) => void (q = x).clear('u1', 'a')), [[], ['b']]);
+    assert.equal(q.restore('u1', 'a')?.id, 'a');
+    assert.deepEqual(ids(q.items('u1')), ['a', 'b']);
+  });
+  await t.test('removed as it was being typed, and nothing of it went in', async () => {
+    let q!: QueueManager;
+    const paste = async () => { assert.deepEqual(q.clear('u1', 'a'), [], 'too late to say it is out'); throw new PasteError('tmux went away', false); };
+    assert.deepEqual(await run(true, (x) => void (q = x), paste), [[], ['b']]);
+  });
+});

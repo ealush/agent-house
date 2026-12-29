@@ -4196,11 +4196,12 @@ export class Core {
       const going = mark && beside ? { ...said, since: { ...(said.since ?? { mark }), beside } } : said;
       // Only now out of the queue. Gone already: removed meanwhile (another device).
       if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
-      if (!(await this.queues.kept(uid))) {
+      const left = await this.queues.outForGood(uid, going);
+      if (left !== 'out') {
         this.sentAt.delete(uid);
-        if (cutOff) this.queues.requeue(uid, cutOff);
-        this.queues.putBack(uid, going);
-        throw new CoreError(503, NOT_SAVED);
+        // Behind the urgent one, which stays first.
+        if (cutOff) this.queues.requeue(uid, cutOff, left === 'unsaved' ? 1 : 0);
+        throw left === 'gone' ? new CoreError(404, 'queued message not found', 'queue_item_gone') : new CoreError(503, NOT_SAVED);
       }
       try {
         await this.typeInto(destination, text, next.enter, next.id, false, !!owner);
