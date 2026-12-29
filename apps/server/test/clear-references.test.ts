@@ -32,7 +32,11 @@ for (const kind of ['note', 'task'] as const) test(`Clear keeps an old attachmen
   const needed = f.put('needed.png');
   const unused = f.put('unused.png');
   if (kind === 'note') await f.db.note.create({ data: { id: 'note', title: 'A plan', markdown: `Look at ${needed}`, seq: 1 } });
-  else await f.db.fleetTask.create({ data: { id: 'task', title: 'Match this', description: needed, status: 'in_progress' } });
+  else {
+    await f.db.fleetTask.create({ data: { id: 'task', title: 'Match this', description: needed, status: 'in_progress' } });
+    // A finished task needs its picture no more: `unused` is named by one.
+    await f.db.fleetTask.create({ data: { id: 'done', title: 'Matched', description: `As in ${unused}`, status: 'done' } });
+  }
   const ah = await startAh({}, f.dir);
   try {
     const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie: await signIn(ah), body: {} });
