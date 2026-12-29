@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { migrated } from '../test/migrated.ts';
+import { getDb } from './db.ts';
 import { DomainError, errorReply } from './errors.ts';
 import { HttpError } from './http.ts';
 import { CoreError } from './core.ts';
@@ -82,4 +85,28 @@ test('a database another program holds for too long: not "internal error", but w
     assert.match(r.body.error, /another program is using ah’s database/);
   }
   assert.equal(errorReply(Object.assign(new Error('no'), { name: 'PrismaClientKnownRequestError', code: 'P2002' })).status, 500);
+});
+
+test('a full disk: every kind of write answers 503 and says so, and the reason is for the log', async () => {
+  const db = getDb(await migrated());
+  // It may not grow: SQLite says what it says of a full disk.
+  await db.$queryRaw`PRAGMA max_page_count = 1`;
+  const data = { key: 'k', value: 'x'.repeat(5_000_000) };
+  const failed = (write: Promise<unknown>) => write.then(() => assert.fail('it was written'), (err: unknown) => err);
+  const errors = [
+    await failed(db.setting.create({ data })),
+    await failed(db.$transaction([db.setting.create({ data })])),
+    await failed(db.$transaction((tx) => tx.setting.create({ data }))),
+    await failed(db.$executeRaw`INSERT INTO Setting (key, value) VALUES ('k', ${data.value})`),
+    // As a COMMIT is refused, which Prisma hands on as it is.
+    Object.assign(new Error('database or disk is full'), { name: 'DriverAdapterError', cause: { kind: 'sqlite', originalCode: 'SQLITE_FULL' } }),
+    existsSync('/dev/full') ? await failed(writeFile('/dev/full', 'x')) : Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC', syscall: 'write' }),
+  ];
+  for (const err of errors) {
+    const r = errorReply(err);
+    assert.deepEqual([r.status, r.internal, Object.keys(r.body)], [503, true, ['error']], String(err));
+    assert.match(r.body.error, /^It couldn’t be saved: the disk is full/);
+  }
+  // Node's word for too many watched files, which has nothing to do with the disk.
+  assert.equal(errorReply(Object.assign(new Error('ENOSPC: System limit for number of file watchers reached, watch'), { code: 'ENOSPC', syscall: 'watch' })).status, 500);
 });

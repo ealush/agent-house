@@ -318,7 +318,7 @@ server going on; what needs the database waits. After that each write is refused
 using ah's database") until the file is free, and nothing of it is kept. A send that couldn't be queued on disk is
 refused the same way; yours to an idle agent goes in and is "delivered". Nothing goes in from a queue that can't be
 saved: on disk it would still wait, and go in again after a restart. However a transaction ends (saved, undone, out of time, a full
-disk), the next one starts clean.
+disk), the next one starts clean. A write that a full disk refuses answers `503` and says so; the reason is in the log.
 
 ## FND-15 · Security — shipped
 
