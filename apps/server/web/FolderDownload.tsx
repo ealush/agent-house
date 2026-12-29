@@ -3,13 +3,12 @@ import { Sheet } from './sheet.tsx';
 import { FileDownload } from './FileDownload.tsx';
 import { errorText } from './errors.ts';
 
-type Plan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; unreadable: number; revision: string };
-function archiveUrl(fileUrl: string, plan: boolean, include: boolean, revision?: string) {
+type Plan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; unreadable: number };
+function archiveUrl(fileUrl: string, plan: boolean, include: boolean) {
   const url = new URL(fileUrl, location.href);
   url.pathname = url.pathname.replace(/\/fs\/file$/, '/fs/archive' + (plan ? '/plan' : ''));
   url.searchParams.delete('download');
   if (include) url.searchParams.set('includeDependencies', '1');
-  if (revision) url.searchParams.set('revision', revision);
   return url.href;
 }
 const size = (n: number) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`;
@@ -28,17 +27,19 @@ export function FolderDownload({ url, onClose }: { url: string; onClose: () => v
     }).catch((e) => { if (!ask.signal.aborted) setError(errorText(e)); });
     return () => ask.abort();
   }, [url, include]);
-  const download = plan ? archiveUrl(url, false, include, plan.revision) : '';
-  // A folder an agent is working in changes between the question and the press:
-  // ask the plan again on the press and go on with the fresh one when only files
-  // changed. A refusal (409 and the rest) is said here in the sheet, not as plain
-  // JSON in a new tab.
+  const download = plan ? archiveUrl(url, false, include) : '';
+  // A folder an agent is working in changes between the question and the press,
+  // so the page never sends the plan's revision for the server to compare: the
+  // download is planned that moment, each file still checked as it is read, and
+  // a changing folder cannot refuse itself. The URL also stays the same, so on
+  // a home screen the press cannot abort itself. Asking the plan again on the
+  // press is only so a refusal is said here in the sheet, not as plain JSON.
   async function freshDownload() {
     const res = await fetch(archiveUrl(url, true, include));
     const body = await res.json().catch(() => null);
     if (!res.ok) throw new Error(body?.error || `Couldn't read this folder (${res.status})`);
     setPlan(body); setError('');
-    return [{ url: archiveUrl(url, false, include, body.revision), name: body.name }];
+    return [{ url: archiveUrl(url, false, include), name: body.name }];
   }
   return <Sheet label="Download folder" className="folder-download" onClose={onClose}>
     <div className="folder-download-body">

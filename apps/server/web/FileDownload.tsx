@@ -6,13 +6,19 @@ export type DownloadFile = { name: string; url: string };
 // through the browser's download manager, including files much larger than device RAM.
 const SHARE_MAX = 50 * 1024 * 1024;
 
-export function downloadFiles(files: DownloadFile[]) {
+export function downloadFiles(files: DownloadFile[], inPlace = false) {
+  // One file after an await: go to it in this tab. An attachment from this
+  // origin downloads without leaving the page, and no new tab is asked for
+  // after the press may have stopped counting.
+  if (inPlace && files.length === 1) { location.href = files[0].url; return; }
   for (const file of files) {
     const a = document.createElement('a');
     a.href = file.url;
     a.download = file.name;
     a.rel = 'noopener';
-    a.target = '_blank';
+    // After an await the press may no longer count, and a new tab can be
+    // refused as a pop-up; an attachment from this origin stays on the page.
+    if (!inPlace) a.target = '_blank';
     document.body.append(a);
     a.click();
     a.remove();
@@ -129,7 +135,7 @@ export function FileDownload({ url, name, label = 'Download', ariaLabel, filled,
   const className = filled ? 'btn light small fs-download' : 'btn ghost small fs-download';
   if (needsShareDownload()) return <ShareDownload files={[{ url, name }]} className={className} ariaLabel={ariaLabel} resolve={resolve} onError={onError} />;
   if (resolve) return <button type="button" className={className} aria-label={ariaLabel} onClick={() => {
-    void resolve().then(downloadFiles, (e) => onError?.(errorText(e)));
+    void resolve().then((files) => downloadFiles(files, true), (e) => onError?.(errorText(e)));
   }}>{label}</button>;
   return <a className={className} href={url} download={name} target="_blank" rel="noopener" aria-label={ariaLabel}>{label}</a>;
 }

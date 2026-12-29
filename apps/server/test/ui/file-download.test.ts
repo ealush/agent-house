@@ -1,10 +1,12 @@
 // File transfers on the built page. No real host, home path or session.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { chromium, firefox, webkit, type Browser } from 'playwright-core';
 import { build } from 'vite';
 import { chrome } from './reviewHost.ts';
@@ -19,6 +21,8 @@ let dist = process.env.AH_UI_DIST || '';
 let made = '';
 const browsers: Browser[] = [];
 const names = ['Orbit notes.txt', 'Atlas 🌍 "draft".txt'];
+// A real one-file zip (log.txt), so a downloaded folder can be opened with unzip -t.
+const zip = Buffer.from('UEsDBBQAAAAAAI+lnV0ORdhmBQAAAAUAAAAHAAAAbG9nLnR4dGxpbmUKUEsBAhQDFAAAAAAAj6WdXQ5F2GYFAAAABQAAAAcAAAAAAAAAAAAAAIABAAAAAGxvZy50eHRQSwUGAAAAAAEAAQA1AAAAKgAAAAAA', 'base64');
 const base = fixture('state');
 const window = { ...base.windows[0], uid: 'abba1234', name: 'Atlas', title: 'Atlas', cwd: '/Atlas', hostId: null, supervision: null, space: null };
 const state = { ...base, features: FEATURES, windows: [window], jobs: null };
@@ -37,7 +41,7 @@ for (const [engine, type, executablePath] of engines) {
   test(`${engine}: visible Download, selection, preview and folder size; iPad share keeps its user gesture`, { skip: executablePath && existsSync(executablePath) ? false : `no ${engine}`, timeout: 90_000 }, async () => {
     const browser = withoutWorker(await type.launch({ executablePath }));
     browsers.push(browser);
-    const ctx = await browser.newContext({ viewport: { width: 1024, height: 900 }, hasTouch: true });
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 900 }, hasTouch: true, acceptDownloads: true });
     const page = await ctx.newPage();
     page.setDefaultTimeout(10_000);
     await overHttp(page);
@@ -58,8 +62,15 @@ for (const [engine, type, executablePath] of engines) {
       }
       globalThis.EventSource = Events as unknown as typeof EventSource;
     }, { state });
-    let planAsks = 0;
     let refusePlan = false;
+    // A folder an agent is working in: its log is written every 100 ms, so the
+    // revision moves between the page's plan and the server's own plan. The flag
+    // holds the press's plan for 3 s, as a 60,000-file folder would.
+    let logRevision = 0;
+    const logTimer = setInterval(() => { logRevision++; }, 100); logTimer.unref();
+    let holdPlan = false;
+    let archiveAsks = 0;
+    let archiveServed: Buffer | null = null;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       const file = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
@@ -67,8 +78,16 @@ for (const [engine, type, executablePath] of engines) {
       const api = url.pathname;
       if (api === '/api/fs/file') return route.fulfill({ body: 'Orbit notes\n', headers: { 'content-type': 'text/plain', 'content-length': '12' } });
       if (api === '/api/fs/archive/plan' && refusePlan) return route.fulfill({ status: 409, json: { error: 'a file changed; check the size and download again' } });
+      if (api === '/api/fs/archive/plan' && holdPlan) await new Promise((r) => setTimeout(r, 3000));
+      if (api === '/api/fs/archive') {
+        archiveAsks++;
+        const asked = url.searchParams.get('revision');
+        if (asked !== null && asked !== String(logRevision)) return route.fulfill({ status: 409, json: { error: 'a file changed; check the size and download again' } });
+        archiveServed = zip;
+        return route.fulfill({ body: zip, headers: { 'content-type': 'application/zip', 'content-length': String(zip.length), 'content-disposition': 'attachment; filename="Atlas.zip"' } });
+      }
       const json = api === '/api/fs/list' ? { path: '/Atlas', parent: null, roots: ['/Atlas'], entries: names.map((name) => ({ name, type: 'file', size: 12, mtime: 0 })) } :
-        api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: url.searchParams.has('includeDependencies') ? 4 : 2, bytes: 5 * 1024 ** 3, skipped: 5, links: 2, excluded: url.searchParams.has('includeDependencies') ? 0 : 2, other: 0, unreadable: 1, revision: ++planAsks > 2 ? 'fresh' : url.searchParams.has('includeDependencies') ? 'included' : 'default' } :
+        api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: url.searchParams.has('includeDependencies') ? 4 : 2, bytes: 5 * 1024 ** 3, skipped: 5, links: 2, excluded: url.searchParams.has('includeDependencies') ? 0 : 2, other: 0, unreadable: 1, revision: String(logRevision) } :
         api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? { ...fixture('capabilities'), features: FEATURES } :
         api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/queue') || api.endsWith('/prompts') ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
       return route.fulfill({ json }).catch(() => {});
@@ -87,8 +106,9 @@ for (const [engine, type, executablePath] of engines) {
       document.addEventListener('click', (e) => {
         const a = (e.target as HTMLElement)?.closest<HTMLAnchorElement>('a[download]');
         if (!a) return;
-        e.preventDefault();
-        (globalThis as any).downloads.push({ name: a.download, path: new URL(a.href).searchParams.get('path'), revision: new URL(a.href).searchParams.get('revision') });
+        const href = new URL(a.href);
+        (globalThis as any).downloads.push({ name: a.download, path: href.searchParams.get('path'), revision: href.searchParams.get('revision'), target: a.target, pathname: href.pathname });
+        if (href.pathname !== '/api/fs/archive') e.preventDefault();
       }, true);
     });
     await files.getByText('2 selected', { exact: true }).waitFor();
@@ -104,7 +124,7 @@ for (const [engine, type, executablePath] of engines) {
     });
     assert.ok(line.fits && Math.max(...line.tops) - Math.min(...line.tops) < 16, `selection bar wraps at 393: ${JSON.stringify(line)}`);
     await files.locator('.fs-transfer').getByRole('button', { name: 'Download', exact: true }).click();
-    assert.deepEqual(await page.evaluate(() => (globalThis as any).downloads), names.map((name) => ({ name, path: '/Atlas/' + name, revision: null })));
+    assert.deepEqual(await page.evaluate(() => (globalThis as any).downloads), names.map((name) => ({ name, path: '/Atlas/' + name, revision: null, target: '_blank', pathname: '/api/fs/file' })));
     await files.locator('.fs-transfer').getByRole('button', { name: 'Cancel', exact: true }).click();
     if (process.env.AH_DOWNLOAD_SHOTS) {
       mkdirSync(process.env.AH_DOWNLOAD_SHOTS, { recursive: true });
@@ -126,15 +146,27 @@ for (const [engine, type, executablePath] of engines) {
     await folder.getByText("1 file ah can't read is left out.", { exact: true }).waitFor();
     await folder.getByRole('checkbox', { name: 'Include .git and node_modules' }).check();
     await folder.getByText('Atlas.zip · 4 files · 5.0 GB before zip', { exact: true }).waitFor();
-    // The press asks the plan again and goes on with the fresh revision.
+    // One press in a folder that keeps changing, its plan held 3 s: one zip,
+    // no revision sent for the server to compare, no new tab for a pop-up
+    // blocker to refuse after the wait.
+    holdPlan = true;
     await folder.getByRole('button', { name: 'Download', exact: true }).click();
-    await page.waitForFunction(() => (globalThis as any).downloads.at(-1)?.revision === 'fresh');
+    holdPlan = false;
+    // The one archive answer is a zip that opens, not a 409 in a new tab.
+    for (let i = 0; i < 50 && !archiveServed; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(archiveServed);
+    const zipPath = join(mkdtempSync(join(tmpdir(), 'ah-zip-')), 'Atlas.zip');
+    writeFileSync(zipPath, archiveServed);
+    await promisify(execFile)('unzip', ['-t', zipPath]);
+    assert.equal(archiveAsks, 1);
     // A refusal on the press is said in the sheet, not opened as JSON in a new tab.
     refusePlan = true;
     const before = await page.evaluate(() => (globalThis as any).downloads.length);
     await folder.getByRole('button', { name: 'Download', exact: true }).click();
     await folder.getByRole('alert').filter({ hasText: 'a file changed' }).waitFor();
     assert.equal(await page.evaluate(() => (globalThis as any).downloads.length), before);
+    assert.equal(archiveAsks, 1);
+    clearInterval(logTimer);
     if (process.env.AH_DOWNLOAD_SHOTS) await folder.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-folder.png`) });
     await folder.getByRole('button', { name: 'Cancel', exact: true }).click();
     await ctx.close();
@@ -169,13 +201,19 @@ for (const [engine, type, executablePath] of engines) {
         (globalThis as any).shared = { names: files!.map((f) => f.name), active: navigator.userActivation?.isActive };
       } });
     }, { state });
+    let padPlanAsks = 0;
     await pad.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       const file = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
       if (existsSync(file)) return route.fulfill({ path: file });
       const api = url.pathname;
       if (api === '/api/fs/file') return route.fulfill({ body: 'Orbit notes\n', headers: { 'content-type': 'text/plain', 'content-length': '12' } });
+      if (api === '/api/fs/archive') {
+        await new Promise((r) => setTimeout(r, 800));
+        return route.fulfill({ body: zip, headers: { 'content-type': 'application/zip', 'content-length': String(zip.length), 'content-disposition': 'attachment; filename="Atlas.zip"' } });
+      }
       const json = api === '/api/fs/list' ? { path: '/Atlas', parent: null, roots: ['/Atlas'], entries: names.map((name) => ({ name, type: 'file', size: 12, mtime: 0 })) } :
+        api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: 2, bytes: zip.length, skipped: 0, links: 0, excluded: 0, other: 0, unreadable: 0, revision: String(++padPlanAsks) } :
         api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? { ...fixture('capabilities'), features: FEATURES } :
         api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/queue') || api.endsWith('/prompts') ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
       return route.fulfill({ json }).catch(() => {});
@@ -192,6 +230,23 @@ for (const [engine, type, executablePath] of engines) {
     });
     await padDownload.click();
     assert.deepEqual(await pad.evaluate(() => (globalThis as any).shared), { names, active: true });
+    // The folder too, on the home screen: press, Preparing…, second press, and
+    // the sheet gets the zip. The plan's revision moves on every ask, as a
+    // working folder's does; the press must not abort itself.
+    await padFiles.locator('.fs-transfer').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await padFiles.getByRole('button', { name: 'This folder: more', exact: true }).click();
+    await pad.getByRole('menuitem', { name: 'Download folder', exact: true }).click();
+    const padFolder = pad.getByRole('dialog', { name: 'Download folder', exact: true });
+    await padFolder.getByText('Atlas.zip · 2 files', { exact: false }).waitFor();
+    const padFolderDownload = padFolder.getByRole('button', { name: 'Download', exact: true });
+    await padFolderDownload.click();
+    await padFolder.getByRole('button', { name: /Preparing/ }).waitFor();
+    await pad.waitForFunction(() => {
+      const b = [...document.querySelectorAll('.folder-download-actions button')].find((x) => x.textContent === 'Download');
+      return !!b && !(b as HTMLButtonElement).disabled;
+    });
+    await padFolderDownload.click();
+    assert.deepEqual(await pad.evaluate(() => (globalThis as any).shared), { names: ['Atlas.zip'], active: true });
     await ipad.close();
   });
 }
