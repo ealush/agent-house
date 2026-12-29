@@ -1091,9 +1091,18 @@ test("text at twice the size: no line lies on the next, every box holds its word
       }
       for (const b of document.querySelectorAll('button')) {
         const r = b.getBoundingClientRect();
-        if (r.width && r.right > innerWidth + 1 && getComputedStyle(b).visibility !== 'hidden') found.add(`off the page: ${b.ariaLabel ?? b.textContent}`);
+        if (r.width && r.right > innerWidth + 1 && getComputedStyle(b).visibility !== 'hidden' && !swipedTo(b, r)) found.add(`off the page: ${b.ariaLabel ?? b.textContent}`);
       }
       return [...found];
+      /** Whether a swipe brings it: in a strip that itself ends on the page and scrolls only sideways (the Inbox's chips), far enough for its last px. */
+      function swipedTo(b: Element, r: DOMRect) {
+        for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) {
+          if (!/auto|scroll/.test(getComputedStyle(p).overflowX) || p.scrollWidth <= p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1) continue;
+          const at = p.getBoundingClientRect();
+          return at.right <= innerWidth + 1 && r.right - at.left + p.scrollLeft <= p.scrollWidth + 1;
+        }
+        return false;
+      }
     });
   for (const [name, context] of [
     ['phone', { ...devices['iPhone 15 Pro'] }],
