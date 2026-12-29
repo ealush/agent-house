@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
-import { streamToFile, DEFAULT_UPLOAD_LIMITS } from './uploads.ts';
+import { streamToFile, keepUploads, DEFAULT_UPLOAD_LIMITS } from './uploads.ts';
 import { ReadGate } from './readGate.ts';
 import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType, sendFile } from './files.ts';
 
@@ -120,25 +120,36 @@ test('Clear spares a receiving upload and its handover to the composer', async (
   assert.equal(await clearUploadDir(uploads), 0, 'the path just returned to the composer is still needed');
 });
 
-test('a write during the reference scan or still under way prevents deletion, even when the old scan found no reference', async () => {
+test('a portable read that has not discovered its attachments yet keeps the folder readable', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-copy-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const file = join(uploads, 'source.png');
+  await writeFile(file, 'original bytes');
+  const release = keepUploads(uploads);
+  try { assert.equal(await clearUploadDir(uploads), 0); }
+  finally { release(); }
+  assert.equal(await clearUploadDir(uploads), 1);
+});
+
+test('one durable scan and a journal keep references added during the scan; unrelated writes do not retain files', async () => {
   const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-race-')), 'ah', 'uploads');
   await mkdir(uploads, { recursive: true });
   const file = join(uploads, 'new-job.png');
   await writeFile(file, 'still needed');
+  await writeFile(join(uploads, 'unused.png'), 'unneeded');
   const gate = new ReadGate();
-  for (const complete of [false, true]) {
-    let end!: () => void;
-    const removed = await clearUploadDir(uploads, async () => {
-      const revision = gate.writeStamp();
-      end = await gate.toWrite();
-      if (complete) end();
-      return { revision, content: [] };
-    }, () => [], (held) => gate.unchangedSince(held.revision!));
-    assert.equal(removed, 0);
+  let scans = 0;
+  const removed = await clearUploadDir(uploads, async () => {
+    scans++;
+    const end = await gate.toWrite([JSON.stringify({ text: file })]);
     end();
-    assert.equal(await readFile(file, 'utf8'), 'still needed');
-  }
-  assert.equal(await clearUploadDir(uploads, async () => ({ revision: gate.writeStamp(), content: [] }), () => [], (held) => gate.unchangedSince(held.revision!)), 1, 'a quiet scan can clear a file with no remaining reference');
+    const another = await gate.toWrite(['a save without any attachment']);
+    another();
+    return { content: [] };
+  }, () => [], (add) => gate.watchWrites(add));
+  assert.equal(scans, 1);
+  assert.equal(removed, 1);
+  assert.equal(await readFile(file, 'utf8'), 'still needed');
 });
 
 test('uploads never overwrite and strip path tricks from names', async () => {

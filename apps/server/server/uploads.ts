@@ -61,12 +61,26 @@ let counts = 0;
 
 const activeFiles = new Map<string, number>();
 const justUploaded = new Map<string, number>();
+const readers = new Map<string, number>();
+/** A portable read can discover attachment names later: keep its input folder readable until copying ends. */
+export function keepUploads(dir: string): () => void {
+  const path = resolve(dir);
+  readers.set(path, (readers.get(path) ?? 0) + 1);
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    const n = readers.get(path)! - 1;
+    if (n) readers.set(path, n); else readers.delete(path);
+  };
+}
 /** The composer needs time to save the path an upload returns: Clear must not remove it between those requests. */
 const HAND_OVER_MS = 60_000;
 
 export function uploadInUse(path: string): boolean {
   const here = resolve(path);
   const below = here + '/';
+  if ([...readers.keys()].some((dir) => here === dir || here.startsWith(dir + '/'))) return true;
   const now = Date.now();
   for (const [file, until] of justUploaded) if (until <= now) justUploaded.delete(file);
   return [...activeFiles.keys(), ...justUploaded.keys()].some((file) => file === here || file.startsWith(below));

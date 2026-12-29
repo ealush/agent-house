@@ -586,15 +586,31 @@ export class Scheduler {
 
   /** Not the paginated UI list: paused jobs, open decisions and unfinished runs still need their files. */
   async uploadContent(): Promise<unknown[]> {
-    const runs = await this.db.jobRun.findMany({
-      where: { state: { in: ['eligible', 'running', 'waiting', 'uncertain'] } },
-      select: { jobId: true, deliveryJson: true, outcomeJson: true },
-    });
-    const jobs = await this.db.job.findMany({
-      where: { OR: [{ state: { notIn: ['done', 'failed', 'cancelled'] } }, { id: { in: [...new Set(runs.map((r) => r.jobId))] } }] },
-      select: { actionJson: true },
-    });
-    return [...jobs.map((j) => j.actionJson), ...runs.flatMap((r) => [r.deliveryJson, r.outcomeJson])];
+    const content: unknown[] = [];
+    const jobIds = new Set<string>();
+    for (let after = ''; ;) {
+      const runs = await this.db.jobRun.findMany({
+        where: { id: { gt: after }, state: { in: ['eligible', 'running', 'waiting', 'uncertain'] } },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, jobId: true, deliveryJson: true, outcomeJson: true },
+      });
+      for (const run of runs) { jobIds.add(run.jobId); content.push(run.deliveryJson, run.outcomeJson); }
+      if (runs.length < 100) break;
+      after = runs.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    for (let after = ''; ;) {
+      const jobs = await this.db.job.findMany({
+        where: { id: { gt: after }, OR: [{ state: { notIn: ['done', 'failed', 'cancelled'] } }, { id: { in: [...jobIds] } }] },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, actionJson: true },
+      });
+      content.push(...jobs.map((j) => j.actionJson));
+      if (jobs.length < 100) break;
+      after = jobs.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    return content;
   }
 
   async run(runId: string): Promise<RunView> {

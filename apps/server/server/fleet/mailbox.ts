@@ -92,9 +92,51 @@ export class MailboxStore {
     this.onChange = onChange;
   }
 
-  /** Unacknowledged mail can still be read or handed to its recipient, even before it has a queue item. */
-  async uploadContent(): Promise<unknown[]> {
-    return this.db.mailboxMessage.findMany({ where: { ackedAt: null }, select: { subject: true, body: true, metaJson: true } });
+  /** Only unread mail to a session still in the registry. A broadcast is unread per recipient. */
+  async uploadContent(receivers: Array<{ uid: string; group: string | null }>): Promise<unknown[]> {
+    const recipients = [...new Set(receivers.flatMap((r) => [r.uid, '*', ...(r.group ? [r.group] : [])]))];
+    if (!recipients.length) return [];
+    const content: unknown[] = [];
+    for (let after = ''; ;) {
+      const rows = await this.db.mailboxMessage.findMany({
+        where: { id: { gt: after }, ackedAt: null, toUid: { in: recipients } },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, toUid: true, fromUid: true, readAt: true, subject: true, body: true, metaJson: true },
+      });
+      for (const row of rows) {
+        if (!isBroadcast(row.toUid)) { if (row.readAt === null) content.push(row); continue; }
+        const meta = parseMeta(row.metaJson);
+        const read = meta.readBy as Record<string, unknown> | undefined;
+        const acked = ackedMap(meta);
+        if (receivers.some((r) => r.uid !== row.fromUid && (row.toUid === '*' || row.toUid === r.group) && !read?.[r.uid] && !acked[r.uid])) content.push(row);
+      }
+      if (rows.length < 100) break;
+      after = rows.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    return content;
+  }
+
+  /** Reading as the receiver is separate from acknowledging. Owner browsing and a sender's reads do not count. */
+  async read(ids: string[], uid: string, group: string | null): Promise<number> {
+    let count = 0;
+    const rows = await this.db.mailboxMessage.findMany({ where: { id: { in: ids }, toUid: { in: [uid, '*', ...(group ? [group] : [])] } } });
+    for (const row of rows) {
+      if (!isBroadcast(row.toUid)) {
+        if (row.readAt === null) count += (await this.db.mailboxMessage.updateMany({ where: { id: row.id, readAt: null }, data: { readAt: now() } })).count;
+      } else {
+        count += await this.db.$transaction(async (tx) => {
+          const current = await tx.mailboxMessage.findUnique({ where: { id: row.id } });
+          if (!current) return 0;
+          const meta = parseMeta(current.metaJson);
+          const readBy = (meta.readBy && typeof meta.readBy === 'object' && !Array.isArray(meta.readBy) ? meta.readBy : {}) as Record<string, unknown>;
+          if (readBy[uid]) return 0;
+          await tx.mailboxMessage.update({ where: { id: row.id }, data: { metaJson: JSON.stringify({ ...meta, readBy: { ...readBy, [uid]: now() } }) } });
+          return 1;
+        });
+      }
+    }
+    return count;
   }
 
   async send(input: {

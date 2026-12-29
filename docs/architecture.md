@@ -210,3 +210,12 @@ running session's back.
    under their own id at start (the send ledger makes that safe) would close it.
 6. **Tests aren't type-checked** (`tsconfig.json` covers `server/` and `web/`).
 
+
+Clear asks the durable upload owners once in pages of 100 rows. It starts a temporary write
+journal at the gated database boundary before that scan, including statements and transactions
+already under way. The journal extracts matching upload names into a set; unrelated saves do
+not prevent deletion. Each unlink follows a live draft/queue check without an intervening await.
+No file is moved aside. A refused durable scan removes nothing, and stopping Clear leaves every
+remaining file at its original path. Mail protects unread receivers still in the registry;
+reading as the receiver records a receipt without acknowledging, independently for broadcasts.
+Older mail without a recorded receipt remains conservatively unread until the receiver reads it.

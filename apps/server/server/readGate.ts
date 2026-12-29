@@ -18,9 +18,20 @@ export class ReadGate {
   private waiting = 0;
   /** How many writes there were. */
   private writes = 0;
-  /** A reference scan names this point. Any write begun or completed beside it makes deletion wait for another Clear. */
-  writeStamp(): number { return this.writes; }
-  unchangedSince(stamp: number): boolean { return this.writes === stamp && this.writing === 0 && this.waiting === 0; }
+  private inputs = new Set<unknown[]>();
+  private observers = new Set<(content: unknown[]) => void>();
+
+  /** A Clear sees writes already under way as well as ones that start beside its scan. */
+  watchWrites(add: (content: unknown[]) => void): () => void {
+    this.observers.add(add);
+    for (const input of this.inputs) add(input);
+    return () => { this.observers.delete(add); };
+  }
+
+  /** Called before a statement can wait for its turn. Transactions retain all their inputs until they end. */
+  recordWrite(content: unknown[]): void {
+    for (const add of this.observers) add(content);
+  }
   private changed: Array<() => void> = [];
 
   private change(): Promise<void> {
@@ -31,7 +42,9 @@ export class ReadGate {
   }
 
   /** A write waits here until nothing reads; the function it gets says that it's done. */
-  async toWrite(): Promise<() => void> {
+  async toWrite(content: unknown[] = []): Promise<() => void> {
+    this.inputs.add(content);
+    this.recordWrite(content);
     this.waiting++;
     while (this.reading) {
       this.letGo?.();
@@ -44,6 +57,7 @@ export class ReadGate {
       if (over) return;
       over = true;
       this.writing--;
+      this.inputs.delete(content);
       this.writes++;
       this.tell();
     };
@@ -96,8 +110,8 @@ const READS = /^\s*(?:SELECT|EXPLAIN)\b/i;
 
 /** The connection ah writes on: each write, and each transaction from its begin to its end, goes through the gate. */
 export function throughGate(factory: Factory, gate: ReadGate): Factory {
-  const write = async <T>(run: () => Promise<T>): Promise<T> => {
-    const written = await gate.toWrite();
+  const write = async <T>(content: unknown[], run: () => Promise<T>): Promise<T> => {
+    const written = await gate.toWrite(content);
     try {
       return await run();
     } finally {
@@ -107,21 +121,27 @@ export function throughGate(factory: Factory, gate: ReadGate): Factory {
   const gated = (adapter: Adapter): Adapter => ({
     provider: adapter.provider,
     adapterName: adapter.adapterName,
-    queryRaw: (query) => (READS.test(query.sql) ? adapter.queryRaw(query) : write(() => adapter.queryRaw(query))),
-    executeRaw: (query) => write(() => adapter.executeRaw(query)),
-    executeScript: (script) => write(() => adapter.executeScript(script)),
+    queryRaw: (query) => (READS.test(query.sql) ? adapter.queryRaw(query) : write(query.args, () => adapter.queryRaw(query))),
+    executeRaw: (query) => write(query.args, () => adapter.executeRaw(query)),
+    executeScript: (script) => write([script], () => adapter.executeScript(script)),
     ...(adapter.getConnectionInfo ? { getConnectionInfo: () => adapter.getConnectionInfo!() } : {}),
     dispose: () => adapter.dispose(),
     async startTransaction(isolationLevel) {
-      const written = await gate.toWrite();
+      const inputs: unknown[] = [];
+      const written = await gate.toWrite(inputs);
+      const record = (query: Parameters<Adapter['executeRaw']>[0]) => {
+        if (READS.test(query.sql)) return;
+        inputs.push(...query.args);
+        gate.recordWrite(query.args);
+      };
       try {
         const tx = await adapter.startTransaction(isolationLevel);
         return {
           provider: tx.provider,
           adapterName: tx.adapterName,
           options: tx.options,
-          queryRaw: (query) => tx.queryRaw(query),
-          executeRaw: (query) => tx.executeRaw(query),
+          queryRaw: (query) => { record(query); return tx.queryRaw(query); },
+          executeRaw: (query) => { record(query); return tx.executeRaw(query); },
           ...(tx.createSavepoint ? { createSavepoint: (name: string) => tx.createSavepoint!(name) } : {}),
           ...(tx.rollbackToSavepoint ? { rollbackToSavepoint: (name: string) => tx.rollbackToSavepoint!(name) } : {}),
           ...(tx.releaseSavepoint ? { releaseSavepoint: (name: string) => tx.releaseSavepoint!(name) } : {}),

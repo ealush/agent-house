@@ -1,14 +1,14 @@
 // File explorer + transfer: browse the host, pull files to the device you're on,
 // push files from it into any folder, so a path can be handed to a shell or agent.
 import { createReadStream, existsSync, realpathSync, lstatSync, unlinkSync } from 'node:fs';
-import { open, readdir, realpath, stat, mkdir, rmdir } from 'node:fs/promises';
+import { open, readdir, realpath, stat, mkdir, rmdir, lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import { admit, declaredLength, streamToFile, uploadInUse, UploadError, DEFAULT_UPLOAD_LIMITS, type UploadLimits } from './uploads.ts';
-import { uploadMentioned, uploadTexts, type UploadProtection } from './uploadReferences.ts';
+import { UploadReferences, type UploadProtection } from './uploadReferences.ts';
 import { DomainError } from './errors.ts';
 import { expandHome } from './config.ts';
 
@@ -299,50 +299,77 @@ const UPLOADS_SUFFIX = `${sep}ah${sep}uploads`;
  * The directory stays. A path that is not that directory is refused, including
  * a symlink that points somewhere else.
  */
-export async function clearUploadDir(dir: string, pending: () => Promise<UploadProtection> = async () => ({ content: [] }), current: () => unknown[] = () => [], unchanged: (protection: UploadProtection) => boolean = () => true): Promise<number> {
-  let real: string;
+export async function clearUploadDir(
+  dir: string,
+  pending: () => Promise<UploadProtection> = async () => ({ content: [] }),
+  current: () => unknown[] = () => [],
+  watch: (add: (content: unknown[]) => void) => () => void = () => () => {},
+): Promise<number> {
+  // Journal first: even a write already waiting for SQLite must be seen by this Clear.
+  let references: UploadReferences | undefined;
+  const before: unknown[][] = [];
+  const stop = watch((content) => references ? references.add(content) : before.push([...content]));
+  const giveWay = () => new Promise<void>((done) => setImmediate(done));
   try {
-    real = await realpath(dir);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    const resolved = resolve(dir);
-    if (!resolved.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${resolved}`);
-    await mkdir(resolved, { recursive: true, mode: 0o700 });
-    return 0;
-  }
-  if (!real.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${real}`);
-  // Only names there when Clear began: a file uploaded alongside it isn't one of its candidates.
-  const names = await readdir(real);
-  const remove = async (path: string): Promise<boolean> => {
-    // Part files belong to the receiving/sweeping code, never to Clear.
-    if (basename(path).startsWith('.') && basename(path).includes('.part-')) return false;
-    const held = await pending(); // A failed lookup aborts: nothing is guessed to be unreferenced.
-    const rel = relative(real, path);
-    const aliases = [path, join(resolve(dir), rel)];
+    let real: string;
+    try { real = await realpath(dir); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      const resolved = resolve(dir);
+      if (!resolved.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${resolved}`);
+      await mkdir(resolved, { recursive: true, mode: 0o700 });
+      return 0;
+    }
+    if (!real.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${real}`);
+    // Only names there when Clear began; receiving uploads and their parts have their own owner.
+    const names = await readdir(real);
+    const entries = new Map<string, boolean>();
+    const collect = async (path: string): Promise<void> => {
+      if (basename(path).startsWith('.') && basename(path).includes('.part-')) return;
+      const info = await lstat(path).catch((err) => {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw err;
+      });
+      if (!info) return;
+      entries.set(path, info.isDirectory());
+      if (info.isDirectory()) for (const name of await readdir(path)) await collect(join(path, name));
+    };
+    for (const name of names) await collect(join(real, name));
+    const aliases = [...new Set([real, resolve(dir)])];
     for (const alias of [...aliases]) {
       const home = relative(homedir(), alias);
       if (!home.startsWith('..') && !home.startsWith(sep)) aliases.push(`~/${home}`);
     }
-    // No await from this live view to the unlink: queue/draft changes cannot slip between them.
-    if (held.all || !unchanged(held) || uploadInUse(path) || uploadMentioned(aliases, uploadTexts([...held.content, ...current()]))) return false;
-    const parent = realpathSync(dirname(path));
-    if (parent !== real && !parent.startsWith(real + sep)) throw new FsError(403, 'upload directory changed while clearing');
-    let info;
-    try { info = lstatSync(path); } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
-      throw err;
-    }
-    if (!info.isDirectory()) {
-      unlinkSync(path); // A symlink itself, never its target; one flat file, not recursive synchronous I/O.
-      return true;
-    }
-    for (const name of await readdir(path)) await remove(join(path, name));
-    try { await rmdir(path); return true; } catch (err) {
-      if (['ENOTEMPTY', 'EEXIST'].includes((err as NodeJS.ErrnoException).code ?? '')) return false;
-      throw err;
-    }
-  };
-  let removed = 0;
-  for (const name of names) if (await remove(join(real, name))) removed++;
-  return removed;
+    references = new UploadReferences(aliases, [...entries.keys()].map((path) => ({ path, relative: relative(real, path) })));
+    for (const content of before) { references.add(content); await giveWay(); }
+    before.length = 0;
+    const held = await pending(); // One durable scan. On failure, no file has yet been removed.
+    for (const content of held.content) { references.add([content]); await giveWay(); }
+    const needed = (path: string): boolean => {
+      for (let at = path; at !== real; at = dirname(at)) if (references!.kept.has(at)) return true;
+      return false;
+    };
+    const remove = async (path: string): Promise<boolean> => {
+      await giveWay();
+      if (!entries.has(path)) return false;
+      // Journal updates are synchronous at the database boundary. No await between this live look and unlink.
+      references!.add(current());
+      if (held.all || uploadInUse(path) || needed(path)) return false;
+      const parent = realpathSync(dirname(path));
+      if (parent !== real && !parent.startsWith(real + sep)) throw new FsError(403, 'upload directory changed while clearing');
+      let info;
+      try { info = lstatSync(path); } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
+        throw err;
+      }
+      if (!info.isDirectory()) { unlinkSync(path); return true; }
+      for (const name of await readdir(path)) await remove(join(path, name));
+      try { await rmdir(path); return true; } catch (err) {
+        if (['ENOTEMPTY', 'EEXIST'].includes((err as NodeJS.ErrnoException).code ?? '')) return false;
+        throw err;
+      }
+    };
+    let removed = 0;
+    for (const name of names) if (await remove(join(real, name))) removed++;
+    return removed;
+  } finally { stop(); }
 }

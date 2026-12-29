@@ -104,6 +104,10 @@ export async function fleetApi(
       includeBroadcast: url.searchParams.get('broadcast') !== '0',
       limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : undefined,
     });
+    if (actor) {
+      const count = await o.mailbox.read(messages.map((m) => m.id), actor, siblingGroupOf(actor, g));
+      if (count) o.audit(req, 'fleet.mail.read', { count, recipient: actor });
+    }
     return send(res, 200, { messages });
   }
   if (route('POST', '/mailbox')) {
@@ -163,6 +167,7 @@ export async function fleetApi(
         throw new HttpError(403, `session ${actor} cannot read mail belonging to ${existing.toUid}`, 'upward_control_denied');
       }
     }
+    if (actor && await o.mailbox.read([existing.id], actor, siblingGroupOf(actor, supGraph()))) o.audit(req, 'fleet.mail.read', { count: 1, recipient: actor });
     return send(res, 200, existing);
   }
   if ((m = route('POST', `/mailbox/${MAIL}/ack`))) {

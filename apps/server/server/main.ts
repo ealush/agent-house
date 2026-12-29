@@ -60,7 +60,7 @@ import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
 import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
-import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
+import { admit, declaredLength, streamToFile, sweepParts, keepUploads } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
 import { ReviewService, readTextFile, type SessionLite, type Transcript } from './review/service.ts';
@@ -116,7 +116,7 @@ import { asksNothing, lacking, offersOf, type HostPreset } from './hosts/offers.
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
-import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
+import { resolveSpawnSupervision, shouldMuteAlert, siblingGroupOf, supervisionOf } from './supervision.ts';
 import { linesAfter, ownAfter, readAfter } from './jobs/transcript.ts';
 import type { OwnAsk } from './jobs/turn.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
@@ -400,6 +400,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
   recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
+  usingUploads: () => keepUploads(UPLOAD_DIR),
   changed: () => sessions.changed(),
 });
 core.afterTick.add(() => portable.reconcile());
@@ -1278,12 +1279,9 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
-  pendingUploads: async () => {
-    const revision = gateOf(defaultDbPath()).writeStamp();
-    return { revision, content: [...await scheduler.uploadContent(), ...await migrations.uploadContent(), ...await mailbox.uploadContent()], all: await portable.usesUploads() };
-  },
+  pendingUploads: async () => ({ content: [...await scheduler.uploadContent(), ...await migrations.uploadContent(), ...await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })))], all: await portable.usesUploads() }),
   currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent(), ...migrations.currentUploadContent()],
-  uploadProtectionValid: (protection) => protection.revision !== undefined && gateOf(defaultDbPath()).unchangedSince(protection.revision),
+  watchUploadWrites: (add) => gateOf(defaultDbPath()).watchWrites(add),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,

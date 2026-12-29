@@ -193,11 +193,19 @@ export class MigrationService {
 
   /** Failed moves are retryable; offered manifests may be read before a move has a database row. */
   async uploadContent(): Promise<unknown[]> {
-    const rows = await this.db.migration.findMany({
-      where: { state: { notIn: ['completed', 'verified', 'cancelled'] } },
-      select: { manifestJson: true },
-    });
-    return [...rows.map((r) => r.manifestJson), ...[...this.offers.values()].flatMap((paths) => [...paths.values()])];
+    const content: unknown[] = [];
+    for (let after = ''; ;) {
+      const rows = await this.db.migration.findMany({
+        where: { id: { gt: after }, state: { notIn: ['completed', 'verified', 'cancelled'] } },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, manifestJson: true },
+      });
+      content.push(...rows.map((r) => r.manifestJson));
+      if (rows.length < 100) break;
+      after = rows.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    return [...content, ...this.currentUploadContent()];
   }
 
   currentUploadContent(): unknown[] { return [...this.offers.values()].flatMap((paths) => [...paths.values()]); }

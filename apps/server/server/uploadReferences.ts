@@ -1,6 +1,6 @@
 // References may be ordinary prose, a draft's chips, or durable JSON from a pending operation.
 // Match conservatively: a false positive keeps an extra file; a false negative loses someone's input.
-export type UploadProtection = { content: unknown[]; all?: boolean; revision?: number };
+export type UploadProtection = { content: unknown[]; all?: boolean };
 
 export function uploadTexts(content: unknown[]): string[] {
   const out: string[] = [];
@@ -23,4 +23,52 @@ export function uploadMentioned(paths: string[], texts: string[]): boolean {
     const forms = [path, encodeURI(path), encodeURIComponent(path)];
     return texts.some((text) => forms.some((form) => text.includes(form)));
   });
+}
+
+
+type Branch = { next: Map<string, Branch>; paths: Set<string> };
+const branch = (): Branch => ({ next: new Map(), paths: new Set() });
+
+/** Scan each text once per root, rather than once per file. A terminal may be a prefix: keeping extra is safe. */
+export class UploadReferences {
+  private roots = new Map<string, Branch>();
+  readonly kept = new Set<string>();
+  constructor(roots: string[], candidates: Array<{ path: string; relative: string }>) {
+    const encode = [((s: string) => s), encodeURI, encodeURIComponent];
+    for (const root of new Set(roots)) for (const form of encode) {
+      const prefix = form(root + '/');
+      let tree = this.roots.get(prefix);
+      if (!tree) this.roots.set(prefix, (tree = branch()));
+      for (const file of candidates) {
+        let at = tree;
+        for (const char of form(file.relative)) {
+          let next = at.next.get(char);
+          if (!next) at.next.set(char, (next = branch()));
+          at = next;
+        }
+        at.paths.add(file.path);
+      }
+    }
+  }
+  add(content: unknown[]): void {
+    // Most writes name no upload. In that case do not parse their JSON or build any path list.
+    const possible: unknown[] = [];
+    const visit = (value: unknown): void => {
+      if (typeof value === 'string') { if (/uploads|\\u|\\\//.test(value)) possible.push(value); }
+      else if (Array.isArray(value)) value.forEach(visit);
+      else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+    };
+    content.forEach(visit);
+    for (const text of uploadTexts(possible)) for (const [prefix, tree] of this.roots) {
+      for (let from = 0, found: number; (found = text.indexOf(prefix, from)) !== -1;) {
+        let at: Branch | undefined = tree;
+        from = found + prefix.length;
+        for (const char of text.slice(from)) {
+          at = at.next.get(char);
+          if (!at) break;
+          for (const path of at.paths) this.kept.add(path);
+        }
+      }
+    }
+  }
 }

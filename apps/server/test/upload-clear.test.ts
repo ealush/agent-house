@@ -61,3 +61,134 @@ test('an unfinished run still pins its action after its job is done', async () =
   await db.jobRun.update({ where: { id: 'run' }, data: { state: 'succeeded' } });
   assert.deepEqual(await scheduler.uploadContent(), []);
 });
+
+// The Clear scan uses the same gated database boundary as the host, never a live host's data.
+test('a job, mail and move created after their scans still retain their uploads', async () => {
+  const { clearUploadDir } = await import('../server/files.ts');
+  const { gateOf } = await import('../server/readGate.ts');
+  const root = mkdtempSync(join(tmpdir(), 'ah-clear-late-'));
+  const uploads = join(root, 'ah', 'uploads');
+  mkdirSync(uploads, { recursive: true });
+  const file = join(root, 'ah.db');
+  await ensureMigrated(file);
+  const db = getDb(file);
+  const paths = ['job.txt', 'mail.txt', 'move.txt', 'unneeded.txt'].map((n) => join(uploads, n));
+  for (const path of paths) writeFileSync(path, 'original bytes');
+  let scans = 0;
+  const removed = await clearUploadDir(uploads, async () => {
+    scans++;
+    await db.job.findMany();
+    await db.mailboxMessage.findMany();
+    await db.migration.findMany();
+    await db.job.create({ data: { id: 'new-job', name: 'Later', state: 'paused', actionJson: JSON.stringify({ text: paths[0] }), triggerJson: '{"kind":"manual"}' } });
+    await db.mailboxMessage.create({ data: { id: 'new-mail', toUid: 'receiver', body: paths[1] } });
+    await db.migration.create({ data: { id: 'new-move', role: 'outgoing', state: 'failed', peer: 'there', harness: 'claude', harnessId: 'example', manifestJson: JSON.stringify({ files: [paths[2]] }) } });
+    return { content: [] };
+  }, () => [], (add) => gateOf(file).watchWrites(add));
+  assert.equal(scans, 1);
+  assert.equal(removed, 1);
+  for (const path of paths.slice(0, 3)) assert.equal(readFileSync(path, 'utf8'), 'original bytes');
+});
+
+test('an uncommitted transaction already under way when Clear starts is journaled', async () => {
+  const { clearUploadDir } = await import('../server/files.ts');
+  const { gateOf } = await import('../server/readGate.ts');
+  const root = mkdtempSync(join(tmpdir(), 'ah-clear-underway-'));
+  const uploads = join(root, 'ah', 'uploads');
+  mkdirSync(uploads, { recursive: true });
+  const path = join(uploads, 'already-started.txt');
+  writeFileSync(path, 'original bytes');
+  const file = join(root, 'ah.db');
+  await ensureMigrated(file);
+  const db = getDb(file);
+  let ready!: () => void;
+  const started = new Promise<void>((done) => { ready = done; });
+  let finish!: () => void;
+  const held = new Promise<void>((done) => { finish = done; });
+  const transaction = db.$transaction(async (tx) => {
+    await tx.job.create({ data: { id: 'under-way', name: 'Later', state: 'paused', actionJson: JSON.stringify({ text: path }), triggerJson: '{"kind":"manual"}' } });
+    ready();
+    await held;
+  });
+  await started;
+  assert.equal(await clearUploadDir(uploads, async () => { finish(); await transaction; return { content: [] }; }, () => [], (add) => gateOf(file).watchWrites(add)), 0);
+  assert.equal(readFileSync(path, 'utf8'), 'original bytes');
+});
+
+test('mail protects unread receivers that still exist; reading needs no acknowledgement and broadcasts have separate receipts', async () => {
+  const { MailboxStore } = await import('../server/fleet/mailbox.ts');
+  const file = join(mkdtempSync(join(tmpdir(), 'ah-clear-mail-')), 'ah.db');
+  await ensureMigrated(file);
+  const mailbox = new MailboxStore(getDb(file));
+  const receivers = [{ uid: 'first', group: 'siblings:chief' }, { uid: 'second', group: 'siblings:chief' }];
+  const direct = await mailbox.send({ toUid: 'first', body: '/example/ah/uploads/direct.txt' });
+  await mailbox.send({ toUid: 'gone', body: '/example/ah/uploads/gone.txt' });
+  const broadcast = await mailbox.send({ toUid: 'siblings:chief', body: '/example/ah/uploads/shared.txt' });
+  assert.equal((await mailbox.uploadContent(receivers)).length, 2);
+  await mailbox.read([direct.id, broadcast.id], 'first', 'siblings:chief');
+  assert.equal((await mailbox.get(direct.id)).ackedAt, null, 'reading is not acknowledgement');
+  assert.equal((await mailbox.uploadContent(receivers)).length, 1, 'the second recipient still has not read the broadcast');
+  await mailbox.read([broadcast.id], 'second', 'siblings:chief');
+  assert.equal((await mailbox.uploadContent(receivers)).length, 0);
+});
+
+test('600 uploads and 10,000 one-KB mails are scanned once while unrelated saves continue', { timeout: 60_000 }, async (t) => {
+  const { clearUploadDir } = await import('../server/files.ts');
+  const { gateOf } = await import('../server/readGate.ts');
+  const { MailboxStore } = await import('../server/fleet/mailbox.ts');
+  const { setTimeout: sleep } = await import('node:timers/promises');
+  const root = mkdtempSync(join(tmpdir(), 'ah-clear-cost-'));
+  const uploads = join(root, 'ah', 'uploads');
+  mkdirSync(uploads, { recursive: true });
+  for (let n = 0; n < 600; n++) writeFileSync(join(uploads, `unused-${n}.txt`), 'unneeded');
+  const file = join(root, 'ah.db');
+  await ensureMigrated(file);
+  const db = getDb(file);
+  await db.session.create({ data: { uid: 'receiver', harness: 'shell', cwd: root } });
+  for (let n = 0; n < 10_000; n += 100) await db.mailboxMessage.createMany({ data: Array.from({ length: 100 }, (_, i) => ({ id: `mail-${String(n + i).padStart(5, '0')}`, toUid: 'receiver', body: 'x'.repeat(1024) })) });
+  const mailbox = new MailboxStore(db);
+  let running = true;
+  const waits: number[] = [];
+  let longestTurn = 0;
+  let lastTurn = performance.now();
+  const beats = setInterval(() => { const at = performance.now(); longestTurn = Math.max(longestTurn, at - lastTurn); lastTurn = at; }, 1);
+  const saving = (async () => {
+    while (running) {
+      const start = performance.now();
+      await db.session.update({ where: { uid: 'receiver' }, data: { title: 'Saved' } });
+      waits.push(performance.now() - start);
+      await sleep(5);
+    }
+  })();
+  let scans = 0;
+  const start = performance.now();
+  let removed: number;
+  try {
+    removed = await clearUploadDir(uploads, async () => { scans++; assert.equal(scans, 1, 'one scan, however many files'); return { content: await mailbox.uploadContent([{ uid: 'receiver', group: null }]) }; }, () => [], (add) => gateOf(file).watchWrites(add));
+  } finally { running = false; await saving; clearInterval(beats); }
+  const elapsed = performance.now() - start;
+  assert.equal(scans, 1, 'the durable owners are not read once per file');
+  assert.equal(removed, 600, 'unrelated saves do not arbitrarily keep candidates');
+  assert.ok(waits.length > 2, 'saves continue during the count');
+  t.diagnostic(`Clear: ${elapsed.toFixed(1)} ms, ${waits.length} saves; longest save ${Math.max(...waits).toFixed(1)} ms; longest event-loop interval ${longestTurn.toFixed(1)} ms`);
+});
+
+
+for (const phase of ['scanning', 'deleting']) test(`kill -9 while ${phase} leaves pending uploads at their original paths`, { timeout: 10_000 }, async () => {
+  const { fork } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const root = mkdtempSync(join(tmpdir(), 'ah-clear-kill-'));
+  const uploads = join(root, 'ah', 'uploads');
+  mkdirSync(uploads, { recursive: true });
+  const file = join(uploads, 'pending.txt');
+  writeFileSync(file, 'original bytes');
+  if (phase === 'deleting') for (let n = 0; n < 600; n++) writeFileSync(join(uploads, `unused-${n}.txt`), 'unneeded');
+  const child = fork(new URL('./fixtures/clear-crash.ts', import.meta.url), [uploads, phase], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  try {
+    await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error('child exited before its scan'); })]);
+    const ended = once(child, 'exit');
+    child.kill('SIGKILL');
+    await ended;
+    assert.equal(readFileSync(file, 'utf8'), 'original bytes');
+  } finally { child.kill('SIGKILL'); }
+});
