@@ -8,6 +8,7 @@ import { Coded } from '../Coded.tsx';
 import { uncoded } from '../codeSpans.ts';
 import { DiffView } from './DiffView.tsx';
 import { patchLines, replaceLines, structuredLines } from './diff.ts';
+import type { EditKind } from './turnEdits.ts';
 import { Checklist } from './widgets.tsx';
 import { CodeBlock } from './CodeBlock.tsx';
 import { Markdown } from './Markdown.tsx';
@@ -470,6 +471,12 @@ export function ToolRow({ call, result, onOpen, thoughts = [], since }: ToolProp
     </div>
   );
 }
+
+/** How a tool edits files, by its name (turnEdits.ts); null for any other. */
+export const editKind = (name: string): EditKind | null => {
+  const v = TOOLS[name];
+  return v === Edit ? 'edit' : v === Write ? 'write' : v === Patch ? 'patch' : null;
+};
 
 /** What a run of finished steps came to, in the order each kind first came: "Ran 3 commands, read 2 files". */
 function tally(calls: ToolCall[]): string {

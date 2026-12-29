@@ -340,7 +340,13 @@ edit, a question) marks the call it is about.
   opened stays a row of its own, and so does the newest step of a turn still going.
   What the agent thought on the way is inside that line (one step's, first in its
   details); thinking that no step follows shows its first words. The app draws its
-  steps the same way (DS-13). One command is one row: the script Codex wraps it in is read for what
+  steps the same way (DS-13). A finished turn's time says what it changed: "9:41 AM  2 files +15 −1", one file by its name. A press
+  lists the files under it, each with its lines, a single one with its lines at once; at the end of the conversation the list comes
+  into view and the line pressed stays in it. It counts the agent's own edits, as its record has them: what a command it ran changed isn't in
+  it (`turnEdits.ts`). The number is exact or it isn't there: a file edited several times counts as it is now against what it was,
+  one that's again what it was isn't listed, and where not every line is known (no patch and no whole lines, an edit in every
+  place, a file taken away, something else writing in between) the line says only "2 files". A turn compacted midway counts from its
+  beginning; one that began before what's loaded says "9+ files" until the rest is here. One command is one row: the script Codex wraps it in is read for what
   it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
   slow one join that command, running until it ends. A script whose command is made at
   run time is "Ran a script".
