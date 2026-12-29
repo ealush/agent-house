@@ -13,7 +13,7 @@ import { Pictures } from './gui/Gallery.tsx';
 import { Icon } from './icons.tsx';
 import { Markdown } from './Markdown.tsx';
 import { MentionLayer, TEXT_LAYOUT, type Chip } from './MentionLayer.tsx';
-import { findMentions, moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
+import { findMentions, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import { MENTION_HREF, remarkMentions } from './mentionLinks.ts';
 import { noteMarkdown, shownText, tokenPaths } from './noteText.ts';
 import type { Note, NotesBook } from './notes.ts';
@@ -274,7 +274,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
           onKeyDown={onKey}
           onPaste={pasteFiles(attach)}
         />
-        {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropChip} onMove={(m, to) => set(moveMention(text, m, to, chips.filter((c) => c.start !== m.start)))} />}
+        {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropChip} onMove={set} />}
         <ComposerMic mic={mic} className="icon-btn small note-mic" />
         {suggesting && place && (
           <div className={`note-suggest ${place.above ? 'above' : ''}`} style={{ top: place.top }}>

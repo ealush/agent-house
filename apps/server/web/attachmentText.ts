@@ -5,28 +5,35 @@ import { findMentions, removeMention, type Mention } from './mentions.ts';
 
 /** A file on its way into the message. `path` is set once it is on the host; `token` is its
  *  name in the text ("@<token>"), where it has one. */
-export type Attachment = { id: number; name: string; image: boolean; src?: string; path?: string; token?: string; /** Where its chip is, in which text (`follow`). */ at?: number; of?: string; /** The machine its path is on: a joined host's id, '' for the ah itself. */ on?: string; /** The file itself, to send it to another machine. */ file?: File; /** Where it is already, on its way to another machine. */ from?: { on: string; path: string }; /** How far its upload is, 0–1, while it runs. */ progress?: number };
+export type Attachment = { id: number; name: string; image: boolean; src?: string; path?: string; token?: string; /** Where its chip is, in which text (`follow`). */ at?: number; of?: string; /** Taken out of the text by hand. */ gone?: boolean; /** The machine its path is on: a joined host's id, '' for the ah itself. */ on?: string; /** The file itself, to send it to another machine. */ file?: File; /** Where it is already, on its way to another machine. */ from?: { on: string; path: string }; /** How far its upload is, 0–1, while it runs. */ progress?: number };
 
-/** Where each attachment's chip is in the text, by attachment. */
+const named = (file: Attachment, text: string) => findMentions(text).filter((m) => m.path === file.token);
+
+/** Each attachment's chip in the text: where `follow` left it; in another text the first of its name. */
 export function attachmentChips(files: Attachment[], text: string): Array<Mention & { file: Attachment }> {
-  const byToken = new Map(files.filter((f) => f.token).map((f) => [f.token!, f]));
-  if (!byToken.size) return [];
-  const all = findMentions(text);
-  // One each: where it was put (`follow`), should the same name be written by hand; else the first.
-  return all.flatMap((m) => {
-    const file = byToken.get(m.path);
-    const its = file ? all.filter((x) => x.path === m.path) : [];
-    return file && m === (its.find((x) => x.start === file.at) ?? its[0]) ? [{ ...m, file }] : [];
+  return files.flatMap((file) => {
+    const its = file.gone ? [] : named(file, text);
+    const m = its.find((m) => m.start === file.at) ?? (text === file.of ? undefined : its[0]);
+    return m ? [{ ...m, file }] : [];
   });
 }
 
-/** Where each file's chip is, kept as the text around it changes. */
+/** Keeps each file's chip as the text around it changes: the same name written by hand is never it. Before the chips are drawn. */
 export function follow(files: Attachment[], text: string): void {
   for (const f of files) {
-    const { at = -1, of = '', token } = f;
-    const now = text.startsWith(of.slice(0, at + 1 + (token?.length ?? 0))) ? at : at + text.length - of.length;
-    // Still there while you write right in front of it, and it's no word of its own.
-    f.at = at >= 0 && text.startsWith(`@${token}`, now) ? now : findMentions(text).find((m) => m.path === token)?.start;
+    const { at, of = '' } = f;
+    if (f.gone && text !== of) continue;
+    const name = `@${f.token}`;
+    const [was, its] = [named(f, of), named(f, text)];
+    const there = text.startsWith(of.slice(0, at! + name.length)) ? at : at! + text.length - of.length;
+    // Taken out, and the one left is yours. Undone, it's back. With none left, the next put in is the file's.
+    f.gone = false;
+    // Written right up against, it's still there. Else, with as many of its name as before, the same one in the row.
+    if (text.indexOf(name, there) === there) f.at = there;
+    else if (its.length && its.length < was.length) {
+      f.gone = true;
+      continue;
+    } else f.at = its[Math.max(0, was.findIndex((m) => m.start === at))]?.start;
     f.of = text;
   }
 }
