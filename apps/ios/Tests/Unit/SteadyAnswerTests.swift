@@ -172,6 +172,7 @@ private final class Page {
     over.isHidden = false
     defer { over.isHidden = true; page.close() }
     page.wait(1)
+    print("PROBE before", AnswerWatch.shared.probe(page.window))
     #expect(page.takes(650) == true)
     scene.toast("Sent to the agent, and it took it from there", duration: 60)
     page.wait(1.5)
@@ -182,6 +183,7 @@ private final class Page {
     page.wait(0.1)
     #expect(page.takes(650, came: gone) == false, "the toast was there a moment ago")
     page.wait(1.5)
+    print("PROBE after", AnswerWatch.shared.probe(page.window))
     #expect(page.takes(650) == true)
 }
 

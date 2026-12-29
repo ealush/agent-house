@@ -217,9 +217,26 @@ final class AnswerWatch: NSObject {
 
     @objc private func keyboardCame(_ note: Notification) {
         keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        heard.append("frame \(keyboard.map { "\($0)" } ?? "nil") local=\(String(describing: note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey])) at \(CACurrentMediaTime())")
+        print("PROBE keyboard", heard.last ?? "")
     }
 
-    @objc private func keyboardWent() { keyboard = nil }
+    @objc private func keyboardWent() {
+        keyboard = nil
+        heard.append("hid at \(CACurrentMediaTime())")
+        print("PROBE keyboard", heard.last ?? "")
+    }
+
+    private var heard: [String] = []
+    func probe(_ window: UIWindow) -> String {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).map { "\(type(of: $0)) hidden=\($0.isHidden) key=\($0.isKeyWindow) \($0.frame) first=\(Self.first(in: $0).map { "\(type(of: $0))" } ?? "-")" }
+        return "now=\(CACurrentMediaTime()) keyboard=\(String(describing: keyboard)) covering=\(covering.allObjects.map { "\($0.window == nil ? "off" : "on") \($0.window?.isHidden ?? true) \($0.frame)" }) heard=\(heard.suffix(8)) windows=\(windows)"
+    }
+    private static func first(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for v in view.subviews { if let f = first(in: v) { return f } }
+        return nil
+    }
 
     private func start() {
         guard drawn == nil else { return }
