@@ -25,7 +25,7 @@ export const FEATURES: Record<string, number> = {
    * whose they are (the job's name, the session's), and then nothing more went. A client says so before it asks.
    */
   uploads: 3,
-  /** GET /api/fs/archive/plan?path=&includeDependencies=1: name, files, bytes, skipped, revision. GET /api/fs/archive with the same query and revision streams a ZIP64. No links followed; .git and node_modules excluded by default. Both take ?host= for a joined machine. */
+  /** GET /api/fs/archive/plan?path=&includeDependencies=1: name, files, bytes, skipped, links, excluded, other, unreadable, revision. GET /api/fs/archive with the same query and revision streams a ZIP64. No links followed; .git and node_modules excluded by default. Both take ?host= for a joined machine. */
   fileArchives: 1,
   /** POST /api/windows is safe under concurrent requests for the same tmux session. */
   concurrentCreate: 1,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
-import { chmod, mkdtemp, mkdir, writeFile, symlink, rm, open, rename } from 'node:fs/promises';
+import { appendFile, chmod, mkdtemp, mkdir, writeFile, symlink, rm, open, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -51,11 +51,11 @@ test('no outside folder, relative path, or symlink root can broaden access', asy
   await assert.rejects(planArchive(join(root, 'outside')), /outside/);
 });
 
-test('changing or replacing a planned file aborts, without a complete archive', async () => {
+test('a shorter or replaced planned file aborts, without a complete archive', async () => {
   const folder = join(root, 'changing'); await mkdir(folder);
   const file = join(folder, 'notes.txt'); await writeFile(file, 'before');
   const plan = await planArchive(folder);
-  await writeFile(file, 'after, longer');
+  await writeFile(file, 'x');
   await assert.rejects(bytes(plan), /changed/);
   const again = await planArchive(folder);
   await rename(file, file + '.old'); await symlink('/etc/passwd', file);
@@ -74,19 +74,65 @@ test('5 GB is planned exactly and yields bounded chunks; cancel stops the read',
   assert.ok(seen < 256 * 1024);
 });
 
-test('an unreadable file refuses the plan before any zip is offered', async () => {
+test('one unreadable file is left out and counted; the folder itself unreadable refuses', async () => {
   const folder = join(root, 'unreadable'); await mkdir(folder);
   const file = join(folder, 'notes.txt'); await writeFile(file, 'private');
+  await writeFile(join(folder, 'good.txt'), 'good');
   await chmod(file, 0);
+  try {
+    const plan = await planArchive(folder);
+    assert.equal(plan.files, 1);
+    assert.equal(plan.unreadable, 1);
+    assert.equal(plan.skipped, 1);
+    const zip = await bytes(plan);
+    assert.ok(zip.includes(Buffer.from('good')));
+    assert.ok(!zip.includes(Buffer.from('private')));
+  } finally { await chmod(file, 0o600); }
+  await chmod(folder, 0);
   try { await assert.rejects(planArchive(folder), (e: { status: number }) => e.status === 403); }
-  finally { await chmod(file, 0o600); }
+  finally { await chmod(folder, 0o700); }
+});
+
+test('a file swapped for a named pipe answers 409 at once; a growing log goes in at its announced length', async () => {
+  const folder = join(root, 'growing'); await mkdir(folder);
+  const log = join(folder, 'log.txt'); await writeFile(log, 'x'.repeat(200_000));
+  const plan = await planArchive(folder);
+  const chunks: Buffer[] = [];
+  let appended = false;
+  for await (const chunk of archiveBytes(plan)) {
+    chunks.push(chunk);
+    if (!appended && chunks.length > 2) { appended = true; await appendFile(log, 'y'.repeat(50_000)); }
+  }
+  const zip = Buffer.concat(chunks);
+  const out = join(root, 'growing.zip'); await writeFile(out, zip);
+  const content = (await promisify(execFile)('unzip', ['-p', out, 'growing/log.txt'], { encoding: 'utf8', maxBuffer: 1024 * 1024 })).stdout;
+  assert.equal(content, 'x'.repeat(200_000));
+  const pipeFolder = join(root, 'pipe-swap'); await mkdir(pipeFolder);
+  const swapped = join(pipeFolder, 'notes.txt'); await writeFile(swapped, 'before');
+  const pipePlan = await planArchive(pipeFolder);
+  await rm(swapped);
+  await promisify(execFile)('mkfifo', [swapped]);
+  const started = Date.now();
+  await assert.rejects(bytes(pipePlan), (e: { status: number }) => e.status === 409);
+  assert.ok(Date.now() - started < 1000, 'archive answered within a second');
+});
+
+test('an executable file keeps its mark in the zip', async () => {
+  const folder = join(root, 'executable'); await mkdir(folder);
+  const file = join(folder, 'run.sh'); await writeFile(file, '#!/bin/sh\n');
+  await chmod(file, 0o755);
+  const zip = await bytes(await planArchive(folder));
+  const at = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])); // the file's record, after its folder's
+  assert.ok(at > 0, 'central directory present');
+  assert.equal(zip.readUInt16LE(at + 4) >> 8, 3, 'made by Unix');
+  assert.equal((zip.readUInt32LE(at + 38) >>> 16) & 0o777, 0o755);
 });
 
 test('the confirmed revision is required to stay current; joined hosts gate both read-only routes on fileArchives', async () => {
   const folder = join(root, 'revision'); await mkdir(folder);
   const file = join(folder, 'notes.txt'); await writeFile(file, 'before');
   const plan = await planArchive(folder);
-  await writeFile(file, 'after, longer');
+  await writeFile(file, 'x');
   let headers = false;
   const denied = { writeHead() { headers = true; } } as unknown as ServerResponse;
   await assert.rejects(sendArchive(denied, folder, false, plan.revision), (e: { status: number }) => e.status === 409);

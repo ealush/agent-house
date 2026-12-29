@@ -12,16 +12,18 @@ import { pipeline } from 'node:stream/promises';
 import { crc32 } from 'node:zlib';
 import { encodedFileName, FsError, safePath } from './files.ts';
 
-type Entry = { path: string; name: string; dir: boolean; size: number; mtimeMs: number; dev: number; ino: number };
-export type ArchivePlan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; revision: string; entries: Entry[] };
+type Entry = { path: string; name: string; dir: boolean; size: number; mtimeMs: number; dev: number; ino: number; mode: number };
+export type ArchivePlan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; unreadable: number; revision: string; entries: Entry[] };
 const changed = () => new FsError(409, 'a file changed; check the size and download again');
-const same = (e: Entry, s: Stats) => e.dev === s.dev && e.ino === s.ino && e.size === s.size && e.mtimeMs === s.mtimeMs;
+// A file that only grew (a log an agent is writing) still goes in at its announced
+// length, as a single download does; replaced or shorter may end the zip.
+const stillThere = (e: Entry, s: Stats) => e.dev === s.dev && e.ino === s.ino && s.size >= e.size;
 
 export async function planArchive(input: string, includeDependencies = false): Promise<ArchivePlan> {
   const folder = await safePath(input);
   if (!(await lstat(folder)).isDirectory()) throw new FsError(400, 'not a directory');
   const entries: Entry[] = [];
-  let files = 0, bytes = 0, links = 0, excluded = 0, other = 0;
+  let files = 0, bytes = 0, links = 0, excluded = 0, other = 0, unreadable = 0;
   let visited = 0;
   let metadataBytes = 0;
   const rootName = basename(folder) || 'files';
@@ -31,17 +33,35 @@ export async function planArchive(input: string, includeDependencies = false): P
     if (metadataBytes > 16 * 1024 * 1024) throw new FsError(413, 'too many file names; download a smaller folder');
     // One name a zip cannot carry safely is left out and counted, not the whole folder.
     if (/[\\\x00-\x1f]/.test(name)) { if (depth === 0) throw new FsError(400, 'a file name cannot be represented safely in a zip'); other++; return; }
-    const s = await lstat(path).catch(() => { throw new FsError(403, 'a file cannot be read'); });
+    const s = await lstat(path).catch(() => null);
+    if (!s) {
+      if (depth === 0) throw new FsError(403, 'a file cannot be read');
+      unreadable++; return;
+    }
     if (s.isSymbolicLink()) { links++; return; }
     if (!s.isFile() && !s.isDirectory()) { other++; return; }
     // Recheck every directory: an ancestor may have been replaced while walking.
-    const real = await realpath(path);
+    const real = await realpath(path).catch(() => null);
+    if (!real) {
+      if (depth === 0) throw new FsError(403, 'a file cannot be read');
+      unreadable++; return;
+    }
     if (real !== path || (real !== folder && !real.startsWith(folder + sep))) throw changed();
-    await access(path, constants.R_OK).catch(() => { throw new FsError(403, 'a file cannot be read'); });
+    // One unreadable file is left out, counted and said, like a link; only the
+    // folder itself being unreadable refuses the whole download.
+    const readable = await access(path, s.isDirectory() ? constants.R_OK | constants.X_OK : constants.R_OK).then(() => true, () => false);
+    if (!readable) {
+      if (depth === 0) throw new FsError(403, 'a file cannot be read');
+      unreadable++; return;
+    }
     const dir = s.isDirectory();
-    entries.push({ path, name: name + (dir ? '/' : ''), dir, size: dir ? 0 : s.size, mtimeMs: s.mtimeMs, dev: s.dev, ino: s.ino });
+    entries.push({ path, name: name + (dir ? '/' : ''), dir, size: dir ? 0 : s.size, mtimeMs: s.mtimeMs, dev: s.dev, ino: s.ino, mode: s.mode });
     if (!dir) { files++; bytes += s.size; return; }
-    const children = await opendir(path).catch(() => { throw new FsError(403, 'a folder cannot be read'); });
+    const children = await opendir(path).catch(() => null);
+    if (!children) {
+      if (depth === 0) throw new FsError(403, 'a folder cannot be read');
+      entries.pop(); unreadable++; return;
+    }
     for await (const { name: child } of children) {
       if (!includeDependencies && (child === '.git' || child === 'node_modules')) { excluded++; continue; }
       await walk(join(path, child), `${name}/${child}`, depth + 1);
@@ -50,7 +70,7 @@ export async function planArchive(input: string, includeDependencies = false): P
   await walk(folder, rootName, 0);
   entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const revision = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
-  return { name: rootName + '.zip', files, bytes, skipped: links + excluded + other, links, excluded, other, revision, entries };
+  return { name: rootName + '.zip', files, bytes, skipped: links + excluded + other + unreadable, links, excluded, other, unreadable, revision, entries };
 }
 
 function stamp(ms: number): [number, number] {
@@ -88,11 +108,12 @@ function central(e: Entry, crc: number, offset: bigint) {
   const b = Buffer.alloc(46 + name.length + 28);
   const [time, date] = stamp(e.mtimeMs);
   b.writeUInt32LE(0x02014b50, 0);
-  b.writeUInt16LE(45, 4); b.writeUInt16LE(45, 6); b.writeUInt16LE(0x808, 8);
+  b.writeUInt16LE((3 << 8) | 45, 4); b.writeUInt16LE(45, 6); b.writeUInt16LE(0x808, 8); // made by Unix (3), so the mode below counts
   b.writeUInt16LE(time, 12); b.writeUInt16LE(date, 14); b.writeUInt32LE(crc, 16);
   b.writeUInt32LE(0xffffffff, 20); b.writeUInt32LE(0xffffffff, 24);
   b.writeUInt16LE(name.length, 28); b.writeUInt16LE(28, 30);
-  b.writeUInt32LE(e.dir ? 0x10 : 0, 38); b.writeUInt32LE(0xffffffff, 42);
+  b.writeUInt32LE((((e.mode & 0xffff) << 16) | (e.dir ? 0x10 : 0)) >>> 0, 38); // Unix mode, executable mark included
+  b.writeUInt32LE(0xffffffff, 42);
   name.copy(b, 46);
   const p = 46 + name.length;
   b.writeUInt16LE(1, p); b.writeUInt16LE(24, p + 2);
@@ -119,11 +140,13 @@ export async function* archiveBytes(plan: ArchivePlan): AsyncGenerator<Buffer> {
   const records: Array<{ crc: number; offset: bigint }> = [];
   for (const e of plan.entries) {
     if (await realpath(e.path) !== e.path) throw changed();
-    const fh = e.dir ? null : await open(e.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // O_NONBLOCK: a file swapped for a named pipe between plan and reading must
+    // answer 409 at once, not wait for a writer on a libuv file thread.
+    const fh = e.dir ? null : await open(e.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => { throw changed(); });
     let crc = 0;
     try {
       const s = fh ? await fh.stat() : await lstat(e.path);
-      if (e.dir ? !s.isDirectory() || s.dev !== e.dev || s.ino !== e.ino : !s.isFile() || !same(e, s)) throw changed();
+      if (e.dir ? !s.isDirectory() || s.dev !== e.dev || s.ino !== e.ino : !s.isFile() || !stillThere(e, s)) throw changed();
       records.push({ crc: 0, offset });
       const head = local(e); yield head; offset += BigInt(head.length);
       if (fh) {
@@ -136,7 +159,7 @@ export async function* archiveBytes(plan: ArchivePlan): AsyncGenerator<Buffer> {
           crc = crc32(chunk, crc); read += bytesRead;
           yield chunk; offset += BigInt(bytesRead);
         }
-        if (!same(e, await fh.stat())) throw changed();
+        if (!stillThere(e, await fh.stat())) throw changed();
       }
       records[records.length - 1].crc = crc;
       const tail = descriptor(e, crc); yield tail; offset += BigInt(tail.length);

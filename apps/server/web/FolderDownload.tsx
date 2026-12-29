@@ -3,7 +3,7 @@ import { Sheet } from './sheet.tsx';
 import { FileDownload } from './FileDownload.tsx';
 import { errorText } from './errors.ts';
 
-type Plan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; revision: string };
+type Plan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; unreadable: number; revision: string };
 function archiveUrl(fileUrl: string, plan: boolean, include: boolean, revision?: string) {
   const url = new URL(fileUrl, location.href);
   url.pathname = url.pathname.replace(/\/fs\/file$/, '/fs/archive' + (plan ? '/plan' : ''));
@@ -29,6 +29,17 @@ export function FolderDownload({ url, onClose }: { url: string; onClose: () => v
     return () => ask.abort();
   }, [url, include]);
   const download = plan ? archiveUrl(url, false, include, plan.revision) : '';
+  // A folder an agent is working in changes between the question and the press:
+  // ask the plan again on the press and go on with the fresh one when only files
+  // changed. A refusal (409 and the rest) is said here in the sheet, not as plain
+  // JSON in a new tab.
+  async function freshDownload() {
+    const res = await fetch(archiveUrl(url, true, include));
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(body?.error || `Couldn't read this folder (${res.status})`);
+    setPlan(body); setError('');
+    return [{ url: archiveUrl(url, false, include, body.revision), name: body.name }];
+  }
   return <Sheet label="Download folder" className="folder-download" onClose={onClose}>
     <div className="folder-download-body">
       <h2>Download folder</h2>
@@ -39,10 +50,11 @@ export function FolderDownload({ url, onClose }: { url: string; onClose: () => v
         {plan.links > 0 && <p className="hint">{plan.links} {plan.links === 1 ? 'link is' : 'links are'} left out.</p>}
         {plan.excluded > 0 && <p className="hint">.git and node_modules are left out unless you include them.</p>}
         {plan.other > 0 && <p className="hint">{plan.other} {plan.other === 1 ? 'item' : 'items'} a zip cannot carry {plan.other === 1 ? 'is' : 'are'} left out.</p>}
-        <p className="hint">If a file changes or the connection stops, download again.</p>
+        {plan.unreadable > 0 && <p className="hint">{plan.unreadable} {plan.unreadable === 1 ? 'file' : 'files'} ah can't read {plan.unreadable === 1 ? 'is' : 'are'} left out.</p>}
+        <p className="hint">A file that grows while being sent goes in at the size shown; if one is replaced or the connection stops, download again.</p>
       </>}
       <div className="folder-download-actions">
-        {plan && <FileDownload filled url={download} name={plan.name} label="Download" />}
+        {plan && <FileDownload filled url={download} name={plan.name} label="Download" resolve={freshDownload} onError={setError} />}
         <button className="btn ghost small" onClick={onClose}>Cancel</button>
       </div>
     </div>
