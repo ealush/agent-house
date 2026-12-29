@@ -73,6 +73,11 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `never_started` | 503 | Nothing was started: it was lost on the way, or ah stopped before its agent ran, or is stopping now. | Start it again, as a new request. |
 | `launch_uncertain` | 504 | The host was asked to start it and the answer was lost. ah settles it when the host is back, and never starts it again. | Ask again with the same `requestId`. |
 | `request_reused` | 409 | That `requestId` was used for a different session. | Make a new one. |
+| `invalid_task` | 400 | The task id in `taskId` is malformed. | Send a task id from the task list. |
+| `task_not_found` | 404 | No task by that id. | Refresh the tasks. |
+| `task_space_mismatch` | 409 | The task and the new session are in different Spaces. | Start the session in the task's Space. |
+| `task_closed` | 409 | The task is done or cancelled. | Choose an open task. |
+| `task_already_assigned` | 409 | A live session has the task or one is starting for it. | Use the existing session or wait for the start to settle. |
 | `session_busy` | 409 | It's working, waiting for an answer, or has messages queued, so it can't be moved. | Say so; move it once it's idle. |
 | `session_moving` | 409 | It's being moved to another machine. Nothing was done. | Try again in a moment. |
 | `same_host` | 400 | It already runs there. | Refresh. |

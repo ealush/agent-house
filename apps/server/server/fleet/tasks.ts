@@ -2,9 +2,10 @@ import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // Durable fleet work ledger (SQLite via PrismaClient port): tracks tasks, assignments,
 // dependencies, verification commands and results outside any single agent's context window.
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient, FleetTask as TaskRow } from '../../generated/prisma/client.ts';
+import type { Prisma, PrismaClient, FleetTask as TaskRow } from '../../generated/prisma/client.ts';
 import { FleetError } from './mailbox.ts';
 import { Removed } from '../removed.ts';
+import { isAncestor, type SupervisionGraph } from '../supervision.ts';
 
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'in_review' | 'done' | 'cancelled';
 export const TASK_STATUSES: readonly TaskStatus[] = ['todo', 'in_progress', 'blocked', 'in_review', 'done', 'cancelled'];
@@ -36,6 +37,14 @@ export type TaskView = {
   createdAt: number;
   updatedAt: number;
 };
+
+export function mayManageTask(actor: string, task: TaskView, graph: SupervisionGraph): boolean {
+  const sup = graph.get(actor);
+  return task.ownerUid === actor ||
+    (task.ownerUid !== null && isAncestor(actor, task.ownerUid, graph)) ||
+    (task.assignedUid !== null && isAncestor(actor, task.assignedUid, graph)) ||
+    (sup?.role === 'chief' && (!sup.space || task.space === sup.space) && task.ownerUid === null);
+}
 
 const now = () => Math.floor(Date.now() / 1000);
 const makeId = () => `tk-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
@@ -196,6 +205,46 @@ export class TaskStore {
     const row = await this.db.fleetTask.findUnique({ where: { id } });
     if (!row) throw new FleetError(404, 'task_not_found', 'no such task');
     return view(row);
+  }
+
+  /** Reserve on the launch receipt so even a start whose answer was lost holds the task. */
+  async reserveForLaunch(o: {
+    id: string;
+    requestId: string;
+    space: string | null;
+    isLive: (uid: string) => boolean;
+    authorize: (task: TaskView) => void;
+  }): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const task = await tx.fleetTask.findUnique({ where: { id: o.id } });
+      if (!task) throw new FleetError(404, 'task_not_found', 'no such task');
+      if (task.space !== o.space) throw new FleetError(409, 'task_space_mismatch', 'the task must be in the same Space as the new session');
+      o.authorize(view(task));
+      if (task.status === 'done' || task.status === 'cancelled') throw new FleetError(409, 'task_closed', `this task is ${task.status}`);
+      if (task.assignedUid && o.isLive(task.assignedUid)) throw new FleetError(409, 'task_already_assigned', `this task is assigned to live session ${task.assignedUid}`);
+      const pending = await tx.launch.findFirst({ where: { taskId: o.id, state: { in: ['pending', 'unknown'] } } });
+      if (pending) throw new FleetError(409, 'task_already_assigned', 'a session is already starting for this task');
+      await tx.launch.update({ where: { requestId: o.requestId }, data: { taskId: o.id } });
+    });
+  }
+
+  /** A start and its assignment commit together, including when a lost answer is recovered. */
+  async recordStarted(requestId: string, save: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<void> {
+    const assigned = await this.db.$transaction(async (tx) => {
+      const launch = await tx.launch.findUnique({ where: { requestId } });
+      const task = launch?.taskId && (launch.state === 'pending' || launch.state === 'unknown')
+        ? await tx.fleetTask.findUnique({ where: { id: launch.taskId } })
+        : null;
+      if (task && launch) {
+        await tx.fleetTask.update({
+          where: { id: task.id },
+          data: { assignedUid: launch.uid, ...(task.status === 'todo' ? { status: 'in_progress' } : {}), updatedAt: now() },
+        });
+      }
+      await save(tx);
+      return !!task;
+    });
+    if (assigned) this.onChange?.();
   }
 
   async update(

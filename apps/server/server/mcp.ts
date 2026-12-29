@@ -259,6 +259,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
         host: { type: 'string', description: 'The machine of this House to run it on, by name (`ah hosts`); yours by default. Never moved: unavailable is an error.' },
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
         role: { type: 'string', enum: ['worker', 'reviewer'], description: 'Supervision role (default: worker).' },
+        taskId: { type: 'string', description: 'Id of the task to assign to the new session.' },
         mode: { type: 'string', description: 'Permission mode (e.g. default, edits, auto, plan).' },
         model: { type: 'string', description: 'Optional model id.' },
         effort: { type: 'string', description: 'Optional reasoning effort.' },
@@ -365,6 +366,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
         assignedUid: { type: 'string', description: 'Optional worker session uid.' },
         priority: { type: 'string', enum: ['low', 'normal', 'high', 'urgent'] },
+        dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids of the tasks that must come before this one.' },
       },
     },
   },
@@ -435,6 +437,9 @@ export function renderRolePlaybook(o: {
       `## Agent House Chief of Staff Playbook (${spaceLabel})`,
       `- Role: Chief of Staff (\`AH_ROLE=chief\`). You coordinate sessions in ${spaceLabel}; control is strictly unidirectional (Chief > worker).`,
       `- Tools: ${tools}`,
+      o.hasMcp !== false
+        ? '- Give each piece of work a task with `task_create` and start its session with that `taskId` in `session_spawn` so ah records who has it.'
+        : '- Give each piece of work a task with `ah task add` and start its session with `ah new --task ID` so ah records who has it.',
       '- Space event wakes are subscribed automatically: when a worker waits or finishes, inspect it, approve routine safe steps, or escalate destructive/sign-in/product decisions via `session_forward` (`ah forward`).',
       ASK_NOTE,
       '- Keep continuity durable: save deliverables in Space `artifacts/`, promote lasting decisions into Space memory (`space_promote_knowledge`), and keep Space tasks/notes current.',
@@ -449,6 +454,9 @@ export function renderRolePlaybook(o: {
     return [
       `## Agent House ${o.role === 'reviewer' ? 'Reviewer' : 'Worker'} Playbook (${spaceLabel})${sup}`,
       `- Tools: ${tools}`,
+      o.hasMcp !== false
+        ? '- Find your tasks with `task_list` (`assignedTo: self`) and when you report, use `task_update` to set yours to `in_review` or `done` with a one-line result.'
+        : '- Find your tasks with `ah tasks --assigned self` and when you report, use `ah task update` to set yours to `in_review` or `done` with a one-line result.',
       '- Hierarchy is strictly unidirectional: never attempt to control your supervisor or drive siblings directly — report blockers/results upward (`mail_report_up`) or broadcast status to siblings (`mail_broadcast_siblings`).',
       '- Read Space preferences/memory via `space_context`, publish deliverables via `space_artifacts`, and propose durable knowledge updates to your Chief via `mail_report_up`.',
       ASK_NOTE,
@@ -759,6 +767,8 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
     case 'session_spawn': {
       const preset = asStr(args.preset);
       if (!preset) return errText('preset is required.');
+      const taskId = asStr(args.taskId);
+      if (args.taskId !== undefined && !taskId) return errText('taskId must be a task id (tk-xxxxxxxx) (invalid_task)');
       let cwd = asStr(args.cwd);
       const host = asStr(args.host);
       let hostId: string | null = null;
@@ -790,6 +800,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         preset,
         cwd: cwd ?? '~',
         requestId,
+        ...(taskId ? { taskId } : {}),
         ...(hostId ? { placement: { hostId } } : {}),
         ...(asStr(args.name) ? { label: asStr(args.name) } : {}),
         ...(space ? { space } : {}),
@@ -920,6 +931,8 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
     case 'task_create': {
       const title = asStr(args.title);
       if (!title) return errText('title is required.');
+      const { dependsOn } = args;
+      if (dependsOn !== undefined && !Array.isArray(dependsOn)) return errText('dependsOn must be a list of task ids (tk-xxxxxxxx) (invalid_task)');
       const prioMap: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
       const rawPrio = args.priority;
       const priority =
@@ -934,6 +947,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         ...(space ? { space } : {}),
         ...(asStr(args.assignedUid) ? { assignedUid: asStr(args.assignedUid) } : {}),
         ...(priority !== undefined ? { priority } : {}),
+        ...(dependsOn !== undefined ? { dependsOn } : {}),
       });
       if (res.status >= 400) return errText(apiError(res));
       return okText(JSON.stringify(res.data, null, 2));

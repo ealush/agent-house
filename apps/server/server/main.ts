@@ -207,7 +207,6 @@ try {
 }
 const hosts = new HostStore(getDb());
 const hostLinks = new HostLinks(hosts);
-const launches = new Launches(getDb());
 /** What a request from this host's hub carries (hosts/execute.ts asks this ah's own routes): known to this process alone. */
 const HUB_CALL = randomBytes(24).toString('base64url');
 // What ah types for another session is signed with this host's key (server/envelope.ts).
@@ -593,6 +592,7 @@ const bumpFleet = () => {
 const mailbox = new MailboxStore(getDb(), bumpFleet);
 const storedSettings = new SharedSettings(getDb());
 const fleetTasks = new TaskStore(getDb(), bumpFleet);
+const launches = new Launches(getDb(), fleetTasks);
 
 // What agents want you to know (server/notices). Its supervisor has it as mail, and is woken only for what's worth your attention.
 const notices = new NoticesStore(getDb(), {
@@ -1275,7 +1275,7 @@ houseUpdate?.resume();
 const { auth: authTable, routes } = apiRoutes({
   briefing: new Briefing(getDb(), () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 })),
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
-  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
+  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
   trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await knownProjects.forget(project); await setups.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
@@ -1898,6 +1898,15 @@ setInterval(() => void migrations.sweep().catch(() => {}), 6 * 60 * 60_000).unre
 // Once it's known what runs here: one that was stopped for a move is started again.
 void core.tick().then(() => moves.settle(core.registry.hostId!)).catch((err) => console.error('hosts: what moved off this one:', err));
 core.start();
+// A task reserved by the last process should be assigned or released even if no client retries.
+for (const row of await launches.open(core.registry.hostId ?? '').catch((err) => {
+  console.error('reading open task launches:', err);
+  return [];
+})) {
+  if (row.taskId) await settleHere(row).catch((err) => {
+    if (!(err instanceof HttpError && err.code === CUT_SHORT.code)) console.error('settling task launch:', err);
+  });
+}
 checkouts.start();
 review.start();
 search.start();

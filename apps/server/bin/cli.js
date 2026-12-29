@@ -66,7 +66,7 @@ export const HELP = `usage: ah <command>
   harnesses [--json]                          configured harnesses, permission modes, models & capabilities
   history [--json]                            ended and saved conversations
   new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
-      [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
+      [--mode M] [--model M] [--effort E] [--trust] [--task ID] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
                                               start an agent. It reads --prompt as from "Sender unknown", or from the session that
                                               ran this: only words you type in ah, signed in, are yours. --args other than a model,
                                               an effort or a mode that asks: start it in ah
@@ -323,9 +323,10 @@ function requestIdOf(args) {
 
 /** Starts a session under `body.requestId`. Its answer lost, says how to ask again: `again`, the same command with that id. */
 function startSession(body, again, path = '/api/windows') {
-  return call('POST', path, body, { throwOnError: true, lost: true }).catch((err) =>
-    fail(isUncertain(err.code) ? `${err.message}\nIts request id is ${body.requestId}. This says what became of it, and never starts a second one:\n  ${again}` : err.message),
-  );
+  return call('POST', path, body, { throwOnError: true, lost: true }).catch((err) => {
+    if (isUncertain(err.code)) fail(`${err.message}\nIts request id is ${body.requestId}. This says what became of it, and never starts a second one:\n  ${again}`);
+    fail(body.taskId && err.code ? `${err.message} (${err.code})` : err.message);
+  });
 }
 
 /** A started session's first message, under an id of its start's (`what` it is), so it isn't said twice either. */
@@ -852,7 +853,10 @@ export async function run(cmd, args) {
       const requestId = requestIdOf(args);
       const asked = [...args];
       const json = flag(args, '--json');
-      const harness = args.shift() ?? 'shell';
+      const hasTask = args.includes('--task');
+      const taskId = opt(args, '--task', undefined);
+      if (hasTask && (!taskId || taskId.startsWith('--'))) fail('--task needs a task id (tk-xxxxxxxx)');
+      const harness = args[0]?.startsWith('--') ? 'shell' : args.shift() ?? 'shell';
       const wantWt = flag(args, '--worktree');
       const noWt = flag(args, '--no-worktree');
       const trust = flag(args, '--trust');
@@ -884,6 +888,7 @@ export async function run(cmd, args) {
         cwd: placed ? cwdAsked : resolve(cwdAsked ?? process.cwd()),
         // Asked again under the same id (--request-id), it isn't started a second time.
         requestId,
+        ...(taskId ? { taskId } : {}),
         ...(placed ? { placement: { hostId: placed.id } } : {}),
         label: opt(args, '--name', ''),
         session: opt(args, '--session', ''),
