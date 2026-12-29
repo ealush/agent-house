@@ -197,7 +197,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   with `by`: a program lies over any agent, an editor opened from it (Ctrl+G) or a pager, and what's typed
   would go into that: "Close nvim in its terminal, then it goes", for as long as it's open, Send Now included, and an answer in words to a question is refused; `box`:
   unsent text in the box when a message is due
-  mid-turn) and since when its oldest was queued;
+  mid-turn; `unsaved`: that it leaves the queue can't be saved, the disk being full or another program holding
+  `ah.db`, and typed all the same it would go in again after a restart: it waits, first in line, until it can, and
+  Send Now is refused (503) without stopping the turn) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. A first message sent while its
   agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
   as the agent draws itself; the ways to start stay away while it waits. Held past

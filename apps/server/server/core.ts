@@ -250,6 +250,7 @@ export type SendResult = { outcome: 'delivered' | 'queued'; windowId: string; re
 
 /** Send now, while its screen asks something. */
 const ANSWER_FIRST = 'answer the prompt on screen first; the message stays queued';
+const NOT_SAVED = 'ah can’t save right now (its disk is full, or another program has its database): the message stays queued, and goes in once it can';
 /** What a send now says when a screen is in front of the prompt. */
 const GATE_FIRST: Record<GateKind, string> = {
   trust: 'answer the folder-trust prompt first',
@@ -2051,9 +2052,15 @@ export class Core {
         // Watched from before it's typed, as one from the queue is: ah stopping halfway still owes it.
         if (mark) {
           this.queues.join(target.uid, sent, mark);
-          await this.queues.kept(target.uid);
+          // Yours goes in all the same: you wait for it, and nothing on disk owes it. Another session's, or ah's own (a job, a
+          // continuation), is asked for again under its id by an ah that starts next, which couldn't know that it's in: it waits in line.
+          if (!(await this.queues.kept(target.uid)) && !owner) {
+            this.queues.leave(target.uid, sent);
+            this.sentAt.delete(w.uid);
+            exited = true;
+          }
         }
-        try {
+        if (!exited) try {
           await this.typeInto(w, text, enter, sent.id, !enter && !owner);
         } catch (err) {
           if (err instanceof t.NotItsShell) throw new CoreError(403, left(), PERSON_ONLY);
@@ -4119,6 +4126,8 @@ export class Core {
       }
       if (asks === 'covered' || (asks && typeof asks === 'object')) throw new CoreError(409, `${new BoxCovered(asks === 'covered' ? undefined : asks.by).message}; the message stays queued`);
       if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      // Its leaving the queue couldn't be saved: said before its turn is stopped for nothing.
+      if (stopping && !(await this.queues.kept(uid, true))) throw new CoreError(503, NOT_SAVED);
       // Still in its box from the first time: taken out only once the box is visible.
       if (again === 'queued' && live.agent) await this.emptyOf(live, next.text);
       let destination = live;
@@ -4204,8 +4213,14 @@ export class Core {
       const going = mark && beside ? { ...said, since: { ...(said.since ?? { mark }), beside } } : said;
       // Only now out of the queue. Gone already: removed meanwhile (another device).
       if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
+      const left = await this.queues.outForGood(uid, going);
+      if (left !== 'out') {
+        this.sentAt.delete(uid);
+        // Behind the urgent one, which stays first.
+        if (cutOff) this.queues.requeue(uid, cutOff, left === 'unsaved' ? 1 : 0);
+        throw left === 'gone' ? new CoreError(404, 'queued message not found', 'queue_item_gone') : new CoreError(503, NOT_SAVED);
+      }
       try {
-        await this.queues.kept(uid);
         await this.typeInto(destination, text, next.enter, next.id, false, !!owner);
         this.queues.delivered(uid, going, mark);
         if (cutOff) {
