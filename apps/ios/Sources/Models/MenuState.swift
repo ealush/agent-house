@@ -4,11 +4,23 @@ import Foundation
 // state, the checkmarks on toggles, and the sessions ⌘1–⌘9 open.
 
 extension SceneModel {
+    /// The session the sidebar has lit: the one on screen beside it. Its row is there even under a Chief that's closed.
+    var sidebarSession: String? {
+        #if targetEnvironment(macCatalyst)
+        // A Mac's search is a page of its own.
+        if searchShown { return nil }
+        #endif
+        // New Session is no session yet: none is lit.
+        if route == .session(Self.newSessionKey) { return nil }
+        if case .session = route { return workspace.focusedKey }
+        return workspace.layout == nil ? nil : workspace.focusedKey
+    }
+
     /// The sessions ⌘1–⌘9 open: the first nine the sidebar shows, top to bottom (a folded
-    /// block's rows aren't shown, so they aren't counted).
+    /// block's rows aren't shown, nor a Chief's closed workers but for the open one, so they aren't counted).
     var numberedSessions: [SessionRow] {
         let shown = sidebarSections.filter { $0.id == SessionOrdering.recentSection || !isGroupCollapsed($0.id) }
-        return Array(shown.flatMap(\.rows).prefix(9))
+        return Array(InboxCardRow.sessions(shown, opened: Set(app.preferences.sidebarTeams), open: sidebarSession).prefix(9))
     }
 
     /// ⌘1–⌘9: open the sidebar's `number`th session (1-based), if it has that many.

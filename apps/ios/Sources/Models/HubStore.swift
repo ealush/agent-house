@@ -119,6 +119,7 @@ final class HubStore {
         var inboxMenu: (lists: [String: SpacesListDTO], menu: InboxMenu)?
     }
     @ObservationIgnored private var derived = Derived()
+    @ObservationIgnored private var yourTimes = YourTimes()
 
     private func invalidateDerived(historyChanged: Bool) {
         derived.all = nil
@@ -720,6 +721,7 @@ final class HubStore {
             let places = Self.placesSpaces(state), sends = Self.sendsUserAt(state)
             rows += state.windows.map { SessionRow(key: "\(host.name)/\($0.uid)", host: host.name, isLocal: false, dto: $0, hostPlacesSpaces: places, hostSendsUserAt: sends) }
         }
+        rows = yourTimes.keep(rows)
         derived.all = rows
         return rows
     }
@@ -817,6 +819,22 @@ final class HubStore {
         return (announced[machine]?["trustOnce"] ?? 0) >= 1
     }
 
+    /// The ah a session starts on keeps a setup for each project's new checkouts (`checkoutSetup`). `machine`: a joined one's id.
+    /// By what was kept of this host until its state is here: asked nothing till then, its project's setup went unsaid.
+    func setsUp(host: String?, machine: String?) -> Bool {
+        guard let machine else { return (state(host: host) ?? (host == nil ? shownState : nil))?.supports("checkoutSetup", version: 2) == true }
+        return (announced[machine]?["checkoutSetup"] ?? 0) >= 2
+    }
+
+    /// A start asked again by its name is answered with the one there is, never started twice: one on a joined
+    /// machine, and any by a host with `checkoutSetup` (before it, one of its own wasn't known to).
+    nonisolated static func joins(_ request: NewSessionRequest, _ state: HubStateDTO?) -> Bool {
+        request.requestId != nil && (request.placement != nil || state?.supports("checkoutSetup") == true)
+    }
+    func joins(_ request: NewSessionRequest, host: String?) -> Bool {
+        Self.joins(request, state(host: host))
+    }
+
     /// The request a message to `key` names as the one it answers: none to a host known not to read it, which takes the
     /// message as it always has.
     func named(_ prompt: String?, for key: String) -> String? {
@@ -858,8 +876,22 @@ final class HubStore {
 
     /// Narrowed to one project, the sections and their summary are that project's; the badge
     /// stays everyone's (it asks `inbox(narrow:)`).
-    func inbox(narrow: Bool, project: InboxProject? = nil) -> InboxSections {
-        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+    func inbox(narrow: Bool, project: InboxProject? = nil, order: DevicePreferences.SessionOrder = .yours, older: OlderFold = OlderFold()) -> InboxSections {
+        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, leading: project.flatMap { $0.isOutside ? nil : chiefs(of: $0) }, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+    }
+
+    /// The Chiefs of Staff whose charge this Space is.
+    func chiefs(of project: InboxProject) -> [SessionRow] {
+        guard rows.contains(where: \.isChief) else { return [] }
+        let home = state(host: project.host == hostname ? nil : project.host)?.home
+        let path = SpacePortalLogic.resolveSpacePath(project: project, space: spaces.space(project), rows: rows, history: history, home: home)
+        return SpacePortalLogic.chiefsInSpace(rows, spaceName: project.name, spacePath: path, host: project.host, home: home)
+    }
+
+    /// You started this session here: it's yours before you've written a word in it (`YourTimes`).
+    func startedHere(_ key: String, at now: Double = Date().timeIntervalSince1970) {
+        yourTimes.start(key, at: now)
+        (derived.all, derived.rows, derived.index) = (nil, nil, nil)
     }
 
     func hide(_ key: String, _ on: Bool) {

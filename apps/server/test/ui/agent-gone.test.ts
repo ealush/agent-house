@@ -62,3 +62,32 @@ test('Send Now on a session whose agent has exited offers Resume; Resume brings 
   await until(async () => (await transcriptOf(ah, s.uid))?.includes('Got: waited for its agent'), 20_000, 'what was queued went in');
   assert.deepEqual(errors, []);
 });
+
+// Its shell isn't free for the agent's line: the session goes on in a new window, and a page that shows the old terminal must
+// not stay on it.
+test('Resume with something half typed in its terminal: the page goes on with the session, and says the old terminal is still open', { skip, timeout: 120_000 }, async () => {
+  const s = await launch(ah, 'codex', ah.project);
+  await say(ah, s.uid, 'hello');
+  await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH' } });
+  await until(async () => (await windows(ah)).some((w) => w.uid === s.uid && !w.agent && w.status !== 'busy'), 15_000, 'the agent gone');
+  ah.tmux('send-keys', '-t', s.id, '-l', 'touch left-half-typed');
+  await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'waited for its agent' } });
+  const page = await (await browser.newContext({ ...devices['Desktop Chrome'], colorScheme: 'dark' })).newPage();
+  const sockets: string[] = [];
+  page.on('websocket', (ws) => sockets.push(new URL(ws.url()).pathname));
+  await page.goto(`http://localhost:${ah.port}/#${s.uid}`, { waitUntil: 'domcontentloaded' });
+  await until(() => sockets.some((p) => p.includes(encodeURIComponent(s.id)) || p.includes(s.id)), 15_000, 'the old terminal shown');
+  await page.getByRole('button', { name: /1 queued/ }).click();
+  await page.getByRole('button', { name: 'Send now' }).click();
+  await page.getByRole('dialog').filter({ hasText: "Its agent isn't running" }).getByRole('button', { name: 'Resume' }).click();
+  await page.getByText('Your old terminal is still open beside it.', { exact: true }).waitFor({ timeout: 20_000 });
+  if (shots) await page.locator('.main').screenshot({ path: join(shots, 'pub-old-terminal.png') });
+  const w = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid && w.agent === 'codex'), 20_000, 'the agent back');
+  assert.notEqual(w.id, s.id);
+  await until(async () => (await transcriptOf(ah, s.uid))?.includes('Got: waited for its agent'), 20_000, 'what was queued went in');
+  // The session's page still, on its new window: its terminal, where it's shown, is that one's.
+  assert.match(page.url(), new RegExp(`#.*${s.uid}`));
+  await page.evaluate(() => localStorage.setItem('ah.view', 'terminal'));
+  await until(() => sockets.some((p) => p.includes(encodeURIComponent(w.id)) || p.includes(w.id)), 15_000, `the new window's terminal (${sockets.join(' ')})`);
+  assert.match(ah.tmux('capture-pane', '-p', '-t', s.id), /touch left-half-typed\n/);
+});

@@ -209,9 +209,12 @@ private let macClaude = #"{"id":"claude","name":"Claude Code","command":"claude"
     var made = 0
     let fresh = { made += 1; return "id-\(made)" }
     var here = NewSessionRequest(preset: "claude", cwd: "~/a", session: "main", label: "")
-    #expect(attempt.name(here, fresh: fresh) == here, "nothing added for the hub itself")
-    let plain = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(here)) as? [String: Any])
-    #expect(plain["placement"] == nil && plain["requestId"] == nil)
+    let plain = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(attempt.name(here, fresh: fresh))) as? [String: Any])
+    #expect(plain["placement"] == nil && plain["requestId"] as? String == "id-1", "on the hub itself too")
+    attempt.ended(.transport("timed out"))
+    #expect(attempt.name(here, fresh: fresh).requestId == "id-1")
+    attempt.ended(nil)
+    made = 0
 
     here.placement = .init(hostId: "h-mac")
     let first = attempt.name(here, fresh: fresh)
@@ -233,13 +236,28 @@ private let macClaude = #"{"id":"claude","name":"Claude Code","command":"claude"
 }
 
 @Test func aStartThatMayHaveHappenedIsntCalledFailed() {
-    var request = NewSessionRequest(preset: "claude", cwd: "~/a", session: "", label: "")
-    #expect(LaunchAttempt.words(.conflict("no"), for: request) == "Couldn’t start it: no")
-    #expect(LaunchAttempt.words(.server(status: 504, message: "slow"), for: request) == "Couldn’t start it: slow")
-    request.placement = .init(hostId: "h-mac")
-    #expect(LaunchAttempt.words(.conflict("mac is draining"), for: request) == "Couldn’t start it: mac is draining")
-    #expect(LaunchAttempt.words(.server(status: 504, message: "mac stopped answering while starting this."), for: request) == "mac stopped answering while starting this.")
-    #expect(LaunchAttempt.words(.transport("The request timed out."), for: request).hasSuffix("sending again won’t start a second one."))
+    let slow = APIError.server(status: 504, message: "mac stopped answering while starting this.")
+    #expect(LaunchAttempt.words(.conflict("no"), once: false) == "Couldn’t start it: no")
+    #expect(LaunchAttempt.words(slow, once: false) == "Couldn’t start it: mac stopped answering while starting this.", "a host that may start a second one")
+    #expect(LaunchAttempt.words(.conflict("mac is draining"), once: true) == "Couldn’t start it: mac is draining")
+    #expect(LaunchAttempt.words(slow, once: true) == "mac stopped answering while starting this.")
+    #expect(LaunchAttempt.words(.transport("The request timed out."), once: true).hasSuffix("sending again won’t start a second one."))
+}
+
+@Test func aHostSaysWhetherItJoinsAStartAskedTwice() throws {
+    func joins(_ features: String, named: Bool = true, machine: Bool = false) throws -> Bool {
+        let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"box","windows":[],"history":[],"features":{\#(features)}}"#.utf8))
+        var request = NewSessionRequest(preset: "claude", cwd: "~/a", session: "", label: "")
+        if named { request.requestId = "id-1" }
+        if machine { request.placement = .init(hostId: "h-mac") }
+        return HubStore.joins(request, state)
+    }
+    let setup = #""checkoutSetup":2"#
+    let older = try joins(""), joined = try joins(setup), nameless = try joins(setup, named: false), there = try joins("", machine: true)
+    #expect(!older, "it may start a second one")
+    #expect(joined)
+    #expect(!nameless)
+    #expect(there, "a joined machine's always was")
 }
 
 /// A hub that may or may not have started what it was asked to: the starts it was asked for.
@@ -266,7 +284,7 @@ private final class Starts: HTTPTransport, @unchecked Sendable {
 @Test func aNewShellPressedAgainAsksAboutTheSameOne() async throws {
     let host = Starts(), origin = "https://box.example.ts.net"
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: host, device: DeviceDescriptor(name: "Mac", client: DeviceDescriptor.newClientID()), allowLoopback: true)
     try services.accounts.save(Account(origin: origin, hostname: "box", deviceId: "d", label: "Mac", enrolledAt: 1, lastUsedAt: 1))

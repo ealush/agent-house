@@ -151,6 +151,8 @@ struct ComposerBox<Action: View>: View {
     var maxTextHeight: CGFloat? = .infinity
     /// The + menu offers ↑'s Previous Message.
     var recall = false
+    /// Whom it says it messages, where no session round it does (a Chief's, on its Space's page).
+    var whom: String? = nil
     /// Opens the message in a larger editor once it's outgrown the box.
     var expand: (() -> Void)? = nil
     /// What the message goes out with, before the microphone (the Mac's: elsewhere it's over the box).
@@ -169,9 +171,13 @@ struct ComposerBox<Action: View>: View {
     var givesWay = false
     /// The / and @ suggestions are up over it, with less than two rows' room (`folded`).
     var givesWayToList = false
+    /// Send says in words what it does, which leaves a phone's box no room beside them: the message has a line of its own.
+    var sendSays = false
     /// Told where the words start, from the box's leading edge, and again when that changes: a line
     /// over the box stands over them.
     var wordsStart: ((CGFloat) -> Void)? = nil
+    /// Told when its text takes the keyboard, and when it lets it go.
+    var writes: ((Bool) -> Void)? = nil
     /// Send, or what's in its place (Queue, Run, Stop, Start): the role's, beside the microphone.
     @ViewBuilder var action: () -> Action
     @Environment(\.theme) private var theme
@@ -217,7 +223,7 @@ struct ComposerBox<Action: View>: View {
     private var narrow: Bool {
         let controls = control * (role.dictation == nil ? 2 : 3)
         // Narrower than one of them, it has no width of its own yet: measured then, it had the line too.
-        return width > control && width - controls < line * 4
+        return width > control && width - controls < line * (sendSays ? 20 : 4)
     }
     /// Where the words have a line of their own, an empty box under a request is that line alone, so the answers
     /// have the room. + and the microphone are back with the keyboard, a tap away.
@@ -267,7 +273,8 @@ struct ComposerBox<Action: View>: View {
                 leadingRoom: leadingRoom,
                 trailingRoom: narrow ? expandRoom : sendSize.width > 0 ? sendSize.width + 4 : 0,
                 cornerHeight: ownLine || folded ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk,
-                typing: { typing = $0 }, openQuote: { editingQuote = $0 }
+                whom: whom,
+                typing: { typing = $0; writes?($0) }, openQuote: { editingQuote = $0 }
             )
                 .popover(item: $editingQuote, arrowEdge: .bottom) { quote in
                     SnippetEditorPopover(snippet: quote) { updated in

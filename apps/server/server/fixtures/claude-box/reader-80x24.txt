@@ -1,0 +1,10 @@
+you: Sort
+claude: ● Hello there. The list is sorted.
+
+1. orbit
+2. atlas
+
+Anything else?
+Worked for 0s
+auto mode on (shift+tab to cycle)
+$

@@ -13,8 +13,14 @@ import type { Entry } from './schema.ts';
  * `size`, a document's last entry `seq`. `file` is null when the agent hasn't written one
  * yet (a new session's first prompt): then whatever it writes from `at` on is after the mark.
  * `conversation`: its agent's own id for it, where ah knew that: its file is found by it later on.
+ * `unread`: a store that couldn't be read just then, as its agent wrote in it. That isn't "nothing in it yet".
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true };
+
+/** How long a conversation was that couldn't be read then: nothing in it is known to come after. */
+export const UNREAD = Number.MAX_SAFE_INTEGER;
+/** How long the conversation was at its mark, as jobs count it (`AfterMark.size`): in bytes, or one past a document's last entry. */
+export const lengthAt = (mark: ConversationMark): number => (mark.unread ? UNREAD : mark.seq ? mark.seq + 1 : mark.size);
 
 /** Adapters whose conversations can be read: every harness with a feed. */
 export const confirms = (adapter: string | undefined): adapter is string => !!adapter && (!!ADAPTERS[adapter] || !!DOC_ADAPTERS[adapter]);
@@ -25,7 +31,7 @@ export async function markConversation(adapter: string, file: string | null): Pr
   if (!file) return { adapter, file: null, size: 0, seq: 0, at };
   if (ADAPTERS[adapter]) return { adapter, file, size: (await stat(file).catch(() => null))?.size ?? 0, seq: 0, at };
   const entries = await DOC_ADAPTERS[adapter]!(file).catch(() => null);
-  return { adapter, file, size: 0, seq: entries?.at(-1)?.seq ?? 0, at };
+  return { adapter, file, size: 0, seq: entries?.at(-1)?.seq ?? 0, at, ...(entries ? {} : { unread: true }) };
 }
 
 /** A message ah typed, to look for in its conversation. */
@@ -188,9 +194,9 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     // What's new is past the mark's seq, never past a count: a document's older entries can
     // stop showing (agy blanks the replies it has compacted away), and counting would skip
     // as many new ones. One that ends before the mark was rewritten, so its own clock says
-    // what came after.
+    // what came after, as it does where the mark couldn't be read.
     const last = entries.at(-1)?.seq ?? 0;
-    const since = marks.map((mark): Since => ({ whole: true, from: 0, came: mark.file === file && last >= mark.seq ? (t) => t.key > mark.seq : (t) => after(mark)(t.entry) }));
+    const since = marks.map((mark): Since => ({ whole: true, from: 0, came: mark.file === file && !mark.unread && last >= mark.seq ? (t) => t.key > mark.seq : (t) => after(mark)(t.entry) }));
     return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since, queued: [] };
   }
   const size = (await stat(file).catch(() => null))?.size ?? 0;

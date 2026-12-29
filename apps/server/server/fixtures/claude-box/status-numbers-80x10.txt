@@ -1,0 +1,10 @@
+  2. atlas
+
+  Anything else?
+
+✻ Baked for 0s
+  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and re…
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  1. main  2. review

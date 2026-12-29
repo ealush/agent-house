@@ -182,8 +182,8 @@ const SORTS: { id: SessionSort; label: string }[] = [
 ];
 
 const ORDERS: { id: SessionOrder; label: string }[] = [
-  { id: 'message', label: 'Latest message' },
   { id: 'yours', label: 'Your latest message' },
+  { id: 'message', label: 'Latest message' },
   { id: 'manual', label: 'As arranged' },
 ];
 

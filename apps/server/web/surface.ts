@@ -4,7 +4,7 @@
 // only what both have: the header and side panels. The graphical composer lives
 // only in the GUI view; the terminal supplies its own input.
 import { type ComponentType, type RefAttributes } from 'react';
-import { lazyRetry } from './hostReach.ts';
+import { lazyRetry, quietly } from './hostReach.ts';
 import type { HistoryItem, HostApi, Win } from './api.ts';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
@@ -98,10 +98,11 @@ const LazyTerminal = lazyRetry(loadTerminal);
 // The other one follows once the page has settled, so switching views never waits.
 try {
   const gui = (localStorage.getItem('ah.view') ?? defaultView()) === 'gui';
-  const first = () => void (gui ? loadGui() : loadTerminal());
-  if (location.hash.length > 1) first();
-  else whenIdle(first);
-  setTimeout(() => void (gui ? loadTerminal() : loadGui()), 4000);
+  const [first, other] = gui ? [loadGui, loadTerminal] : [loadTerminal, loadGui];
+  const ahead = (load: () => Promise<unknown>) => void quietly(load).catch(() => {});
+  if (location.hash.length > 1) void first();
+  else whenIdle(() => ahead(first));
+  setTimeout(() => ahead(other), 4000);
 } catch {}
 
 // Once a page has had the lazy one (it asked before the code was in), it keeps it: the loaded

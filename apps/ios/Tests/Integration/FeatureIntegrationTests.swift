@@ -16,7 +16,7 @@ import GRDB
 @Suite(.serialized, .enabled(if: LiveHost.available, "needs scripts/integration.sh"))
 struct FeatureIntegrationTests {
     private func signedIn(_ label: String) async throws -> (AppModel, AccountSession) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = testFolder.appendingPathComponent(UUID().uuidString)
         let services = AppServices(
             database: try AppDatabase(directory: root), vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
             transport: LinuxTestTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true

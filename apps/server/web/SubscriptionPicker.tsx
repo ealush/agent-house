@@ -28,6 +28,7 @@ export function SubscriptionPicker({
   note,
   up = true,
   disabled = false,
+  none,
 }: {
   subs: Subscription[];
   /** The subscription in use; the active one when unset. */
@@ -38,20 +39,23 @@ export function SubscriptionPicker({
   note?: string;
   up?: boolean;
   disabled?: boolean;
+  /** A choice of none of them, first in the list: its id, and what it's called. */
+  none?: { id: string; name: string };
 }) {
   const current = subs.find((s) => s.id === value) ?? subs.find((s) => s.isDefault) ?? subs[0];
   if (!current) return null;
+  const off = !!none && value === none.id;
   return (
     <div className="sub-picker">
       <Popover
         up={up}
-        title={`${title}: ${current.name} · ${current.model}`}
+        title={off ? `${title}: ${none.name}` : `${title}: ${current.name} · ${current.model}`}
         className={`tool-chip sub-chip ${disabled ? 'static' : ''}`}
         label={
           <>
-            <SubscriptionMark s={current} size={12} />
-            <span className="grow">{current.name}</span>
-            <span className="dim">{current.model}</span>
+            {!off && <SubscriptionMark s={current} size={12} />}
+            <span className="grow">{off ? none.name : current.name}</span>
+            {!off && <span className="dim">{current.model}</span>}
             <Icon name="chevron-down" size={12} />
           </>
         }
@@ -59,6 +63,13 @@ export function SubscriptionPicker({
         {(close) => (
           <div className="picker" aria-label={title}>
             <div className="picker-title">{title}</div>
+            {none && (
+              <button type="button" className="picker-name agent-option sub-option" disabled={disabled} onClick={() => (off || onPick(none.id), close())}>
+                <span className="chip sm" />
+                <span className="stack">{none.name}</span>
+                {off && <span className="check">✓</span>}
+              </button>
+            )}
             {subs.map((s) => (
               <button
                 type="button"
@@ -66,7 +77,7 @@ export function SubscriptionPicker({
                 className="picker-name agent-option sub-option"
                 disabled={disabled}
                 onClick={() => {
-                  if (s.id !== current.id) onPick(s.id);
+                  if (off || s.id !== current.id) onPick(s.id);
                   close();
                 }}
               >
@@ -78,7 +89,7 @@ export function SubscriptionPicker({
                   </span>
                   <span className="sub">{s.model}</span>
                 </span>
-                {s.id === current.id && <span className="check">✓</span>}
+                {!off && s.id === current.id && <span className="check">✓</span>}
               </button>
             ))}
             <div className="picker-foot">

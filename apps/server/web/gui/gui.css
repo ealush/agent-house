@@ -1074,25 +1074,33 @@
 }
 
 /* What a pull request's name opens (Points.tsx). */
-.pull-card {
+.pull-card,
+.reaction-bar {
+  --open-ground: var(--raised);
+  --open-rim: var(--line-2);
+  --open-shadow: var(--elev-2);
+  --open-blur: none;
   position: fixed;
   z-index: var(--layer-panel);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 16px;
+}
+
+.pull-card {
   width: max-content;
   max-width: min(360px, calc(100vw - 24px));
-  padding: 12px 12px 12px 16px;
-  border: 1px solid var(--line-2);
   border-radius: var(--corner-card);
-  background: var(--raised);
-  box-shadow: var(--elev-2);
   font-size: var(--type-14);
   line-height: 1.4;
 }
 
-.pull-card > b {
+.pull-card > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  padding: 13px 13px 13px 17px;
+}
+
+.pull-card b {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -1103,22 +1111,9 @@
   font-size: var(--type-13);
 }
 
-.pull-card > .btn {
+.pull-card .btn {
   grid-area: 1 / 2 / 3 / 3;
   text-decoration: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .pull-card {
-    animation: pull-card-in var(--dur-snappy) var(--spring-snappy) both;
-  }
-}
-
-@keyframes pull-card-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
 }
 
 :where(:root:not([data-touch])) .gui .md a:hover,
@@ -2790,8 +2785,8 @@
   }
 }
 
-/* Flown from the box (GuiSurface, SES-10): the flight is its arrival, not a rise as well. */
-.gui .msg.user.pending.flown {
+/* Flown from the box (GuiSurface, SES-10): the flight is its arrival, not a rise as well. And there as the conversation opened: it arrives no more. */
+.gui .msg.user.pending:is(.flown, .stood) {
   animation: none;
 }
 
@@ -3197,15 +3192,15 @@
 }
 
 .reaction-bar {
-  position: fixed;
-  z-index: var(--layer-panel);
+  --open-w: 46px;
+  --open-h: 100%;
+  border-radius: var(--radius-full);
+}
+
+.reaction-bar > div {
   display: flex;
   height: 46px;
-  padding: 4px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-full);
-  background: var(--raised);
-  box-shadow: var(--elev-2);
+  padding: 5px;
 }
 
 .reaction {
@@ -3233,10 +3228,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .reaction-bar {
-    animation: reaction-bar-in var(--dur-bouncy) var(--spring-bouncy) both;
-  }
-
   .reaction > span {
     transition: transform var(--dur-snappy) var(--spring-snappy);
   }
@@ -3244,13 +3235,6 @@
   :where(:root:not([data-touch])) .reaction:hover > span,
   .reaction:focus-visible > span {
     transform: scale(1.18);
-  }
-}
-
-@keyframes reaction-bar-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.9);
   }
 }
 
@@ -3319,6 +3303,60 @@
   /* 8 under what it ends. */
   margin-top: -4px;
   color: var(--faint);
+  font-size: var(--type-12);
+}
+
+/* What the turn edited, on that line: a second thing after the time, and as high as it. A finger's reach goes over and under it. */
+.gui .turn-changes-button {
+  position: relative;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  margin-inline: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--corner-block);
+  background: none;
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.gui .turn-changes-button::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) 0;
+}
+
+:where(:root:not([data-touch])) .gui .turn-changes-button:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+/* One file's name gives way; how many there are doesn't. */
+.gui .turn-files {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gui .turn-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.gui .turn-changes-button.open .tool-caret {
+  transform: rotate(90deg);
+}
+
+.gui .turn-changes {
+  margin-top: 6px;
+}
+
+.gui .turn-changes .turn-count {
+  color: var(--muted);
   font-size: var(--type-12);
 }
 

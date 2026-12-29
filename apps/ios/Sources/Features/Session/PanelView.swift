@@ -100,7 +100,7 @@ private struct DiffPanel: View {
         ScrollViewReader { proxy in
             List {
                 Group {
-                if model.changes != nil, model.files.isEmpty, model.untracked.isEmpty {
+                if model.changes != nil, model.files.isEmpty, model.untracked.isEmpty, model.copied.isEmpty {
                     // Nothing changed is one line: no totals of nothing, no keys with nothing to walk.
                     Text("No uncommitted changes.").foregroundStyle(theme.muted)
                         .listRowSeparator(.hidden)
@@ -110,6 +110,15 @@ private struct DiffPanel: View {
                         if changes.truncated { Text("The diff is long; showing the start.").font(.ah(.caption)).foregroundStyle(theme.limited) }
                         if commentable {
                             Text(scene.hardwareKeyboard ? "↑↓ walk the lines; Return comments for the agent." : "Tap a line to comment for the agent.").font(.ah(.caption)).foregroundStyle(theme.muted)
+                        }
+                    }
+                    if !model.copied.isEmpty {
+                        AhSection {
+                            ForEach(model.copied, id: \.self) { Text($0).font(.ahMono(.caption)) }
+                        } header: {
+                            Label("Copied files about to be committed", systemImage: "exclamationmark.triangle").foregroundStyle(theme.limited)
+                        } footer: {
+                            Text("ah copied these into the checkout. They may hold secrets, so their contents aren’t shown.")
                         }
                     }
                     ForEach(Array(model.files.enumerated()), id: \.element.id) { fileIndex, file in
@@ -928,7 +937,8 @@ private struct QueuePanel: View {
                     Text(QueueUnconfirmed.line)
                 }
             }
-            ForEach(session.queue.items) { item in
+            let rows = session.queue.items
+            ForEach(rows) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     // Another session's, in its place: whom it's from; it isn't yours to edit or move.
                     if let from = item.from {
@@ -973,8 +983,7 @@ private struct QueuePanel: View {
             }
             .onMove { from, to in
                 guard let index = from.first else { return }
-                let item = session.queue.items[index]
-                Task { await session.queue.move(item.id, to: to > index ? to - 1 : to) }
+                Task { await session.queue.drop(index, before: to, of: rows) }
             }
             ForEach(session.queue.pendingRows) { item in
                 VStack(alignment: .leading, spacing: 4) {
@@ -1010,9 +1019,11 @@ private struct QueuePanel: View {
                     Button { Task { await session.queue.steer(item) } } label: { Image(systemName: "paperplane").foregroundStyle(theme.muted) }
                         .accessibilityLabel("Send Again")
                         .help("Send Again")
+                        .takesSteadyTaps()
                 }
                 Button { Task { await session.queue.cancel(item) } } label: { Image(systemName: "xmark").foregroundStyle(theme.muted) }
                     .accessibilityLabel("Let Go")
+                    .takesSteadyTaps()
             }
         }
         // In a list always in edit mode, a row's buttons need their own hit areas.

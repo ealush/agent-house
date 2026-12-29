@@ -6,15 +6,28 @@ import { link, lstat, mkdir, open, readlink, realpath, rm, type FileHandle } fro
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { noteCopied, partName, settleCopied } from '../copied.ts';
+import { DomainError } from '../errors.ts';
 import { SECRET_READ, secretIn, secretName } from '../migrate/secrets.ts';
 import { copyable, FILE_MAX, FILES_MAX, ignoredOf, type CheckoutSetups } from './setup.ts';
 
 export type Left = { path: string; why: string };
 export type CopiedIn = { copied: string[]; left: Left[] };
-/** What a new checkout got, and the `command` to run in it before its agent starts (setupRun.ts). `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. */
-export type SetUp = (CopiedIn & { command?: string }) | { without: 'ask' | 'changed' | 'untrusted' | 'error' };
+/** What a new checkout got, and the `command` to run in it before its agent starts (setupRun.ts). `without`: nothing, though the project asks for a setup, and why: it isn't answered, changed since, isn't trusted, or couldn't be read. As its session keeps it. */
+export type SetUp = SetUpIn & ((CopiedIn & { command?: string; /** When it began, epoch seconds: all that's known of one whose window goes while it runs. */ began?: number }) | { without: 'ask' | 'changed' | 'untrusted' | 'error' });
+/**
+ * The checkout it was for, by its place and by which folder that was (`whichFolder`). Kept as it's given: that's the session's
+ * own, wherever its window goes later.
+ */
+export type SetUpIn = { root?: string; rootId?: string | null };
+/** With the variables its command was agreed to with, for its window alone: no session keeps them (`keptSetUp`). */
+export type GivenSetUp = SetUp & { env?: Record<string, string> };
+export function keptSetUp(given: GivenSetUp): SetUp {
+  const { env: _, ...kept } = given;
+  return kept as SetUp;
+}
 
 class Why extends Error {}
+const SILENT = 'wasn’t looked at: git didn’t answer';
 
 /** One that's written over in place is empty, or half there, for a moment: it's read once it has been left alone this long. An empty one longer: every such writing begins with it. */
 const STILL_MS = 50;
@@ -122,12 +135,19 @@ export async function copyIn(main: string, to: string, files: string[], secrets:
   const out: CopiedIn = { copied: [], left: [] };
   const had = await settleCopied(to);
   let room = FILES_MAX;
+  // Git gave no answer for one: it isn't waited for again with each of the others, as their agent waits too.
+  let silent = false;
   for (const path of files) {
+    if (silent) {
+      out.left.push({ path, why: SILENT });
+      continue;
+    }
     try {
       room -= await copyOne(main, to, path, secrets.includes(path), room, had);
       out.copied.push(path);
     } catch (err) {
-      out.left.push({ path, why: err instanceof Why ? err.message : `couldn’t be copied (${(err as NodeJS.ErrnoException).code ?? 'error'})` });
+      silent = err instanceof DomainError && err.code === 'git_unanswered';
+      out.left.push({ path, why: silent ? SILENT : err instanceof Why ? err.message : `couldn’t be copied (${(err as NodeJS.ErrnoException).code ?? 'error'})` });
     }
   }
   await settleCopied(to, out.left.map((l) => l.path).filter((p) => !had.includes(p) || !existsSync(join(to, p)))).catch((err) => console.error('the list of what was copied:', err));
@@ -135,14 +155,14 @@ export async function copyIn(main: string, to: string, files: string[], secrets:
 }
 
 /** What the setup of the project at `main` gives its new checkout at `to`; null when there's none. A start never waits on it, nor fails by it. */
-export async function setUpInto(setups: Pick<CheckoutSetups, 'forStart'>, main: string, to: string): Promise<SetUp | null> {
+export async function setUpInto(setups: Pick<CheckoutSetups, 'forStart'>, main: string, to: string): Promise<GivenSetUp | null> {
   try {
     // Whatever is agreed to by now: what a copying that was cut off left half there goes.
     await settleCopied(to);
     const s = await setups.forStart(main);
     if (s.state === 'none') return null;
     if (s.state !== 'set') return { without: s.state };
-    return { ...(await copyIn(main, to, s.files, s.secrets)), ...(s.command === null ? {} : { command: s.command }) };
+    return { ...(await copyIn(main, to, s.files, s.secrets)), ...(s.command === null ? {} : { command: s.command, env: s.env ?? {} }) };
   } catch (err) {
     console.error('setting up a new checkout:', err);
     return { without: 'error' };

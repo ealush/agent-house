@@ -106,7 +106,7 @@ Turn them on for each device in **Settings → Notifications**.
 
 On iPhone and iPad, **use the Home Screen web app for alerts while it's closed**. The App Store app can
 only alert you while it's running: Apple delivers an app's notifications only with its developer's key,
-and Agent House has no central service to hold one. If you [build the app yourself](apps.md#notifications),
+which your host doesn't have. If you [build the app yourself](apps.md#notifications),
 your own key works.
 
 ### Set up Tailscale by hand

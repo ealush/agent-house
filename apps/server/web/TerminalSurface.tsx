@@ -99,6 +99,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const room = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const asked = useRef<string | null | undefined>(null);
+  /** Measures the card anew, while there's one. */
+  const again = useRef<(() => void) | null>(null);
   /** Where its first answer lay as it was last measured, what was scrolled by then, and how tall the note was over it (AskSummary). */
   const lay = useRef<{ at: number | string; size: string; note: number; gone: boolean; first: number; scrolled: number; lift: number } | null>(null);
   /** Whether the keyboard is anywhere on the card or its bar: it's the terminal's again once they go. */
@@ -213,7 +215,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
         const open = said.classList.contains('open');
         const fits = cardRoom({
           room: box.clientHeight,
-          rows: 2 * (term.current?.row() ?? 0) + parseFloat(getComputedStyle(box.querySelector('.term-wrap')!).paddingTop),
+          // From where its first row begins, in whole pixels: one missing would cost a whole row.
+          rows: Math.ceil(2 * (term.current?.row() ?? 0) + rect(box.querySelector('.term')!).top - rect(box).top),
           heading: first - top,
           kept: end - first - rect(said).height, // not its rounded offsetHeight: what's set from it would change it, frame after frame
           one: rect(answers[0]).bottom - end + 4,
@@ -253,6 +256,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       if (!folded && row && box.clientHeight - foot.offsetHeight < FEW_ROWS * row) setFew(at);
     };
     measure();
+    again.current = measure;
     foot.addEventListener('scroll', sign, { passive: true });
     const seen = new ResizeObserver(measure);
     seen.observe(foot.firstElementChild!);
@@ -263,6 +267,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     const opened = new MutationObserver(measure);
     opened.observe(foot, { subtree: true, attributeFilter: ['aria-expanded', 'aria-hidden'] });
     return () => {
+      again.current = null;
       seen.disconnect();
       opened.disconnect();
       foot.removeEventListener('scroll', sign);
@@ -300,7 +305,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       {...drop.handlers}
     >
       <div className={`term-room ${asking ? 'asking' : ''}`} ref={room}>
-        <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
+        <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} onRowHeight={() => again.current?.()} />
         {/* Over the terminal's lower part, and no row of it: its height is the size the host is told, and the host reads the request off that window. */}
         {(asking || card) && (
           <div

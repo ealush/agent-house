@@ -207,9 +207,9 @@ struct APIClient: Sendable {
 
     // MARK: Sessions
 
-    func create(_ body: NewSessionRequest) async throws -> CreatedWindow {
-        // A joined machine has a minute and a half to answer the host.
-        try await call("POST", "/api/windows", json: body, timeout: body.placement == nil ? nil : 120)
+    /// `long`: a joined machine has a minute and a half to answer the host, and a checkout of a large project takes its time.
+    func create(_ body: NewSessionRequest, long: Bool = false) async throws -> CreatedWindow {
+        try await call("POST", "/api/windows", json: body, timeout: long || body.placement != nil ? 120 : nil)
     }
     func order(_ uid: String, _ order: Double) async throws { try await perform("POST", "\(s(uid))/order", json: ["order": order]) }
     func rename(_ uid: String, _ name: String) async throws { try await perform("PUT", "\(s(uid))/name", json: ["name": name]) }
@@ -224,6 +224,10 @@ struct APIClient: Sendable {
     private struct TypedCommand: Encodable { let command: String; let run: Bool }
     func terminalText(_ uid: String) async throws -> AttachedTerminalText { try await call("GET", "\(s(uid))/terminal/text") }
     func closeTerminal(_ uid: String) async throws { try await perform("DELETE", "\(s(uid))/terminal") }
+    /// What a session's setup said when it failed (`checkoutSetup`), and running it again, in its terminal.
+    func setupSaid(_ uid: String) async throws -> SetupSaidDTO { try await call("GET", "\(s(uid))/setup") }
+    /// `command`, `env`: the line you were shown and the variables with it. Refused when they aren't the ones you agree to by then.
+    func setUpAgain(_ uid: String, command: String, env: String?) async throws { try await perform("POST", "\(s(uid))/setup", json: ["command": command, "env": env].compactMapValues(\.self)) }
     func capture(_ uid: String, lines: Int = 3000) async throws -> String {
         String(decoding: try await send(await request("GET", "\(s(uid))/capture", query: [URLQueryItem(name: "lines", value: String(lines))])), as: UTF8.self)
     }
@@ -244,7 +248,8 @@ struct APIClient: Sendable {
     /// One interrupted session back.
     func restoreSession(_ uid: String) async throws { let _: JSONValue = try await call("POST", "\(s(uid))/restore") }
     func forkInfo(_ ref: String) async throws -> ForkInfo { try await call("GET", "\(s(ref))/fork-info") }
-    func fork(_ ref: String, _ body: ForkRequest) async throws -> ForkResult { try await call("POST", "\(s(ref))/fork", json: body) }
+    /// Its checkout is made before it answers: a large project's takes its time.
+    func fork(_ ref: String, _ body: ForkRequest) async throws -> ForkResult { try await call("POST", "\(s(ref))/fork", json: body, timeout: 120) }
     /// `id`: this message's name. Asked again with it, a host with `sendId` answers and types nothing twice; an older one
     /// doesn't read it. Every message has one: who may ask again keeps it (`MessageID`, `UnsentWords.id`).
     /// `prompt`: the request its sender saw (`askId`). As an answer it goes to that one or to none (`promptChanged`,
@@ -393,6 +398,9 @@ struct APIClient: Sendable {
     func summarize(_ text: String, subscriptionId: String? = nil) async throws -> String {
         (try await call("POST", "/api/summarize", json: SummarizeBody(text: text, subscriptionId: subscriptionId), as: SummaryResult.self)).summary
     }
+    /// What wrote Send To's summaries, the last used first (`summaryUsed`): subscriptions' ids, and `SummaryUsed.none`.
+    func summaryUsed() async throws -> [String] { (try await call("GET", "/api/summarize/used", as: SummaryUsed.self)).used }
+    func useNoSummary() async throws { try await perform("PUT", "/api/summarize/used", json: ["id": SummaryUsed.none]) }
     func chat(_ uid: String) async throws -> ChatThread { try await call("GET", "\(s(uid))/chat") }
     func pickChatSubscription(_ uid: String, id: String) async throws { try await perform("PUT", "\(s(uid))/chat/subscription", json: ["id": id]) }
     func sendChat(_ uid: String, text: String, subscriptionId: String? = nil) async throws -> ChatReply {

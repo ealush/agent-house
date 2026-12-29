@@ -50,7 +50,7 @@ private func list(_ spaces: [SpaceDTO]) -> SpacesListDTO { SpacesListDTO(root: "
     #expect(InboxProject.outside.holds(loose) && !InboxProject.outside.holds(inTrips))
     #expect(InboxProject.outside.holds(worktree))
     #expect(loose.spaceName == nil && inTrips.spaceName == "Trips")
-    #expect(loose.projectBesideSpace == "web" && inTrips.projectBesideSpace == "agent-house", "the page wears the project's color, so its header names it, in a Space too")
+    #expect(loose.projectBesideSpace == "web" && inTrips.projectBesideSpace == "agent-house", "the header names its project, in a Space too")
 
     // Everything placed: no "Not in a Space".
     let placed = InboxProject.menu([inTrips], [], lists: ["mac": list([trips])], placing: ["mac"])

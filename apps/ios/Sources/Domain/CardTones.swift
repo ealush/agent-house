@@ -21,6 +21,9 @@ struct CardTones: Hashable, Sendable {
     let text2: String
     let muted: String
     let faint: String
+    /// "Needs you" and a session's limit, as words in a row: the theme's own colors, where they read on a card and on the page.
+    let asks: String
+    let limited: String
     /// Its quiet words on a tag, which stands another step off the card (`code`). The card's own stay calm.
     let tagMuted: String
     let tagFaint: String
@@ -52,6 +55,8 @@ struct CardTones: Hashable, Sendable {
         text2 = GreyTones.grey(palette.text2, on: grounds, text: palette.text)
         muted = GreyTones.grey(palette.muted, on: grounds, text: palette.text)
         faint = GreyTones.grey(palette.faint, on: grounds, text: palette.text)
+        asks = GreyTones.grey(palette.accent, on: grounds + [ground], text: palette.text)
+        limited = GreyTones.grey(palette.limited, on: grounds + [ground], text: palette.text)
         tagMuted = GreyTones.grey(muted, on: [code], text: palette.text)
         tagFaint = GreyTones.grey(faint, on: [code], text: palette.text)
         said = Self.step(palette.muted, toward: palette.text, from: card, Self.read) ?? palette.text
@@ -70,6 +75,25 @@ struct CardTones: Hashable, Sendable {
             if ThemePalette.contrast(color, ground) >= ratio { return color }
         }
         return nil
+    }
+}
+
+/// The Inbox's filter button while a filter is chosen (`FilterButton`), worked out from any palette by the ground it stands
+/// on: a phone's under its cards or, `flat`, a wide page's surface.
+struct FilterTones: Hashable, Sendable {
+    /// As the chosen half of the switch beside it; on a page that's white already, a step darker.
+    let on: String
+    /// A line round it that's 3:1 on the page: in a light theme its fill alone is hardly another.
+    let edge: String
+
+    init(_ palette: ThemePalette, flat: Bool, clear: Bool = false) {
+        let cards = CardTones(palette), ground = flat ? palette.surface : cards.ground
+        // As far as its icon still reads on it.
+        let on = !palette.isDark && !flat ? cards.card : [0.24, 0.2, 0.16, 0.12].lazy.map { ThemePalette.mix(ground, palette.text, palette.isDark ? $0 : $0 / 2) }
+            .first { ThemePalette.contrast(palette.text, $0) >= LinkTones.read } ?? ground
+        self.on = on
+        edge = clear ? palette.text : (0...50).lazy.map { ThemePalette.mix(on, palette.text, Double($0) / 50) }
+            .first { ThemePalette.contrast($0, ground) >= CardTones.edges } ?? palette.text
     }
 }
 

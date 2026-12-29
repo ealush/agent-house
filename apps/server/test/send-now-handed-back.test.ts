@@ -4,6 +4,10 @@
 // empty by then, and the two went in as one, run into each other, which ah couldn't tell for either.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startAh, cleanup, http, until } from './helpers.ts';
@@ -58,3 +62,45 @@ test('a stop that hands nothing back is not waited for: the conversation says so
   assert.deepEqual([unsent, left], [0, 0]);
   assert.ok(took < 4500, `${took} ms from its stop to the end of Send Now: it didn't sit out the wait`);
 });
+
+for (const [when, what] of [['stopping', 'while the stop lands'], ['typing', 'as it is being typed, and nothing of it goes in']] as const) {
+  test(`the urgent message removed ${what}: the prompt its stop handed back goes in by itself, once`, { timeout: 90_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+    // A tmux that takes its time over a paste and then has none, while `stuck` is there.
+    const [bin, stuck, tried] = ['bin', 'stuck', 'tried'].map((n) => join(dir, n));
+    mkdirSync(bin);
+    const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'tmux'), `#!/bin/sh\nif [ -e '${stuck}' ]; then case " $* " in *' load-buffer '*) : > '${tried}'; sleep 3; exit 1;; esac; fi\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    const ah = await startAh({
+      auth: { mode: 'off' },
+      idleAfter: 1,
+      presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${boxed} --transcript --restore --late=300`, match: '^node$', feed: 'claude' }],
+    }, dir).finally(() => (process.env.PATH = path));
+    try {
+      const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } })).json();
+      const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+      await until(async () => (await window())?.harnessId, 15000, 'its transcript adopted');
+      await sleep(5500);
+      const received = () => ah.tmux('capture-pane', '-pJ', '-t', id).match(/RECEIVED:.*/g)?.map((l) => l.trimEnd()) ?? [];
+      await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Paint the fence green.' } });
+      await until(() => received().length === 1, 10000, 'the agent took the first message');
+      await sleep(5500);
+      const { queueId } = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Then water the plants' } })).json();
+      if (when === 'typing') writeFileSync(stuck, '');
+      const pressed = http(ah, 'POST', `/api/sessions/${uid}/queue/${queueId}/send-now`, {});
+      if (when === 'typing') await until(() => existsSync(tried), 20000, 'being typed');
+      else await until(() => ah.tmux('show-options', '-wqv', '-t', id, '@ah-state').trim() === 'done', 20000, 'stopped');
+      assert.equal((await http(ah, 'DELETE', `/api/sessions/${uid}/queue/${queueId}`)).status, 200);
+      assert.notEqual((await pressed).status, 200);
+      rmSync(stuck, { force: true });
+      await until(() => received().length > 1, 20000, 'the prompt handed back goes in');
+      await sleep(5000);
+      assert.deepEqual(received(), ['RECEIVED:Paint the fence green.', 'RECEIVED:Paint the fence green.']);
+      assert.deepEqual([(await window()).unsent, (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length], [0, 0]);
+    } finally {
+      await cleanup(ah);
+    }
+  });
+}

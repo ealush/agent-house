@@ -2,14 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- The app's Keychain group, named first so it stays where new items go (the app's
-         application identifier, as before), and shared with the share extension, which
-         reads the sign-ins from it. Needs no App ID capability.
-         Push (aps-environment) and Time Sensitive Notifications wait for the App ID's Push
-         Notifications capability: their own layer. -->
+    <!-- Two Keychain groups. The app's own (its application identifier, as ever) holds the sign-ins and is
+         shared with the share extension. The other holds what sealed alerts open with, shared with the
+         notification extension, which so can't read the sign-ins. The app's own stays first: that's where
+         iOS puts what names no group, the sign-ins. Neither needs an App ID capability. -->
     <key>keychain-access-groups</key>
     <array>
         <string>$(AppIdentifierPrefix)$(AH_BUNDLE_IDENTIFIER)</string>
+        <string>$(AppIdentifierPrefix)$(AH_BUNDLE_IDENTIFIER).push</string>
     </array>
+    <!-- Both need their capability on the App ID: Push Notifications, and Time Sensitive Notifications.
+         "development" is what Xcode signs a build of its own with; an App Store or TestFlight export
+         puts "production" here, from its profile. -->
+    <key>aps-environment</key>
+    <string>development</string>
+    <key>com.apple.developer.usernotifications.time-sensitive</key>
+    <true/>
 </dict>
 </plist>

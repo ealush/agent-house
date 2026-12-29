@@ -4,16 +4,20 @@
 // rest goes by files in a folder of that start alone: the command, how it ended, and the line that starts the agent, which
 // the window's shell waits for. So ah never presses Enter where something of yours may stand half typed; where the shell
 // doesn't go on by itself, the session says what to enter there. What that takes is kept with the window (tmux.ts,
-// AfterSetup): the setup goes on while ah is stopped, and the next one takes it up from there.
+// AfterSetup): the setup goes on while ah is stopped, and the next one takes it up from there. One that failed can be run once
+// more (`again`), in the session's terminal, as its agent has the window by then: in a shell just opened
+// or made anew there (freePrompt.ts), and seen to its end the same way.
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { agentLine, nextByHand, setupFiles, type Held } from './checkouts/setupModel.ts';
+import { agentLine, nextByHand, saidTail, setupFiles, type Agreed, type Held } from './checkouts/setupModel.ts';
 import { setupBack, setupBegan, setupGiven, setupLine, setupLineNote } from './copied.ts';
 import { DomainError } from './errors.ts';
+import { freshShell, keepShownPrompt, typeAlone, type NotFree } from './freePrompt.ts';
+import { keepSetupSaid } from './setupSaid.ts';
 import { procTree } from './procs.ts';
 import { atShellPrompt, shellPromptCommand } from './sessions.ts';
-import { takesCommand } from './terminalCommands.ts';
+import { lastCommand, takesCommand } from './terminalCommands.ts';
 import * as t from './tmux.ts';
 
 const LOOK_MS = 400;
@@ -25,16 +29,18 @@ const STARTS_MS = 15_000;
 const DROPPED_MS = 10_000;
 
 type Window = { id: string; uid: string };
+/** The end of what a setup printed. `cut`: there was more. */
+export type Said = { text: string; cut: boolean };
 type Runtime = {
   withInput<T>(uid: string, fn: () => Promise<T>): Promise<T>;
-  /** Whether `line` is what a person has agreed to for the checkout at `root`, right now. */
-  agreed(root: string, line: string): Promise<boolean>;
+  /** Whether that line, with those variables, is what a person has agreed to for the checkout at `root`, right now. */
+  agreed(root: string, yes: Agreed): Promise<boolean>;
   /** Its agent's line is about to be there for its shell. */
   starting(w: Window, then: t.AfterSetup): Promise<void>;
   /** Whether its agent runs there by now; null: that's an agent ah can't tell. */
   runs(uid: string): Promise<boolean | null>;
-  /** The setup is over: `exit` is how, null when that can't be told. */
-  over(w: Window, exit: number | null): Promise<void>;
+  /** The setup is over: `exit` is how, null when that can't be told; not `ran`: something else took its line, and it won't run any more. */
+  over(w: Window, then: t.AfterSetup, exit: number | null, said: Said | null, ran: boolean): Promise<void>;
   /** What the session says a person has to do in its window; null: nothing any more. */
   held(w: Window, held: Held | null): void;
 };
@@ -64,6 +70,17 @@ async function endedIn(dir: string): Promise<number | null> {
   return /^\d+\s*\n$/.test(text) ? Number(text) : null;
 }
 
+/** What the setup printed in this window: all that stands there behind the line typed for it, the setup's own as its file says it first left out. */
+async function printed(id: string, then: t.AfterSetup): Promise<Said | null> {
+  const last = await lastCommand(id, then.typed.trim()).catch(() => null);
+  if (!last) return null;
+  const lines = last.output.split('\n');
+  // zsh leaves an empty row behind a line that ends right at the window's edge.
+  const own = lines.findIndex((l) => l.trim());
+  const said = saidTail(lines.slice(lines[own]?.trimEnd() === then.setup.trimEnd() ? own + 1 : 0).join('\n'));
+  return { text: said.text, cut: said.cut || last.truncated };
+}
+
 export class SetupRuns {
   private readonly rt: Runtime;
   /** Where each start has a folder of its own. In ah's state, not where an agent's own sandbox may write. */
@@ -89,19 +106,74 @@ export class SetupRuns {
     const own = `${uid}-${randomBytes(4).toString('hex')}`;
     const note = await setupLineNote(root, own);
     if (!note) throw new Error(`${root} is no checkout of its own, and has no setup`);
-    const dir = join(this.folder, own);
-    const { typed, files } = setupFiles(await t.newShell(), line, { note, dir, root, cwd, agent: !!agent, uid });
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text, { mode: 0o600 });
-    return { line: agent, cwd, root, note, dir, typed };
+    return this.files(await t.newShell(), { line: agent, cwd, root, setup: line, note, dir: join(this.folder, own) }, uid);
+  }
+
+  /** `uid`: of the session in whose own window alone it's to run. */
+  private async files(shell: string, then: Omit<t.AfterSetup, 'typed'>, uid?: string): Promise<t.AfterSetup> {
+    const { typed, files } = setupFiles(shell, then.setup, { ...then, agent: !!then.line, uid });
+    await mkdir(then.dir, { recursive: true, mode: 0o700 });
+    for (const [name, text] of Object.entries(files)) await writeFile(join(then.dir, name), text, { mode: 0o600 });
+    return { ...then, typed };
+  }
+
+  /**
+   * The setup once more, in a terminal of its session's: from the checkout's top, as the first time. Never entered in a shell
+   * somebody may have typed in: one that was there already is replaced by a fresh one with the environment `anew` (null: the
+   * terminal was opened for this just now, with that). Answers why nothing ran there, if it isn't free. `there` throws when the
+   * checkout isn't its session's any more: asked again as the very last thing, as a fresh shell takes its time.
+   */
+  async again(w: Window, yes: Agreed, top: string, anew: Record<string, string> | null, there: () => Promise<unknown>): Promise<string | null> {
+    const dir = join(this.folder, `${w.uid}-${randomBytes(4).toString('hex')}`);
+    // Its shell by now can be another than the one a fresh one is.
+    const shell = anew ? await t.newShell() : (await t.tmux('display-message', '-p', '-t', w.id, '#{pane_current_command}')).trim().replace(/^-/, '');
+    const then = await this.files(shell, { line: '', cwd: top, root: top, setup: yes.command, note: join(dir, 'due'), dir, again: true });
+    await writeFile(then.note, '', { mode: 0o600 });
+    const options = t.setsUpAgain(then);
+    const still = async () => {
+      await there();
+      await this.still(top, yes, 'What you agreed to for this project’s setup changed meanwhile. Nothing was run.');
+    };
+    const typed = async (): Promise<NotFree['why'] | null> => {
+      if (!anew) {
+        await keepShownPrompt(w.id).catch(() => {});
+        await still();
+        return (await t.typeAsOpened(w.id, then.typed, options)) ? null : 'unclear';
+      }
+      // It says from then on that it's set up again, so that whatever happens here an ah sees it through.
+      const fresh = await freshShell(w.id, then.typed, { cwd: top, env: anew, options });
+      if ('why' in fresh) return fresh.why;
+      const held = await typeAlone(w.id, then.typed, fresh.prompt, still);
+      if (held) await t.setupAgainOver(w.id);
+      return held?.why ?? null;
+    };
+    // Not looked at before its line is in: at rest till then, its shell would pass for one that never got it.
+    this.watched.add(w.id);
+    const held = await typed()
+      .catch(async (err) => {
+        if (err instanceof DomainError) await t.setupAgainOver(w.id);
+        // tmux answered too late, and may have done it.
+        else if (await t.settingUp(w.id).catch(() => false)) return null;
+        await this.drop(then);
+        throw err;
+      })
+      .finally(() => this.watched.delete(w.id));
+    if (held) await this.drop(then);
+    else this.watch(w);
+    return held && NOT_AGAIN[held];
   }
 
   /** Types its line in the window opened for it just now, and sees to the rest. The last step of a start: nothing may fail after it. */
-  async begin(w: Window, then: t.AfterSetup, line: string): Promise<void> {
-    if (!(await this.rt.agreed(then.root, line))) throw new DomainError(409, 'This project’s setup was changed as the session started. Start it again.');
+  async begin(w: Window, then: t.AfterSetup, yes: Agreed): Promise<void> {
+    await this.still(then.root, yes, 'This project’s setup was changed as the session started. Start it again.');
     if (!(await setupLine(then.root, then.note))) throw new Error('this checkout has had its setup');
     await t.sendSetupLine(w.id, then.typed);
     this.watch(w);
+  }
+
+  /** The last look, right before any line of a setup is typed: that it's the very yes a person has given, line and variables, still. */
+  private async still(root: string, yes: Agreed, words: string): Promise<void> {
+    if (!(await this.rt.agreed(root, yes))) throw new DomainError(409, words, 'setup_changed');
   }
 
   /** Its start came to nothing. */
@@ -127,12 +199,12 @@ export class SetupRuns {
     const then = await t.afterSetupOf(w.id);
     if (!then) return;
     // One the last ah left running, too.
-    await setupGiven(then.root);
+    if (!then.again) await setupGiven(then.root);
     await this.followed(w, then);
     // While ah stops, it may be just about to run.
     if (this.stopped) return;
     // Its window gone before it ran: it's still to come.
-    await setupBack(then.root).catch((err) => console.error(`the setup of ${then.root}:`, err));
+    if (!then.again) await setupBack(then.root).catch((err) => console.error(`the setup of ${then.root}:`, err));
     await this.drop(then);
   }
 
@@ -153,7 +225,7 @@ export class SetupRuns {
   private async followed(w: Window, then: t.AfterSetup): Promise<void> {
     const [since, next, got] = [Date.now(), join(then.dir, 'next'), join(then.dir, 'got')];
     // What the last ah said is looked at once more, too. `took`: since when its agent's line counts as read.
-    let [calm, busy, began, over, handed, took, wrong, says] = [0, 0, false, false, 0, 0, '', undefined as string | null | undefined];
+    let [calm, busy, began, over, handed, took, wrong, says, said] = [0, 0, false, false, 0, 0, '', undefined as string | null | undefined, null as Said | null];
     while (!this.stopped) {
       await pause(LOOK_MS);
       const front = await inFront(w.id);
@@ -166,13 +238,17 @@ export class SetupRuns {
           const exit = await endedIn(then.dir);
           // What was in front until then waited for that line, or read it.
           if (!took && (await isThere(got))) [took, busy] = [Date.now(), 0];
+          // Before its agent draws over it.
+          if (!over && (exit !== null || calm === 2)) said = await printed(w.id, then);
           // A shell's session has no agent to start: back at its prompt without a word of how it ended, nobody can say.
           if (!over && (exit !== null || took || (!then.line && calm >= 2))) {
-            await this.rt.withInput(w.uid, () => this.rt.over(w, exit));
+            await this.rt.withInput(w.uid, () => this.rt.over(w, then, exit, said, true));
             over = true;
           }
+          if (over && then.again) return;
           // A shell can be long in starting it, by a function of its own say: it comes after ah has said it didn't, and that's no longer so.
           const late = !took && handed > 0 && Date.now() - handed > STARTS_MS;
+          if (over && !then.line) await keepSetupSaid(w.id);
           if ((over && !then.line) || ((took || late) && (await this.started(w, then, busy, late ? null : Date.now() - took)))) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
           // Its shell read that line and dropped it, or nobody can say what it does: it's there again, for a person to enter.
           if (took && Date.now() - took > (calm >= 2 ? DROPPED_MS : STARTS_MS)) {
@@ -182,6 +258,8 @@ export class SetupRuns {
           // Back at its prompt it waits for nothing, but a person can still have it read this.
           if ((exit !== null || calm >= 2) && !(await isThere(next)) && !took) {
             await this.rt.starting(w, then);
+            // Before anything of the agent's stands there.
+            await keepSetupSaid(w.id);
             // One that took ah's own folder away too.
             await mkdir(then.dir, { recursive: true, mode: 0o700 });
             await writeFile(`${next}.new`, agentLine(then.dir, then.line, w.uid), { mode: 0o600 });
@@ -198,6 +276,11 @@ export class SetupRuns {
       }
       const waited = Date.now() - since;
       const rests = calm >= 2 && waited > TAKEN_MS;
+      if (then.again) {
+        // Something else took its line. Somebody may be at that terminal: it isn't typed again, nor does it run later, unasked. Its note gone: it runs just now.
+        if (began || !rests || !(await unlink(then.note).then(() => true, () => false))) continue;
+        return void (await this.rt.withInput(w.uid, () => this.rt.over(w, then, null, null, false)));
+      }
       const text = wrong
         ? waited > TAKEN_MS ? `${NOT_HANDED} ${wrong}` : null
         : took ? null
@@ -211,6 +294,13 @@ export class SetupRuns {
   }
 }
 
+const A_NEW_ONE = 'If you don’t need that terminal any more, close it, then press Run again: a new one opens.';
+/** Why it isn't run again in its session's terminal. The files its line names are gone by then, so it's no line to enter there. */
+export const NOT_AGAIN: Record<NotFree['why'], string> = {
+  program: `Something else is running in its terminal, so nothing was typed there. ${A_NEW_ONE}`,
+  unclear: `ah can’t tell whether something is half typed in its terminal, so nothing was typed there. ${A_NEW_ONE}`,
+  mixed: `The setup’s line stands in its terminal, but wasn’t entered, as ah didn’t see it there alone. It does nothing any more. ${A_NEW_ONE}`,
+};
 /** Something its shell asked as it started took the line; or it never went in (tmux.ts, sendSetupLine). */
 const NOT_TAKEN =
   'Nothing of this project’s setup has run: the line that starts it didn’t reach the window’s shell. Either something there took it as the shell started, or somebody had the window open already. To run it, enter this in the session’s terminal:';

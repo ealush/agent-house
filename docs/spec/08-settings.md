@@ -44,7 +44,7 @@ lacks or has an older CLI of), checking a machine's agents again, and adding one
 marked. **Agent House** comes first, ah's own colors, as System, Dark or Light; then **Omarchy**
 where the host has it (wear the host's current Omarchy theme and monospace font on every device,
 terminal included, and follow it when the desktop switches themes); then the palettes. Sessions are grouped **By Space** or not at all, and
-ordered by the latest message, your latest, or as arranged: picked in place, or on a phone from
+ordered by your latest message (the default: only you move them), the latest of either side, or as arranged; what's pinned and the Chiefs stand over them in any order (ATT-2): picked in place, or on a phone from
 a list.
 
 Pictures in messages, this device: **Stack** (the default: several in a
@@ -84,7 +84,7 @@ variable. One is **active** (a radio in the list): it answers wherever nothing
 else is picked. Every place a subscription answers — side chat, a Review thread,
 Review's briefings, Send to — shows the one in use in the same menu and can
 switch it; a side chat or thread keeps its pick, briefings and re-checks share
-one choice (also here).
+one choice (also here), and Send to starts with what it used last (SES-18).
 
 A new one starts from a provider — Claude, OpenAI, Gemini, Muse, Groq — that fills in
 its endpoint, name and a model and links to where keys are made; **Other** takes

@@ -61,7 +61,7 @@ export type MigrateDeps = {
   freshUid: () => string;
   presets: () => Preset[];
   available: (id: string) => boolean;
-  exportDoc: (ref: string) => Promise<{ doc: PortableConversation; path: string }>;
+  keepDoc: (ref: string) => Promise<{ doc: PortableConversation; path: string }>;
   portable: PortableStore;
   envNames: () => Promise<string[]>;
   /** The harness's transcript for a conversation on this host, scanned fresh. */
@@ -220,7 +220,7 @@ export class MigrationService {
       paths.set(name, path);
     };
     await add('transcript', 'transcript', r.file);
-    const { doc, path: docPath } = await this.deps.exportDoc(ref);
+    const { doc, path: docPath } = await this.deps.keepDoc(ref);
     await add('doc', 'doc', docPath);
     let n = 0;
     for (const a of doc.attachments) {

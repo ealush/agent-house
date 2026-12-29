@@ -223,17 +223,13 @@ private extension PresetDTO {
 }
 
 /// One start and its name (`requestId`): a press of Send names a start, and pressing again when
-/// the answer was lost asks about the same one, so it's never started twice. Any other answer
-/// ends it, and so does asking for something else.
+/// the answer was lost asks about the same one, so it's never started twice (by a host that joins
+/// them, `HubStore.joinsStarts`). Any other answer ends it, and so does asking for something else.
 struct LaunchAttempt: Equatable, Sendable {
     private(set) var unsettled: NewSessionRequest?
 
-    /// `request` with its name, when it goes to a joined machine.
+    /// `request` with its name.
     mutating func name(_ request: NewSessionRequest, fresh: () -> String = { UUID().uuidString.lowercased() }) -> NewSessionRequest {
-        guard request.placement != nil else {
-            unsettled = nil
-            return request
-        }
         var named = request
         if let unsettled {
             named.requestId = unsettled.requestId
@@ -257,9 +253,9 @@ struct LaunchAttempt: Equatable, Sendable {
         }
     }
 
-    /// What a start that didn't answer with a session says.
-    static func words(_ error: APIError, for request: NewSessionRequest) -> String {
-        guard request.placement != nil, mayHaveStarted(error) else { return "Couldn’t start it: \(error.message)" }
+    /// What a start that didn't answer with a session says. `once`: asked again, the host answers with the same one.
+    static func words(_ error: APIError, once: Bool) -> String {
+        guard once, mayHaveStarted(error) else { return "Couldn’t start it: \(error.message)" }
         // `launch_uncertain` is the host's own account of it.
         if case .server = error { return error.message }
         return "\(error.message) It may have started: sending again won’t start a second one."

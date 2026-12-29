@@ -6,10 +6,9 @@ import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
 import { clearFeedCache } from './gui/feedCache.ts';
 import { passkeyRemoval } from './passkeyRemoval.ts';
-import { copyText } from './selection.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { SettingRow } from './SettingRow.tsx';
 import { eventText, inARow, whose } from './auditRuns.ts';
-import { useBriefly } from './useBriefly.ts';
 import type { TrustedView } from '../server/trusted.ts';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
@@ -99,7 +98,6 @@ export function Security({ onLocked }: { onLocked: () => void }) {
   const [name, setName] = useState(deviceName);
   // The only address another device can use: ah answers on loopback and its ts.net name, nothing else.
   const address = o?.address ?? (location.hostname.endsWith('.ts.net') ? location.origin : null);
-  const [copied, setCopied] = useBriefly<string>(2000);
 
   return (
     <div className="security">
@@ -241,9 +239,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
           <>
             <div className="code-row">
               <div className="big-code">{code.code}</div>
-              <button className="btn" aria-label="Copy the code" onClick={() => void copyText(code.code).then((ok) => setNotice(ok ? 'Copied the setup code.' : "Couldn't copy the code."))}>
-                Copy
-              </button>
+              <CopyButton text={code.code} label="Copy the code" />
               <button className="btn ghost" onClick={() => void issueCode()}>
                 New code
               </button>
@@ -273,13 +269,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
               <span className="sub">Address</span>
               <span className="address">{address.replace(/^https:\/\//, '')}</span>
             </span>
-            <button
-              className="btn"
-              aria-label="Copy the address"
-              onClick={() => void copyText(address).then((ok) => setCopied(ok ? 'Copied' : "Couldn't copy"))}
-            >
-              {copied ?? 'Copy'}
-            </button>
+            <CopyButton text={address} label="Copy the address" />
           </div>
         ) : (
           o &&
@@ -331,9 +321,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
               <code className="token-secret">{made.secret}</code>
               <p className="hint">Copy it now: it isn’t shown again, and this page doesn’t keep it.</p>
               <div className="actions">
-                <button className="btn" onClick={() => void copyText(made.secret).then((ok) => setNotice(ok ? 'Copied the token.' : "Couldn't copy the token."))}>
-                  Copy
-                </button>
+                <CopyButton text={made.secret} />
                 <button className="btn primary" onClick={() => setMade(null)}>
                   Done
                 </button>

@@ -24,29 +24,6 @@ import { focusPage } from './rove.ts';
 import { FRESH_WINDOW, hasLegacy, isLegacyKey, upgradeKey, upgradeLayout, upgradeSpaces } from './sessionKeys.ts';
 
 
-const SUBMAP_KEYS: Record<'resize' | 'pane', Array<[string[], string]>> = {
-  resize: [
-    [['←', '↓', '↑', '→'], 'move the divider'],
-    [['H', 'J', 'K', 'L'], 'same'],
-    [[modLabel('shift')], 'bigger steps'],
-    [['Esc'], 'done'],
-  ],
-  pane: [
-    [['H', 'J', 'K', 'L'], 'focus'],
-    [[modLabel('shift'), 'HJKL'], 'move'],
-    [['V'], 'split right'],
-    [['S'], 'split below'],
-    [['P'], 'replace'],
-    [['X'], 'close'],
-    [['F'], 'maximize'],
-    [['T'], 'flip'],
-    [['R'], 'resize'],
-    [['O'], 'open here'],
-    [['N'], 'new session'],
-    [['1–9'], 'workspace'],
-    [['Esc'], 'done'],
-  ],
-};
 import { focusWhenThere } from './keepKeyboard.ts';
 import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
@@ -68,6 +45,8 @@ import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError, showMissing } from './ask.tsx';
+import { Coming } from './Coming.tsx';
+import { partOf } from './part.tsx';
 import { nameOf, refused, sawAll } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -82,10 +61,10 @@ import { SessionActionsContext, type SessionActions } from './PressMenu.tsx';
 import { Sheet } from './sheet.tsx';
 import { trackViewport } from './viewport.ts';
 import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from './motion.ts';
-import { modLabel, runCommand } from './shortcuts.ts';
+import { runCommand } from './shortcuts.ts';
 import { statusWord, needsYou } from './status.ts';
 import { useAnswersHere } from './answersHere.ts';
-import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
+import { loadCommandViews, Shortcuts, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { cutOff, errorText } from './errors.ts';
@@ -114,6 +93,7 @@ const NewDialog = lazyPage(() => import('./NewDialog.tsx').then((m) => ({ defaul
 const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const ReviewPage = lazyPage(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyPage(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
+const Briefing = lazyPage(() => import('./Briefing.tsx').then((m) => ({ default: m.Briefing })));
 const UsageView = lazyPage(() => import('./UsageView.tsx').then((m) => ({ default: m.UsageView })));
 const NotesView = lazyPage(() => withGuiStyles(import('./NotesView.tsx')).then((m) => ({ default: m.NotesView })));
 const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ default: m.ForkDialog })));
@@ -127,6 +107,8 @@ const nudges = beside(() => import('./Nudges.tsx'), (m) => m.Nudges);
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
+/** The keys that follow the ones held down, once they've been held a moment. */
+const WhichKey = partOf(() => import('./WhichKey.tsx').then((m) => m.WhichKey));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
 // A session can end under your hands: what you'd written goes on in its page.
@@ -211,11 +193,11 @@ function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void]
 // took in Search, which had taken in History).
 // "#security" still lands on settings, where Security lives now. Old links
 // ("#@12", a tmux window id) still open: App upgrades them once windows are known.
-const PAGES = ['settings', 'review', 'notes', 'jobs', 'usage'] as const;
+const PAGES = ['briefing', 'settings', 'review', 'notes', 'jobs', 'usage'] as const;
 /** The sidebar's pages, top to bottom (its sessions follow), so navigation knows which way it goes. */
-const NAV_PAGES = ['inbox', 'review', 'notes', 'jobs', 'usage', 'settings'] as const;
+const NAV_PAGES = ['inbox', 'briefing', 'review', 'notes', 'jobs', 'usage', 'settings'] as const;
 /** Each page's name in the tab's title. */
-const PAGE_TITLE: Record<string, string> = { inbox: 'Inbox', review: 'Review', notes: 'Notes', jobs: 'Jobs', usage: 'Usage', settings: 'Settings' };
+const PAGE_TITLE: Record<string, string> = { inbox: 'Inbox', briefing: 'Briefing', review: 'Review', notes: 'Notes', jobs: 'Jobs', usage: 'Usage', settings: 'Settings' };
 const sameRoute = (a: { page: Page; selected: string | null }, b: { page: Page; selected: string | null }) => a.page === b.page && a.selected === b.selected;
 
 /** A link to New session (the home-screen icon's shortcut, manifest.webmanifest): the Inbox, starting one. */
@@ -295,7 +277,11 @@ export function App({ onLock }: { onLock: () => void }) {
   const [again, setAgain] = useState(0);
   const [keymap, setKeymap] = useState(false);
   // The palette and the shortcut table load on demand (warmed when idle), drawn as soon as they are here.
-  const commandViews = useCommandViews(palette || keymap);
+  const noCommands = () => {
+    setPalette(false);
+    setKeymap(false);
+  };
+  const commandViews = useCommandViews(palette || keymap, () => (noCommands(), showMissing('Couldn’t open the commands')));
   const [inboxSearch, setInboxSearch] = useState<InboxSearch>(() => {
     const kept = keptSearch();
     return { open: searchLink() || kept.open, query: kept.query };
@@ -409,6 +395,10 @@ export function App({ onLock }: { onLock: () => void }) {
   const [scratch, setScratch] = useState(false);
   // Ctrl+Enter / Pane mode o / Open as a new pane: the switcher tiles instead of navigating.
   const [switchTile, setSwitchTile] = useState(false);
+  const notSwitching = () => {
+    setSwitching(false);
+    setSwitchTile(false);
+  };
   const focused = layout ? nodeAt(layout, focusPath ?? []) : null;
   // A chooser pane (layout.ts PICK) holds no session yet.
   const focusKey = focused?.type === 'session' && !isPick(focused.sessionKey) ? focused.sessionKey : null;
@@ -567,7 +557,11 @@ export function App({ onLock }: { onLock: () => void }) {
     if (how.still || sheet || (route.page === page && route.selected === selected)) {
       landOwed();
       land();
-    } else transition(land, heading(route));
+    } else {
+      const { selected: to } = route;
+      attention.current?.showing(!to ? [] : layout && leaves(layout).includes(to) ? leaves(layout) : [to]);
+      transition(land, heading(route));
+    }
   }
   /**
    * A view's own Back (the chevron, an edge swipe, closing Settings): the
@@ -1220,7 +1214,9 @@ export function App({ onLock }: { onLock: () => void }) {
       if (searchLink()) setInboxSearch((s) => ({ ...s, open: true }));
       if (!route.selected) leaveSplitRef.current();
       // A link followed is told twice, and the second must not close what the first opened (#new).
-      goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
+      // Nor may it land what the first set out for: the browser hasn't its picture of the page you leave yet,
+      // and Back slid a second Inbox away in place of the chat.
+      if (e?.type !== 'hashchange' || !sameRoute(route, going.current)) goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
       handLinkPlace();
       startFromLink();
       allFromLink();
@@ -1275,10 +1271,12 @@ export function App({ onLock }: { onLock: () => void }) {
       if (lastState.current) m.observe(lastState.current);
     }, () => {});
   }, []);
-  // What's on screen: the route's session, or every pane of a split.
-  const shownKey = visibleKeys.join(' ');
+  // What's on screen: every pane of a split, or the route's session. By where you're going, not by what's still drawn
+  // till the move begins (`go`): an alert about the session you're leaving is one you'd miss.
+  const seenKeys = layout ? visibleKeys : going.current.selected ? [going.current.selected] : [];
+  const shownKey = seenKeys.join(' ');
   const onScreenRef = useRef<string[]>([]);
-  onScreenRef.current = visibleKeys;
+  onScreenRef.current = seenKeys;
   useEffect(() => attention.current?.showing(shownKey ? shownKey.split(' ') : []), [shownKey]);
 
   // Fill the screen normally; shrink only while the software keyboard is open.
@@ -1642,7 +1640,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
   // A phone's tabs, as the app's (TabBar.tsx): each keeps what was pushed on it (Review's stack
   // and layer, a session opened there) while another is in front; Search is the Inbox searching.
-  const tabOf = (p: Page): Tab => (p === 'review' ? 'review' : p === 'inbox' || p === 'settings' ? 'inbox' : 'more');
+  const tabOf = (p: Page): Tab => (p === 'briefing' ? 'briefing' : p === 'review' ? 'review' : p === 'inbox' || p === 'settings' ? 'inbox' : 'more');
   const tab: Tab | 'search' = inboxSearch.open && shown === 'inbox' && !selected ? 'search' : tabOf(shown);
   const tabPlace = useRef<Partial<Record<Tab, { page: Page; selected: string | null; path: string }>>>({});
   /** The tab Search was tapped on: its Cancel goes back there. */
@@ -1758,7 +1756,9 @@ export function App({ onLock }: { onLock: () => void }) {
   // session while a swipe pulls the session away (backSwipe.ts).
   const pages = state && (
     <>
-      {shown === 'review' ? (
+      {shown === 'briefing' ? (
+        <Suspense fallback={<div className="page" />}><Briefing client={clientFor(state.hostname)} state={state} /></Suspense>
+      ) : shown === 'review' ? (
         <Suspense fallback={<div className="page" />}>
           <ReviewPage key={reviewTop} client={clientFor(state.hostname)} state={state} narrow={narrow} onOpenSession={(uid) => open(uid)} />
         </Suspense>
@@ -1817,7 +1817,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
       {narrow && (
         <>
-          <TabBar shown={tab} badges={{ inbox: waitingCount }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
+          <TabBar briefing={(state.features?.briefing ?? 0) > 0} shown={tab} badges={{ inbox: waitingCount }} onPick={pickTab} onSearch={openSearchTab} more={moreItems} />
           <input ref={searchProxy} className="search-proxy" aria-hidden tabIndex={-1} />
         </>
       )}
@@ -1955,7 +1955,7 @@ export function App({ onLock }: { onLock: () => void }) {
       style={book && sideOpen ? ({ '--fold-x': `${fold!.at}px`, '--fold-gap': `${fold!.gap}px` } as React.CSSProperties) : undefined}
     >
       <Shortcuts />
-      <WhichKey />
+      <WhichKey submap={submap} />
       {!tight && sideOpen ? (
         sidebar
       ) : (
@@ -2120,7 +2120,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
       {making && state && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={() => setMaking(null)} />}>
           <NewSpaceDialog
             client={clientFor(making.host ?? state.hostname)}
             project={making.project}
@@ -2134,7 +2134,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
       {creating && state && (
-        <Suspense fallback={<div className="page" />}>
+        <Suspense fallback={<><div className="page" /><Coming onClose={() => setCreating(null)} /></>}>
         <NewDialog
           // Asked for a project (its own +) while it's open: that project's.
           key={`${creating.host ?? ''}/${creating.machine ?? ''}/${creating.cwd ?? ''}`}
@@ -2187,7 +2187,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Sheet>
       )}
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<Coming onClose={() => (setForking(null), setUsageOf(null), setMoving(null))} />}>
       {forking && state && (
         <ForkDialog
           client={clientFor(forking.host)}
@@ -2234,19 +2234,7 @@ export function App({ onLock }: { onLock: () => void }) {
       </Suspense>
 
       {keymap && commandViews && <commandViews.ShortcutsDialog onClose={() => setKeymap(false)} />}
-      {submap && (
-        // Which-key, like Hyprland submaps in Omarchy: every key the mode answers, as keycaps.
-        <div className="submap" role="status">
-          <strong>{submap === 'resize' ? 'Resize' : 'Pane'}</strong>
-          <ul>
-            {SUBMAP_KEYS[submap].map(([keys, label]) => (
-              <li key={label}>
-                <Keycaps keys={keys} /> {label}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+
 
       {scratchWin && state && (
         <div className="scratchpad" role="dialog" aria-label="Scratchpad shell">
@@ -2273,6 +2261,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </div>
       )}
 
+      {(palette || keymap) && !commandViews && <Coming onClose={noCommands} />}
       {palette && commandViews && (
         <commandViews.CommandPalette
           key={again}
@@ -2287,13 +2276,13 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       {switching && state && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={notSwitching} />}>
         <Switcher
           key={again}
           windows={state.windows}
           history={state.history}
           hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
-          onSearchContent={(host, q) => clientFor(host).search(q)}
+          onSearchContent={(host, q, signal) => clientFor(host).search(q, false, signal)}
           onPick={(key) => {
             setSwitching(false);
             setSwitchTile(false);
@@ -2326,10 +2315,7 @@ export function App({ onLock }: { onLock: () => void }) {
             setFocusPath(null);
             go({ page: 'inbox', selected: null });
           }}
-          onClose={() => {
-            setSwitching(false);
-            setSwitchTile(false);
-          }}
+          onClose={notSwitching}
         />
         </Suspense>
       )}
@@ -2341,7 +2327,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       {dialog === 'worktrees' && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={() => setDialog(null)} />}>
         <WorktreesDialog
           client={clientFor(current?.host)}
           machines={machinesOf(hostState(current?.host ?? state?.hostname ?? ''), HOST_PAGES)}

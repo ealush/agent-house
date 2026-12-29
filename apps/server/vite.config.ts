@@ -81,6 +81,23 @@ function buildId(): Plugin {
   };
 }
 
+/**
+ * The keymap (packages/protocol/keymap.json) is the app's too, and it's in the page's first script:
+ * here without the commands only the app has, and what only it reads of the others.
+ */
+function pageKeymap(): Plugin {
+  return {
+    name: 'ah-keymap',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.endsWith('/protocol/keymap.json')) return;
+      const all = Object.entries<{ chords: string[]; browserTakes?: string[]; only?: string }>(JSON.parse(code).commands);
+      const commands = Object.fromEntries(all.filter(([, c]) => c.only !== 'app').map(([name, { chords, browserTakes }]) => [name, { chords, browserTakes }]));
+      return { code: JSON.stringify({ commands }), map: null };
+    },
+  };
+}
+
 const api = `http://127.0.0.1:${process.env.AH_PORT ?? 7681}`;
 
 export default defineConfig({
@@ -88,7 +105,7 @@ export default defineConfig({
   // What the server built beside this page announces (server/features.ts): a running server that
   // announces less is older than the page it serves (rebuilt, not restarted). web/hostBehind.ts.
   define: { __AH_FEATURES__: JSON.stringify(FEATURES) },
-  plugins: [react(), themeBoot(), fontPreload(), guiStylesAhead(), buildId()],
+  plugins: [react(), pageKeymap(), themeBoot(), fontPreload(), guiStylesAhead(), buildId()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

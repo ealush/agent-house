@@ -1,9 +1,9 @@
 import type { Win } from './api.ts';
 import { Icon } from './icons.tsx';
 import { statusTones, type StatusLabel } from './statusColors.ts';
-import { workingSince } from './activity.ts';
+import { lasted, workingSince } from './activity.ts';
+import { useNow } from './clock.ts';
 import { statusClass, statusWord } from './status.ts';
-import { WorkingTime } from './WorkingTime.tsx';
 
 // The states every screen has, drawn one way (DS-04, DS-05, A11Y-05), as the app's
 // StatusDot, StatusPill, placeholders and empty views are.
@@ -42,6 +42,7 @@ const NEEDS_YOU = (
  * quiet word for what a dot can't say (limited, offline). The words are always there for a screen reader and on a pointer's rest.
  */
 export function StatusMark({ w, pop = false, dense = false }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn' | 'busySince' | 'turnSince'>; pop?: boolean; dense?: boolean }) {
+  const now = useNow();
   const word = statusWord(w);
   if (word === 'idle') return null;
   if (word === 'needs you') return dense ? NEEDS_YOU : <StatusPill w={w} />;
@@ -51,7 +52,7 @@ export function StatusMark({ w, pop = false, dense = false }: { w: Pick<Win, 'st
     <span className={since ? 'status-mark timed' : 'status-mark'} title={word === 'working' ? undefined : word}>
       {/* Called, not mounted: one component a row, not two (test/ui/speed.test.ts). */}
       {StatusDot({ w, pop })}
-      {since ? <WorkingTime since={since} /> : null}
+      {since ? <time className="working-time" title="Time working">{lasted(now / 1000 - since)}</time> : null}
     </span>
   );
 }
@@ -67,5 +68,5 @@ export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 
 /** A pointer to the tray. The message body stays in the conversation. `dense`, a sidebar's row: the number, its word on a pointer's rest. */
 export function QueueCount({ count, dense = false }: { count: number; dense?: boolean }) {
   if (count <= 0) return null;
-  return <span className="queue-count" title={dense ? `${count} queued` : undefined}><Icon name="queue" size={14} />{count}{dense ? <span className="sr-only"> queued</span> : ' queued'}</span>;
+  return <span className="queue-count" title={dense ? `${count} queued` : undefined}><Icon name="queue" size={14} /><span><span data-rolls="">{count}</span>{dense ? <span className="sr-only"> queued</span> : ' queued'}</span></span>;
 }

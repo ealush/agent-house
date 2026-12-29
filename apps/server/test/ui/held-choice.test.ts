@@ -176,10 +176,6 @@ test('#: a session listed for your message stays where it was, and Enter names t
 test('the Inbox and the palette: the row the keys are on is the one Enter opens, wherever it went', { skip, timeout: 90_000 }, async () => {
   const page = await open();
   await page.locator('.sidebar').getByRole('button', { name: 'Inbox' }).first().click();
-  // All of them are done: folded under one line.
-  const quiet = page.locator('.main .quiet-toggle');
-  await quiet.waitFor();
-  if ((await quiet.getAttribute('aria-expanded')) !== 'true') await quiet.click();
   const row = page.locator('.main a.row', { hasText: 'Birch' }).first();
   await row.focus();
   await pin('Atlas', true);

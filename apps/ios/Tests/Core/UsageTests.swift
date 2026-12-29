@@ -6,7 +6,7 @@ import Testing
 @testable import AgentHubNative
 #endif
 
-// Usage (`apps/server/server/usage`, feature `usage` 1): reports, limits and one conversation's usage
+// Usage (`apps/server/server/usage`, feature `usage` 2): reports, limits and one conversation's usage
 // as the host sends them, and what the Usage page makes of them. Synthetic.
 
 private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
@@ -83,4 +83,23 @@ private let byModelJSON = #"""
     #expect(UsageModel.usd(0.004) == "< $0.01")
     #expect(UsageModel.usd(0) == "$0.00")
     #expect(UsageModel.usd(12.345) == "$12.35" || UsageModel.usd(12.345) == "$12.34")
+}
+
+@Test func sharedAndModelLimitsKeepTheirScopeAndWarning() throws {
+    let limits = try decode(UsageLimitsDTO.self, #"""
+    {"windows":[
+      {"harness":"claude","provider":"anthropic","window":"Weekly (all models)","usedPercent":81,"windowMinutes":10080,"resetsAt":1798862400,"source":"provider_telemetry","observedAt":1798492910},
+      {"harness":"claude","provider":"anthropic","window":"Weekly (Fable)","usedPercent":0,"windowMinutes":10080,"resetsAt":1798862400,"source":"provider_telemetry","observedAt":1798492910}
+    ],"cooldowns":[]}
+    """#)
+    let shared = try #require(limits.windows.first)
+    let fable = try #require(limits.windows.last)
+    #expect(shared.id != fable.id)
+    #expect(UsageModel.windowWords(shared, agent: "Claude Code") == "Claude Code · Weekly (all models)")
+    #expect(UsageModel.windowWords(fable, agent: "Claude Code") == "Claude Code · Weekly (Fable)")
+    #expect(UsageModel.windowDetail(shared).hasPrefix("Near limit · Resets "))
+    #expect(UsageModel.windowDetail(shared).contains("Reported "))
+    #expect(fable.usedPercent == 0 && UsageModel.limitWarning(fable.usedPercent) == nil)
+    #expect(UsageModel.limitWarning(nil) == nil)
+    #expect(UsageModel.limitWarning(100) == "Limit reached")
 }

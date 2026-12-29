@@ -4,6 +4,7 @@
 //   ASK        a Bash call waiting on Claude's permission prompt, drawn on screen; any key answers it
 //   SLOW <ms>  a turn that runs that long (the screen moving), then its reply; Escape stops it
 //              (without a number it's a mistake in the test, and the stand-in ends)
+//              UNWRITTEN after it: these words never come to its conversation
 //   ERR        a step (Bash) that fails
 //   THINK      a reply with its reasoning before it
 //   anything   a reply that says what it got, 400 ms later (a turn with a length to it)
@@ -82,7 +83,7 @@ process.stdin.on('data', (chunk) => {
     }
     const prompt = text;
     text = '';
-    write('user', [{ type: 'text', text: prompt }]);
+    if (!/ UNWRITTEN$/.test(prompt)) write('user', [{ type: 'text', text: prompt }]);
     if (prompt === 'ASK') {
       asking = `toolu_${++tool}`;
       write('assistant', [{ type: 'text', text: 'I need to clear the build folder first.' }, { type: 'tool_use', id: asking, name: 'Bash', input: { command: 'rm -rf build', description: 'Remove the build folder' } }]);

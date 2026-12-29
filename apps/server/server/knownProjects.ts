@@ -48,8 +48,19 @@ export function projectOfFolder(dir: string, home = homedir()): string | null {
  * Null for a folder outside git, which is known by its path, and for one that isn't there.
  */
 export function folderId(project: string): string | null {
-  const s = statSync(project, { bigint: true, throwIfNoEntry: false });
-  if (!s || !(basename(project) === '.git' || (existsSync(join(project, 'HEAD')) && existsSync(join(project, 'objects'))))) return null;
+  return basename(project) === '.git' || (existsSync(join(project, 'HEAD')) && existsSync(join(project, 'objects'))) ? whichFolder(project) : null;
+}
+
+/** Whether these two (`whichFolder`) are one folder. Its creation time stays unsaid while it's its last change too: then its number alone tells. Pure. */
+export function sameFolder(a: string | null, b: string | null): boolean {
+  const [[at, made], [now, since]] = [(a ?? '').split(':'), (b ?? '').split(':')];
+  return !!at && at === now && (!made || !since || made === since);
+}
+
+/** Which folder is at `dir`, whatever it is: another one put there later is another. Null when there's none. */
+export function whichFolder(dir: string): string | null {
+  const s = statSync(dir, { bigint: true, throwIfNoEntry: false });
+  if (!s?.isDirectory()) return null;
   // Where no creation time is kept, the last change stands in for it, which a commit moves: git fills a folder after making it.
   return s.birthtimeNs === s.ctimeNs ? `${s.ino}` : `${s.ino}:${s.birthtimeNs}`;
 }

@@ -340,7 +340,13 @@ edit, a question) marks the call it is about.
   opened stays a row of its own, and so does the newest step of a turn still going.
   What the agent thought on the way is inside that line (one step's, first in its
   details); thinking that no step follows shows its first words. The app draws its
-  steps the same way (DS-13). One command is one row: the script Codex wraps it in is read for what
+  steps the same way (DS-13). A finished turn's time says what it changed: "9:41 AM  2 files +15 −1", one file by its name. A press
+  lists the files under it, each with its lines, a single one with its lines at once; at the end of the conversation the list comes
+  into view and the line pressed stays in it. It counts the agent's own edits, as its record has them: what a command it ran changed isn't in
+  it (`turnEdits.ts`). The number is exact or it isn't there: a file edited several times counts as it is now against what it was,
+  one that's again what it was isn't listed, and where not every line is known (no patch and no whole lines, an edit in every
+  place, a file taken away, something else writing in between) the line says only "2 files". A turn compacted midway counts from its
+  beginning; one that began before what's loaded says "9+ files" until the rest is here. One command is one row: the script Codex wraps it in is read for what
   it runs (and shown under *As the agent called it*), and the `wait` calls it makes on a
   slow one join that command, running until it ends. A script whose command is made at
   run time is "Ran a script".
@@ -523,6 +529,10 @@ still: the header's ring and the conversation's "Working" line say so.
   nothing to send.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
   host and inserted as paths.
+  In the app a HEIC, which is what an iPhone's camera saves and no agent reads, goes up as a JPEG, however it was
+  attached, also dropped on an agent's terminal or sent from the share sheet: upright, in sRGB, its longest side at most
+  4,096 (2,048 from the share sheet, which gets little memory), without the place, camera and time written in it. One that
+  can't be read isn't sent, and it says so. A shell and a folder in Files get the file as it is.
 - **Dictation** (mic): VOX's page. On the web the words it isn't sure of yet stand muted under yours, and once it has tidied
   what you said, **Use what I said** brings your own words back.
 - **Autocomplete**: `/` the agent's slash commands (built-in, yours, the
@@ -576,8 +586,9 @@ still: the header's ring and the conversation's "Working" line say so.
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
 - **What waits** (SES-6) is one line in the box, over your words, as high for one message as for five: "Next", the
-  first one's words, and how many are behind it ("+2"). It says why instead when something holds them, and "Queuing…" while
-  one is on its way. What you send stands in it from the first frame: with others before it, the line says "Queued" and its words
+  first one's words, and how many are behind it ("+2"). It says why instead when something holds them, and "Queuing…" when
+  one has been on its way for 600 ms. What you send stands in it from the first frame, and short words come to it from where you wrote them,
+  across, then up, as they fly to the conversation when they go in at once (none with Reduce Motion): with others before it, the line says "Queued" and its words
   until the host has it, 5 s at least, then "Next" again; also held sideways, with the connection lost, and while the queue's own
   part is still loading. Sent as the turn had ended without the page knowing, it goes from the line into the conversation, with no
   moment in neither. Pressed, the messages open over the conversation, which stays where it is, as does the box: each with its
@@ -588,6 +599,9 @@ still: the header's ring and the conversation's "Working" line say so.
   a press outside, writing on, or anything else opened from the box closes it. One that may not have arrived stays in sight above the line. The app has a card of its own over the box,
   warmed with the accent, with **Send now** in its head for the next one. What you just added is named there for a moment, also folded or with no room for the
   queue (a phone on its side, the keyboard up): a message is never in neither place.
+  On the web a message moved by keys keeps the keyboard, and the rows stay in the order you gave them until the host has
+  answered; which are there is always as it is now. As one comes or goes the others move: for 0.4 s a finger or a mouse presses nothing where another message stood, and the line (beside the
+  chat, the row you pressed) says "Not changed: the page had just moved." The handle, which only moves, is never held.
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet card in the box, over your words, says so, and
   that the agent can answer, not read or change files. You can still write to it. (In the app a line over the box.)
 - **A message that couldn't go** stands in the conversation as an outline, where it would have been (web, `gui/NotSent.tsx`): **Send again**,

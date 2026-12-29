@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ApiError } from '../web/api.ts';
-import { LATE, goesOnUnder, isRelaunching, relaunching } from '../web/relaunch.ts';
+import { LATE, goesOnUnder, isRelaunching } from '../web/relaunch.ts';
+import { relaunching } from '../web/relaunching.ts';
 
 let n = 0;
 const win = (uid: string, over = {}) => ({ key: uid, uid, host: 'orbit', agent: 'codex', harnessId: 'talk', ...over });

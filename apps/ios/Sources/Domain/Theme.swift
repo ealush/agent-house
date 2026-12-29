@@ -26,8 +26,6 @@ struct ThemePalette: Hashable, Sendable {
     var monoFont: String?
     var isDark: Bool
     var terminal: TerminalPalette
-    /// A session's page, in its project's color (`inRoom(_:)`); nil anywhere else.
-    var room: ProjectRoom?
 
     static let dark = ThemePalette(
         background: "#191a25", surface: "#202231", raised: "#2a2c3e", sunken: "#15161f", line: "#ffffff14",
@@ -64,9 +62,11 @@ struct ThemePalette: Hashable, Sendable {
     }
 
     /// The ground a phone's conversation, note and New Session are read on: the surface, and in a light
-    /// palette whose surface is darker than its background, the background. Reading never gets darker. In a room on
-    /// anything wider it's the surface, as it is there without one.
-    var reading: String { room?.wide == true || isDark || Self.luminance(surface) >= Self.luminance(background) ? surface : background }
+    /// palette whose surface is darker than its background, the background. Reading never gets darker.
+    var reading: String { isDark || Self.luminance(surface) >= Self.luminance(background) ? surface : background }
+    /// The solid ground under what floats over a page as glass, the box you write in among it: raised, in a light
+    /// theme the surface.
+    var platter: String { isDark ? raised : surface }
 
     // The design system's derived layers, from the palette (so a host's Omarchy theme gets them too).
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
@@ -112,7 +112,7 @@ struct ThemePalette: Hashable, Sendable {
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue
     }
 
-    /// Each of a channel's 256 steps as light. A room tries a few thousand colors as its session opens (`inRoom`).
+    /// Each of a channel's 256 steps as light.
     private static let linear: [Double] = (0...255).map { step in
         let c = Double(step) / 255
         return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)

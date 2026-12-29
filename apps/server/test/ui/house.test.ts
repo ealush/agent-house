@@ -290,6 +290,36 @@ test('New session: with a peer too, every machine is in one menu, and picking on
   await page.context().close();
 });
 
+test('Send to a new session on a peer: it says the session’s name, without the link only its own ah knows', { skip, timeout: 60_000 }, async () => {
+  const page = await device(house.project);
+  const { uid } = (await http(house.hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: house.project, label: 'Fix the login form', worktree: false } })).json();
+  await until(async () => (await windowOf(house.hub, uid))?.harnessId, 20_000, 'an agent up on the hub');
+  const peer = { ...(await state(house.hub)), hostname: 'attic', hosts: undefined, executionHosts: null, windows: [], history: [] };
+  await overHttp(page);
+  await page.route('**/h/attic/api/**', (r) => (new URL(r.request().url()).pathname.endsWith('/api/state') ? r.fulfill({ json: peer }) : r.fulfill({ status: 404, json: { error: 'not here' } })));
+  await withState(page, (s) => void s.hosts.push({ name: 'attic', self: false, online: true }));
+  await page.goto(url(`#${uid}`), { waitUntil: 'domcontentloaded' });
+  await page.locator('main').waitFor();
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('dialog.switcher[open] input').fill('Send to…');
+  await page.getByRole('option', { name: /Send to…/ }).first().click();
+  const send = page.locator('dialog.send-to');
+  await send.getByLabel('Session to send to').selectOption({ label: 'New session…' });
+  const theirs = (text: string) => text.split('\n', 1)[0] === `From #${uid}`;
+  await until(async () => theirs(await send.locator('textarea').inputValue().catch(() => '')), 15_000, 'whose it is');
+  await send.locator('textarea').press('End');
+  await send.getByRole('button', { name: 'New session…' }).click();
+  const words = () => page.locator('#ns-prompt').inputValue();
+  await until(async () => theirs(await words().catch(() => '')), 8000, 'New session, with the link');
+  await pick(page, 'attic');
+  await showing(page, 'attic');
+  assert.match(await words(), /^From "Fix the login form"/);
+  await pick(page, 'far');
+  await showing(page, 'far');
+  assert.ok(theirs(await words()), 'a machine of this House knows it');
+  await page.context().close();
+});
+
 /** The page as one whose ah says this: its state is the host's own, changed on the way. */
 async function withState(page: Page, change: (s: any) => void) {
   const asked = async () => {

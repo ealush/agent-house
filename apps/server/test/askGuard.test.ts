@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { change } from '../web/boxEdit.ts';
-import { answered, answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, justAnswered, landing, left, listen, mayAnswer, nameOf, nextAfterYours, notAnswered, PAUSE_MS, pointed, pressed, readable, refused, REST_MS, restsUntil, sawAll, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
+import { answered, answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, justAnswered, landing, left, listen, mayAnswer, nameOf, nextAfterYours, notAnswered, PAUSE_MS, pointed, pressAt, pressed, readable, refused, REST_MS, restsUntil, sawAll, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -60,6 +60,18 @@ test('an Enter that goes on with what brought you to a message box sends nothing
   caretMoved('End', box, 19_300);
   pressed('Enter', 19_400);
   assert.equal(cameWith(box), false, 'the caret moved in it');
+});
+
+test('when the press you’re making was made: a finger’s as it came down, a key’s own whatever you wrote before it, a held one’s never', () => {
+  pointed(30_000);
+  assert.equal(pressAt(), 30_000);
+  pressed('k', 31_000);
+  pressed('Enter', 31_200);
+  assert.equal(pressAt(), 31_200);
+  pressed('Enter', 31_600, true);
+  assert.equal(pressAt(), -Infinity);
+  pressed('Enter', 31_900);
+  assert.equal(pressAt(), 31_900);
 });
 
 test('an Enter that goes on with the one that chose where you are is not for the terminal there', () => {

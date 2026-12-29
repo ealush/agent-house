@@ -13,9 +13,9 @@ export async function hostUp(): Promise<boolean> {
 
 /**
  * The page is about to load again for a part that's gone (main.tsx): resolves to whether it really
- * is. Null when none is coming.
+ * is. Null when none is coming. `waits` once it has said that something of yours holds it (reloadWhenKept.ts).
  */
-export const reloadComing: { now: Promise<boolean> | null } = { now: null };
+export const reloadComing: { now: Promise<boolean> | null; waits?: boolean } = { now: null };
 
 /**
  * The same, asked for a part that failed: with the host out of reach it isn't gone. Never says when
