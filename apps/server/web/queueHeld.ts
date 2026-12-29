@@ -1,7 +1,8 @@
 // What a session's queue waits for (its window's `queueHeld`, server/queue.ts), as the tray's line
 // says it. The app says the same (QueueTrayView.lineDetail).
 
-export type QueueHold = { reason: string; since: number };
+/** `by`: the program that lies over its agent (an editor opened from it). */
+export type QueueHold = { reason: string; since: number; by?: string };
 
 /** How long, in a few characters: "4 min", "2 h", "3 d". Pure. */
 export function waited(seconds: number): string {
@@ -28,7 +29,7 @@ export function heldLine(held: QueueHold | null | undefined, now = Date.now() / 
       case 'agent-gone': return 'Its agent isn’t running: resume it to send';
       case 'confirming': return 'Sent once the last one shows in its conversation';
       case 'box': return 'Sent once the text in its terminal’s box is sent or cleared';
-      case 'covered': return 'Close what’s open in its terminal (Esc), then it goes';
+      case 'covered': return held.by ? `Close ${held.by} in its terminal, then it goes` : 'Close what’s open in its terminal (Esc), then it goes';
       case 'unread': return 'ah can’t read its terminal yet: sent within a minute';
       case 'terminal': return 'Its terminal may be asking something: look there';
       default: return 'Sent one by one when this turn ends';

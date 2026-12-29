@@ -38,10 +38,10 @@ export type QueueTrayHandle = {
 /** `before`: the message it came out from in front of, to go back before (none for the last). */
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `undoes`: the host puts a removed message back (its `undoDelete` 2). */
-/** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
+/** `heldReason`, `heldSince`, `heldOver`: why the queue isn't going in now, since when, and the program that covers its agent (its window's `queueHeld`). */
 /** `asks`: a request is open over it, whose answers its coming, growing or going would move. */
 /** `works`: a turn is on, which sending one now would stop. */
-type Props = { held: { open: boolean; set: (open: boolean) => void }; works: boolean; asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
+type Props = { held: { open: boolean; set: (open: boolean) => void }; works: boolean; asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; heldOver?: string; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
 
 /** Between two rows (styles.css .queue-rows). */
 const GAP = 4;
@@ -59,7 +59,7 @@ const inOrderOf = (mine: QueueItem[], list: QueueItem[]): QueueItem[] => {
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ held, works, asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, on, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ held, works, asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, heldOver, canResume, undoes, on, onChange }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -289,11 +289,11 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
     if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
     if (!queued) return null;
-    return <QueueRoom ref={room} uid={uid} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
+    return <QueueRoom ref={room} uid={uid} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince} heldOver={heldOver}>{retry}</QueueRoom>;
   }
   const next = items.find((q) => !sending.current.has(q.id));
   const first = pendingRows[0];
-  const why = heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null;
+  const why = heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince, by: heldOver } : null;
   const other = heldBy(heldReason);
   // Something else than the turn, or a turn that takes long: that. Else how they go in, and what a press does.
   const says = sending.current.size ? 'Sending…' : other || (why && Date.now() / 1000 - why.since >= 60) ? heldLine(why) : `${count > 1 ? 'One after each turn. Press one' : 'After this turn. Press it'} to change it`;

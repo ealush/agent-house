@@ -14,7 +14,7 @@ import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
 import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
-import { procTree, withArgv, descendants, type Proc } from './procs.ts';
+import { procTree, withArgv, descendants, onTerminal, processStarted, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
@@ -108,9 +108,9 @@ export type WindowView = {
   delivering: { id: string; text: string; at: number } | null;
   /**
    * Why what's queued isn't going in now (server/queue.ts, `queueHeld`), and since when the
-   * oldest of it has waited (epoch seconds). Null when nothing is queued, or it's going in.
+   * oldest of it has waited (epoch seconds). `by`: the program that covers its agent. Null when nothing is queued, or it's going in.
    */
-  queueHeld?: { reason: QueueHold; since: number } | null;
+  queueHeld?: { reason: QueueHold; since: number; by?: string } | null;
   /** How its new checkout was set up, its project having a setup; `running`: its agent starts once that's over (setupRun.ts). */
   setup?: RowSetup | null;
   /** Manual sidebar order (F43): sparse `ah.order` key, null when never arranged. */
@@ -506,7 +506,7 @@ function shellAgain(w: RawWindow, prev: SessionRecord | undefined): boolean {
   return !!prev && !prev.harnessId && (w.agentTag || prev.meta['ah.launchedAs']) === 'shell' && shellPromptCommand(w.command);
 }
 
-function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, matchers: Array<[string, RegExp]>) {
+function detectAgent(w: Pick<RawWindow, 'panePid'>, procs: Awaited<ReturnType<typeof procTree>>, matchers: Array<[string, RegExp]>) {
   // Shell wrappers often exec the agent, replacing the pane's root process.
   for (const proc of descendants(procs, w.panePid, true)) {
     const names = processNames(proc.argv);
@@ -516,6 +516,37 @@ function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, 
   }
   return null;
 }
+
+/** How soon (s) after the agent a program under it is still part of its start: what its launcher runs. */
+const WITH_ITS_START = 3;
+
+/**
+ * The program an agent has handed its terminal to, by name, and null while the agent itself is in front: the editor it opens
+ * for what you write (Ctrl+G in Claude Code, Codex and Gemini CLI), a pager, a shell. It's a child in the agent's own process
+ * group, so tmux still names the agent; what tells it from the servers and tools an agent runs is that the terminal is its
+ * input and its output. The agent itself may be such a child: under a launcher that goes by its name too, or that ran it as
+ * it started. Put aside (Ctrl+Z), it has whatever you run from its shell in front of it; that shell at its prompt isn't said here.
+ */
+export async function programOver(panePid: number, presets: Preset[], tree = procTree(), reads = onTerminal, began = processStarted): Promise<string | null> {
+  const procs = await withArgv(await tree, [panePid]);
+  const matchers = compileMatchers(presets);
+  const agent = detectAgent({ panePid }, procs, matchers);
+  if (!agent) return null;
+  const is = matchers.find(([id]) => id === agent.id)![1];
+  const aside = descendants(procs, panePid, true).find((p) => p.pid === agent.pid)?.fg === false;
+  const under = descendants(procs, aside ? panePid : agent.pid).filter((p) => p.fg && !processNames(p.argv).some((n) => is.test(n) || (aside && SHELLS.test(n))));
+  const there = await reads(under.map((p) => p.pid));
+  if (!there.size) return null;
+  const at = seconds(await began(agent.pid));
+  for (const p of under.reverse()) {
+    if (!there.has(p.pid) || !(seconds(await began(p.pid)) - at > WITH_ITS_START)) continue;
+    return (processNames(p.argv).at(-1) ?? '').replace(/^-|[^\w.+-]/g, '').slice(0, 30) || 'a program';
+  }
+  return null;
+}
+
+/** When a process began (procs.ts processStarted), in seconds: the kernel's ticks, a hundred each, or the date `ps` says. */
+const seconds = (started: string | undefined) => (/^\d+$/.test(started ?? '') ? Number(started) / 100 : Date.parse(started ?? '') / 1000);
 
 const processKey = (p: Proc) => `${p.pid}:${p.started ?? ''}`;
 
@@ -933,13 +964,15 @@ export async function requestUp(windowId: string, preset?: Pick<Preset, 'waiting
   return (pickerLast(tail) && !inputBoxUp(tail)) || (!!preset && takesEnter(tail, preset));
 }
 
+export type MessageBlock = 'list' | 'maybe' | 'covered' | 'unread' | null;
+
 /**
  * What stands in the way of a message, from a single look at the pane, `width` columns wide. Claude Code can report idle for
  * minutes with its box covered and no picker to recognise. `covered`: no box, and what lies there is a view of its own. `unread`:
  * neither is known. That's no proof of either, so it only holds a message for a while (queue.ts UNREAD_SECONDS): a box drawn in a
  * way ah has never seen would hold it for ever. Other agents can be line readers.
  */
-export function messageBlock({ text: screen, width }: { text: string; width: number }, preset: Pick<Preset, 'waitingPatterns' | 'feed' | 'midTurnInput'>): 'list' | 'maybe' | 'covered' | 'unread' | null {
+export function messageBlock({ text: screen, width }: { text: string; width: number }, preset: Pick<Preset, 'waitingPatterns' | 'feed' | 'midTurnInput'>): MessageBlock {
   const lines = screen.replace(/\n$/, '').split('\n').map((l) => l.trimEnd());
   const tail = lines.filter((l) => l.trim()).slice(-40);
   if (takesEnter(tail, preset)) return 'list';

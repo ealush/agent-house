@@ -62,7 +62,7 @@ export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | '
 const UNREAD_SECONDS = 60;
 
 /** What a held queue waits for, in words (a stuck queue's alert). Pure. */
-export function holdWords(reason: QueueHold): string {
+export function holdWords(reason: QueueHold, by?: string): string {
   switch (reason) {
     case 'working': return 'Its turn is still going';
     case 'prompt': return 'It asks you something first';
@@ -72,7 +72,7 @@ export function holdWords(reason: QueueHold): string {
     case 'agent-gone': return "Its agent isn't running in its window: resume it";
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
     case 'box': return "There's unsent text in its terminal's box: send it or clear it";
-    case 'covered': return "Close what's open in its terminal (Esc), then it goes";
+    case 'covered': return by ? `Close ${by} in its terminal, then it goes` : "Close what's open in its terminal (Esc), then it goes";
     case 'unread': return "ah can't read its terminal yet: it goes in within a minute";
     case 'terminal': return 'Its terminal may be asking something: look there';
   }
@@ -104,8 +104,8 @@ export type QueueRuntime = {
   notSent?(uid: string): void;
   /** Its screen's words (sessions.ts), to tell whether it has changed. */
   words?(windowId: string): Promise<string>;
-  /** Its screen might take the message as an answer, or has no box to write in. `unread`: none ah knows, nor a reason why. */
-  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | 'covered' | 'unread' | null>;
+  /** Its screen might take the message as an answer, or has no box to write in. `unread`: none ah knows, nor a reason why. `by`: a program lies over its agent. */
+  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | 'covered' | 'unread' | { by: string } | null>;
   /** Makes sure a message can go in, as `paste` does right before it types: throws what's in its way. */
   clearWay?(w: WindowView): Promise<void>;
   /** Snapshot the turn start unless one is already open (F39). */
@@ -1115,9 +1115,9 @@ export class QueueManager {
       if (this.rt.stopping?.()) return;
       w.queueHeld = null;
       if (!w.queued) continue;
-      const hold = (reason: QueueHold) => {
+      const hold = (over: QueueHold | { by: string }) => {
         const since = this.oldest(w.uid);
-        w.queueHeld = since === null ? null : { reason, since };
+        w.queueHeld = since === null ? null : typeof over === 'object' ? { reason: 'covered', since, by: over.by } : { reason: over, since };
       };
       if (settingUp(w)) {
         hold(w.status === 'waiting' ? 'gate' : 'starting');
@@ -1160,7 +1160,7 @@ export class QueueManager {
         // The one before it isn't confirmed yet: settle that first, in order.
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
         // Not typed: it isn't at its prompt yet, a screen is in front of it, or words from before stay in its box.
-        const why = async (): Promise<QueueHold> =>
+        const why = async (): Promise<QueueHold | { by: string }> =>
           (await this.rt.asksFirst?.(w)) ?? (this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Looked at each pass, and not tried: it goes in once that's gone from the screen.
         const asks = await this.rt.asksFirst?.(w);
@@ -1202,7 +1202,7 @@ export class QueueManager {
    * is a dialog in front of it, which typed text would answer. Those typed in before needn't be
    * in the conversation yet: an empty box says the agent has them, and each stays watched.
    */
-  private async midTurn(w: WindowView, hold: (reason: QueueHold) => void): Promise<void> {
+  private async midTurn(w: WindowView, hold: (over: QueueHold | { by: string }) => void): Promise<void> {
     if (this.rt.justSent(w.uid)) return;
     // Only what can be watched for in its conversation, and nothing that switches its model:
     // a slash command or a switch is the next turn's.
@@ -1214,7 +1214,7 @@ export class QueueManager {
     const box = (await read()) ?? (await new Promise((r) => setTimeout(r, 300)).then(read));
     // Nothing over it, only not readable (a status line of one's own): it goes as the turn ends. "Close it (Esc)" would stop the turn.
     const over = box === null ? (this.rt.asksFirst ? await this.rt.asksFirst(w) : 'covered') : null;
-    if (box === null) return hold(!over || over === 'unread' ? 'working' : 'covered');
+    if (box === null) return hold(!over || over === 'unread' ? 'working' : typeof over === 'object' ? over : 'covered');
     if (box) return hold('box');
     const waited = now() - (this.oldest(w.uid) ?? now());
     if (await this.typeFirst(w, true)) devlog.event('queue', { action: 'mid-turn', uid: w.uid, waited });

@@ -282,6 +282,31 @@ export function afresh<T>(look: (key: string) => Promise<T>): (key: string) => P
   };
 }
 
+/** Which of these processes read and write a terminal themselves, their input and output no pipe's. None where that can't be told. */
+export async function onTerminal(pids: number[]): Promise<Set<number>> {
+  if (!pids.length) return new Set();
+  if (process.platform === 'linux') {
+    const on = (pid: number, fd: number) => readlink(`/proc/${pid}/fd/${fd}`).then((to) => /^\/dev\/(?:pts\/|tty)/.test(to), () => false);
+    const there = await Promise.all(pids.map(async (pid) => (await on(pid, 0)) && (await on(pid, 1))));
+    return new Set(pids.filter((_, i) => there[i]));
+  }
+  return terminalsIn((await lsof(['-a', '-p', pids.join(','), '-d', '0,1', '-Fpfn'])) ?? '');
+}
+
+/** Parses `lsof -Fpfn` of inputs and outputs (0 and 1): the processes that have a terminal for both. */
+export function terminalsIn(text: string): Set<number> {
+  const has = new Map<number, Set<string>>();
+  let pid = 0;
+  let fd = '';
+  for (const line of text.split('\n')) {
+    const v = line.slice(1);
+    if (line[0] === 'p') pid = Number(v);
+    else if (line[0] === 'f') fd = v;
+    else if (line[0] === 'n' && /^\/dev\/(?:tty|pts\/)/.test(v)) has.set(pid, (has.get(pid) ?? new Set()).add(fd));
+  }
+  return new Set([...has].filter(([, fds]) => fds.has('0') && fds.has('1')).map(([p]) => p));
+}
+
 /** The processes on the terminal `tty` that aren't under its shell `root`: what a shell of its own left there running in the background. */
 export async function leftOnTerminal(tty: string, root: number): Promise<number[]> {
   const { stdout } = await exec('ps', ['-o', 'pid=', '-t', tty.replace('/dev/', '')]).catch(() => ({ stdout: '' }));
