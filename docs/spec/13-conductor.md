@@ -1022,9 +1022,14 @@ newest-first `turns`. Each turn has `id`, `turn`, `createdAt`, `promptExcerpt` a
 `changes`: `{ files, insertions, deletions }` taken from the immediately following
 snapshot in the same session (which captures the diff since this turn’s pre-turn
 snapshot), or null when nothing changed or no later snapshot exists yet (the newest
-turn). Blank prompts are omitted from the list, though their snapshots still supply
-the preceding turn’s diff. Safety snapshots are not listed as turns. Orphaned
-snapshots retain a group named “Session no longer kept” with `available=false`.
+turn). Blank prompts and `<ah-message kind="event">` turns are omitted from the
+list, though their snapshots still supply the preceding turn’s diff. Other
+`<ah-message>` turns read as “Message from &lt;title&gt;” (or “Message from
+another session” if the title was clipped), “Your answer” for `kind="answer"`,
+or “Message from ah”; `<pasted_content>` wrappers are stripped and half-tags are
+never returned. Sessions whose every turn falls away are omitted. Safety snapshots
+are not listed as turns. Orphaned snapshots retain a group named “Session no longer
+kept” with `available=false`.
 
 The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
 primary key, and seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { Briefing, briefingRange } from './briefing.ts';
+import { Briefing, briefingPrompt, briefingRange } from './briefing.ts';
 import { disconnectAll, getDb } from './db.ts';
 import { apiRoutes, type ApiDeps } from './api/index.ts';
 import { match, type Ctx } from './api/router.ts';
@@ -25,6 +25,8 @@ before(async () => {
     { uid: 'orbit', title: 'Orbit', harness: 'claude', lifecycle: 'ended' },
     { uid: 'quiet', title: 'Quiet', harness: 'codex', lifecycle: 'live' },
     { uid: 'blank', title: 'Blank', harness: 'claude', lifecycle: 'live' },
+    { uid: 'events-only', title: 'Events Only', harness: 'claude', lifecycle: 'live' },
+    { uid: 'messenger', title: 'Messenger', harness: 'claude', lifecycle: 'live' },
     { uid: 'restored', title: 'Restored', harness: 'claude', lifecycle: 'live' },
   ] });
   await db.snapshot.createMany({ data: [
@@ -37,6 +39,9 @@ before(async () => {
     { uid: 'quiet', turn: 1, commit: 'q1', createdAt: from + 10, promptExcerpt: 'Just read', filesChanged: 0, insertions: 0, deletions: 0, repoRoot: '/made-up/Quiet' },
     { uid: 'quiet', turn: 2, commit: 'q2', createdAt: from + 20, promptExcerpt: 'Check again', filesChanged: 0, insertions: 0, deletions: 0, repoRoot: '/made-up/Quiet' },
     { uid: 'blank', turn: 1, commit: 'bl', createdAt: from + 5, promptExcerpt: '   ', filesChanged: 2, insertions: 12, deletions: 3, repoRoot: '/made-up/Blank' },
+    { uid: 'events-only', turn: 1, commit: 'ev1', createdAt: from + 6, promptExcerpt: '<ah-message kind="event" event="idle" session="ef4a94b9" title="Atlas" agent="claude" role="worker" sig="123456789012345', filesChanged: 0, insertions: 0, deletions: 0, repoRoot: '/made-up/Events' },
+    { uid: 'messenger', turn: 1, commit: 'ms1', createdAt: from + 7, promptExcerpt: '<pasted_content id="075c"> <ah-message kind="message" session="19e31447" title="Design &quot;skills&quot; &amp; web" age', filesChanged: 0, insertions: 0, deletions: 0, repoRoot: '/made-up/Orbit' },
+    { uid: 'messenger', turn: 2, commit: 'ms2', createdAt: from + 8, promptExcerpt: '<ah-message kind="event" event="idle" session="ef4a94b9" title="Atlas" sig="abc">', filesChanged: 2, insertions: 15, deletions: 1, repoRoot: '/made-up/Orbit' },
     { uid: 'restored', turn: 1, commit: 'r1', createdAt: from + 30, promptExcerpt: 'Try rewrite', filesChanged: 0, insertions: 0, deletions: 0, repoRoot: '/made-up/Restored' },
     { uid: 'restored', turn: 2, commit: 'r2', kind: 'safety', createdAt: from + 40, promptExcerpt: 'Before restoring turn 1', filesChanged: 1, insertions: 7, deletions: 2, repoRoot: '/made-up/Restored' },
     { uid: 'forgotten', turn: 1, commit: 'g', createdAt: from + 1, promptExcerpt: 'Old task' },
@@ -71,7 +76,7 @@ test('Briefing: a turn gets its changes from the next snapshot in its session, a
 
 test('Briefing: blank prompts are left out, along with sessions that have only blank prompts', async () => {
   const result = await new Briefing(getDb(path)).day(from, to);
-  assert.deepEqual(result.sessions.map((s) => s.uid), ['orbit', 'atlas', 'restored', 'quiet', 'forgotten']);
+  assert.deepEqual(result.sessions.map((s) => s.uid), ['orbit', 'atlas', 'restored', 'quiet', 'messenger', 'forgotten']);
   const atlas = result.sessions.find((s) => s.uid === 'atlas')!;
   assert.equal(atlas.title, 'Atlas');
   assert.equal(atlas.agent, 'codex');
@@ -81,6 +86,35 @@ test('Briefing: blank prompts are left out, along with sessions that have only b
   assert.equal(gone.available, false);
   assert.equal(gone.title, 'Session no longer kept');
   assert.deepEqual((await new Briefing(getDb(path)).day(to + 1, to + 86400)).sessions, []);
+});
+
+test('Briefing: envelope prompts are read cleanly, event turns fall away while still supplying prior changes', async () => {
+  // Pure helper cases: events, message/mail with whole/cut/escaped titles, answers, other kinds, pastes, cut tags.
+  assert.equal(briefingPrompt(''), null);
+  assert.equal(briefingPrompt('   '), null);
+  assert.equal(briefingPrompt('Show me the plan before you touch the router'), 'Show me the plan before you touch the router');
+  assert.equal(briefingPrompt('<ah-message kind="event" event="idle" session="ef4a94b9" title="Atlas" sig="abc'), null);
+  assert.equal(briefingPrompt('<ah-message kind="message" session="19e31447" title="Design &quot;skills&quot; &amp; web" agent="claude"'), 'Message from Design "skills" & web');
+  assert.equal(briefingPrompt('<ah-message kind="mail" session="19e31447" title="Chief &lt;ops&gt;"'), 'Message from Chief <ops>');
+  assert.equal(briefingPrompt('<ah-message kind="message" session="19e31447" title="A very long title cut right before the end'), 'Message from another session');
+  assert.equal(briefingPrompt('<ah-message kind="mail" session="19e31447" agent="claude"'), 'Message from another session');
+  assert.equal(briefingPrompt('<ah-message kind="answer" session="19e31447" title="Agent House" by="ah" question="Ship it?"'), 'Your answer');
+  assert.equal(briefingPrompt('<ah-message kind="notice" session="19e31447"'), 'Message from ah');
+  assert.equal(briefingPrompt('<ah-message'), 'Message from ah');
+  assert.equal(briefingPrompt('<pasted_content id="e3ce"> Show me the plan </pasted_content>'), 'Show me the plan');
+  assert.equal(briefingPrompt('<pasted_content id="1"><pasted_content id="2"> Fix the router </pasted_con'), 'Fix the router');
+  assert.equal(briefingPrompt('<pasted_content id="075c"> <ah-message kind="event" event="idle" session="1"'), null);
+  assert.equal(briefingPrompt('<pasted_content id="075c"> <ah-message kind="message" session="1" title="Orbit 1"> hi </ah-message> </pasted_content>'), 'Message from Orbit 1');
+  assert.equal(briefingPrompt('<ah-message kind="event" session="1">done</ah-message> <ah-message kind="message" session="2" title="Orbit 2">next'), 'Message from Orbit 2');
+  assert.equal(briefingPrompt('<pasted_content id="cut'), null);
+  assert.equal(briefingPrompt('Check if a < b and c > d'), 'Check if a < b and c > d');
+  // In the database query: events-only session is omitted; messenger's event turn 2 falls away but supplies turn 1's changes.
+  const result = await new Briefing(getDb(path)).day(from, to);
+  assert.equal(result.sessions.some((s) => s.uid === 'events-only'), false);
+  const messenger = result.sessions.find((s) => s.uid === 'messenger')!;
+  assert.deepEqual(messenger.turns.map((t) => ({ turn: t.turn, prompt: t.promptExcerpt, changes: t.changes })), [
+    { turn: 1, prompt: 'Message from Design "skills" & web', changes: { files: 2, insertions: 15, deletions: 1 } },
+  ]);
 });
 
 test('Briefing: reports the host retention window (default 7 days, 50 turns)', async () => {

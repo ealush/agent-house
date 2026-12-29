@@ -1,10 +1,10 @@
 {
   "messages": [
     {
-      "id": "mb-995ad747",
+      "id": "mb-7f7b96b8",
       "fromUid": null,
       "sender": "you",
-      "toUid": "b1c950ca",
+      "toUid": "7c3232b3",
       "threadId": null,
       "kind": "report",
       "subject": "Ready",
@@ -12,7 +12,7 @@
       "meta": {},
       "readAt": null,
       "ackedAt": null,
-      "createdAt": 1798561453
+      "createdAt": 1798336179
     }
   ]
 }

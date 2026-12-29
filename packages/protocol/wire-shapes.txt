@@ -563,8 +563,8 @@ GET /api/state.windows[].scm.dirty: number
 GET /api/state.windows[].scm.pull: null
 GET /api/state.windows[].scm: null|object
 GET /api/state.windows[].session: string
-GET /api/state.windows[].setup: null
 GET /api/state.windows[].space: string
+GET /api/state.windows[].setup: null
 GET /api/state.windows[].status: string
 GET /api/state.windows[].statusSource: string
 GET /api/state.windows[].terminal: null
@@ -1468,8 +1468,8 @@ SSE /api/events state.windows[].scm.dirty: number
 SSE /api/events state.windows[].scm.pull: null
 SSE /api/events state.windows[].scm: null|object
 SSE /api/events state.windows[].session: string
-SSE /api/events state.windows[].setup: null
 SSE /api/events state.windows[].space: string
+SSE /api/events state.windows[].setup: null
 SSE /api/events state.windows[].status: string
 SSE /api/events state.windows[].statusSource: string
 SSE /api/events state.windows[].supervision.role: string
