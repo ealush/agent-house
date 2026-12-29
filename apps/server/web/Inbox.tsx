@@ -1057,7 +1057,7 @@ const capital = (d: Doing | null) => (d ? d[0].toUpperCase() + d.slice(1) : 'All
 function Filter({ button, windows, only, narrow, onPick }: { button: React.RefObject<HTMLButtonElement | null>; windows: Win[]; only: Doing | null; narrow: boolean; onPick: (d: Doing | null) => void }) {
   const [open, setOpen] = useState(false);
   const says = 'Filter sessions';
-  const items = [[null, ''] as const, ...counts(windows)].map(([d, n]): MenuAction => ({ id: capital(d), label: capital(d), checked: d === only, disabled: n === 0 && d !== only, end: <span className="menu-value">{n}</span>, onAction: () => onPick(d) }));
+  const items = [[null, null] as const, ...counts(windows)].map(([d, n]): MenuAction => ({ id: capital(d), label: capital(d), checked: d === only, disabled: n === 0 && d !== only, end: d && <span className="menu-value">{n}</span>, onAction: () => onPick(d) }));
   return (
     <span className="menu-wrap">
       <button ref={button} type="button" className="icon-btn round filter-btn" data-on={only} aria-haspopup="menu" aria-expanded={open} aria-label={`${says}: ${capital(only)}`} title={says} onClick={() => setOpen(!open)}>
