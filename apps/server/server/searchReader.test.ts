@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { statSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,6 +77,39 @@ test('a search whose request is closed stops, those waiting behind it are never 
   assert.ok(JSON.parse(next.body()).total > 0);
   // The one asked now, its matches and its excerpts; of the five at most the first had begun.
   assert.ok(reader.begun - begun <= 3, `begun ${reader.begun - begun}`);
+});
+
+test('searches asked at once are answered one after another, in the order they were asked; one given up is passed over', async () => {
+  const { ix } = await bed();
+  await ix.search({ q: 'tide' });
+  const reader = await (ix as unknown as { reads: Promise<{ begun: number }> }).reads;
+  const before = reader.begun;
+  const asker = new AbortController();
+  const answered: Array<[string, number]> = [];
+  const five = ['tide', 'lantern', 'pier', 'gull', 'rope'].map((q) =>
+    ix.search({ q }, q === 'pier' ? asker.signal : undefined).then((r) => (assert.ok(r.total > 0, q), answered.push([q, reader.begun - before])), (err: Error) => assert.equal(err.name, 'AbortError')));
+  asker.abort();
+  await Promise.all(five);
+  assert.deepEqual(answered.map(([q]) => q), ['tide', 'lantern', 'gull', 'rope']);
+  // Its conversations, its side chats and its excerpts: when one is answered, those behind it have hardly begun.
+  for (const [i, [q, begun]] of answered.entries()) assert.ok(begun <= 3 * (i + 1) + 1, `${q} answered after ${begun} questions to the index`);
+});
+
+test('a peer that is slow to search took too long; one that can’t be asked is unreachable', async (t: TestContext) => {
+  const { ix } = await bed();
+  const slow = createServer(() => {}).listen(0, '127.0.0.1');
+  await once(slow, 'listening');
+  t.after(() => (slow.closeAllConnections(), slow.close()));
+  const peers = [{ name: 'atlas', online: true, url: `http://127.0.0.1:${(slow.address() as { port: number }).port}` }, { name: 'orbit', online: true, url: 'http://127.0.0.1:1' }];
+  const routes = searchRoutes({ search: ix, peers: { list: () => peers }, portable: {}, audit: () => {} } as never);
+  const url = new URL('/api/search/all?q=tide', 'http://x');
+  const { route, m } = match(routes, 'GET', url.pathname)!;
+  let body = '';
+  const res = Object.assign(new EventEmitter(), { writableFinished: false, writableEnded: false, destroyed: false, headersSent: false, setHeader() {}, getHeader() {}, writeHead: () => res, end: (s?: string) => ((body = s ?? ''), res) });
+  await route.run({ req: { headers: {} }, res, url, m, caller: {} } as never);
+  const found = JSON.parse(body);
+  assert.equal(found.total, 40, 'its own are there');
+  assert.deepEqual(found.notes, [{ host: 'atlas', error: 'took too long to answer' }, { host: 'orbit', error: 'unreachable' }]);
 });
 
 test('one that has begun is given up at once, and its process is free within moments', async () => {

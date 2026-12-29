@@ -6,7 +6,7 @@ import { HttpError, readJson, send } from '../http.ts';
 import type { Peers } from '../peers.ts';
 import { peerUrlAllowed } from '../peerUrl.ts';
 import { type SearchParams, combineResponses } from '../search.ts';
-import type { Elsewhere } from '../hosts/elsewhere.ts';
+import { TOOK_TOO_LONG, type Elsewhere } from '../hosts/elsewhere.ts';
 import type { PortableService } from '../portable/service.ts';
 import type { SearchIndexer } from '../search.ts';
 import { route, type Audit, type Ctx, type Route } from './router.ts';
@@ -143,7 +143,7 @@ export function searchRoutes({ audit, portable, search, peers, elsewhere }: Sear
               return await r.json();
             });
             return { host: peer.name, body };
-          } catch { return { host: peer.name, error: 'unreachable' }; }
+          } catch (err) { return { host: peer.name, error: (err as Error)?.name === 'TimeoutError' ? TOOK_TOO_LONG : 'unreachable' }; }
         }),
       ]);
       return send(res, 200, combineResponses([...parts, ...(await far)], { offset, limit }));

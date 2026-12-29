@@ -690,30 +690,37 @@ export class SearchIndexer {
       }
     };
 
-    if (scope !== 'chats') {
-      const filters: Prisma.Sql[] = [Prisma.sql`transcript_fts MATCH ${match}`];
-      if (role) filters.push(Prisma.sql`role = ${role}`);
-      if (params.project) filters.push(this.whose('cwd', params.project));
-      if (params.from) filters.push(Prisma.sql`at >= ${params.from}`);
-      if (params.to) filters.push(Prisma.sql`at <= ${params.to}`);
-      if (params.model) filters.push(this.whose('model', params.model));
-      if (params.refs) filters.push(params.refs.length ? Prisma.sql`(ref IN (${Prisma.join(params.refs)}) OR (harness || ':' || harness_id) IN (${Prisma.join(params.refs)}))` : Prisma.sql`0`);
-      addRows('transcript', await this.matching('transcript_fts', filters, signal));
-    }
-    if (scope !== 'transcripts' && !params.model) {
-      const filters: Prisma.Sql[] = [Prisma.sql`chat_fts MATCH ${match}`];
-      if (role) filters.push(Prisma.sql`role = ${role}`);
-      if (params.project) filters.push(Prisma.sql`uid IN (SELECT uid FROM Session WHERE instr(lower(cwd), lower(${params.project})) > 0)`);
-      if (params.from) filters.push(Prisma.sql`at >= ${params.from}`);
-      if (params.to) filters.push(Prisma.sql`at <= ${params.to}`);
-      if (params.refs) filters.push(params.refs.length ? Prisma.sql`uid IN (${Prisma.join(params.refs)})` : Prisma.sql`0`);
-      addRows('chat', await this.matching('chat_fts', filters, signal));
-    }
+    let all: Array<SearchHit & { score: number }>;
+    let shown: typeof all;
+    const over = await (await this.reader()).turn(signal);
+    try {
+      if (scope !== 'chats') {
+        const filters: Prisma.Sql[] = [Prisma.sql`transcript_fts MATCH ${match}`];
+        if (role) filters.push(Prisma.sql`role = ${role}`);
+        if (params.project) filters.push(this.whose('cwd', params.project));
+        if (params.from) filters.push(Prisma.sql`at >= ${params.from}`);
+        if (params.to) filters.push(Prisma.sql`at <= ${params.to}`);
+        if (params.model) filters.push(this.whose('model', params.model));
+        if (params.refs) filters.push(params.refs.length ? Prisma.sql`(ref IN (${Prisma.join(params.refs)}) OR (harness || ':' || harness_id) IN (${Prisma.join(params.refs)}))` : Prisma.sql`0`);
+        addRows('transcript', await this.matching('transcript_fts', filters, signal));
+      }
+      if (scope !== 'transcripts' && !params.model) {
+        const filters: Prisma.Sql[] = [Prisma.sql`chat_fts MATCH ${match}`];
+        if (role) filters.push(Prisma.sql`role = ${role}`);
+        if (params.project) filters.push(Prisma.sql`uid IN (SELECT uid FROM Session WHERE instr(lower(cwd), lower(${params.project})) > 0)`);
+        if (params.from) filters.push(Prisma.sql`at >= ${params.from}`);
+        if (params.to) filters.push(Prisma.sql`at <= ${params.to}`);
+        if (params.refs) filters.push(params.refs.length ? Prisma.sql`uid IN (${Prisma.join(params.refs)})` : Prisma.sql`0`);
+        addRows('chat', await this.matching('chat_fts', filters, signal));
+      }
 
-    building ||= this.partial();
-    const all = [...hits.values()].sort((a, b) => (params.order === 'recent' ? 0 : b.score - a.score) || b.at - a.at || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
-    const shown = all.slice(offset, offset + limit);
-    await this.excerpts(match, shown, rowOf, signal);
+      building ||= this.partial();
+      all = [...hits.values()].sort((a, b) => (params.order === 'recent' ? 0 : b.score - a.score) || b.at - a.at || (a.ref ?? a.uid ?? '').localeCompare(b.ref ?? b.uid ?? ''));
+      shown = all.slice(offset, offset + limit);
+      await this.excerpts(match, shown, rowOf, signal);
+    } finally {
+      over();
+    }
     // Its row can be gone by now: the conversation is being made again.
     for (const hit of shown) hit.excerpts = hit.excerpts.filter((e) => e.snippet);
     const page = shown.filter((hit) => hit.excerpts.length).map(({ score, ...hit }) => (params.scored ? { ...hit, score } : hit));
