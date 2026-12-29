@@ -1207,6 +1207,8 @@ export class QueueManager {
           this.cantSave.has(w.uid) ? 'unsaved' : (await this.rt.asksFirst?.(w)) ?? (this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Looked at each pass, and not tried: it goes in once that's gone from the screen.
         const asks = await this.rt.asksFirst?.(w);
+        // Seen for sure: a look that can't tell after this begins its minute anew.
+        if (asks && typeof asks === 'object') for (const [id, { uid }] of this.unreadSince) if (uid === w.uid) this.unreadSince.delete(id);
         if (asks && (asks !== 'unread' || this.waitsUnread(w.uid))) return hold(asks);
         if (await this.stillRefused(w)) return hold(await why());
         // It couldn't be saved a moment ago: tried again before anything is touched. Nothing is owed otherwise, and nothing waits.

@@ -115,7 +115,7 @@ An editor or a pager known by name is, however soon it's opened; another program
 3 s after the agent, since a launcher runs the agent itself that way (a Mac tells starts in whole seconds, so up
 to 4 s there). A look that failed, or took over 300 ms and saw nobody, is taken again, three times at most
 (`lookOver`); one that still can't tell holds a message as an unread screen does, a minute at most, and refuses Send Now
-once: pressed again within a minute, it goes. If the box disappears after
+or an answer in words once: sent again within a minute, it goes. A program seen there for sure begins both anew. If the box disappears after
 a paste, confirmation still checks the
 conversation and leaves any uncertain delivery for the user to resolve.
 
