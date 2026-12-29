@@ -157,11 +157,21 @@ struct FilteredTitle: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 0) {
-            Text(name).truncationMode(.tail)
-            Text(" · \(filter.title)").minimumScaleFactor(0.7).layoutPriority(1)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                Text(name)
+                word
+            }
+            HStack(spacing: 0) {
+                Text(name).truncationMode(.tail).frame(idealWidth: 36, maxWidth: .infinity, alignment: .trailing)
+                word
+            }
+            // In the narrowest window of an iPad, whose own buttons stand in the bar too, there's room for nothing else.
+            Text(filter.title).minimumScaleFactor(0.6)
         }
         .lineLimit(1)
+        // A bar short of room gives a title only the least it asks for.
+        .frame(minWidth: 44)
         .font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
         // A bar grows no higher.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -170,6 +180,8 @@ struct FilteredTitle: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("inbox-bar-title")
     }
+
+    private var word: some View { Text(" · \(filter.title)").fixedSize() }
 }
 
 /// Whether it's in sight between the bar and the list's end.
