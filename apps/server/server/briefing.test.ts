@@ -21,13 +21,18 @@ before(async () => {
   schema.close();
   const db = getDb(path);
   await db.session.createMany({ data: [
-    { uid: 'atlas', title: 'Atlas', harness: 'codex', lifecycle: 'live' },
-    { uid: 'orbit', title: 'Orbit', harness: 'claude', lifecycle: 'ended' },
-    { uid: 'quiet', title: 'Quiet', harness: 'codex', lifecycle: 'live' },
-    { uid: 'blank', title: 'Blank', harness: 'claude', lifecycle: 'live' },
-    { uid: 'events-only', title: 'Events Only', harness: 'claude', lifecycle: 'live' },
-    { uid: 'messenger', title: 'Messenger', harness: 'claude', lifecycle: 'live' },
-    { uid: 'restored', title: 'Restored', harness: 'claude', lifecycle: 'live' },
+    { uid: 'atlas', title: 'Atlas', harness: 'codex', cwd: '/made-up/Atlas', lifecycle: 'live' },
+    { uid: 'orbit', title: 'Orbit', harness: 'claude', cwd: '/made-up/Orbit', lifecycle: 'ended' },
+    { uid: 'quiet', title: 'Quiet', harness: 'codex', cwd: '/made-up/Quiet', lifecycle: 'live' },
+    { uid: 'blank', title: 'Blank', harness: 'claude', cwd: '/made-up/Blank', lifecycle: 'live' },
+    { uid: 'events-only', title: 'Events Only', harness: 'claude', cwd: '/made-up/Events', lifecycle: 'live' },
+    { uid: 'messenger', title: 'Messenger', harness: 'claude', cwd: '/made-up/Messenger', lifecycle: 'live' },
+    { uid: 'restored', title: 'Restored', harness: 'claude', cwd: '/made-up/Restored', lifecycle: 'live' },
+    { uid: 'shared-a', title: 'Shared A', harness: 'claude', cwd: '/made-up/shared', lifecycle: 'live' },
+    { uid: 'shared-b', title: 'Shared B', harness: 'codex', cwd: '/made-up/shared', lifecycle: 'live' },
+    { uid: 'wt-a', title: 'Worktree A', harness: 'claude', cwd: '/made-up/wt-1', lifecycle: 'live' },
+    { uid: 'wt-b', title: 'Worktree B', harness: 'codex', cwd: '/made-up/wt-2', lifecycle: 'live' },
+    { uid: 'stale', title: 'Stale', harness: 'codex', cwd: '/made-up/Stale', lifecycle: 'live' },
   ] });
   await db.snapshot.createMany({ data: [
     { uid: 'atlas', turn: 1, commit: 'a', createdAt: from - 1, promptExcerpt: 'Yesterday', filesChanged: 9, insertions: 99, deletions: 9 },
@@ -44,6 +49,15 @@ before(async () => {
     { uid: 'messenger', turn: 2, commit: 'ms2', createdAt: from + 8, promptExcerpt: '<ah-message kind="event" event="idle" session="ef4a94b9" title="Atlas" sig="abc">', filesChanged: 2, insertions: 15, deletions: 1, repoRoot: '/made-up/Orbit' },
     { uid: 'restored', turn: 1, commit: 'r1', createdAt: from + 30, promptExcerpt: 'Try rewrite', filesChanged: 0, insertions: 0, deletions: 0, repoRoot: '/made-up/Restored' },
     { uid: 'restored', turn: 2, commit: 'r2', kind: 'safety', createdAt: from + 40, promptExcerpt: 'Before restoring turn 1', filesChanged: 1, insertions: 7, deletions: 2, repoRoot: '/made-up/Restored' },
+    { uid: 'shared-a', turn: 1, commit: 'sa1', createdAt: from + 100, promptExcerpt: 'Start A', repoRoot: '/made-up/shared' },
+    { uid: 'shared-b', turn: 1, commit: 'sb1', createdAt: from + 110, promptExcerpt: 'Start B', repoRoot: '/made-up/shared' },
+    { uid: 'shared-a', turn: 2, commit: 'sa2', createdAt: from + 120, promptExcerpt: 'Next A', filesChanged: 3, insertions: 24, deletions: 6, repoRoot: '/made-up/shared' },
+    { uid: 'shared-b', turn: 2, commit: 'sb2', createdAt: from + 130, promptExcerpt: 'Next B', filesChanged: 3, insertions: 24, deletions: 6, repoRoot: '/made-up/shared' },
+    { uid: 'wt-a', turn: 1, commit: 'wa1', createdAt: from + 200, promptExcerpt: 'Worktree A', repoRoot: '/made-up/repo' },
+    { uid: 'wt-b', turn: 1, commit: 'wb1', createdAt: from + 210, promptExcerpt: 'Worktree B', repoRoot: '/made-up/repo' },
+    { uid: 'wt-a', turn: 2, commit: 'wa2', createdAt: from + 220, promptExcerpt: 'Worktree A2', filesChanged: 2, insertions: 10, deletions: 1, repoRoot: '/made-up/repo' },
+    { uid: 'stale', turn: 1, commit: 'st1', createdAt: from + 300, promptExcerpt: 'Three days ago', repoRoot: '/made-up/Stale' },
+    { uid: 'stale', turn: 2, commit: 'st2', createdAt: from + 300 + 86401, promptExcerpt: 'Later week', filesChanged: 5, insertions: 50, deletions: 2, repoRoot: '/made-up/Stale' },
     { uid: 'forgotten', turn: 1, commit: 'g', createdAt: from + 1, promptExcerpt: 'Old task' },
   ] });
 });
@@ -76,7 +90,7 @@ test('Briefing: a turn gets its changes from the next snapshot in its session, a
 
 test('Briefing: blank prompts are left out, along with sessions that have only blank prompts', async () => {
   const result = await new Briefing(getDb(path)).day(from, to);
-  assert.deepEqual(result.sessions.map((s) => s.uid), ['orbit', 'atlas', 'restored', 'quiet', 'messenger', 'forgotten']);
+  assert.deepEqual(result.sessions.map((s) => s.uid), ['orbit', 'atlas', 'stale', 'wt-a', 'wt-b', 'shared-b', 'shared-a', 'restored', 'quiet', 'messenger', 'forgotten']);
   const atlas = result.sessions.find((s) => s.uid === 'atlas')!;
   assert.equal(atlas.title, 'Atlas');
   assert.equal(atlas.agent, 'codex');
@@ -85,28 +99,43 @@ test('Briefing: blank prompts are left out, along with sessions that have only b
   const gone = result.sessions.find((s) => s.uid === 'forgotten')!;
   assert.equal(gone.available, false);
   assert.equal(gone.title, 'Session no longer kept');
-  assert.deepEqual((await new Briefing(getDb(path)).day(to + 1, to + 86400)).sessions, []);
+  assert.deepEqual((await new Briefing(getDb(path)).day(to + 86400, to + 2 * 86400)).sessions, []);
 });
 
-test('Briefing: envelope prompts are read cleanly, event turns fall away while still supplying prior changes', async () => {
-  // Pure helper cases: events, message/mail with whole/cut/escaped titles, answers, other kinds, pastes, cut tags.
+test('Briefing: no count when another session in the same cwd overlaps or the next capture is over a day later; distinct worktree cwds keep theirs', async () => {
+  const result = await new Briefing(getDb(path)).day(from, to);
+  const byUid = new Map(result.sessions.map((s) => [s.uid, s]));
+  assert.equal(byUid.get('shared-a')!.turns.find((t) => t.turn === 1)!.changes, null, 'shared-b snapped between shared-a turns in same cwd');
+  assert.equal(byUid.get('shared-b')!.turns.find((t) => t.turn === 1)!.changes, null, 'shared-a snapped between shared-b turns in same cwd');
+  assert.deepEqual(byUid.get('wt-a')!.turns.find((t) => t.turn === 1)!.changes, { files: 2, insertions: 10, deletions: 1 }, 'different worktree cwds do not collide');
+  assert.equal(byUid.get('stale')!.turns.find((t) => t.turn === 1)!.changes, null, 'next capture more than 86400 s later is not attributed');
+});
+
+test('Briefing: envelope prompts are read cleanly without cutting or replacing a person’s own sentences', async () => {
+  // Fable's eight sentences:
+  assert.equal(briefingPrompt('Why is <ah-message kind shown raw in the chat'), 'Why is <ah-message kind shown raw in the chat');
+  assert.equal(briefingPrompt('The page prints <pasted_content as words, hide it'), 'The page prints <pasted_content as words, hide it');
+  assert.equal(briefingPrompt('What does <pasted_content> mean in my prompt?'), 'What does <pasted_content> mean in my prompt?');
+  assert.equal(briefingPrompt('<ah-message> tags show raw in the chat, fix it'), '<ah-message> tags show raw in the chat, fix it');
+  assert.equal(briefingPrompt('Fix it <ah-message kind="event" event="idle" session="ef4a94b9" sig="abc">Session idle</ah-mes'), 'Fix it');
+  assert.equal(briefingPrompt('<ah-message kind="message" session="19e31447" title="Design &quot;skills&quot; &amp; web" agent="claude"'), 'Message from Design "skills" & web');
+  assert.equal(briefingPrompt('<ah-message kind="message" session="19e31447" title="A very long title cut right before the end'), 'Message from another session');
+  assert.equal(briefingPrompt('<ah-message kind="event" event="idle" session="ef4a94b9" title="Atlas" sig="abc'), null);
+  // Additional cases: blank, plain, mail, answer, unknown kind, paste with id, 120-char cut tail, chained tags.
   assert.equal(briefingPrompt(''), null);
   assert.equal(briefingPrompt('   '), null);
   assert.equal(briefingPrompt('Show me the plan before you touch the router'), 'Show me the plan before you touch the router');
-  assert.equal(briefingPrompt('<ah-message kind="event" event="idle" session="ef4a94b9" title="Atlas" sig="abc'), null);
-  assert.equal(briefingPrompt('<ah-message kind="message" session="19e31447" title="Design &quot;skills&quot; &amp; web" agent="claude"'), 'Message from Design "skills" & web');
   assert.equal(briefingPrompt('<ah-message kind="mail" session="19e31447" title="Chief &lt;ops&gt;"'), 'Message from Chief <ops>');
-  assert.equal(briefingPrompt('<ah-message kind="message" session="19e31447" title="A very long title cut right before the end'), 'Message from another session');
   assert.equal(briefingPrompt('<ah-message kind="mail" session="19e31447" agent="claude"'), 'Message from another session');
   assert.equal(briefingPrompt('<ah-message kind="answer" session="19e31447" title="Agent House" by="ah" question="Ship it?"'), 'Your answer');
-  assert.equal(briefingPrompt('<ah-message kind="notice" session="19e31447"'), 'Message from ah');
-  assert.equal(briefingPrompt('<ah-message'), 'Message from ah');
+  assert.equal(briefingPrompt('<ah-message kind="notice" session="19e31447"'), '<ah-message kind="notice" session="19e31447"');
   assert.equal(briefingPrompt('<pasted_content id="e3ce"> Show me the plan </pasted_content>'), 'Show me the plan');
-  assert.equal(briefingPrompt('<pasted_content id="1"><pasted_content id="2"> Fix the router </pasted_con'), 'Fix the router');
+  const cut120 = ('<pasted_content id="1"> ' + 'Fix the router '.repeat(7)).slice(0, 108) + '</pasted_con';
+  assert.equal(cut120.length, 120);
+  assert.equal(briefingPrompt(cut120), 'Fix the router '.repeat(7).slice(0, 84).trim());
   assert.equal(briefingPrompt('<pasted_content id="075c"> <ah-message kind="event" event="idle" session="1"'), null);
   assert.equal(briefingPrompt('<pasted_content id="075c"> <ah-message kind="message" session="1" title="Orbit 1"> hi </ah-message> </pasted_content>'), 'Message from Orbit 1');
   assert.equal(briefingPrompt('<ah-message kind="event" session="1">done</ah-message> <ah-message kind="message" session="2" title="Orbit 2">next'), 'Message from Orbit 2');
-  assert.equal(briefingPrompt('<pasted_content id="cut'), null);
   assert.equal(briefingPrompt('Check if a < b and c > d'), 'Check if a < b and c > d');
   // In the database query: events-only session is omitted; messenger's event turn 2 falls away but supplies turn 1's changes.
   const result = await new Briefing(getDb(path)).day(from, to);
@@ -124,10 +153,16 @@ test('Briefing: reports the host retention window (default 7 days, 50 turns)', a
   assert.deepEqual(fallback.retention, { days: 7, turns: 50 });
 });
 
-test('Briefing: the day range and next-snapshot lookup use indexes with no scan or temp sort', async () => {
+test('Briefing: the day range, next-snapshot and cwd-overlap lookups use indexes with no scan or temp sort', async () => {
   const plan = await getDb(path).$queryRaw<Array<{ detail: string }>>`
     EXPLAIN QUERY PLAN
-    SELECT p.id, p.uid, s.title, n.filesChanged
+    SELECT p.id, p.uid, s.title, n.filesChanged,
+      CASE WHEN n.id IS NOT NULL AND n.filesChanged > 0 AND n.createdAt - p.createdAt <= 86400 AND NOT EXISTS (
+        SELECT 1 FROM Session AS s2
+        JOIN Snapshot AS o ON o.uid = s2.uid
+        WHERE s.cwd <> '' AND s2.cwd = s.cwd AND s2.uid <> p.uid
+          AND o.createdAt >= p.createdAt AND o.createdAt <= n.createdAt
+      ) THEN 1 ELSE 0 END AS showChanges
     FROM Snapshot AS p
     LEFT JOIN Session AS s ON s.uid = p.uid
     LEFT JOIN Snapshot AS n ON n.id = (
@@ -143,6 +178,8 @@ test('Briefing: the day range and next-snapshot lookup use indexes with no scan 
   assert.match(detail, /SEARCH s USING INDEX sqlite_autoindex_Session_1/);
   assert.match(detail, /SEARCH n2 USING COVERING INDEX Snapshot_uid_turn/);
   assert.match(detail, /SEARCH n USING INTEGER PRIMARY KEY/);
+  assert.match(detail, /SEARCH s2 USING COVERING INDEX Session_cwd_uid_idx/);
+  assert.match(detail, /SEARCH o USING COVERING INDEX Snapshot_uid_createdAt_idx/);
   assert.doesNotMatch(detail, /SCAN|TEMP B-TREE/);
 });
 

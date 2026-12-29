@@ -34,30 +34,50 @@ export function briefingRange(from: string | null, to: string | null): { from: n
   return b > a && b - a <= 90_000 ? { from: a, to: b } : null;
 }
 
-const PASTED_TAG = /<\/?pasted_content\b[^>]*>/gi;
+const PASTED_OPEN = /<pasted_content\s+id="[^"]*">/gi;
+const PASTED_CLOSE = /<\/pasted_content>/gi;
+const KNOWN_KINDS = new Set(['event', 'message', 'mail', 'answer']);
 const WRAPPER_NAMES = ['pasted_content', 'ah-message'] as const;
+const MAX_EXCERPT = 120;
+const MAX_TAIL = 30;
+/** Maximum gap (seconds) between two snapshots before a turn's folder change is left out. */
+const MAX_CHANGE_GAP = 86_400;
 
-/** Drop a trailing unclosed `<pasted_content…` / `<ah-message…` (or closing) tag cut off at 120 chars. */
-function stripCutTail(s: string): string {
+/** Drop a trailing unclosed `<pasted_content…` / `<ah-message…` (or closing) tag ONLY when the
+ * excerpt was clipped at 120 characters and the `<` stands in its last characters. */
+function stripCutTail(s: string, rawLength: number): string {
+  if (rawLength < MAX_EXCERPT) return s;
   const lt = s.lastIndexOf('<');
-  if (lt < 0 || s.indexOf('>', lt) >= 0) return s;
+  if (lt < 0 || s.indexOf('>', lt) >= 0 || s.length - lt > MAX_TAIL) return s;
   const tail = s.slice(lt + 1).replace(/^\//, '').toLowerCase();
   const name = tail.split(/[\s/>]/, 1)[0];
   if (name.length >= 2 && WRAPPER_NAMES.some((tag) => tag.startsWith(name) || name === tag)) return s.slice(0, lt).trim();
   return s;
 }
 
+/** Read an `<ah-message …` header only when it carries a known `kind="…"` (event, message, mail, answer). */
+function knownEnvelope(text: string): Record<string, string> | null {
+  const attrs = readEnvelopeStart(text);
+  return attrs && KNOWN_KINDS.has(attrs.kind) ? attrs : null;
+}
+
 /**
  * Turn a snapshot's 120-character promptExcerpt into what Briefing prints, or null to omit the line.
- * Unwraps `<pasted_content>` and reads `<ah-message>` headers (even when clipped at 120 chars):
- * events fall away, messages/mail name their sender if whole, answers say "Your answer", other
- * ah tags say "Message from ah", and half-tags are never printed. Pure.
+ * Never cuts or replaces a person's own sentence:
+ * - Only `<pasted_content id="…">` counts as a paste wrapper (bare `<pasted_content>` stays).
+ * - Only `<ah-message … kind="…">` with a known kind counts as ah's tag.
+ * - Words before a known ah tag stay; the tag after them goes.
+ * - Leading `kind="event"` falls away; `message`/`mail` names its sender (unescaped) if whole,
+ *   else "Message from another session"; `answer` says "Your answer".
+ * - Cut half-tags are trimmed only when the excerpt hit 120 characters and `<` is near the end. Pure.
  */
 export function briefingPrompt(raw: string): string | null {
-  let t = raw.replace(PASTED_TAG, ' ').replace(/\s+/g, ' ').trim();
+  const hadPaste = PASTED_OPEN.test(raw);
+  PASTED_OPEN.lastIndex = 0;
+  let t = (hadPaste ? raw.replace(PASTED_OPEN, ' ').replace(PASTED_CLOSE, ' ') : raw).replace(/\s+/g, ' ').trim();
   if (!t) return null;
   while (true) {
-    const attrs = readEnvelopeStart(t);
+    const attrs = knownEnvelope(t);
     if (!attrs) break;
     if (attrs.kind === 'event') {
       const close = t.indexOf('</ah-message>');
@@ -70,10 +90,16 @@ export function briefingPrompt(raw: string): string | null {
       const title = attrs.title?.trim();
       return title ? `Message from ${title}` : 'Message from another session';
     }
-    if (attrs.kind === 'answer') return 'Your answer';
-    return 'Message from ah';
+    return 'Your answer';
   }
-  return stripCutTail(t) || null;
+  // Words before a known ah envelope stay; the envelope after them goes.
+  for (let at = t.indexOf('<ah-message'); at >= 0; at = t.indexOf('<ah-message', at + 11)) {
+    if (knownEnvelope(t.slice(at))) {
+      t = t.slice(0, at).trim();
+      break;
+    }
+  }
+  return stripCutTail(t, raw.length) || null;
 }
 
 const DEFAULT_RETENTION = (): BriefingRetention => ({ days: 7, turns: 50 });
@@ -89,18 +115,30 @@ export class Briefing {
   async day(from: number, to: number): Promise<BriefingDay> {
     // Equality on kind, then the day's range in Snapshot_kind_createdAt_id_idx.
     // Only small display columns; no git, transcript files or full-text tables.
-    // Each turn's changes come from the next snapshot in the same session (sought
-    // through Snapshot(uid, turn) even if that next capture fell on the next day
-    // or was a safety capture right before restore). Blank prompts and ah events
-    // are omitted from display, though their snapshots still supply the preceding turn's diff.
+    // Each turn's count is the folder's change until the session's next snapshot
+    // (sought through Snapshot(uid, turn)), omitted if that next capture is more
+    // than 24 h later or if another session in the same Session.cwd captured a
+    // snapshot in between (NOT EXISTS on Session_cwd_uid_idx + Snapshot_uid_createdAt_idx).
+    // Blank prompts and ah events are omitted from display while still supplying prior diffs.
     const rows = await this.db.$queryRaw<Array<{
       id: number; uid: string; turn: number; createdAt: number; promptExcerpt: string;
       repoRoot: string; title: string | null; harness: string | null; cwd: string | null; lifecycle: string | null;
       nextFiles: number | null; nextInsertions: number | null; nextDeletions: number | null;
+      showChanges: number;
     }>>`
       SELECT p.id, p.uid, p.turn, p.createdAt, p.promptExcerpt, p.repoRoot,
              s.title, s.harness, s.cwd, s.lifecycle,
-             n.filesChanged AS nextFiles, n.insertions AS nextInsertions, n.deletions AS nextDeletions
+             n.filesChanged AS nextFiles, n.insertions AS nextInsertions, n.deletions AS nextDeletions,
+             CASE WHEN n.id IS NOT NULL
+                   AND n.filesChanged > 0
+                   AND n.createdAt - p.createdAt <= ${MAX_CHANGE_GAP}
+                   AND NOT EXISTS (
+                     SELECT 1 FROM Session AS s2
+                     JOIN Snapshot AS o ON o.uid = s2.uid
+                     WHERE s.cwd <> '' AND s2.cwd = s.cwd AND s2.uid <> p.uid
+                       AND o.createdAt >= p.createdAt AND o.createdAt <= n.createdAt
+                   )
+                  THEN 1 ELSE 0 END AS showChanges
       FROM Snapshot AS p
       LEFT JOIN Session AS s ON s.uid = p.uid
       LEFT JOIN Snapshot AS n ON n.id = (
@@ -125,10 +163,11 @@ export class Briefing {
         };
         sessions.set(row.uid, group);
       }
-      const files = row.nextFiles === null ? 0 : Number(row.nextFiles);
       group.turns.push({
         id: Number(row.id), turn: Number(row.turn), createdAt: Number(row.createdAt), promptExcerpt: prompt,
-        changes: files > 0 ? { files, insertions: Number(row.nextInsertions ?? 0), deletions: Number(row.nextDeletions ?? 0) } : null,
+        changes: Number(row.showChanges) === 1
+          ? { files: Number(row.nextFiles), insertions: Number(row.nextInsertions ?? 0), deletions: Number(row.nextDeletions ?? 0) }
+          : null,
       });
     }
     return { from, to, retention: this.retention(), sessions: [...sessions.values()] };
