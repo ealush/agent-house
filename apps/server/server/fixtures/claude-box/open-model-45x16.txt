@@ -1,0 +1,16 @@
+
+✻ Worked for 0s
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new
+  sessions. For other models, use --model.
+
+  ❯ 1. Default           ✔  Use the default
+       (recommended)        model
+                            (currently Opus
+                            5.6)
+    ↓ 4 more
+
+  $4/$20 per Mtok
+
+  ◐ Medium effort (default) ←/→ to adjust   ↓

@@ -1488,6 +1488,7 @@ struct SessionListView: View {
     var body: some View {
         // As they stand under a finger.
         let sections = SessionOrdering.Section.standing(scene.sidebarSections, as: still.held, closed: hub.hidden)
+        let order = sections.map { $0.rows.map(\.key) }
         List(selection: Binding(get: { selected }, set: { tag in
             guard let tag else { return }
             if let page = Self.pages.first(where: { Self.tag($0.route) == tag }) {
@@ -1524,9 +1525,11 @@ struct SessionListView: View {
         .standsStill(still, drawn: sections)
         // A folder from Finder starts a session there (a host on this Mac).
         .macFolderDrop { scene.beginNewSession(dropped: $0) }
-        // A session that starts, ends or changes project goes to its place, as the Inbox's
-        // do, instead of the list cutting to its new order.
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: sections.map { $0.rows.map(\.key) })
+        // Its rows are one line each, close together: one that slid to its new place went through the others' names, and
+        // could stay on one. The order changes at once, whatever else is animated.
+        .animation(nil, value: order)
+        // Under all that moves its rows: order, workers and projects opened or folded, a banner over them.
+        .background { RowsInPlace(after: order + [scene.app.preferences.sidebarTeams, scene.app.preferences.collapsedGroups, [ConnectionBanner.shows(hub.phase, cached: hub.showingCached), HostBehindBanner.shows(hub)].map { $0 ? "over" : "" }]) }
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
         .refreshable { await hub.resyncAndWait() }
         .focused($listFocused)
@@ -2817,9 +2820,11 @@ struct SidebarRowGround: ViewModifier {
                 .environment(\.backgroundProminence, .standard)
                 .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
                 .listRowSeparator(.hidden)
+                // On the sidebar's own ground: a row on its way past others is never read through them.
                 .listRowBackground(
-                    RoundedRectangle(cornerRadius: Corner.row, style: .continuous)
-                        .fill(selected ? theme.text.opacity(0.1) : .clear)
+                    theme.background.overlay {
+                        RoundedRectangle(cornerRadius: Corner.row, style: .continuous).fill(selected ? theme.text.opacity(0.1) : .clear)
+                    }
                 )
         } else {
             content

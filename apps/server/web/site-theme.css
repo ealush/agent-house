@@ -844,99 +844,89 @@ a.card-title::after {
   grid-column: 2 / -1;
   grid-row: 2;
 }
-/* The bar over the lists, under the cards: three equal parts, always there and always as high, so no count that changes moves anything. */
+/* The chips over the lists, under the cards: as wide as their words, on one line that scrolls sideways where they don't fit, to the page's edge. */
 .inbox-counts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: max(440px, 27.5rem);
-  min-height: 44px;
-  margin: 0 0 20px;
-  /* 3:1 on the page in every theme: the answers' edge is made for a lighter ground than a phone's. */
-  border: 1px solid color-mix(in srgb, var(--text) 18%, var(--read-edge));
-  border-radius: var(--corner-card);
-  background: var(--group);
-  overflow: clip;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  /* The room for a finger over and under them, and for the first one's ring, taken from the space around. */
+  padding: 6px 4px;
+  margin: -6px -4px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.inbox-counts::-webkit-scrollbar {
+  display: none;
+}
+.narrow .inbox-counts {
+  margin-inline: calc(-1 * var(--space-16));
+  padding-inline: var(--space-16);
+  scroll-padding-inline: var(--space-16);
 }
 .inbox-col:not(:empty) + .inbox-counts {
-  margin-top: 16px;
+  margin-top: 10px;
 }
 .inbox-counts > button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 28px;
+  padding: 0 11px;
+  /* The switch's own track and thumb (.seg): one that's picked is lit as its choice is. */
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-full);
+  background: var(--sunken);
+  --word: var(--text-2);
+  --quiet: var(--muted);
+  color: var(--word);
   font-size: var(--type-13);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.inbox-counts > button + button {
-  border-inline-start: 1px solid var(--line-2);
+:is(.narrow, [data-touch]) .inbox-counts > button {
+  min-height: 32px;
+}
+/* The page's greys are toned for the page: on this fill, darker than it in a light theme, they take a step toward the text. */
+:root[data-theme='light'] .inbox-counts > button {
+  --word: color-mix(in srgb, var(--text-2) 55%, var(--text));
+  --quiet: color-mix(in srgb, var(--muted) 55%, var(--text));
+}
+/* 44 px to a finger, up to halfway to the next one. */
+.inbox-counts > button::before {
+  content: '';
+  position: absolute;
+  inset: -7px -5px;
+}
+/* The room of the word as it is when picked and two digits, whatever the number is, and none: it moves no other. */
+.inbox-counts > button::after {
+  content: attr(data-room);
+  font-weight: 600;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.inbox-counts > button > span > span,
+.inbox-counts > button:disabled {
+  color: var(--quiet);
 }
 .inbox-counts > button:focus-visible {
-  outline-offset: -3px;
+  outline-offset: 1px;
 }
 :where(:root:not([data-touch])) .inbox-counts > button[aria-pressed='false']:enabled:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-.inbox-counts > button:disabled {
-  color: var(--faint);
-  font-weight: 400;
+  color: var(--text);
 }
 .inbox-counts > button[aria-pressed='true'] {
-  background: var(--text);
-  color: var(--canvas);
+  /* 3:1 on the page in every theme: the answers' edge is made for a lighter ground than a phone's. */
+  border-color: color-mix(in srgb, var(--text) 18%, var(--read-edge));
+  background: var(--raised);
+  color: var(--text);
   font-weight: 600;
 }
-/* Large text: "100 working" and its x no longer fit a third of the line, and the number stands over its word.
-   By the page's width in its own letters, never by the counts: they'd change the bar's height. */
-@container page (max-width: 20.3em) {
-  .inbox-counts > button {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-content: center;
-    gap: 0 4px;
-    padding: 6px 0;
-    line-height: 1.25;
-  }
-  .inbox-counts > button > span {
-    display: contents;
-  }
-  .inbox-counts > button > span > :first-child {
-    grid-column: 2;
-  }
-  .inbox-counts > button > span > :last-child {
-    grid-area: 2 / 1 / 3 / -1;
-    font-size: var(--type-12);
-  }
-  .inbox-counts svg {
-    grid-area: 1 / 3;
-    align-self: center;
-  }
-}
-/* Not even the words side by side: one under the other. */
-@container page (max-width: 10.9em) {
-  .inbox-counts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .inbox-counts > button {
-    display: flex;
-    min-height: 44px;
-  }
-  .inbox-counts > button > span {
-    display: block;
-  }
-  .inbox-counts > button > span > :last-child {
-    font-size: inherit;
-  }
-  .inbox-counts > button + button {
-    border-inline-start: 0;
-    border-top: 1px solid var(--line-2);
-  }
+:root[data-theme='light'] .inbox-counts > button[aria-pressed='true'] {
+  background: var(--surface);
 }
 .quiet-toggle {
   display: flex;
@@ -1613,7 +1603,7 @@ a.card-title::after {
 }
 .inbox-lists.columns > .inbox-counts {
   grid-area: 1 / 1 / 2 / -1;
-  margin: 0;
+  margin: -6px -4px;
 }
 /* The empty room that keeps your answers in place (stay.ts) is under all of it: beside the cards it would make the page no longer. */
 .inbox-lists.columns[data-stay-last]::after {
@@ -1632,6 +1622,10 @@ a.card-title::after {
 }
 .inbox-lists.columns .inbox-col > .section-label:first-child {
   margin-top: 0;
+}
+/* What's pinned has no heading: its first card is level with those beside it, under theirs. */
+.inbox-lists.columns .inbox-col > .rows:first-child {
+  margin-top: calc(var(--type-13) * 20 / 14 + var(--space-8));
 }
 /* A card for each Chief. */
 .inbox-col > .rows + .rows {
@@ -1663,6 +1657,32 @@ a.card-title::after {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* On a wide list too its marks are under the time, which stands where it does whatever they are. */
+.app:not(.narrow) .inbox-lists:not(.columns) .rows .session-entry-link > .when {
+  align-self: stretch;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+}
+.app:not(.narrow) .inbox-lists:not(.columns) .rows .session-entry-link > .when > .age {
+  grid-row: 1;
+  align-self: end;
+}
+.app:not(.narrow) .inbox-lists:not(.columns) .rows .session-entry-link > .when > .marks {
+  grid-row: 2;
+  align-self: start;
+  justify-content: flex-end;
+}
+/* What's pinned says so by this alone: no heading does. */
+.pin-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--faint);
+}
+.side-text .pin-mark {
+  margin-inline-end: 5px;
+  vertical-align: -1px;
 }
 .app .mission-inbox .when > .marks:empty {
   display: none;

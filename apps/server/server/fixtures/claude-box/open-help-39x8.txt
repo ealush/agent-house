@@ -1,0 +1,8 @@
+
+✻ Brewed for 0s
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Help  General   Commands
+        Custom commands
+
+  Claude understands your codebase,
+  makes edits with your permission,   ↓

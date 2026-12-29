@@ -56,7 +56,10 @@ const AGAIN_MS = 30_000;
  * over that box (`covered`) does. `terminal`: its screen shows a list ah knows for no request, or
  * something it can't tell from one.
  */
-export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered' | 'terminal';
+export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered' | 'unread' | 'terminal';
+
+/** How long a screen ah can't read holds a message, in all, before it goes in all the same. */
+const UNREAD_SECONDS = 60;
 
 /** What a held queue waits for, in words (a stuck queue's alert). Pure. */
 export function holdWords(reason: QueueHold): string {
@@ -69,7 +72,8 @@ export function holdWords(reason: QueueHold): string {
     case 'agent-gone': return "Its agent isn't running in its window: resume it";
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
     case 'box': return "There's unsent text in its terminal's box: send it or clear it";
-    case 'covered': return "Something covers its terminal's box: look in its terminal";
+    case 'covered': return "Close what's open in its terminal (Esc), then it goes";
+    case 'unread': return "ah can't read its terminal yet: it goes in within a minute";
     case 'terminal': return 'Its terminal may be asking something: look there';
   }
 }
@@ -100,8 +104,8 @@ export type QueueRuntime = {
   notSent?(uid: string): void;
   /** Its screen's words (sessions.ts), to tell whether it has changed. */
   words?(windowId: string): Promise<string>;
-  /** Something on its screen, no request ah knows, would or may take what's typed as its answer. */
-  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | null>;
+  /** Its screen might take the message as an answer, or has no box to write in. `unread`: none ah knows, nor a reason why. */
+  asksFirst?(w: WindowView): Promise<'terminal' | 'starting' | 'covered' | 'unread' | null>;
   /** Makes sure a message can go in, as `paste` does right before it types: throws what's in its way. */
   clearWay?(w: WindowView): Promise<void>;
   /** Snapshot the turn start unless one is already open (F39). */
@@ -867,7 +871,11 @@ export class QueueManager {
           // A box ah can't read (most agents but Claude Code's): an Enter lost on the way
           // (a redraw, a paste still being taken in) left it there, or it's gone. One more
           // Enter sends what's there and does nothing to an empty box.
-          if (box === null && !pending.nudged) {
+          // A box that disappeared since the paste is different: no blind Enter into what replaced it.
+          const retryEnter = box === null && !pending.nudged;
+          const block = retryEnter ? await this.rt.asksFirst?.(w) : null;
+          if (block === 'terminal' || block === 'starting') return;
+          if (retryEnter && (!block || block === 'unread')) {
             if (!(await this.rt.still(w.id).catch(() => false))) return;
             // A request drawn since would take it for its yes: the next look, once it's answered.
             if (!(await this.rt.press(w, pending.item.text))) return;
@@ -1156,13 +1164,24 @@ export class QueueManager {
           (await this.rt.asksFirst?.(w)) ?? (this.leftIn(w.uid).length ? 'box' : (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Looked at each pass, and not tried: it goes in once that's gone from the screen.
         const asks = await this.rt.asksFirst?.(w);
-        if (asks) return hold(asks);
+        if (asks && (asks !== 'unread' || this.waitsUnread(w.uid))) return hold(asks);
         if (await this.stillRefused(w)) return hold(await why());
         const typed = await this.typeFirst(w, false);
         if (typed) w.status = 'busy';
         if (w.queued) hold(typed ? 'working' : await why());
       });
     }
+  }
+
+  /** Since when each queued message has waited for a screen ah can't read: one clock each, not begun anew by a later look. */
+  private unreadSince = new Map<string, { uid: string; at: number }>();
+
+  private waitsUnread(uid: string): boolean {
+    const t0 = now();
+    const items = this.items(uid);
+    for (const [id, { uid: whose }] of this.unreadSince) if (whose === uid && !items.some((q) => q.id === id)) this.unreadSince.delete(id);
+    for (const { id } of items) if (!this.unreadSince.has(id)) this.unreadSince.set(id, { uid, at: t0 });
+    return !!items[0] && t0 - this.unreadSince.get(items[0].id)!.at < UNREAD_SECONDS;
   }
 
   /** The session's oldest message has waited past `maxWait`. */
@@ -1193,7 +1212,10 @@ export class QueueManager {
     const read = () => this.rt.inputBox(w.id).catch(() => null);
     // No box may be a screen caught half drawn: read once more before it's said to be covered.
     const box = (await read()) ?? (await new Promise((r) => setTimeout(r, 300)).then(read));
-    if (box !== '') return hold(box === null ? 'covered' : 'box');
+    // Nothing over it, only not readable (a status line of one's own): it goes as the turn ends. "Close it (Esc)" would stop the turn.
+    const over = box === null ? (this.rt.asksFirst ? await this.rt.asksFirst(w) : 'covered') : null;
+    if (box === null) return hold(!over || over === 'unread' ? 'working' : 'covered');
+    if (box) return hold('box');
     const waited = now() - (this.oldest(w.uid) ?? now());
     if (await this.typeFirst(w, true)) devlog.event('queue', { action: 'mid-turn', uid: w.uid, waited });
     if (w.queued) hold('working');

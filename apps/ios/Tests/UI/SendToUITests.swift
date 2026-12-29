@@ -11,7 +11,7 @@ import XCTest
 final class SendToUITests: XCTestCase {
     private let environment = ProcessInfo.processInfo.environment
     private let app = XCUIApplication()
-    private static let from = "Welcome flow", to = "Users latency"
+    private static let from = "Welcome flow", to = "Users latency", third = "Rotate API keys"
 
     func testTheLastOneUsedStaysPickedAndTheFirstLineIsALink() async throws {
         guard let origin = environment["AH_DEMO_ORIGIN"], let code = environment["AH_DEMO_CODE"], let token = environment["AH_DEMO_TOKEN"], let url = URL(string: origin) else {
@@ -47,12 +47,58 @@ final class SendToUITests: XCTestCase {
 
         back()
         open(Self.to)
-        let link = app.links[Self.from].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 30), "the session's name is a link in the conversation:\n\(app.debugDescription)")
+        // The agent answers at length: up to the message itself, by its tick on the edge.
+        let tick = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Message ' AND label CONTAINS %@", line)).firstMatch
+        XCTAssertTrue(tick.waitForExistence(timeout: 30), "the message is in the conversation:\n\(app.debugDescription)")
+        tick.tap()
+        try await Task.sleep(for: .seconds(1))
+        // Its label begins with the space after the agent's logo.
+        let link = app.links.matching(NSPredicate(format: "label CONTAINS %@", Self.from)).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10) && link.isHittable, "the session's name is a link in it:\n\(app.debugDescription)")
         keep("in-the-chat")
+        // On its words a tap shows the message's menu; on the link it opens the session, and no menu.
+        let menu = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Edit & Send Again'")).firstMatch
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 80)).tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "the message's menu, on its words")
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 220)).tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5), "put away by a tap elsewhere")
+        try await Task.sleep(for: .seconds(1))
         link.tap()
-        XCTAssertTrue(app.navigationBars.staticTexts[Self.from].firstMatch.waitForExistence(timeout: 15), "it opens the session it names")
+        XCTAssertTrue(isOpen(Self.from), "it opens the session it names")
         keep("opened")
+    }
+
+    /// Hebrew, read from the right, the link at its end: its press was at the mirror of its place, so the link showed the
+    /// message's menu and the empty room beside it opened the session.
+    func testALinkInARightToLeftMessageOpensItsSession() async throws {
+        guard let origin = environment["AH_DEMO_ORIGIN"], let code = environment["AH_DEMO_CODE"], let token = environment["AH_DEMO_TOKEN"], let url = URL(string: origin) else {
+            throw XCTSkip("Set TEST_RUNNER_AH_DEMO_ORIGIN, TEST_RUNNER_AH_DEMO_CODE and TEST_RUNNER_AH_DEMO_TOKEN: a demo host.")
+        }
+        let host = DemoHost(origin: url, token: token)
+        let words = "תראה לי בבקשה מה קורה עם השינוי אצל"
+        try await host.send(Self.to, ["\(words) #\(try await host.uid(Self.third))"])
+        app.launchArguments += ["-AHFreshWindow", "-AHTouchOnly"]
+        app.launch()
+        enroll(origin, code)
+        open(Self.to)
+        let tick = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Message ' AND label CONTAINS 'תראה לי'")).firstMatch
+        XCTAssertTrue(tick.waitForExistence(timeout: 30), "the message is in the conversation:\n\(app.debugDescription)")
+        tick.tap()
+        try await Task.sleep(for: .seconds(1))
+        // The agent's answer names that session too, and its links open without this: the one in the message is the highest.
+        let links = app.links.matching(NSPredicate(format: "label CONTAINS %@", Self.third))
+        XCTAssertTrue(links.firstMatch.waitForExistence(timeout: 10), "the session's name is a link in it:\n\(app.debugDescription)")
+        let all = links.allElementsBoundByIndex.map(\.frame)
+        let link = try XCTUnwrap(all.min { $0.minY < $1.minY })
+        let screen = app.windows.firstMatch.frame
+        XCTAssertTrue(screen.insetBy(dx: 0, dy: 60).contains(link), "it's in sight: \(link) of \(all)")
+        keep("right-to-left")
+        // On an iPad it goes on in a second line, and the middle of its frame is on the words before it: at the right of
+        // its last line it is the link on both.
+        let press = CGVector(dx: link.maxX - 30, dy: link.maxY - 10)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(press).tap()
+        print("pressed at \(press), the link \(link), of \(all)")
+        XCTAssertTrue(isOpen(Self.third), "it opens the session it names")
     }
 
     // MARK: Steps
@@ -93,6 +139,16 @@ final class SendToUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) in the list")
         row.tap()
         XCTAssertTrue(app.textViews["composer"].waitForExistence(timeout: 15), "\(title) is open")
+    }
+
+    /// Its name at the top: in the navigation bar on a phone, in the conversation's own header on an iPad.
+    private func isOpen(_ title: String) -> Bool {
+        let end = Date().addingTimeInterval(15)
+        while Date() < end {
+            if app.staticTexts.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex.contains(where: { $0.exists && $0.frame.midY < 110 }) { return true }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return false
     }
 
     /// To the list again, on a phone; an iPad has it beside the conversation.

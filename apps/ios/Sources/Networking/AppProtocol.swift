@@ -52,7 +52,7 @@ enum AppProtocol {
         "supervision": 1,
         "trustOnce": 1,
         "unsent": 1,
-        "usage": 1,
+        "usage": 2,
         "voice": 2,
         // END requires
     ]

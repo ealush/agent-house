@@ -307,6 +307,44 @@ export function asksNothing(tail: string[], width: number): boolean {
   return TALK_ROW.test(lines[top - 1]!) && !lines.slice(foot + 1).some((l) => saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'));
 }
 
+/** What Claude Code draws over a draft too long for its box: "─── ↑ 2 more ───". */
+const DRAFT_ABOVE = /^[─━]{2,}\s↑ \d+ more\b/;
+/** Its upper rule with the session's name where that takes nearly all of a narrow window: " Fix the invoice page and what … ─". */
+const NAMED_TOP = /^\s?\S.*\s[─━]+$/;
+/**
+ * Claude Code's box is on its screen, with a draft in it or none: over the last rule drawn from edge to edge, as only it draws
+ * one. For a screen inputBoxUp can't tell: a status line of your own may hold a rule or numbered rows, a long draft shows no "❯",
+ * a long name leaves no rule to know over it. For a screen reader it draws no rules: "$" and what you type, under its mode. That
+ * nothing asks is for others to say: a request can stand over the box, or under it. `screen`: whole, its empty rows too.
+ */
+export function boxDrawn(screen: string[], width: number): boolean {
+  const lines = screen.filter((l) => l.trim());
+  const lid = (l: string) => l.length === width && /^▔+$/.test(l);
+  const foot = lines.findLastIndex((l) => l.length === width && /^[─━]{3,}$/.test(l));
+  if (foot >= 0 && lines.slice(foot + 1).some((l) => lid(l) || saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'))) return false;
+  // Nearest over it: a row of what's typed is set in by two.
+  const top = lines.slice(0, Math.max(0, foot)).findLastIndex((l) => (l.length === width && /^[─━]+$/.test(l)) || DRAFT_ABOVE.test(l) || (NAMED_TOP.test(l) && !/^ {2}|^[❯!#]/.test(l)));
+  if (top >= 0 && foot > top + 1 && (/^[❯!#](?:\s|$)/.test(lines[top + 1]!) || DRAFT_ABOVE.test(lines[top]!))) return true;
+  // In a low window the draft runs past the last row, the lower rule with it.
+  const over = lines.findLastIndex((l) => DRAFT_ABOVE.test(l));
+  if (over > foot && screen.at(-1)?.trim() && over < lines.length - 1 && lines.slice(over + 1).every((l) => /^ {2}/.test(l))) return true;
+  const typed = lines.findLastIndex((l) => /^\$(?:\s|$)/.test(l));
+  return typed > foot && (typed === lines.length - 1 || lines.slice(Math.max(0, typed - 8), typed).some((l) => /\(shift\+tab to cycle\)/.test(l))) && !viewOpen(screen, width);
+}
+
+/**
+ * Something of Claude Code's own lies open where its box was (/usage, /config, its transcript …), by what each of them shows
+ * (2.1.358): the line over it, the way out at its foot, a search field, or where the window is too low for all of it, "↓".
+ */
+export function viewOpen(screen: string[], width: number): boolean {
+  const lines = screen.filter((l) => l.trim());
+  const end = lines.slice(-4);
+  return lines.some((l) => l.length === width && /^▔+$/.test(l))
+    || /\besc(?:ape)? to (?:close|go back|cancel|save and close)\b/i.test(end.map((l) => l.trim()).join(' '))
+    || end.some((l) => saysOrCut(l, 'Showing detailed transcript') || /^\s*⌕\s/.test(l))
+    || /\s↓$|^\s+↓ \d+ more$/.test(end.at(-1) ?? '');
+}
+
 /** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
 const ASKED_BELOW = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
 /**

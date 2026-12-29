@@ -1158,7 +1158,10 @@ export async function run(cmd, args) {
         const l = await call('GET', '/api/usage/limits');
         if (flag(args, '--json')) return console.log(JSON.stringify(l, null, 2));
         if (!l.windows.length && !l.cooldowns.length) return console.log('no limits known right now');
-        for (const w of l.windows) console.log(`${w.harness} ${w.window}: ${w.usedPercent ?? '?'}% used${w.resetsAt ? `, resets ${new Date(w.resetsAt * 1000).toLocaleString()}` : ''} (${w.source})`);
+        for (const w of l.windows) {
+          const warning = w.usedPercent >= 100 ? ' · limit reached' : w.usedPercent >= 80 ? ' · near limit' : '';
+          console.log(`${w.harness} ${w.window}: ${w.usedPercent ?? '?'}% used${warning}${w.resetsAt ? `, resets ${new Date(w.resetsAt * 1000).toLocaleString()}` : ''} (${w.source}, ${new Date(w.observedAt * 1000).toLocaleString()})`);
+        }
         for (const c of l.cooldowns) console.log(`${c.harness} ${c.uid}: ${c.text}${c.resetsAt ? ` until ${new Date(c.resetsAt * 1000).toLocaleString()}` : ''} (${c.source})`);
         return;
       }

@@ -1,0 +1,16 @@
+
+
+● ● Hello there. The list is sorted.
+
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Baked for 0s
+  tmux focus-events off · add 'set -g focu…
+─────────────────────────────────────────────
+❯ 
+─────────────────────────────────────────────
+  1. main  2. review
+  ⏵⏵ auto mode on (shift+tab to cycle)

@@ -271,6 +271,8 @@ export function useAskCame(w: Win | undefined): () => [at: number, rest: number]
 /** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
  *  stands: it came under a finger that was after something else, or pressed twice. */
 export const SETTLE_MS = 400;
+/** On a phone, where it takes the place of the rows, a finger or a click waits longer: it was on its way to a row, and the card's Yes stands there now. (The app's `RowMoves.rest`.) */
+export const COMES_MS = 750;
 /** One that comes up into the place of a request you've just answered: a second, for the second press of an impatient finger. */
 export const AFTER_MS = 1000;
 
@@ -320,7 +322,7 @@ export function nextAfterYours(w: Win | undefined, was?: Win, now = performance.
  * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
  * `after`: it opened in the place of one you've just answered, or came up there, open: when. (What the same session asks next is known here.)
  */
-export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after: number | boolean = 0): { asked: number; held: boolean; /** It rests for the longer time. */ long: boolean; used: () => void } {
+export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after: number | boolean = 0): { asked: number; held: boolean; /** It rests for the longer time. */ long: boolean; /** The next part of what you were answering. */ part: boolean; used: () => void } {
   const asked = useAskSince(w);
   const [was, setWas] = useState(() => ({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w), next: nextAfterYours(w) }));
   // Counted, so one that changes again while it waits waits from then.
@@ -359,7 +361,7 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
     return () => clearTimeout(t);
   }, [wait, part, ms]);
   const [used] = useState(() => () => void (usedIn = requestOf(now.current)));
-  return { asked, held: !!wait, long, used };
+  return { asked, held: !!wait, long, part, used };
 }
 
 /** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back
