@@ -915,7 +915,7 @@ export function isV2QuestionDialog(lines: string[]): boolean {
       /^Type something else$/.test(ROW.exec(l)?.[4] ?? ''),
   );
   if (own) return true;
-  if (asksHowToResume(lines)) return false;
+  if (asksHowToResume(lines) || asksModelSwitch(lines)) return false;
   return V2_QUESTION_KEYS.test(keys) && (above.some((l) => ROW.test(l)) || above.some((l) => V2_SCROLLED.test(l)));
 }
 
@@ -930,6 +930,21 @@ export function asksHowToResume(lines: string[]): boolean {
 }
 /** Those are its answers. */
 export const waysToResume = (options: readonly ScreenOption[] = []) => options.some((o) => /^Resume (?:from summary|full session)\b/.test(o.label));
+
+/**
+ * Claude Code asks before switching model mid-conversation (its /model, or ah's own switch): "Switch model?", what it
+ * costs, "Yes, switch to …" / "No, go back", last on its screen. No hook speaks of it either, and its foot
+ * ("enter to confirm · esc to cancel") is the question dialog's, so without this it was read as that dialog, which
+ * then couldn't be read at all: no card to answer, while a queued message still waited on the prompt on screen.
+ */
+export function asksModelSwitch(lines: string[]): boolean {
+  const shown = lines.filter((l) => l.trim());
+  const picker = parsePicker(shown);
+  return !!picker && picker.cursor !== undefined && shown.length - 1 - picker.end <= 2
+    && picker.options.length === 2 && /^Yes, switch to \S/.test(picker.options[0].label) && picker.options[1].label === 'No, go back'
+    && picker.context.split('\n').some((l) => l.trim() === 'Switch model?')
+    && /^enter to confirm · esc to cancel$/i.test(shown.at(-1)?.trim() ?? '');
+}
 
 /** The 2.1.346 review: the answers, then "❯ 1. Submit answers / 2. Cancel" over its footer. */
 export function isV2Review(lines: string[]): boolean {
