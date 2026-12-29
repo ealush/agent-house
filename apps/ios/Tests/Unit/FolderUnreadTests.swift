@@ -1,17 +1,21 @@
 #if !SWIFT_PACKAGE && canImport(UIKit)
-import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import AgentHubNative
 
 /// A host that lets the code in, and can't look at a folder for a while. A request that's called off ends there, as over the network.
 private actor TroubledHost: HTTPTransport {
     private var trouble = false
     /// Its state doesn't come: this device has just begun to ask.
-    private let silent: Bool
+    private var silent: Bool
     /// A project's setup as it stands there.
     private let stands: String
     init(silent: Bool = false, stands: String = #""state":"none","proposal":null"#) { (self.silent, self.stands) = (silent, stands) }
     private(set) var (looks, started) = (0, 0)
+    /// The tmux session the last start asked for.
+    private(set) var session: String?
+    func speak() { silent = false }
     func trouble(_ now: Bool) { trouble = now }
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
@@ -21,6 +25,7 @@ private actor TroubledHost: HTTPTransport {
         case "/api/auth/native/enroll/verify": return answer(#"{"token":"t","sessionId":"s1","deviceId":"d1","expiresAt":4000000000,"idleHours":24}"#, 200, request)
         case "/api/windows" where request.httpMethod == "POST":
             started += 1
+            session = (request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["session"] as? String
             return answer(#"{"error":"No room for another session"}"#, 409, request)
         case "/api/dir":
             looks += 1
@@ -70,6 +75,51 @@ func whatAProjectAsksIsSaidBeforeItsHostsStateIsHere() async throws {
     await draft.start(animated: false)
     #expect(await host.started == 0)
     #expect(draft.sendSays == "Start Without Setup" && draft.text == "Fix the login page")
+}
+
+/// Opened before its host's state was here, New Session had no tmux session to start in, and Send stayed off for good.
+@Test @MainActor
+func sendComesOnOnceItsHostsStateIsHere() async throws {
+    let host = TroubledHost(silent: true)
+    let (scene, hub) = try await paired(host)
+    let kept = try JSONDecoder().decode(HubStateDTO.self, from: Data(TroubledHost.state.utf8))
+    hub.useCache(HubStore.StateCache(load: { kept }, store: { _ in }))
+    let draft = NewSessionDraft(scene: scene, context: SceneModel.NewSessionContext(cwd: "~/harbor"))
+    await draft.load()
+    draft.text = "Fix the login page"
+    try #require(hub.hub.state == nil && !draft.canStart)
+    await host.speak()
+    for _ in 0..<3000 where hub.hub.state == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(hub.hub.state != nil)
+    #expect(draft.canStart)
+    await draft.start(animated: false)
+    #expect(await host.started == 1)
+    #expect(await host.session == "main")
+}
+
+/// The same in the sheet that a pane beside another opens: Start stayed off.
+@Test @MainActor
+func startComesOnInTheSheetOnceItsHostsStateIsHere() async throws {
+    let host = TroubledHost(silent: true)
+    let (scene, hub) = try await paired(host)
+    let kept = try JSONDecoder().decode(HubStateDTO.self, from: Data(TroubledHost.state.utf8))
+    hub.useCache(HubStore.StateCache(load: { kept }, store: { _ in }))
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    window.rootViewController = UIHostingController(rootView: NewSessionSheet(scene: scene, context: SceneModel.NewSessionContext(cwd: "~/harbor")))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    func start(_ page: UIViewController) -> UIBarButtonItem? {
+        (page as? UINavigationController)?.topViewController?.navigationItem.trailingItemGroups.flatMap(\.barButtonItems).last ?? page.children.lazy.compactMap(start).first
+    }
+    let root = try #require(window.rootViewController)
+    // Its folder is looked at: all there is to know without the state.
+    for _ in 0..<1000 where await host.looks == 0 || start(root) == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(hub.hub.state == nil && start(root)?.isEnabled == false)
+    await host.speak()
+    for _ in 0..<3000 where hub.hub.state == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(hub.hub.state != nil)
+    for _ in 0..<500 where start(root)?.isEnabled != true { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(start(root)?.isEnabled == true)
 }
 
 /// New Session showed nothing about the project's setup when the look at its folder failed, which reads as "it has none".

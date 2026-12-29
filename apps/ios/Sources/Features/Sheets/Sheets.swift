@@ -97,8 +97,9 @@ struct NewSessionSheet: View {
     /// "Other model version", for agents that take any model id.
     @State private var customModel = ""
     /// The tmux session it goes into; `newTmux` names a new one.
-    @State private var tmuxSession: String?
-    @State private var newTmux = ""
+    private var tmuxSession: String? { tmux.session(on: hub?.state(host: host)) }
+    private var newTmux: String { tmux.name(on: hub?.state(host: host)) }
+    @State private var tmux = TmuxChoice()
     @State private var extraArgs = ""
     @State private var prompt = ""
     @State private var projects: [String] = []
@@ -152,9 +153,7 @@ struct NewSessionSheet: View {
                         machineNote = nil
                         placing = false
                         // Each host has its own tmux sessions.
-                        let tmux = LaunchState.tmuxChoices(sessions: hub.state(host: next)?.sessions ?? [], defaultSession: hub.state(host: next)?.defaultSession ?? "")
-                        tmuxSession = tmux.initial
-                        newTmux = tmux.initial == nil ? (hub.state(host: next)?.defaultSession ?? "") : ""
+                        tmux = TmuxChoice()
                         // And its own projects: the last host's chips filled in its paths.
                         projects = []
                         Task {
@@ -286,12 +285,12 @@ struct NewSessionSheet: View {
                     TextField("Name (optional)", text: $label)
                     // The host's own: a joined machine's aren't listed, and it picks.
                     if machine == nil {
-                        Picker("tmux session", selection: $tmuxSession) {
+                        Picker("tmux session", selection: Binding { tmuxSession } set: { tmux.pick($0) }) {
                             ForEach(hub?.state(host: host)?.sessions ?? [], id: \.self) { Text($0).tag(Optional($0)) }
                             Text("New…").tag(String?.none)
                         }
                         if tmuxSession == nil {
-                            TextField("New tmux session name", text: $newTmux).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            TextField("New tmux session name", text: Binding { newTmux } set: { tmux.write($0, on: hub?.state(host: host)) }).textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
                     }
                     if preset?.resume != nil { Toggle("Resume its last conversation here", isOn: $resume) }
@@ -333,9 +332,6 @@ struct NewSessionSheet: View {
             .task {
                 host = context.host
                 cwd = context.cwd ?? (context.project ? "" : (LaunchState.newestProject(hub?.rows.filter { $0.isLocal == (context.host == nil) } ?? []) ?? "~"))
-                let tmux = LaunchState.tmuxChoices(sessions: hub?.state(host: host)?.sessions ?? [], defaultSession: hub?.state(host: host)?.defaultSession ?? "")
-                tmuxSession = tmux.initial
-                if tmux.initial == nil { newTmux = hub?.state(host: host)?.defaultSession ?? "" }
                 if let first = context.preset.flatMap({ id in presets.first { $0.id == id } }) ?? presets.first {
                     presetID = first.id
                     applyDefaults(first)
@@ -489,6 +485,8 @@ struct NewSessionSheet: View {
 
     private func start() async {
         guard let hub, let preset else { return }
+        // A joined machine picks its own.
+        if machine == nil { tmux.hold(on: hub.state(host: host)) }
         busy = true
         defer { busy = false }
         if dirState == nil {
