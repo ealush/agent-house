@@ -348,6 +348,31 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
     await ctx.close();
   });
 
+  test(`${on}: Try again pressed while the page is trying by itself gets a try of its own`, T, async () => {
+    const uid = await session(`Again ${on}`);
+    const { ctx, page, box, words, press } = await without('Finder', 'dropped', options, uid);
+    await words.click();
+    await page.keyboard.type('Read @');
+    const again = box.getByRole('alert').getByRole('button', { name: 'Try again' });
+    await again.waitFor({ timeout: 15_000 });
+    // Its next try is on its way and fails late: that's when you press, with the line back by then.
+    let fails!: () => void;
+    const late = new Promise<void>((r) => (fails = r));
+    let held = 0, after = 0;
+    await ctx.route('**/assets/Finder-*.js', async (route) => (held ? (after++, route.continue()) : (held++, await late, route.abort('connectionreset'))));
+    await words.fill('');
+    await page.keyboard.type('Read @');
+    // (At once as the list is asked for again, or ten seconds later if the try before was still under way.)
+    await until(() => held > 0, 15_000, 'it tries by itself');
+    await press(again);
+    await page.waitForTimeout(100);
+    assert.equal(after, 0, 'one at a time');
+    fails();
+    await box.getByRole('option').first().waitFor({ timeout: 5000 });
+    assert.equal(after, 1, 'asked for once');
+    await ctx.close();
+  });
+
   test(`${on}: all the height can't be had: it says so, and the page stays`, T, async () => {
     const uid = await session(`Height ${on}`);
     const long = Array.from({ length: 14 }, (_, i) => `Point ${i + 1}`).join('\n');

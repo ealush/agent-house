@@ -70,7 +70,8 @@ type Roll = { where: string; text: string; digits: Array<{ now: string; was: str
 /** The page, and every roll it draws, told as it starts. */
 async function at(engine: string, options: BrowserContextOptions, hash: string) {
   const [, type, path] = ENGINES.find(([n]) => n === engine)!;
-  if (!open.has(engine)) open.set(engine, withoutWorker(await type.launch({ executablePath: path })));
+  // Chromium smooths letters in gray while they move, and at rest in colour where the machine's fonts are set so (GitHub's are): 67 of 255 apart, in place.
+  if (!open.has(engine)) open.set(engine, withoutWorker(await type.launch({ executablePath: path, args: engine === 'Chromium' ? ['--disable-lcd-text'] : [] })));
   const { isMobile, ...plain } = options;
   const ctx = await open.get(engine)!.newContext(engine === 'Firefox' ? plain : options);
   const page = await ctx.newPage();
