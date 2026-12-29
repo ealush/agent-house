@@ -34,7 +34,7 @@ import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { AttachmentTiles } from './AttachmentTiles.tsx';
-import { attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutLost, type Attachment } from './attachments.tsx';
+import { attachmentChips, follow, loseChip, moveAttachments, namesIn, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutFile, withoutLost, type Attachment } from './attachments.tsx';
 import { addOutgoing, failSend, forBox, landed, removeOutgoing, sendAgain, updateOutgoing } from './outbox.ts';
 import { leaveDraft } from './useDraftSync.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
@@ -157,14 +157,15 @@ const leftOne = (clientFor: (host: string) => HostApi) => {
 /** A 'given' one closed with changes, coming back by its notice. */
 let comingBack: Kept | undefined;
 /** The open screen's files, told of an upload that finished into its draft. */
-const showing = new Map<DraftKey, (files: Attachment[]) => void>();
-function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {
+const showing = new Map<DraftKey, (files: Attachment[], refused?: Attachment) => void>();
+function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[], refused?: number) {
   const draft = kept.get(key);
   // An upload that finishes after the host changed has nowhere to go.
   if (!draft || draft.host !== host) return;
   const files = edit(draft.files);
-  kept.set(key, { ...draft, files });
-  showing.get(key)?.(files);
+  const gone = refused === undefined ? undefined : draft.files.find((f) => f.id === refused);
+  kept.set(key, { ...draft, files, prompt: withoutFile(gone, draft.prompt)?.text ?? draft.prompt });
+  showing.get(key)?.(files, gone);
 }
 
 /**
@@ -512,7 +513,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const noFiles = noFilesFor({ runsOn: on }, state.features);
   useEffect(() => {
     if (settling || !filesFollow) return;
-    moveAttachments(onHost(client, machine), filesNow.current, (edit) => editKept(draftKey, host, edit));
+    moveAttachments(onHost(client, machine), filesNow.current, (edit, refused) => editKept(draftKey, host, edit, refused));
   }, [settling, filesFollow, host, machine]);
   const started = useRef(false);
   const sent = useRef<string | null>(null);
@@ -532,9 +533,13 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     };
   }, []);
   useEffect(() => {
-    showing.set(draftKey, setFiles);
+    const show = (files: Attachment[], refused?: Attachment) => {
+      if (promptArea.current) loseChip(refused, promptArea.current, setPrompt);
+      setFiles(files);
+    };
+    showing.set(draftKey, show);
     return () => {
-      if (showing.get(draftKey) === setFiles) showing.delete(draftKey);
+      if (showing.get(draftKey) === show) showing.delete(draftKey);
     };
   }, [draftKey]);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -783,7 +788,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     if (noFiles) return toast(noFiles);
     const at = host;
     // Into the draft, which this screen shows while it's open (`editKept`).
-    void uploadAttachments(onHost(clientFor(at), machine), list, (edit) => editKept(draftKey, at, edit), placeFiles);
+    void uploadAttachments(onHost(clientFor(at), machine), list, (edit, refused) => editKept(draftKey, at, edit, refused), placeFiles);
   }
 
   // What's attached is a chip where it was put, as in a session's box: its path goes there.
@@ -806,7 +811,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   );
   /** Files just attached: each its token, put in the prompt where the caret is. */
   function placeFiles(added: Attachment[]) {
-    const taken = new Set(filesNow.current.flatMap((f) => (f.token ? [f.token] : [])));
+    const taken = namesIn(filesNow.current, promptArea.current?.value ?? '');
     for (const f of added) f.token = uploadToken(f.name, taken);
     const tokens = added.map((f) => `@${f.token}`).join(' ');
     const at = promptArea.current?.selectionStart;
@@ -820,6 +825,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   // The caret after the tokens, in the commit that put them there: a frame later it could land on
   // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
   const placedCaret = useRef<number | null>(null);
+  useLayoutEffect(() => follow(files, prompt), [files, prompt]);
   useLayoutEffect(() => {
     const caret = placedCaret.current;
     if (caret === null) return;

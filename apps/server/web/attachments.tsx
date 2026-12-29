@@ -3,16 +3,27 @@
 // session's composer each is also a chip where it was put ("@paste.png", its token),
 // and sending puts its path in that place; one with no token in the text (New
 // dialog's, or its chip deleted as text) goes in front of the message.
+import { flushSync } from 'react-dom';
 import { showError } from './ask.tsx';
 import { onHost, type HostApi } from './api.ts';
 import type { Upload } from './uploads.ts';
-import type { Attachment } from './attachmentText.ts';
+import { withoutFile, type Attachment } from './attachmentText.ts';
 import { toast } from './toast.tsx';
 
-export { attachmentChips, withAttachments, type Attachment } from './attachmentText.ts';
+export { attachmentChips, follow, namesIn, withAttachments, withoutFile, type Attachment } from './attachmentText.ts';
 
-/** Changes the list the tiles are in. */
-export type EditAttachments = (edit: (list: Attachment[]) => Attachment[]) => void;
+/** Changes the list the tiles are in. `refused`: the one that goes because it couldn't be put there; its chip goes too. */
+export type EditAttachments = (edit: (list: Attachment[]) => Attachment[], refused?: number) => void;
+
+/** A refused file's chip out of the box you may be writing in: what you've selected, or your caret, stays where it is, and so does the keyboard. */
+export function loseChip(file: Attachment | undefined, box: HTMLTextAreaElement, set: (text: string) => void): void {
+  const { selectionStart, selectionEnd } = box;
+  const next = withoutFile(file, box.value);
+  if (!next) return;
+  flushSync(() => set(next.text));
+  // Safari takes the keyboard to a box whose selection is set.
+  if (document.activeElement === box) box.setSelectionRange(next.still(selectionStart), next.still(selectionEnd));
+}
 
 let attachmentId = 0;
 
@@ -76,7 +87,7 @@ async function put(client: Pick<HostApi, 'upload'>, { id, name }: Pick<Attachmen
     set({ path: await upload });
   } catch (e) {
     if (!mine()) return;
-    edit((l) => l.filter((x) => x.id !== id));
+    edit((l) => l.filter((x) => x.id !== id), id);
     showError(e, `Couldn't attach ${name}`);
   } finally {
     if (mine()) {
