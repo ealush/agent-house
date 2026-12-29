@@ -385,6 +385,7 @@ struct ComposerView: View {
     /// Send (Queue, Run): a tap, or words said into an empty box once they're in. A short
     /// message flies up into the conversation as it goes, while the agent is free to take it.
     private func send() {
+        guard !session.settles else { return }
         let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortText = !trimmed.isEmpty && trimmed.count <= 240 && trimmed.filter({ $0 == "\n" }).count <= 3
         let flies = !reduceMotion && !session.working && !session.isShell && composer.attachments.isEmpty && composer.snippets.isEmpty && shortText

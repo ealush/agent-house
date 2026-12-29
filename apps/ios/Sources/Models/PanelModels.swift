@@ -50,6 +50,8 @@ final class DiffModel {
     }
 
     var untracked: [Changes.File] { changes?.files.filter { $0.code == "??" || $0.code == "?" } ?? [] }
+    /// What ah copied into the checkout and the agent staged: its next commit takes it. By name only.
+    var copied: [String] { changes?.files.filter { $0.copied == true }.map(\.path) ?? [] }
     var totals: (add: Int, del: Int) { Self.totals(changes, files) }
 
     /// A long patch comes cut, so what it holds isn't the whole change: git's own summary counts that.

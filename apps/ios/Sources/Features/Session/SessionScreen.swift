@@ -26,6 +26,7 @@ struct SessionScreen: View {
     /// A Markdown file on the host, read as a page (`markdownDocument`).
     @State private var document: MarkdownDocument?
     @State private var screenWidth: CGFloat = 1000
+    @State private var screenHeight: CGFloat = 1000
     /// This screen put the sidebar away to make room for a panel, and brings it back after.
     @State private var hidSidebarForPanel = false
     /// The conversation's least width beside a panel; past it, the sidebar makes way.
@@ -103,6 +104,13 @@ struct SessionScreen: View {
                         EndedBanner(session: session, scene: scene, item: history)
                     }
                 }
+                if session.isLive, let setup = session.row?.dto.setup, let says = SetupWords.says(setup, who: session.isShell ? "shell" : "agent"),
+                   session.showsSetup || says.speaksUp(again: setup.again != nil, hidden: scene.app.preferences.setupsHidden.contains(setup.name(session.ref))) {
+                    SetupBanner(session: session, says: says, pane: screenHeight) {
+                        session.showsSetup = false
+                        scene.app.preferences.hideSetup(setup.name(session.ref))
+                    }
+                }
                 // The conversation and the terminal change places through a short fade: the
                 // switch cut from one to the other. Soft at both edges, said outright: left to the
                 // system, a phone drew the hard edge, an opaque band with a hairline in a tint the
@@ -149,6 +157,7 @@ struct SessionScreen: View {
         // and over the page's light surface that read as white on white.
         .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : theme.readingPage).ignoresSafeArea() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         // A panel beside the conversation in an iPad's portrait left it a column a few words
         // wide, with the sidebar beside it: the sidebar makes way while the panel is out.
         .onChange(of: session.panel != nil) { _, open in makeRoomForPanel(open: open) }
@@ -794,6 +803,11 @@ private struct SessionHeader: View {
                 }
             }
             if let limit = row.dto.limit { Label(limit, systemImage: "hourglass").foregroundStyle(theme.limited) }
+            if let setup = SetupWords.says(row.dto.setup), setup.bad {
+                Button { session.showsSetup.toggle() } label: { Label(setup.says, systemImage: "shippingbox").lineLimit(1) }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(setup.failed ? theme.danger : theme.muted)
+            }
             if let fork = row.dto.fork {
                 Button {
                     scene.sheet = .forks(session.key)
@@ -1023,6 +1037,9 @@ struct SessionAction: Identifiable {
         }
         if scene.attachedTerminal(session) {
             work.append(SessionAction(title: "Terminal", symbol: "terminal", subtitle: TerminalGlyph.subtitle(.terminal, session), active: session.row?.dto.terminal?.busy == true, step: .open) { session.panel = .terminal })
+        }
+        if let setup = SetupWords.says(session.row?.dto.setup), setup.bad {
+            work.append(SessionAction(title: setup.says, symbol: "shippingbox") { session.showsSetup = true })
         }
         if session.row?.dto.branch != nil, session.reach.actions { work.append(SessionAction(title: "Switch Branch…", symbol: CommandCatalog.icon("switch-branch"), step: .more) { scene.sheet = .branch(session.key) }) }
         if !session.isShell, session.reach.actions { work.append(SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) }) }
