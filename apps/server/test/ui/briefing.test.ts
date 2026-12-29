@@ -44,7 +44,7 @@ before(async () => {
 });
 after(async () => { for (const b of browsers.values()) await b.close(); if (made) rmSync(made, { recursive: true, force: true }); });
 
-async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], feature = true, start = 'briefing', needs = 0, now = date } = {}) {
+async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], yesterday = [] as Recorded[], feature = true, start = 'briefing', needs = 0, now = date, hang = false } = {}) {
   const [name, type, path] = engine;
   if (!browsers.has(name)) browsers.set(name, withoutWorker(await type.launch({ executablePath: path })));
   const context = await browsers.get(name)!.newContext({ viewport: { width, height: 860 }, timezoneId: 'UTC', colorScheme: theme as 'light' | 'dark' });
@@ -58,6 +58,8 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
   const windows = Array.from({ length: needs }, (_, n) => ({ ...base.windows[0], uid: `orbit-needs-${n}`, title: `Orbit ${n}`, status: 'waiting', agent: 'claude', project: 'Orbit', detail: 'A question stays in the Inbox' }));
   const state = { ...base, features, windows, jobs: null, review: null, interruptions: null };
   let current: Recorded[] = sessions;
+  let failNext = false;
+  let hangNext = hang;
   const asked: string[] = [];
   await overHttp(page);
   await page.addInitScript(({ state, theme }) => {
@@ -77,9 +79,11 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
     if (existsSync(path)) return route.fulfill({ path });
     if (url.pathname === '/api/briefing') {
       asked.push(url.search);
+      if (hangNext) return new Promise(() => {});
+      if (failNext) return route.fulfill({ status: 500, json: { error: 'Temporary failure' } });
       const reqFrom = Number(url.searchParams.get('from'));
-      const empty = reqFrom !== from;
-      return route.fulfill({ json: { from: reqFrom, to: Number(url.searchParams.get('to')), retention: { days: 7, turns: 50 }, sessions: empty ? [] : current } });
+      const list = reqFrom === from ? current : reqFrom === from - 86400 ? yesterday : [];
+      return route.fulfill({ json: { from: reqFrom, to: Number(url.searchParams.get('to')), retention: { days: 7, turns: 50 }, sessions: list } });
     }
     const json = url.pathname.endsWith('/auth/status') ? fixture('auth-status') : url.pathname.endsWith('/state') ? state :
       url.pathname.endsWith('/capabilities') ? { ...fixture('capabilities'), features } : url.pathname.endsWith('/history') ? { items: [] } :
@@ -88,8 +92,14 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
   });
   await page.goto(`https://ah.test/#${start === 'inbox' ? '' : start}`);
   if (start === 'briefing') await page.locator('.briefing-page').waitFor();
-  if (start === 'briefing' && feature) await page.getByRole('button', { name: 'Yesterday', exact: true }).waitFor();
-  return { page, asked, set: (s: Recorded[]) => { current = s; }, end: async () => { assert.deepEqual(errors, []); await context.close(); } };
+  if (start === 'briefing' && feature && !hang) await page.getByRole('button', { name: 'Yesterday', exact: true }).waitFor();
+  return {
+    page, asked,
+    set: (s: Recorded[]) => { current = s; },
+    setFail: (v: boolean) => { failNext = v; },
+    setHang: (v: boolean) => { hangNext = v; },
+    end: async () => { assert.deepEqual(errors, []); await context.close(); },
+  };
 }
 
 for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsSync(engine[2]) ? `no ${engine[0]}` : false }, () => {
@@ -102,7 +112,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     await end();
   });
 
-  test('newest five, disclosure, turn changes without comma or before-start, blank prompts left out, ended sessions; arrows and Enter open the conversation', async () => {
+  test('newest five, disclosure, inline counts right after words, muted Message from lines; keyboard stops only on headings and N more', async () => {
     const withBlank = record(1, 7);
     withBlank.turns.splice(2, 0, { id: 9999, turn: 99, createdAt: from + 14 * 3600 + 25 * 60, promptExcerpt: '   ', changes: null });
     const { page, end } = await at(engine, { sessions: [withBlank, record(0)] });
@@ -111,16 +121,76 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.match(await group.innerText(), /Ended/);
     assert.doesNotMatch(await page.locator('.briefing-page').innerText(), /before start|Prompt not recorded|No words|0 files/i);
     assert.equal(await group.locator('.briefing-turn').first().locator('.briefing-changes').count(), 0, 'newest turn shows no count');
-    assert.equal(await group.locator('.briefing-turn').nth(1).locator('.briefing-changes').innerText(), '3 files +24 −6');
-    assert.equal(await group.locator('.briefing-turn').nth(3).locator('.briefing-changes').innerText(), '1 file +12');
-    await group.getByRole('button', { name: '2 more' }).click();
-    assert.equal(await group.locator('.briefing-turn').count(), 7);
-    const links = group.locator('a');
-    await links.first().focus();
+    assert.equal(await group.locator('.briefing-turn').nth(1).locator('.briefing-changes').innerText(), '· 3 files +24 −6');
+    assert.equal(await group.locator('.briefing-turn').nth(3).locator('.briefing-changes').innerText(), '· 1 file +12');
+    // Count stands right after the words (not pushed to the far edge at 1440px).
+    const pBox = await group.locator('.briefing-turn').nth(1).locator('.briefing-prompt').boundingBox();
+    const cBox = await group.locator('.briefing-turn').nth(1).locator('.briefing-changes').boundingBox();
+    assert.ok(pBox && cBox && cBox.x - (pBox.x + pBox.width) < 32, `count too far from prompt: gap=${cBox && pBox ? cBox.x - (pBox.x + pBox.width) : 'none'}`);
+    // "Message from …" lines stand in the muted color (same as time, quieter than a person's own words).
+    const [msgColor, ownColor, mutedColor] = await group.evaluate((el) => {
+      const prompts = [...el.querySelectorAll('.briefing-prompt')];
+      const msg = prompts.find((p) => p.textContent?.startsWith('Message from '))!;
+      const own = prompts.find((p) => !p.textContent?.startsWith('Message from '))!;
+      const time = el.querySelector('time')!;
+      return [getComputedStyle(msg).color, getComputedStyle(own).color, getComputedStyle(time).color];
+    });
+    assert.equal(msgColor, mutedColor, 'Message from line uses muted color');
+    assert.notEqual(msgColor, ownColor, 'Message from line is quieter than person words');
+    // Turn links stay pressable by pointer, but keyboard stops are only headings and "N more".
+    assert.equal(await group.locator('.briefing-turn').first().getAttribute('tabindex'), '-1');
+    const heading1 = group.locator('a.list-row-main');
+    const moreBtn = group.getByRole('button', { name: '2 more' });
+    const heading2 = page.getByRole('region', { name: 'Atlas 0' }).locator('a.list-row-main');
+    await heading1.focus();
     await page.keyboard.press('ArrowDown');
-    assert.equal(await links.nth(1).evaluate((el) => el === document.activeElement), true);
-    await page.keyboard.press('Enter');
+    assert.equal(await moreBtn.evaluate((el) => el === document.activeElement), true, 'ArrowDown jumps from heading to 2 more');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await heading2.evaluate((el) => el === document.activeElement), true, 'ArrowDown jumps from 2 more to next heading');
+    await moreBtn.click();
+    assert.equal(await group.locator('.briefing-turn').count(), 7);
+    await group.locator('.briefing-turn').first().click();
     assert.match(new URL(page.url()).hash, /atlas-1\?view=gui/);
+    await end();
+  });
+
+  test('Back from a conversation restores day, unfolded sessions and scroll place; Read again keeps what is shown', async () => {
+    const yesterday = Array.from({ length: 12 }, (_, n) => record(n, n === 0 ? 7 : 3));
+    const { page, setFail, end } = await at(engine, { sessions: [record(0, 2)], yesterday });
+    await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
+    await page.getByRole('region', { name: 'Orbit 1', exact: true }).waitFor();
+    const firstGroup = page.getByRole('region', { name: 'Atlas 0', exact: true });
+    await firstGroup.getByRole('button', { name: '2 more' }).click();
+    assert.equal(await firstGroup.locator('.briefing-turn').count(), 7);
+    await page.locator('.briefing-page').evaluate((el) => { el.scrollTop = 260; el.dispatchEvent(new Event('scroll', { bubbles: true })); });
+    // Open a conversation, then go Back: day, unfolded rows and scroll position return.
+    await page.getByRole('region', { name: 'Orbit 1', exact: true }).locator('.briefing-turn').first().click();
+    await page.waitForFunction(() => location.hash.includes('atlas-1'));
+    await page.goBack();
+    await page.locator('.briefing-page').waitFor();
+    assert.match(await page.locator('.page-head .tagline').innerText(), /December 28/);
+    assert.equal(await page.getByRole('region', { name: 'Atlas 0', exact: true }).locator('.briefing-turn').count(), 7, 'unfolded session stays unfolded on Back');
+    await page.waitForFunction(() => (document.querySelector('.briefing-page')?.scrollTop ?? 0) >= 240);
+    // A failed refresh shows Read again without dropping the list; clicking Read again keeps the list while retrying.
+    setFail(true);
+    await page.clock.fastForward(30_001);
+    await page.locator('.briefing-error').waitFor();
+    assert.equal(await page.locator('.briefing-session').count(), 12, 'list stays visible on refresh failure');
+    setFail(false);
+    await page.getByRole('button', { name: 'Read again', exact: true }).click();
+    assert.equal(await page.locator('.briefing-session').count(), 12, 'Read again never clears shown list');
+    await page.waitForFunction(() => !document.querySelector('.briefing-error'));
+    await end();
+  });
+
+  test('a read that never answers times out and shows the error line', async () => {
+    const { page, setHang, end } = await at(engine, { hang: true });
+    await page.clock.fastForward(15_001);
+    await page.locator('.briefing-error').waitFor();
+    assert.match(await page.locator('.briefing-error').innerText(), /Couldn’t read Briefing/);
+    setHang(false);
+    await page.getByRole('button', { name: 'Read again', exact: true }).click();
+    await page.getByRole('region', { name: 'Atlas 0', exact: true }).waitFor();
     await end();
   });
 
@@ -137,7 +207,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Atlas renamed']);
     const atlasGroup = page.getByRole('region', { name: 'Atlas renamed' });
     assert.match(await atlasGroup.innerText(), /Ended/);
-    assert.equal(await atlasGroup.locator('.briefing-turn').first().locator('.briefing-changes').innerText(), '2 files +15 −1');
+    assert.equal(await atlasGroup.locator('.briefing-turn').first().locator('.briefing-changes').innerText(), '· 2 files +15 −1');
     await page.getByRole('button', { name: '1 new', exact: true }).click();
     assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Orbit 1', 'Atlas renamed']);
     await page.getByRole('button', { name: 'Yesterday', exact: true }).click();

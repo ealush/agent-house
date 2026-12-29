@@ -392,23 +392,26 @@ It shows one local calendar day of this host’s turns (CND-9), today first. Ses
 and their turns are newest first, one plain group per session; the heading has the
 agent’s mark, title and project. Ended sessions say Ended. The newest five turns show
 initially; “12 more” opens the rest in place. Each line gives the time the turn began,
-what you said on one line (cut only at its end), and what changed from the next
-snapshot in that session (nothing for unchanged turns or the newest turn). Blank
-prompts are left out.
+what you said on one line (capped width, cut only at its end), and what changed right
+after it (`words · 3 files +24 −6`, nothing for unchanged, ambiguous, or newest turns).
+“Message from …” lines are set in the muted color. Blank prompts and ah event turns are
+left out.
 
 A line and its heading open the conversation (`#<uid>?view=gui` and `#<uid>`): the
-page jumps to a message only by transcript `seq`, which snapshots do not keep. A
-forgotten session’s retained rows have no link. Retention (7 days after a session
-ends, 50 turns a session by default) is mentioned only as one plain line when the
-day asked for lies before that window.
+page jumps to a message only by transcript `seq`, which snapshots do not keep. Turn
+lines stay pressable by pointer and touch, while keyboard stops are only session
+headings and “N more” buttons; Enter opens them. Back from a conversation restores
+the day, unfolded sessions and scroll position. A forgotten session’s retained rows
+have no link. Retention (7 days after a session ends, 50 turns a session by default)
+is mentioned only as one plain line when the day asked for lies before that window.
 
 Rows do not reorder while read: numbers filling in for an already-shown turn, a
 changed title and Ended update in place, while new turns wait behind “3 new”
-(from a day-only 30-second poll while visible). Left open over midnight on Today,
+(from a day-only 30-second poll while visible, with a 15-second request timeout).
+“Read again” retries without clearing what is shown. Left open over midnight on Today,
 the heading switches to the date while still open and advances to the new day on
 return (visibility). “Yesterday” at the end reads the preceding calendar day, then
 “Previous day”; Today returns to today. No records: “Nothing yet today.”, with the
 day-before button.
 The one count of what needs you links to the whole Inbox; no request is repeated here.
-Arrows walk session headings, turn links and disclosure buttons; Enter follows one.
 A host without `briefing` has no navigation item and receives no Briefing query.
