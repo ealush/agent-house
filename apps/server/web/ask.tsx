@@ -273,6 +273,14 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   );
 }
 
+/** Send Now's 409 `answer_in_terminal`: its terminal asks something no card shows, so the error
+ *  carries a way there instead of saying "on screen". True when it was that refusal. */
+export function offerTerminal(error: unknown, title: string, show: (() => void) | undefined): boolean {
+  if ((error as { code?: string | null })?.code !== 'answer_in_terminal' || !show) return false;
+  toast({ text: title, detail: errorText(error), tone: 'error', action: { label: 'Show terminal', run: show } });
+  return true;
+}
+
 /**
  * Send Now's 409 `agent_gone` (errors.md: "Offer Resume"): its agent exited, its shell is left, the
  * message stays queued. Offers to start the agent again on its conversation (the host's

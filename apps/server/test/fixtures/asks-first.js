@@ -15,6 +15,7 @@
 //   "helper": […]     a program it runs beside itself from the start, its input and output a pipe's (an MCP server)
 //   "inner": true     what you start is only its launcher: itself it runs under that, with the same terminal
 //   "late": <file>    at its prompt until that file is there; the list comes then
+//   "asksOnPaste": <file>  the list comes up as a message is pasted in, once that file is there
 //
 // Every key is a line of keys.log (KEY:<json>), what was picked too (PICKED:<label>). Past the list it's at its prompt:
 // a message is written to its transcript and answered.
@@ -23,7 +24,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-const { asks, rows, foot, hook = true, plain = false, late, marks = '❯ ', boxless, over, under = [], editor, apart, helper, inner, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
+const { asks, rows, foot, hook = true, plain = false, late, asksOnPaste, marks = '❯ ', boxless, over, under = [], editor, apart, helper, inner, tag = 'claude' } = JSON.parse(readFileSync('asks.json', 'utf8'));
 if (inner && !process.env.ORBIT_INNER) process.exit(spawnSync(process.execPath, [process.argv[1]], { stdio: 'inherit', env: { ...process.env, ORBIT_INNER: '1' } }).status ?? 1);
 const log = (line) => appendFileSync('keys.log', `${line}\n`);
 // Who it is to ah, for a test that has it speak as itself.
@@ -79,7 +80,7 @@ process.stdin.on('data', (chunk) => {
   let s = chunk.toString();
   log(`KEY:${JSON.stringify(s)}`);
   while (s) {
-    if (s.startsWith('\x1b[200~')) { pasting = true; s = s.slice(6); continue; }
+    if (s.startsWith('\x1b[200~')) { pasting = true; if (asksOnPaste && existsSync(asksOnPaste)) asking = true; s = s.slice(6); continue; }
     if (s.startsWith('\x1b[201~')) { pasting = false; s = s.slice(6); continue; }
     if (editor && s[0] === '\x07') {
       process.stdin.setRawMode(false);

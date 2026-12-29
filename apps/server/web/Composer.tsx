@@ -6,7 +6,7 @@ import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { canUndoDelete, errorToast, offerUndo, showError, showMissing } from './ask.tsx';
+import { canUndoDelete, errorToast, offerTerminal, offerUndo, showError, showMissing } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
@@ -148,6 +148,8 @@ type Props = {
   onChange?: () => void;
   onNotice?: (msg: string) => void;
   onSettingsOpen?: () => void;
+  /** Its terminal, for a prompt no card shows (`answer_in_terminal`). */
+  onShowTerminal?: () => void;
   /** Hot swap finished: open the replacement window id on this host. */
   onRelaunched?: () => void;
   /** Bumped to pull focus here (e.g. "Reply" on an ask). */
@@ -212,7 +214,7 @@ onCleared(() => (quotesHere()?.forgetQuotes(), quotesHere()?.forgetCopied()));
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
-export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
+export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onShowTerminal, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
   // A hardware keyboard on a touch screen has keys to name.
   const hardwareKeyboard = useHardwareKeyboard();
   const touchOnly = TOUCH_SCREEN && !hardwareKeyboard;
@@ -971,7 +973,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             onSent(steered, { quiet: true });
             return;
           } catch (e) {
-            showToast({ text: "Queued; couldn't send it now", detail: (e as Error).message, tone: 'error' });
+            if (!offerTerminal(e, "Queued; couldn't send it now", onShowTerminal)) showToast({ text: "Queued; couldn't send it now", detail: (e as Error).message, tone: 'error' });
           }
         }
         updateOutgoing(id, { queueId: result.queueId, state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
@@ -1422,6 +1424,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           heldSince={w.queueHeld?.since}
           heldOver={w.queueHeld?.by}
           canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
+          onShowTerminal={onShowTerminal}
           undoes={canUndoDelete(features(w.host), 2)}
           onChange={onTrayChange}
           on={machine}

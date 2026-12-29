@@ -138,6 +138,7 @@ struct ComposerView: View {
                                   }
                               },
                               showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil,
+                              showTerminal: { session.surface = .terminal },
                               tell: { session.notify($0) })
             }
             if !composer.failures.isEmpty || !composer.aside.isEmpty {
@@ -2760,6 +2761,8 @@ struct QueueTrayView: View {
     var toggleFold: () -> Void = {}
     /// The whole queue in the session's Queue panel, to read and arrange it there.
     var showInPanel: (() -> Void)?
+    /// Its terminal, for a prompt no card shows (`answer_in_terminal`).
+    var showTerminal: (() -> Void)?
     /// Words for the session's notices.
     var tell: (String) -> Void = { _ in }
     @Environment(\.theme) private var theme
@@ -2896,6 +2899,13 @@ struct QueueTrayView: View {
                                         Button("Resume") { Task { if let said = await queue.resumeAgent() { tell(said) } } }
                                             .font(.ah(.caption).weight(.semibold))
                                             .accessibilityHint("Starts its agent again on this conversation; what's queued goes in once it's back")
+                                    }
+                                    // A prompt no card shows: it is in its terminal, and this is the way there.
+                                    if queue.offersTerminal, let showTerminal {
+                                        Spacer(minLength: 8)
+                                        Button("Show Terminal", action: showTerminal)
+                                            .font(.ah(.caption).weight(.semibold))
+                                            .accessibilityHint("Shows its terminal, where the prompt it asks is")
                                     }
                                 }
                                 .padding(.horizontal, 12).padding(.bottom, 8)

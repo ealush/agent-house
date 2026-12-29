@@ -121,7 +121,8 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
         // Send now says so at once, and the message stays what it was.
         const again = watch(s.uid);
         const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${item.id}/send-now`);
-        assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
+        assert.equal(now.json().code, 'answer_in_terminal', `${what}: ${now.body}`);
+        assert.match(now.json().error, /asking something ah can’t show here: answer it in the terminal first/, what);
         await sleep(3000);
         assert.deepEqual(again().filter((x) => x.startsWith('busy')), [], `${what}: nor by Send now`);
         assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [item.id], what);
@@ -346,6 +347,31 @@ test('switching model is a request like any other: Send now must not answer it w
       await got(s, text);
       assert.deepEqual(s.picked(), [SWITCH.rows[Number(key) - 1]], what);
       assert.equal(ah.tmux('capture-pane', '-p', '-J', '-t', s.id).split(`Got: ${text}`).length - 1, 1, `${what}: the message went in once`);
+    }),
+  );
+});
+
+test('a request that comes up as Send now types: with a card it says answer first, without one it says the terminal', { timeout: 90_000 }, async () => {
+  await Promise.all(
+    [
+      { what: 'a card', list: RESUME, code: 'answer_first' },
+      { what: 'no card', list: UNKNOWN, code: 'answer_in_terminal' },
+    ].map(async ({ what, list, code }) => {
+      // A screen ah can't read holds the message; Send now types it all the same, and the
+      // request comes up only as it is pasted in: between the look and the typing.
+      const s = await open({ ...list, boxless: ['  orbit: ready', '  »'], asksOnPaste: 'go' }, 'orbit: ready');
+      await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, `${what}: idle`);
+      const queued = await send(s.uid, 'Then the docs');
+      assert.equal(queued.outcome, 'queued', what);
+      await until(async () => (await view(s.uid))?.queueHeld?.reason === 'unread', 15_000, `${what}: it waits, unread`);
+      writeFileSync(join(s.cwd, 'go'), '');
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${queued.queueId}/send-now`);
+      assert.equal(now.status, 409, `${what}: ${now.body}`);
+      assert.equal(now.json().code, code, `${what}: ${now.body}`);
+      assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [queued.queueId], `${what}: still queued`);
+      assert.deepEqual(s.picked(), [], `${what}: nothing picked`);
+      if (code === 'answer_first') await until(async () => (await view(s.uid)).ask?.options?.length === RESUME.rows.length, 10_000, what + ' : its card');
+      else assert.equal((await view(s.uid)).ask, null, what);
     }),
   );
 });

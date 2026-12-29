@@ -26,7 +26,8 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `look_again` | 503 | tmux's list of windows couldn't be read just then, so ah doesn't know what's on screen. | Try again. |
 | `choice_gone` | 409 | The picker row isn't on screen any more. | Refresh. |
 | `not_a_yes` | 409 | Approving would pick a row that isn't a plain yes ("Yes, and don't ask again", a trust prompt's "No, exit"), or no row can be read. | Pick the row you mean. |
-| `answer_first` | 409 | A prompt is on screen in front of what you asked for. | Show the prompt. |
+| `answer_first` | 409 | A prompt ah shows as a card is in front of what you asked for. | Show the prompt. |
+| `answer_in_terminal` | 409 | Its terminal asks something ah has no card for; the message stays queued. | Say so, and offer its terminal. |
 | `gate_first` | 409 | A sign-in, trust or setup screen is in front of the agent. | Show the gate. |
 | `setup_running` | 409 | Its checkout's setup is running, for the first time or once more. | Wait for it; the session's `setup` says when it's over. |
 | `setup_nowhere` | 409 | Its setup run again, and the checkout it was for isn't there any more, is another one by now, or another session's. Nothing was run, nowhere. | Show the message; `GET` there says the same (`now.why`). |

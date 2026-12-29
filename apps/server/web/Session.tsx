@@ -9,7 +9,7 @@ import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyPage, lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, offerTerminal, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -766,7 +766,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         onToast('Sent the next queued message');
         refresh();
       })().catch(async (e) => {
-        if (!((features?.resumeInPlace ?? 0) > 0 && (await offerResume(e, () => client.resume(w.uid).finally(refresh))))) showError(e, "Couldn't send now");
+        if (!offerTerminal(e, "Couldn't send now", () => switchView('terminal', true)) && !((features?.resumeInPlace ?? 0) > 0 && (await offerResume(e, () => client.resume(w.uid).finally(refresh))))) showError(e, "Couldn't send now");
       }),
     active && w.queued > 0,
   );
@@ -957,7 +957,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           <div ref={setQueueSlot} />
           {w.queued > 0 && <button className="btn ghost small danger queue-clear-all" onClick={() => runCommand('clear-queue')}>Cancel all queued</button>}
         </div>
-      ) : <QueuePanel client={client} uid={w.uid} undoes={canUndoDelete(features, 2)} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
+      ) : <QueuePanel client={client} uid={w.uid} undoes={canUndoDelete(features, 2)} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} onShowTerminal={() => switchView('terminal', true)} />
     ) : p === 'snapshots' ? (
       <SnapshotsPanel client={client} w={w} onChange={refresh} />
     ) : p === 'preview' ? (
@@ -1400,6 +1400,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <ComposerBar queueSlot={queueSlot} ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
               onSettingsOpen={() => switchView('terminal', true)}
+              onShowTerminal={() => switchView('terminal', true)}
               onRelaunched={refresh} />
             </MobileOverlay>
           )}
