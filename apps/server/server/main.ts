@@ -1,3 +1,4 @@
+import { Briefing } from './briefing.ts';
 // ah's HTTP/WebSocket front door.
 //
 // Invariants, in the order a request meets them:
@@ -24,10 +25,10 @@ import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
 import { COME_BACK_MS } from './push.ts';
-import { Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
+import { CoreError, Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
-import { attach, clientId, viewers } from './terminal.ts';
+import { attach, clientId, leadOn, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
 import { namedSession, titleAmong } from './names.ts';
 import { ahSays, isUnknown, jobSession, recallPlain, setEnvelopeKey, type Says } from './envelope.ts';
@@ -92,6 +93,7 @@ import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { CheckoutSetups } from './checkouts/setup.ts';
 import { setUpInto } from './checkouts/copyIn.ts';
+import { setupIn } from './checkouts/setupModel.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
@@ -100,7 +102,7 @@ import type { Past } from './hosts/protocol.ts';
 import { HALTED, Moves, mustRest, type End } from './hosts/move.ts';
 import { farEnd, localEnd } from './hosts/moveEnds.ts';
 import { decision } from './hosts/decision.ts';
-import { Elsewhere } from './hosts/elsewhere.ts';
+import { Elsewhere, HUB_WAITS_MS } from './hosts/elsewhere.ts';
 import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
@@ -124,6 +126,7 @@ import { storeVersion } from './feed/storeVersion.ts';
 import { Revival, hasConversation, type ReviveSaved } from './revive.ts';
 import { Conformance } from './conformance.ts';
 import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
+import { localWindows } from './usage/local.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
 import { discover, forgetTranscript } from './discovery.ts';
@@ -238,6 +241,7 @@ const checkouts = new CheckoutsService(getDb(), {
       lifecycle: r.lifecycle,
       lastActivityAt: r.lastActivityAt,
       worktree: r.meta['ah.worktree'] as Worktree | undefined,
+      ...setupIn(r.meta['ah.setup']),
     })),
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
@@ -417,7 +421,7 @@ async function saidHere(uid: string, from: number, own?: OwnAsk) {
   const file = t?.file ?? (place && typeof place === 'object' && basename(place.file).includes(rec.harnessId) ? place.file : null);
   // Asked first: an agent that's gone by now has written all it will.
   const gone = await core.agentGoneFrom(uid);
-  const said = (await ownAfter(file, adapter, into?.size ?? from, own, place, into && into.conversation !== rec.harnessId ? into : null)) ?? unread;
+  const said = (await ownAfter(file, adapter, into?.size ?? from, own, place, into && into.conversation !== rec.harnessId ? into : null, into?.at)) ?? unread;
   return { ...said, went, ...(gone ? { gone } : {}) };
 }
 
@@ -774,7 +778,12 @@ const recovery = new RecoveryEngine(getDb(), {
   send: async (uid, text, id) =>
     interruptions.pending(uid) && (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? { outcome: 'queued' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' })),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
-  restartInPlace: (uid) => core.resumeInPlace(uid),
+  keepModel: (uid) => core.keepModel(uid),
+  restartInPlace: (uid) =>
+    core.resume(uid, { inPlace: true, alone: true }).then((out) => out.resumed).catch((err) => {
+      if (err instanceof CoreError && err.code === 'window_not_free') return err.message;
+      throw err;
+    }),
   queueIds: (uid) => sessions.queueIds(uid),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
@@ -786,6 +795,7 @@ const usage = new UsageService(getDb(), {
   transcripts: async () => (await discover()).map((x) => ({ harness: x.harness, harnessId: x.harnessId, file: x.file, updatedAt: x.updatedAt })),
   uidOf: (harness, harnessId) => core.registry.all().find((r) => r.harness === harness && r.harnessId === harnessId)?.id ?? null,
   config: () => config.usage,
+  localWindows: () => localWindows(),
   liveLimits: () => {
     const out: Array<{ harness: string; uid: string; resetsAt: number | null; source: 'screen' | 'transcript'; text: string }> = [];
     for (const r of recovery.listNow()) if (r.reason === 'rate_limit' && r.harness) out.push({ harness: r.harness, uid: r.uid, resetsAt: r.resetsAt, source: r.source === 'screen' ? 'screen' : 'transcript', text: r.evidence });
@@ -855,7 +865,7 @@ const migrations = new MigrationService(getDb(), {
   freshUid: () => core.registry.freshId(),
   presets: () => core.presets(),
   available: (id) => core.presetAvailable(id),
-  exportDoc: (ref) => portable.export(ref),
+  keepDoc: (ref) => portable.keep(ref),
   portable: portable.store,
   envNames: async () => (await envStore.list()).vars.map((v) => v.name),
   findTranscript: (harness, harnessId) => sessions.findTranscript(harness, harnessId, { fresh: true }),
@@ -1152,7 +1162,7 @@ async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
 core.connect({
   setupNow: async (root) => {
     const is = await setups.forStart(root);
-    return is.state === 'set' ? is.command : null;
+    return is.state === 'set' && is.command !== null ? { command: is.command, env: is.env ?? {} } : null;
   },
   sayElsewhere: async (uid, m) => (await elsewhere.say(uid, m)) as SendResult,
   harnesses,
@@ -1179,6 +1189,7 @@ core.connect({
     interruptions: () => interruptions.state(),
     recoveryOf: (s) => recovery.viewOf(s),
     limitedUntil: (w) => recovery.limitedUntil(w),
+    wentOn: (uid, notice, at) => recovery.answeredAfter(uid, notice, at),
   },
   projects: knownProjects,
   trustedSpaces: knownSpaces,
@@ -1200,6 +1211,7 @@ core.connect({
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
   onChiefActive: (o) => ensureChiefSubscriptions(o),
+  onWindowLeft: (windowId) => leadOn(windowId),
   onChiefInactive: (uid) => void scheduler.cancelByOwner(`system:chief:${uid}`).catch(() => {}),
 });
 setRoots([...config.files.roots.map(expandHome), ...(joined?.roots ?? []).map(expandHome), expandHome(config.spaces.root), spacesStateDir]);
@@ -1246,6 +1258,7 @@ houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
+  briefing: new Briefing(getDb(), () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 })),
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
@@ -1317,7 +1330,7 @@ const offers = new Map<string, string>();
 async function artifactToHub(req: IncomingMessage, res: ServerResponse, url: URL, uid: string): Promise<true> {
   const declared = declaredLength(req);
   await mkdir(UPLOAD_DIR, { recursive: true, mode: 0o700 });
-  await admit(UPLOAD_DIR, declared, config.uploads, UPLOAD_DIR);
+  await admit(UPLOAD_DIR, declared, config.uploads);
   const offer = randomUUID();
   const { path } = await streamToFile(req, join(UPLOAD_DIR, `offer-${offer}`), config.uploads, { declared, quotaDir: UPLOAD_DIR });
   offers.set(offer, path);
@@ -1369,7 +1382,7 @@ async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, pa
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
   notFromHere(req);
-  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn))) return;
+  if (await elsewhere.atHost(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller), personDevice(req, caller))) return;
   // A session on another host of this House: asked of that host.
   if (await elsewhere.handle(req, res, url, path, (conn) => auth.track(caller, conn), byPerson(req, caller), personDevice(req, caller))) return;
   return await dispatch(req, res, url, path, caller);
@@ -1921,7 +1934,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, prompt: o.prompt, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, prompt: o.prompt, sessions: o.sessions, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;
@@ -1933,7 +1946,7 @@ const runner: Runner | null = joined
         listensOn,
         search: async (params, lineage) => {
           const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
-          return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs });
+          return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs }, AbortSignal.timeout(HUB_WAITS_MS));
         },
         said: saidHere,
         transcript: transcriptHere,
@@ -2023,6 +2036,7 @@ async function shutdown(sig: string) {
   launches.stop();
   core.stopStarting();
   scheduler.stop();
+  search.stop();
   await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);
   await unanswered.quiet(1000);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');

@@ -97,6 +97,20 @@ test('an agent that crashes as it writes is continued too', async () => {
   }
 });
 
+test('a session whose agent crashed and is not back says so itself, with nothing but its shell in the window', async () => {
+  const ah = await startBed({ recovery: { auto: false, jitterSeconds: 0 } });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'Crashy');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'CRASH 3000' } });
+    const w = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid && w.recovery), 20_000, 'why it stands still');
+    assert.equal(w.agent, null);
+    assert.equal(w.recovery.state, 'recoverable');
+    assert.match(w.recovery.evidence, /process ended while it was working/);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('with recovery off: it says what happened and waits; retry now, pause and cancel are yours', async () => {
   const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
   const ah = await startBed({ recovery: { auto: false, jitterSeconds: 0 } }, { FAKE_HARNESS_LOG: log });

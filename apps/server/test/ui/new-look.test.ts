@@ -1,4 +1,4 @@
-// The new look of a conversation: its page has its project's color, its agent's mark stands by the title, what it's doing and for how long
+// The new look of a conversation: its page and your words look the same in every project, its agent's mark stands by the title, what it's doing and for how long
 // is one line, and the question a reply ends in has its answers under it, which write into the message box and send nothing.
 // Real page → disposable host, a stand-in agent. AH_LOOK_SHOTS=<dir> also writes the PR's pictures.
 import { after, before, test } from 'node:test';
@@ -139,6 +139,15 @@ const inked = (l: Locator) => l.evaluate((el) => {
   return { word: [w.left - b.left, w.right - b.left].map(Math.round), check: [c.left - b.left, c.right - b.left].map(Math.round), wide: Math.round(b.width) };
 });
 const ground = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+/** The ground a conversation has in this theme, whatever its project: the reading ground on a phone, the surface on a wide page. */
+const themes = (page: Page) => page.evaluate(() => {
+  const at = document.createElement('i');
+  at.style.background = document.querySelector('.narrow') ? 'var(--reading)' : 'var(--surface)';
+  document.body.append(at);
+  const own = getComputedStyle(at).backgroundColor;
+  at.remove();
+  return own;
+});
 /** As painted: how far an answer's edge is from the page over it, and its fill; the edge is a pixel or less, so it's looked for from just over it to just in it. */
 async function drawn(page: Page, answer: Locator): Promise<{ edge: number; fill: number }> {
   const b = (await answer.boundingBox())!, middle = b.x + b.width / 2;
@@ -201,12 +210,12 @@ for (const [name, options] of SCREENS) {
     for (const theme of ['light', 'dark'] as const) {
       await wear(page, theme);
       await until(async () => (await page.locator('html').getAttribute('data-theme')) === theme, 5000, theme);
-      await until(async () => (await ground(card)) === (await ground(page.locator('[data-colored]').first())), 5000, `${theme}: a card of the page's color`);
+      await until(async () => (await ground(card)) === (await themes(page)), 5000, `${theme}: a card of the page's color`);
       const reads = await settingsRead(page);
       assert.ok(reads >= 4.5, `${theme}, an answer in the box: ${reads.toFixed(2)}`);
-      // The other one is a button to weak eyes too: an edge of 3:1 round a fill. The one in the box is all of its own color.
+      // The other one is a button to weak eyes too: an edge of 3:1, round a fill in dark and round the page's own color in light. The one in the box is all of its own color.
       const [other, picked] = [await drawn(page, answer('No')), await drawn(page, answer('Yes'))];
-      assert.ok(other.edge >= 2.95 && other.fill >= 1.14 && other.fill < 1.6, `${theme}: ${JSON.stringify(other)}`);
+      assert.ok(other.edge >= 2.95 && (theme === 'light' ? other.fill < 1.02 : other.fill >= 1.14 && other.fill < 1.6), `${theme}: ${JSON.stringify(other)}`);
       assert.ok(picked.edge >= 4.5 && Math.abs(picked.edge - picked.fill) < 0.5, `${theme}, picked: ${JSON.stringify(picked)}`);
       await shot(page, `${name}-answered${theme === 'light' ? '-light' : ''}`);
     }
@@ -318,6 +327,16 @@ for (const [name, options] of SCREENS) {
     const opened = page.locator('dialog[open], [role=dialog], [role=menu], .gui-sel-pills');
     const last = page.locator('.gui .msg.agent').last();
     const answers = ['The guide with its pictures', 'The old pages and links', 'The list of all words', 'The page made for print'];
+    // Every answer that lights up (pressLight.ts), by its words.
+    await page.evaluate(() => {
+      const [w, animate] = [window as unknown as { lit: string[] }, Element.prototype.animate];
+      w.lit = [];
+      Element.prototype.animate = function (frames, how) {
+        if (typeof how === 'object' && how.pseudoElement === '::after' && this.matches('.closing-answer')) w.lit.push(this.textContent ?? '');
+        return animate.call(this, frames, how);
+      };
+    });
+    const lit = (now?: string[]) => page.evaluate((now) => { const w = window as unknown as { lit: string[] }; return now ? (w.lit = now) : w.lit; }, now);
     await last.getByRole('button', { name: answers[0]!, exact: true }).waitFor({ timeout: 20_000 });
     const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
     // What one press writes, the question over the answer.
@@ -335,6 +354,7 @@ for (const [name, options] of SCREENS) {
         await until(async () => (await last.locator('.closing-answer[aria-pressed=true]').count()) === 0, 5000, 'none chosen');
         await page.waitForTimeout(700);
         const [at, n] = [await middle(one), await heard.count()];
+        await lit([]);
         await press(at);
         const [on, first] = await heard.after(n);
         assert.equal(on, pick);
@@ -349,6 +369,7 @@ for (const [name, options] of SCREENS) {
       assert.deepEqual(await last.locator('.closing-answer[aria-pressed=true]').allTextContents(), [pick], says);
       assert.equal(await words.inputValue(), once.replace(answers[0]!, pick), says);
       assert.deepEqual([await opened.count(), await page.evaluate(() => getSelection()!.toString())], [0, ''], `${says}: nothing opened, nothing selected`);
+      assert.deepEqual(await lit(), [pick], `${says}: it alone lights up, once`);
     }
     console.log(`PROBE ${name}: under the second press: ${[...under].join(', ')}`);
     assert.ok(name === 'desktop' || [...under].some((what) => what !== 'the page'), `something came under the finger: ${[...under].join(', ')}`);
@@ -384,6 +405,16 @@ for (const [name, options] of SCREENS) {
         await page.waitForTimeout(500);
         assert.ok(was - (await top()) > 60, `it scrolled: ${was} to ${await top()}`);
         assert.equal(await opened.count(), 0);
+        // One that begins on an answer that would count lights none: it isn't given.
+        await page.waitForTimeout(700);
+        await first.scrollIntoViewIfNeeded();
+        await lit([]);
+        const [x1, y1] = await middle(first);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1 }] } as never);
+        for (let y = 10; y <= 200; y += 10) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1, y: y1 + y }] } as never);
+        await finger('touchEnd');
+        await page.waitForTimeout(500);
+        assert.deepEqual(await lit(), [], 'a finger that scrolls lights no answer');
       }
       // And a tap on a message opens its menu, half a second after.
       await fresh();
@@ -504,36 +535,37 @@ for (const [name, options] of SCREENS) {
     await ctx.close();
   });
 
-  test(`${name}: a session's page has its project's color, two projects two, and the Inbox none`, T, async () => {
+  test(`${name}: a session's page and your message look the same in every project and in none, in the dark and in the light`, T, async () => {
     const [ours, theirs] = apart(`orbit-api-${name}`, COLORS[name]!);
-    const [one, two] = [await session('Payments review', ours), await session('The shop front', theirs)];
-    for (const uid of [one, two]) await say(uid, 'What is still open?');
-    const { ctx, page, errors } = await open(options, one);
-    const frame = page.locator('[data-colored]').first();
-    await frame.waitFor();
-    const first = await ground(frame);
-    const surface = await page.evaluate(() => { const at = document.createElement('i'); at.style.background = 'var(--surface)'; document.body.append(at); const c = getComputedStyle(at).backgroundColor; at.remove(); return c; });
-    assert.notEqual(first, surface);
-    await shot(page, `${name}-room-1`);
-    await page.evaluate((uid) => void (location.hash = uid), two);
-    await page.locator('.session-head .name', { hasText: 'The shop front' }).waitFor();
-    await until(async () => (await ground(frame)) !== first, 5000, 'the other one’s');
-    // The page's own things keep theirs: the box and code are toned for it, the mark is its agent's.
+    const all = [await session('Payments review', ours), await session('The shop front', theirs), await session('Around the house', 'Home', `${ah.dir}/home`)];
+    for (const uid of all) await say(uid, 'What is still open?');
+    const { ctx, page, errors } = await open(options, all[0]!);
+    /** The theme's own ground there, and what the page, your message and what's round the page are painted in. */
+    const looks = async () => ({ own: await themes(page), ...(await page.evaluate((narrow) => {
+      const of = (el: Element) => getComputedStyle(el).backgroundColor;
+      return { page: of(document.querySelector('.main')!), said: of(document.querySelector('.gui .msg.user .bubble')!), round: of(narrow ? document.documentElement : document.querySelector('.main')!) };
+    }, name === 'phone')) });
+    const seen: Record<string, Array<Awaited<ReturnType<typeof looks>>>> = { dark: [], light: [] };
+    for (const theme of ['dark', 'light'] as const) {
+      await wear(page, theme);
+      for (const [i, title] of ['Payments review', 'The shop front', 'Around the house'].entries()) {
+        await page.evaluate((uid) => void (location.hash = uid), all[i]!);
+        await page.locator('.session-head .name', { hasText: title }).waitFor();
+        await page.locator('.gui .msg.user .bubble').first().waitFor();
+        // Longer than whatever is fetched once the page is idle.
+        await page.waitForTimeout(i ? 600 : 2500);
+        seen[theme]!.push(await looks());
+        await shot(page, `${name}-${theme}-${i + 1}`);
+      }
+      const [first, ...more] = seen[theme]!;
+      assert.deepEqual([first!.page, first!.round], [first!.own, first!.own], `${theme}: the theme's own ground`);
+      assert.deepEqual(more, more.map(() => first), theme);
+      const reads = await settingsRead(page);
+      assert.ok(reads >= 4.5, `${theme}: model and effort read there: ${reads.toFixed(2)}`);
+    }
+    assert.notEqual(seen.dark![0]!.said, seen.light![0]!.said);
     const mark = (await page.locator('.session-head .session-disc').boundingBox())!;
     assert.deepEqual([mark.width, mark.height], name === 'phone' ? [18, 18] : [34, 34]);
-    const reads = [await settingsRead(page)];
-    await shot(page, `${name}-room-2`);
-    // In another theme it's that theme's.
-    const dark = await ground(frame);
-    await wear(page, 'light');
-    await until(async () => (await ground(frame)) !== dark, 5000, 'the light one');
-    reads.push(await settingsRead(page));
-    assert.ok(reads.every((c) => c >= 4.5), `model and effort read on both grounds: ${reads.map((c) => c.toFixed(2))}`);
-    await shot(page, `${name}-room-light`);
-    await page.evaluate(() => void (location.hash = ''));
-    await page.locator('.mission-inbox').waitFor();
-    assert.equal(await page.locator('[data-colored]').count(), 0);
-    assert.equal(await page.evaluate(() => [document.documentElement, document.body, document.getElementById('root')!].map((e) => e.style.getPropertyValue('--room-edge')).join('') + [...document.querySelectorAll<HTMLElement>('.main, .pane')].map((e) => e.style.getPropertyValue('--read-bubble')).join('')), '', 'nothing of it stays behind');
     assert.deepEqual(errors, []);
     await ctx.close();
   });
@@ -618,7 +650,7 @@ test('desktop: an answer pressed by a key is in the box, and that key sends noth
   await ctx.close();
 });
 
-test('desktop: beside each other, each session has its own project’s color, and keeps it as you go from one to the other', T, async () => {
+test('desktop: beside each other, two projects’ sessions and your messages in them look the same, whichever you’re in', T, async () => {
   const [ours, theirs] = apart('orbit-api-panes', 'lantern-panes');
   const [one, two] = [await session('The left one', ours), await session('The right one', theirs)];
   for (const uid of [one, two]) await say(uid, 'What is still open?');
@@ -627,16 +659,25 @@ test('desktop: beside each other, each session has its own project’s color, an
   await page.locator('dialog.palette-tree[open] input').fill('The right one');
   await page.locator('.palette-tree .cmd-row.on', { hasText: 'The right one' }).waitFor();
   await page.keyboard.press('Meta+Enter');
-  const panes = page.locator('.ws-root > .pane[data-colored]');
-  await panes.nth(1).waitFor();
-  const colors = () => Promise.all([0, 1].map((n) => ground(panes.nth(n))));
-  const were = await colors();
-  assert.notEqual(were[0], were[1]);
+  const panes = page.locator('.ws-root > .pane');
+  await panes.nth(1).locator('.gui .msg.user .bubble').first().waitFor();
+  /** As painted, for a pane has no ground of its own: the page just inside its conversation's corner, and your message's own color. */
+  const colors = () => Promise.all([0, 1].map(async (n) => {
+    const b = (await panes.nth(n).locator('.gui').first().boundingBox())!;
+    return { page: `rgb(${(await readPixels(page, [{ x: b.x + 3, y: b.y + b.height / 2 }]))[0]!.join(', ')})`, said: await ground(panes.nth(n).locator('.gui .msg.user .bubble').first()) };
+  }));
+  const own = await themes(page);
+  const alike = async (when: string) => {
+    const [left, right] = await colors();
+    assert.equal(left!.page, own, when);
+    assert.deepEqual(right, left, when);
+  };
+  await alike('side by side');
   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowLeft']) {
     const from = await page.locator('.ws-root > .pane.focused').getAttribute('data-pane');
     await page.keyboard.press(`Control+Shift+${key}`);
     await until(async () => (await page.locator('.ws-root > .pane.focused').getAttribute('data-pane')) !== from, 5000, 'the other has the focus');
-    assert.deepEqual(await colors(), were, key);
+    await alike(key);
   }
   await shot(page, 'desktop-panes');
   assert.deepEqual(errors, []);
@@ -655,20 +696,6 @@ test('phone: the mark stands before the project’s name, and the title has the 
   assert.ok(name - (back.x + back.width) <= 9, `right after Back: ${name} and ${back.x + back.width}`);
   assert.ok(Math.abs(mark.x - name) <= 1 && place.x > mark.x + mark.width && Math.abs(place.y + place.height / 2 - mark.y - mark.height / 2) <= 1, JSON.stringify({ name, mark, place }));
   assert.ok((await at(head)).height <= 56);
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
-test('desktop: a session in your home folder is in no project, so its page has no color', T, async () => {
-  const uid = await session('Around the house', 'Home', `${ah.dir}/home`);
-  await say(uid, 'What is still open?');
-  assert.equal((await windowOf(uid)).project, 'Home');
-  const { ctx, page, errors } = await open({ viewport: { width: 1180, height: 760 } }, uid);
-  // Long after another's color would be there (useRoom.ts fetches them once the page is idle).
-  await page.locator('.session-head .session-disc').waitFor();
-  await page.waitForTimeout(2500);
-  assert.equal(await page.locator('[data-colored]').count(), 0);
-  assert.equal(await ground(page.locator('.main')), await page.evaluate(() => { const at = document.createElement('i'); at.style.background = 'var(--surface)'; document.body.append(at); const c = getComputedStyle(at).backgroundColor; at.remove(); return c; }));
   assert.deepEqual(errors, []);
   await ctx.close();
 });

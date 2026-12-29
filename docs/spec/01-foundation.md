@@ -90,6 +90,12 @@ Sources, strongest first; each session records which it used (`statusSource`):
    the end of a subagent's request, and a dialog ah can't read is still one.
    One that comes while words stand in Claude's box is drawn over the box, and
    waits too: until they're sent or cleared, only its terminal answers it.
+   How to go on with a long conversation of hours ago ("Resume from summary",
+   "Resume full session as-is", "Don't ask again") Claude Code asks with no hook:
+   it's read from the screen, whatever the hook said last (in Claude Code's own
+   place for it, never in what you're writing in its box), and its rows are its
+   answers, "Don't ask again" the owner's alone. Send now is refused
+   (`answer_first`) while it stands: the interrupt key would answer it.
    Codex's hook (its `notify` program) runs only as a turn ends, so its `done`
    holds until the screen shows a turn or a prompt, or ah types a message in: a
    turn is its "Working (12s • esc to interrupt)" row, a prompt is read as for
@@ -114,7 +120,8 @@ Then:
 - **Usage limit:** Claude's session/weekly and Codex's usage-limit notices,
   and agy's "quota reached" while it's the last thing agy said (its "Resets in
   1h8m" read from when ah saw it), make a stopped session `limited`, with the
-  reset time, until that time passes.
+  reset time, until that time passes or the agent answers again (its own answer in
+  the conversation after the notice; a message to it or an error doesn't count).
 - **Needs you is conservative:** only permission and question prompts.
   Idle nags and anything unknown read as done. No model classifier.
 - **Background work:** a silent command in a tool shell keeps the agent
@@ -138,7 +145,7 @@ taglines, the switcher and notifications:
 | `idle` | **idle** | none | 4 |
 | any stopped + limit | **limited** | warning | 2 |
 
-The Inbox has no line of counts: its sections say it (ATT-2). The app's tagline has one
+On the web the line over the Inbox's lists counts who works, who finished and who is held up (ATT-2). The app's tagline has one
 count per word, in this order: "2 sessions need you. 2 working. 1 limited. 1 done. 3 idle."
 or "All quiet."
 
@@ -304,6 +311,14 @@ The warning changes neither the request's id nor its clock.
   `local-token`, `peer-tokens.json`, `push.json`, `push-told.json`, `vapid.json`, `drafts.json`,
   `harnesses.json`, `hidden.json`, `spaces.json` (removed Spaces), `audit.log`.
 - `~/.cache/ah/uploads/`: files sent from devices.
+
+Another program may have `ah.db` open: a backup, a query (`server/sqliteAdapter.ts`). One that reads it keeps ah from
+saving, one that writes keeps ah from reading too. ah tries again for up to 25 s, in short tries with the rest of the
+server going on; what needs the database waits. After that each write is refused at once (`503`, "another program is
+using ah's database") until the file is free, and nothing of it is kept. A send that couldn't be queued on disk is
+refused the same way; yours to an idle agent goes in and is "delivered". Nothing goes in from a queue that can't be
+saved: on disk it would still wait, and go in again after a restart. However a transaction ends (saved, undone, out of time, a full
+disk), the next one starts clean. A write that a full disk refuses answers `503` and says so; the reason is in the log.
 
 ## FND-15 · Security — shipped
 

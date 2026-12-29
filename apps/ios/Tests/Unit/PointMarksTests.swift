@@ -394,7 +394,7 @@ import UIKit
                 let view = VStack(alignment: .leading, spacing: 24) {
                     MarkdownView(text).said().environment(\.drawsPoints, true).environment(\.textMenu, TextMenu { _ in [] }).environment(\.selectsAcross, true)
                     ForEach([3, 9], id: \.self) { number in
-                        PullCard(pull: PullRef(repo: "orbit/web", number: number), stands: stands, theme: theme) {}.background(theme.raised, in: RoundedRectangle(cornerRadius: 20))
+                        PullCard(pull: PullRef(repo: "orbit/web", number: number), stands: stands, theme: theme) {}.background(Color(uiColor: theme.float(\.ground)), in: RoundedRectangle(cornerRadius: 20))
                     }
                 }
                 let host = UIHostingController(rootView: view.frame(width: width).padding(16).environment(\.theme, theme).environment(\.hostFiles, files).font(.ah(.body)).background(theme.readingPage))

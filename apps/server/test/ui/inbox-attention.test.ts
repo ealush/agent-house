@@ -1,5 +1,5 @@
-// The Inbox is for what needs you, what works and what finished unseen (docs/spec/03-attention.md
-// ATT-2): the rest is one closed line beside a sidebar, and nothing moves under the pointer or
+// The Inbox leads with what needs you; every session has a place under it that only you change (docs/spec/03-attention.md
+// ATT-2; steady-list.test.ts measures that in every frame), and nothing moves under the pointer or
 // away from the keyboard. The state is pushed into the page, so each change is exact.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,12 +11,13 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright-core
 import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
-import { fittedTones } from '../../web/rooms.ts';
+import { fittedTones } from '../../web/fittedTones.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../../web/theme.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { stood } from './stood.ts';
 import { overHttp } from './overHttp.ts';
+import { filterSays, filterTo } from './filterMenu.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -24,7 +25,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** What was left in a session's box. */ drafts?: Record<string, string>; /** Its plan's limit. */ limits?: Record<string, string>; /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** What waits in a session, and its pull request. */ marks?: Record<string, { queued: number; checks: string }>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { pins?: string[]; /** What a session said last, and when you last wrote to it: hours ago. */ wrote?: Record<string, number>; /** What was left in a session's box. */ drafts?: Record<string, string>; /** Its plan's limit. */ limits?: Record<string, string>; /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** What waits in a session, and its pull request. */ marks?: Record<string, { queued: number; checks: string }>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** Who was there before, in their order: a session keeps its id when one before it has gone. */ ids?: string[]; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -35,10 +36,12 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   state.interruptions = null;
   // As the host names it: by its words and its choices.
   const askId = (title: string) => (more.askId !== undefined ? more.askId : JSON.stringify([more.dialog?.[title]?.question, more.dialog?.[title]?.answered, more.asks?.[title]]));
-  state.windows = Object.entries(sessions).map(([title, status], i) => ({
+  const ids = [...new Set([...(more.ids ?? []), ...Object.keys(sessions)])];
+  state.windows = Object.entries(sessions).map(([title, status]) => [title, status, ids.indexOf(title)] as const).map(([title, status, i]) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
-    status, limit: more.limits?.[title] ?? null, queued: more.marks?.[title]?.queued ?? 0, draft: more.drafts?.[title] ? { text: more.drafts[title], at: now } : null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    status, limit: more.limits?.[title] ?? null, queued: more.marks?.[title]?.queued ?? 0, draft: more.drafts?.[title] ? { text: more.drafts[title], at: now } : null, supervision: null, pinned: !!more.pins?.includes(title), lastActive: now - 60 * (i + 1),
     ...(more.marks?.[title] ? { scm: { branch: 'b', dirty: 0, pull: { number: 10422, title: 'It', url: 'https://github.com/a/b/pull/10422', state: 'open', checks: more.marks[title].checks } } } : {}),
+    reply: more.wrote?.[title] === undefined ? one.reply : { role: 'assistant', text: 'Done.', at: (now - 60) * 1000, userAt: (now - more.wrote[title] * 3600) * 1000 },
     activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
     ...(status === 'waiting' && more.since ? { waitingSince: more.since } : {}),
@@ -136,6 +139,9 @@ const desktop = { width: 1180, height: 900 };
 const wide = { width: 1440, height: 900 };
 const wider = { width: 1920, height: 1080 };
 const all: Record<string, Status> = { Asks: 'waiting', Works: 'busy', Done: 'attention', Rests: 'idle', Sleeps: 'idle' };
+/** Two more, that you wrote to days ago: the first five always show. */
+const many: Record<string, Status> = { ...all, Old: 'idle', Older: 'idle' };
+const wrote = { Asks: 1, Works: 2, Done: 3, Rests: 4, Sleeps: 5, Old: 50, Older: 60 };
 let dist: string;
 let browser: Browser;
 
@@ -151,18 +157,46 @@ after(async () => {
   if (dist && !process.env.AH_UI_DIST) rmSync(dist, { recursive: true, force: true });
 });
 
-test('desktop: needs you, working, finished, then one closed line that remembers', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors } = await open(browser, dist, desktop, all);
-  const closed = ['Needs you', 'Asks', 'Working', 'Works', 'Finished', 'Done', '2 quiet'];
-  await reads(page, closed, 'the quiet ones are one line');
-  const quiet = page.locator('.quiet-toggle');
-  assert.equal(await quiet.getAttribute('aria-expanded'), 'false');
+test('desktop: needs you, then every session in its own place; the old ones are one closed line that remembers', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, many, { wrote });
+  const closed = ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps', '2 older'];
+  await reads(page, closed, 'the old ones are one line');
+  const old = page.locator('.quiet-toggle');
+  assert.equal(await old.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('main .new-btn, main .inbox-search').count(), 0, 'the sidebar has New session and Search');
   assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1', 'its count is what needs you');
-  await quiet.click();
-  await reads(page, [...closed, 'Rests', 'Sleeps'], 'opened by a click');
+  // What one of those does is said on the line, and it stays there until you come back to the page; one you write to is back at once.
+  await push({ ...many, Older: 'busy' }, { wrote });
+  await reads(page, [...closed.slice(0, -1), '2 older · 1 working'], 'it works');
+  await push(many, { wrote: { ...wrote, Older: 0 } });
+  await reads(page, ['Needs you', 'Asks', 'Sessions', 'Older', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps', '1 older'], 'you wrote to it');
+  await push(many, { wrote });
   await page.reload();
-  await reads(page, [...closed, 'Rests', 'Sleeps'], 'and still open after a reload');
+  await reads(page, closed, 'opened again');
+  await old.click();
+  await reads(page, [...closed, 'Old', 'Older'], 'opened by a click');
+  await page.reload();
+  await reads(page, [...closed, 'Old', 'Older'], 'and still open after a reload');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('the filter counts who works, who finished and who is held up; it shows only those, and they stay while they change', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, all, { wrote, limits: { Sleeps: 'Weekly limit' } });
+  await page.locator('.filter-btn').waitFor();
+  assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 1', 'Held up 1']);
+  await filterTo(page, 'Working');
+  await reads(page, ['Needs you', 'Asks', 'Working', 'Works'], 'only who works; what needs you stays');
+  await push({ ...all, Works: 'attention', Rests: 'busy' }, { wrote, limits: { Sleeps: 'Weekly limit' } });
+  await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Rests'], 'one that is done stays, one that starts joins');
+  assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 2', 'Held up 1']);
+  await push({ ...all, Works: 'idle' }, { wrote });
+  await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Rests'], 'none works now, and those you were shown stay');
+  // (The names were the same before: its heading says when this one is here.)
+  await page.locator('.section-row', { hasText: /^\s*Working\s*0\s*· 2 changed\s*Show all\s*$/ }).waitFor({ timeout: 8000 });
+  await page.getByRole('button', { name: 'Show all' }).click();
+  await reads(page, ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps'], 'all again');
+  assert.deepEqual(await filterSays(page), ['All', 'Working 0', 'Finished 1', 'Held up 0']);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -259,32 +293,9 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   await wants.ctx.close();
 });
 
-test('phone: nothing else lists them, so the quiet ones start open', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, all);
-  await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Finished', 'Done', '2 quiet', 'Rests', 'Sleeps'], 'every session');
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
-test('finished shows its three newest, and the rest behind one line that keeps the keyboard', { skip, timeout: 120_000 }, async () => {
-  const row = (p: Page, name: string) => p.locator('main .rows .row').filter({ has: p.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
-  const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'E' });
-  await reads(page, ['Finished', 'E', 'A', 'B', '2 more'], 'the newest three');
-  assert.match(await page.locator('.section-label').first().innerText(), /5$/, 'the count is all of them');
-  const more = page.locator('.finished-more');
-  await more.click();
-  await reads(page, ['Finished', 'E', 'A', 'B', '2 more', 'C', 'D'], 'opened');
-  await more.click();
-  await row(page, 'E').focus();
-  await page.mouse.move(100, 500);
-  // D is the newest now and E the last: the keyboard waits on the line E went behind.
-  await push({ A: 'attention', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'D' });
-  await reads(page, ['Finished', 'D', 'A', 'B', '2 more'], 'the newest first');
-  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /2 more/, 'on the line that holds E');
-  await row(page, 'A').focus();
-  await push({ A: 'idle', B: 'attention', C: 'attention', D: 'attention', E: 'attention' }, { used: 'D' });
-  await reads(page, ['Finished', 'D', 'B', 'C', '1 more', '1 quiet'], 'A is quiet now');
-  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /1 quiet/, 'on the line that holds A');
+test('phone: nothing else lists them, so the old ones start open', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await open(browser, dist, { width: 393, height: 852 }, many, { wrote });
+  await reads(page, ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps', '2 older', 'Old', 'Older'], 'every session');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -329,15 +340,24 @@ test("a request's line says what waits, not the question every request ends in; 
     Tool: { kind: 'tool', cut: false, text: 'Tool use\n  github - create_issue(title: "Rounding")\nDo you want to proceed?' },
     Command: { kind: 'command', cut: false, text: 'Bash command\n  ./keys/rotate.sh --all\n  Rotate the API signing keys\nDo you want to proceed?' },
     Long: { kind: 'tool', cut: true, text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  psql --file verify.sql\n  rm -rf ./dist\nDo you want to proceed?' },
+    // As a host reads one off the screen.
+    Seen: { kind: 'screen', cut: false, text: 'Bash command\n  ./keys/check.sh\n  Check the keys\nDo you want to proceed?' },
   };
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Second: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
-    await reads(page, ['Needs you', 'First', 'Second', 'Tool', 'Command', 'Long'], 'five');
+    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Second: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting', Seen: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
+    await reads(page, ['Needs you', 'First', 'Second', 'Tool', 'Command', 'Long', 'Seen', 'Sessions', 'First', 'Second', 'Tool', 'Command', 'Long', 'Seen'], 'six');
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-lines-${size.width}.png`) });
     const line = (name: string) => named(page, '.need-line', name).locator('.need-ask').innerText();
     assert.equal(await line('Tool'), 'github - create_issue(title: "Rounding")');
     assert.equal(await line('Command'), 'Wants to run ./keys/rotate.sh --all');
     assert.equal(await line('Long'), 'Wants your permission: read it in the terminal', 'never a piece of it, which would read as all of it');
+    // In the list the row says what kind of thing it is, as the card does once it's open.
+    for (const name of Object.keys(requests)) {
+      const row = await named(page, 'main .rows .row', name).locator('.asks').innerText();
+      const card = named(page, '.need-open', name);
+      if (!(await card.count())) await named(page, '.need-line', name).click();
+      assert.equal(row, await card.locator('.card-kind').innerText(), name);
+    }
     assert.deepEqual(errors, []);
     await ctx.close();
   }
@@ -356,7 +376,7 @@ test('phone: the last row scrolls clear of the tab bar', { skip, timeout: 120_00
 test('the first two that need you are open, the next a line each; the count is one, everywhere', { skip, timeout: 120_000 }, async () => {
   for (const size of [desktop, { width: 393, height: 852 }]) {
     const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', Z: 'waiting', B: 'waiting', C: 'waiting' });
-    await reads(page, ['Needs you', 'A', 'Z', 'B', 'C'], 'four');
+    await reads(page, ['Needs you', 'A', 'Z', 'B', 'C', 'Sessions', 'A', 'Z', 'B', 'C'], 'four');
     assert.equal(await page.locator('.card-needs').count(), 2, 'two cards');
     const lines = page.locator('.need-line');
     assert.match(await lines.first().innerText(), /B[\s\S]*Where should sessions live\?/, 'its question on the line');
@@ -386,14 +406,14 @@ test('the first two that need you are open, the next a line each; the count is o
   }
 });
 
-test('the keyboard stays on its session when the row becomes a waiting line', { skip, timeout: 120_000 }, async () => {
+test('the keyboard stays on a row whose session comes to need you', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', Also: 'waiting', One: 'busy', Two: 'busy' });
   await page.locator('main .rows .row', { hasText: 'Two' }).focus();
-  // No pointer or key on the lists holds them, so its row moves at once.
   await push({ Asks: 'waiting', Also: 'waiting', One: 'busy', Two: 'waiting' });
   await page.locator('.need-line', { hasText: 'Two' }).waitFor();
-  assert.match(await page.evaluate(() => document.activeElement?.className + ' ' + document.activeElement?.textContent), /^need-line .*Two/);
-  // Enter opens it, and lands on its title: a second Enter gives no answer.
+  assert.match(await page.evaluate(() => document.activeElement?.className + ' ' + document.activeElement?.textContent), /^row .*Two/);
+  // On its line over the lists Enter opens it, and lands on its title: a second Enter gives no answer.
+  await page.locator('.need-line', { hasText: 'Two' }).focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.activeElement?.classList.contains('card-title') && document.activeElement.textContent === 'Two');
   assert.deepEqual(errors, []);
@@ -941,12 +961,13 @@ test('a long title takes two lines at most, and pushes nothing off the page', { 
   await ctx.close();
 });
 
-test('the keyboard reaches a quiet session and opens it', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors } = await open(browser, dist, desktop, { Works: 'busy', Rests: 'idle' });
-  await reads(page, ['Working', 'Works', '1 quiet'], 'closed');
+test('the keyboard reaches an old session and opens it', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await open(browser, dist, desktop, { Works: 'busy', B: 'idle', C: 'idle', D: 'idle', E: 'idle', Rests: 'idle' }, { wrote: { Works: 1, B: 2, C: 3, D: 4, E: 5, Rests: 70 } });
+  const closed = ['Sessions', 'Works', 'B', 'C', 'D', 'E', '1 older'];
+  await reads(page, closed, 'closed');
   await page.locator('.quiet-toggle').focus();
   await page.keyboard.press('Enter');
-  await reads(page, ['Working', 'Works', '1 quiet', 'Rests'], 'open');
+  await reads(page, [...closed, 'Rests'], 'open');
   await page.keyboard.press('ArrowDown');
   assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /Rests/, 'the arrows go on into it');
   await page.keyboard.press('Enter');
@@ -955,57 +976,59 @@ test('the keyboard reaches a quiet session and opens it', { skip, timeout: 120_0
   await ctx.close();
 });
 
-test('nothing moves under the pointer; the lists regroup once it leaves', { skip, timeout: 120_000 }, async () => {
+test('nothing comes or goes under the pointer: who ended leaves once it has gone, and who asks says so on its row meanwhile', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', One: 'busy', Two: 'busy', Done: 'attention' });
-  const before = ['Needs you', 'Asks', 'Working', 'One', 'Two', 'Finished', 'Done'];
+  const before = ['Needs you', 'Asks', 'Sessions', 'Asks', 'One', 'Two', 'Done'];
   await reads(page, before, 'before');
   const row = page.locator('main .rows .row', { hasText: 'Two' });
   const at = (await row.boundingBox())!;
   await page.mouse.move(at.x + 200, at.y + at.height / 2, { steps: 3 });
-  await push({ Asks: 'waiting', One: 'attention', Two: 'waiting', Done: 'attention' });
-  await row.locator('.state-label', { hasText: 'needs you' }).waitFor();
+  await push({ Asks: 'waiting', Two: 'waiting', Done: 'attention', New: 'busy' }, { ids: ['Asks', 'One', 'Two', 'Done'] });
+  // In words of its own: "Needs you" stands over the cards, and the row's ring is pink.
+  await row.locator('.asks').waitFor();
+  assert.match(await row.locator('.asks').innerText(), /^(Asked|Wants|Waiting)/);
+  assert.doesNotMatch(await row.innerText(), /needs you/i);
   assert.doesNotMatch(await row.innerText(), /working/i, 'it asks: nothing in its row says it works');
   assert.equal(await row.locator('.busy, .ring, .spinner').count(), 0, 'nor its mark');
   assert.match(await page.locator('.section-label').first().innerText(), /2$/, 'and it is counted at once');
   assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '2');
-  assert.deepEqual(await lists(page), before, 'each row stays where it was');
+  assert.deepEqual(await lists(page), before, 'each row stays where it was, One too, which has ended');
   assert.ok(Math.abs((await row.boundingBox())!.y - at.y) < 1, 'and the one under the pointer has not moved');
   await page.mouse.move(100, 500);
-  await reads(page, ['Needs you', 'Asks', 'Two', 'Finished', 'One', 'Done'], 'the pointer gone, they regroup');
+  await reads(page, ['Needs you', 'Asks', 'Two', 'Sessions', 'Asks', 'Two', 'Done', 'New'], 'the pointer gone, they are as they are');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-for (const [where, size] of [['desktop', desktop], ['phone', { width: 393, height: 852 }]] as const) test(`${where}: a row under Finished that has begun something else says so while it keeps its place`, { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, size, { Asks: 'waiting', One: 'attention', Two: 'attention' });
+for (const [where, size] of [['desktop', desktop], ['wide', wide], ['phone', { width: 393, height: 852 }]] as const) test(`${where}: a row says what its session does, and stays as high and where it was`, { skip, timeout: 60_000 }, async () => {
+  const title = 'Two, with a name so long that it may well need the second line on a phone';
+  const { ctx, page, errors, push } = await open(browser, dist, size, { Asks: 'waiting', One: 'attention', [title]: 'attention' });
   const row = page.locator('main .rows .row', { hasText: 'Two' });
   /** Drawn, and not only there for a screen reader: nothing it stands in, up to its row, is clipped. */
   const seen = (what: string) => row.locator(what).evaluateAll((all) => all.some((e) => {
     for (let at: Element | null = e; at && !at.matches('.row'); at = at.parentElement) if (getComputedStyle(at).clipPath !== 'none') return false;
     return e.getBoundingClientRect().width > 1;
   }));
-  await reads(page, ['Needs you', 'Asks', 'Finished', 'One', 'Two'], 'before');
-  assert.equal(await seen('.status-mark'), false, 'finished: the heading says it');
-  // A hand on the lists holds them.
-  const at = (await row.boundingBox())!;
-  const hold = async () => {
-    if (size === desktop) await page.mouse.move(at.x + 200 + (hold.n++ % 2), at.y + at.height / 2);
-    else await page.evaluate(() => document.querySelector('main .rows .row')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'touch' })));
-  };
-  hold.n = 0;
-  await hold();
+  await reads(page, ['Needs you', 'Asks', 'Sessions', 'Asks', 'One', title], 'before');
+  assert.equal(await seen('.status-mark'), true, 'finished: a dot says it');
+  const stands = async () => { const [box, top] = [(await row.boundingBox())!, (await page.locator('.inbox-lists').boundingBox())!.y]; return { y: Math.round((box.y - top) * 10), height: Math.round(box.height * 10) }; };
+  const was = await stands();
   for (const [what, status, more, sign] of [
-    ['it works', 'busy', undefined, '.status-mark .working-time'], ['it finished again', 'attention', undefined, null],
-    ['at its limit', 'attention', { limits: { Two: 'weekly' } }, '.status-word'], ['it waits', 'waiting', undefined, '.state-label'],
+    ['it works', 'busy', undefined, '.status-mark .working-time'], ['it finished again', 'attention', undefined, '.status-mark'],
+    ['at its limit', 'attention', { limits: { [title]: 'weekly' } }, '.held'], ['it rests', 'idle', undefined, null],
   ] as const) {
-    await hold();
-    await push({ Asks: 'waiting', One: 'attention', Two: status }, more);
-    if (sign) await row.locator(sign).waitFor();
-    else await row.locator('.working-time').waitFor({ state: 'detached' });
-    assert.ok(await row.evaluate((e) => !!e.closest('.rows.finished')), `${what}: it's still in its place`);
-    assert.equal(sign ? await seen(sign) : await seen('.status-mark'), !!sign, what);
+    await push({ Asks: 'waiting', One: 'attention', [title]: status }, more);
+    if (sign) await row.locator(sign).first().waitFor();
+    else await row.locator('.held').waitFor({ state: 'detached' });
+    await page.waitForTimeout(350);
+    if (sign) assert.equal(await seen(sign), true, what);
+    assert.deepEqual(await stands(), was, what);
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `held-${where}-${what.replaceAll(' ', '-')}.png`) });
   }
+  await push({ Asks: 'waiting', One: 'attention', [title]: 'waiting' });
+  await row.locator('.asks').waitFor();
+  assert.equal(await seen('.asks'), true, 'it asks: its card comes over the lists, and its row says it');
+  assert.equal((await stands()).height, was.height);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1020,26 +1043,33 @@ test('with no card open, a request opens as one at once, also under a pointer on
   await card.waitFor();
   assert.ok(Date.now() - asked < 1500, `not once the lists may regroup (${Date.now() - asked} ms)`);
   assert.equal(await card.evaluate((e) => e.hasAttribute('inert')), true, 'and takes no press at first');
-  await reads(page, ['Needs you', 'Two', 'Working', 'One', 'Finished', 'Done'], 'the other rows keep their lists');
+  await reads(page, ['Needs you', 'Two', 'Sessions', 'One', 'Two', 'Done'], 'the rows keep their places, its own too');
   await page.locator('.need-open:not([inert]) .ask-option').first().click();
   await until(() => sent.length === 1, 'a click on what stands answers');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('the keyboard stays on its session when its row moves', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy' });
-  await reads(page, ['Working', 'One', 'Two'], 'before');
-  await page.locator('main .rows .row', { hasText: 'One' }).focus();
-  await push({ One: 'attention', Two: 'busy' });
-  await reads(page, ['Working', 'Two', 'Finished', 'One'], 'moved');
-  assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ''), /One/, 'the focus went with it');
+test('the keyboard stays on its session when its row moves, and when its card goes', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, { One: 'busy', Two: 'busy' }, { wrote: { One: 2, Two: 1 } });
+  await reads(page, ['Sessions', 'Two', 'One'], 'before');
+  const on = () => page.evaluate(() => document.activeElement?.textContent ?? '');
+  await named(page, 'main .rows .row', 'One').focus();
+  // You wrote to it, from your phone say.
+  await push({ One: 'busy', Two: 'busy' }, { wrote: { One: 0, Two: 1 } });
+  await reads(page, ['Sessions', 'One', 'Two'], 'moved');
+  assert.match(await on(), /One/, 'the focus went with it');
+  await push({ One: 'busy', Two: 'waiting' }, { wrote: { One: 0, Two: 1 } });
+  await page.locator('.need-open:not([inert]) .card-title').focus();
+  await push({ One: 'busy', Two: 'busy' }, { wrote: { One: 0, Two: 1 } });
+  await reads(page, ['Sessions', 'One', 'Two'], 'answered elsewhere');
+  await page.waitForFunction(() => /Two/.test(document.activeElement?.textContent ?? '') && !!document.activeElement!.closest('.rows'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
 test('the highlight stays on the session on screen when the sidebar puts it in another place', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' });
+  const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' }, { wrote: { A: 1, B: 2, C: 3 } });
   const on = page.locator('.side-session.on');
   await named(page, '.side-session', 'B').first().click();
   await on.waitFor();
@@ -1055,8 +1085,8 @@ test('the highlight stays on the session on screen when the sidebar puts it in a
   const top = () => on.evaluate((e) => Math.round(e.getBoundingClientRect().top));
   assert.ok((await off()) <= 1);
   const was = await top();
-  // Answered: it works now, and goes above the one that finished.
-  await push({ A: 'attention', B: 'busy', C: 'idle' }, { used: 'B' });
+  // You wrote to it: it's the first now.
+  await push({ A: 'attention', B: 'busy', C: 'idle' }, { wrote: { A: 1, B: 0, C: 3 } });
   await page.waitForFunction((y) => document.querySelector('.side-session.on')!.getBoundingClientRect().top < y - 20, was);
   assert.ok((await off()) <= 1, 'the highlight went with it');
   assert.deepEqual(errors, []);
@@ -1082,7 +1112,7 @@ test('the second one that goes by itself leaves a line under the open card, and 
   // A mouse that rests on the lists: for as long as it does, and then a second.
   {
     const { ctx, page, errors, push } = await open(browser, dist, desktop, three);
-    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+    await reads(page, ['Needs you', 'A', 'B', 'C', 'Sessions', 'A', 'B', 'C'], 'three');
     assert.equal(await cards(page), 'A B');
     const was = await tops(page);
     const lists = (await page.locator('.inbox-lists').boundingBox())!;
@@ -1101,7 +1131,7 @@ test('the second one that goes by itself leaves a line under the open card, and 
   // Nobody near: 5 s after it went, since a finger may have been on its way there.
   for (const size of [desktop, { width: 393, height: 852 }]) {
     const { ctx, page, push } = await open(browser, dist, size, three);
-    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+    await reads(page, ['Needs you', 'A', 'B', 'C', 'Sessions', 'A', 'B', 'C'], 'three');
     const was = await tops(page);
     await push({ A: 'waiting', B: 'idle', C: 'waiting' });
     const at = await comes(page, 'C');
@@ -1115,7 +1145,7 @@ test('the second one that goes by itself leaves a line under the open card, and 
     ['a scroll', (page: Page) => page.evaluate(() => void document.querySelector('main .page')!.dispatchEvent(new Event('scroll')))],
   ] as Array<[string, (page: Page) => Promise<unknown>]>) {
     const { ctx, page, push } = await open(browser, dist, { width: 393, height: 852 }, three);
-    await reads(page, ['Needs you', 'A', 'B', 'C'], 'three');
+    await reads(page, ['Needs you', 'A', 'B', 'C', 'Sessions', 'A', 'B', 'C'], 'three');
     await push({ A: 'waiting', B: 'idle', C: 'waiting' });
     for (const end = Date.now() + 7000; Date.now() < end; await page.waitForTimeout(300)) await act(page);
     assert.equal(await cards(page), 'A', `${what}: a hand is there`);
@@ -1132,7 +1162,7 @@ test('your answer sends the first away: the next stays, and the line under it op
   await card('A').locator('.ask-option').first().click();
   await until(() => sent.length === 1, 'answered');
   await push({ A: 'busy', B: 'waiting', C: 'waiting' });
-  await reads(page, ['Needs you', 'B', 'C', 'Working', 'A'], 'A is off');
+  await reads(page, ['Needs you', 'B', 'C', 'Sessions', 'A', 'B', 'C'], 'A is off');
   assert.equal(await cards(page), 'B');
   // (The mouse that pressed it goes; a finger would have.)
   await page.mouse.move(0, 0);
@@ -1163,18 +1193,19 @@ for (const size of [{ width: 1240, height: 900 }, wide, { width: 1679, height: 9
     const push37 = 'git push origin fix/checkout-refunds2';
     assert.equal(push37.length, 37);
     const asks: Ask = { kind: 'command', cut: false, text: `Bash command\n  ${push37}\n  Push the branch\nDo you want to proceed?`, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
-    const more = { requests: { Asks: asks }, told: { Asks: push37 } };
+    const more = { requests: { Asks: asks }, told: { Asks: push37 }, pins: ['Works', 'Rests'] };
+    const none = { pins: more.pins };
     const { ctx, page, errors, push } = await open(browser, dist, size, all, more);
     const cols = () => page.locator('.inbox-lists.columns > .inbox-col').evaluateAll((all) => all.map((c) => { const r = c.getBoundingClientRect(); return { head: c.querySelector('.section-name')?.textContent, x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), b: Math.round(r.bottom) }; }));
     const command = page.locator('.need-open .ask-command');
     await command.waitFor();
-    const [needs, working, finished] = await cols();
-    assert.deepEqual([needs!.head, working!.head, finished!.head], ['Needs you', 'Working', 'Finished']);
-    const seen = JSON.stringify([needs, working, finished]);
-    assert.ok(Math.abs(needs!.width / working!.width - (three ? 2 : 1.5)) < 0.02 && finished!.width === working!.width, `their widths: ${seen}`);
-    assert.ok(working!.x > needs!.x + needs!.width && working!.y === needs!.y, `at its side: ${seen}`);
-    if (three) assert.ok(finished!.x > working!.x + working!.width && finished!.y === needs!.y, `and the third beside that: ${seen}`);
-    else assert.deepEqual([finished!.x, finished!.y], [working!.x, working!.b + 24], `a list's gap under the other: ${seen}`);
+    const [needs, pinned, rest] = await cols();
+    assert.deepEqual([needs!.head, pinned!.head, rest!.head], ['Needs you', undefined, 'Sessions']);
+    const seen = JSON.stringify([needs, pinned, rest]);
+    assert.ok(Math.abs(needs!.width / pinned!.width - (three ? 4 / 3 : 1.5)) < 0.02 && rest!.width === pinned!.width, `their widths: ${seen}`);
+    assert.ok(pinned!.x > needs!.x + needs!.width && pinned!.y === needs!.y, `at its side: ${seen}`);
+    if (three) assert.ok(rest!.x > pinned!.x + pinned!.width && rest!.y === needs!.y, `and the third beside that: ${seen}`);
+    else assert.deepEqual([rest!.x, rest!.y], [pinned!.x, pinned!.b + 24], `a list's gap under the other: ${seen}`);
     const lines = await command.evaluate((e) => {
       const range = document.createRange();
       range.selectNodeContents(e);
@@ -1183,23 +1214,21 @@ for (const size of [{ width: 1240, height: 900 }, wide, { width: 1679, height: 9
     assert.equal(lines, 1, 'the command is on one line');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), size.width, 'nothing goes over the side');
     // More that wait make it taller than the side: nothing beside it moves.
-    await push({ ...all, Another: 'waiting', Third: 'waiting' }, more);
+    const others = { Another: 'waiting', Third: 'waiting' } as const;
+    await push({ ...all, Another: 'idle', Third: 'idle' }, more);
+    await page.locator('main .rows .row', { hasText: 'Third' }).waitFor();
+    const before = await cols();
+    await push({ ...all, ...others }, more);
     await page.locator('.need-line', { hasText: 'Third' }).waitFor();
     const tall = await cols();
     assert.ok(tall[0]!.b > needs!.b + 100, 'it is taller');
-    assert.deepEqual(tall.slice(1), [working, finished], 'and the others stand still');
-    // Nothing waits: its place is kept, as wide.
-    await push({ ...all, Asks: 'idle' });
+    assert.deepEqual(tall.slice(1), before.slice(1), 'and the others stand still');
+    // Nothing waits, and nobody works either: its place is kept, as wide, and the lists stay as they are.
+    await push({ ...all, Asks: 'idle', Works: 'idle' }, none);
     await page.locator('.inbox-none', { hasText: 'Nothing needs you.' }).waitFor();
-    const none = await cols();
-    assert.deepEqual([none[0]!.x, none[0]!.y, none[0]!.width], [needs!.x, needs!.y, needs!.width], 'nothing needs you: its place stays');
-    assert.deepEqual(none.slice(1), [working, finished]);
-    // Nobody works either: only what's under that comes up.
-    await push({ ...all, Asks: 'idle', Works: 'idle' });
-    await page.locator('.inbox-none', { hasText: 'No one is at work.' }).waitFor();
-    const quiet = await cols();
-    assert.deepEqual(quiet.map((c) => [c.x, c.width]), none.map((c) => [c.x, c.width]));
-    assert.deepEqual(quiet.slice(0, 2).map((c) => c.y), none.slice(0, 2).map((c) => c.y));
+    const calm = await cols();
+    assert.deepEqual([calm[0]!.x, calm[0]!.y, calm[0]!.width], [needs!.x, needs!.y, needs!.width], 'nothing needs you: its place stays');
+    assert.deepEqual(calm.slice(1), [pinned, rest]);
     if (process.env.AH_UI_SHOTS) {
       await push({ ...all, Another: 'waiting', Third: 'waiting' }, more);
       await command.waitFor();
@@ -1207,49 +1236,47 @@ for (const size of [{ width: 1240, height: 900 }, wide, { width: 1679, height: 9
       await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-columns-${size.width}.png`) });
     }
     // (Last: a list the keyboard is in keeps its places.)
-    // Down from the top, as the eye goes: what needs you, who works, what's finished, and what's quiet.
+    // Down from the top, as the eye goes: what needs you, what's pinned, and the rest.
     await push(all, more);
     // (A card that has just come takes nothing yet.)
     await page.locator('.need-open:not([inert]) .ask-command').waitFor();
     await page.locator('.need-open .card-title').first().focus();
     const went: string[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       went.push(await page.evaluate(() => { const e = document.activeElement as HTMLElement; return (e.querySelector('.name') ?? e).textContent!.trim(); }));
       await page.keyboard.press('ArrowDown');
     }
-    assert.deepEqual(went, ['Asks', 'Works', 'Done', '2 quiet']);
+    assert.deepEqual(went, ['Asks', 'Works', 'Rests', 'Asks', 'Done']);
     const said = await page.locator('.inbox-lists').ariaSnapshot();
-    const order = ['Needs you', 'Working', 'Finished', '2 quiet'].map((w) => said.indexOf(w));
+    const order = ['Needs you', 'img "Pinned"', 'Sessions'].map((w) => said.indexOf(w));
     assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), `read out in that order: ${order}`);
     assert.deepEqual(errors, []);
     await ctx.close();
   });
 }
 
-test('wider: the groups stand side by side, each in a place of its own also while it is empty, and words run under the time', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, wider, all);
+test('wider: the lists stand side by side, whatever their sessions do, and words run under the time; with nothing pinned they are one', { skip, timeout: 120_000 }, async () => {
+  const pins = { pins: ['Works'] };
+  const { ctx, page, errors, push } = await open(browser, dist, wider, all, pins);
   const heads = () => page.locator('.inbox-col').evaluateAll((cols) => cols.map((c) => [c.querySelector('.section-name')?.textContent, Math.round(c.getBoundingClientRect().left), Math.round(c.getBoundingClientRect().top)]));
   const three = await heads();
-  assert.deepEqual(three.map((h) => h[0]), ['Needs you', 'Working', 'Finished']);
+  assert.deepEqual(three.map((h) => h[0]), ['Needs you', undefined, 'Sessions']);
   assert.equal(new Set(three.map((h) => h[2])).size, 1, 'on one line');
   assert.ok((three[0]![1] as number) < (three[1]![1] as number) && (three[1]![1] as number) < (three[2]![1] as number));
-  await push({ Asks: 'waiting', Rests: 'idle' });
-  await page.locator('.inbox-none').first().waitFor();
-  assert.deepEqual(await heads(), three, 'nobody works, nothing is finished: the places stay');
-  assert.equal(await page.locator('.inbox-none').count(), 2, 'and each says so');
-  await push({ Works: 'busy', Done: 'attention' });
+  await push({ ...all, Asks: 'busy', Works: 'attention', Done: 'idle' }, pins);
   await page.locator('.inbox-none', { hasText: 'Nothing needs you.' }).waitFor();
+  assert.deepEqual(await heads(), three, 'the places stay');
   const line = (sel: string) => page.locator(sel).first().evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
   assert.ok(Math.abs((await line('.inbox-none')) - (await line('main .rows .name'))) <= 1.5, `its words are on the line of the names beside it: ${await line('.inbox-none')}, ${await line('main .rows .name')}`);
-  await push(all);
-  const row = page.locator('main .rows .row', { hasText: 'Done' });
-  const [sub, when] = [(await row.locator('.sub').boundingBox())!, (await row.locator('.when').boundingBox())!];
-  assert.ok(sub.x + sub.width >= when.x + when.width - 1 && sub.y >= when.y + when.height - 2, `under it: ${JSON.stringify({ sub, when })}`);
+  await push(all, pins);
+  const row = page.locator('main .rows .row', { hasText: 'Rests' });
+  const [sub, time] = [(await row.locator('.sub').boundingBox())!, (await row.locator('.age').boundingBox())!];
+  assert.ok(sub.x + sub.width >= time.x + time.width - 1 && sub.y >= time.y + time.height - 2, `under it: ${JSON.stringify({ sub, time })}`);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), wider.width);
-  // All quiet: each group says so in its own place, and nothing twice.
-  await push({ Rests: 'idle', Sleeps: 'idle' });
-  await page.locator('.quiet-toggle', { hasText: '2 quiet' }).waitFor();
-  assert.deepEqual(await page.locator('main .inbox-lists p').allInnerTexts(), ['Nothing needs you.', 'No one is at work.', 'Nothing new.']);
+  await push(all);
+  await page.locator('.inbox-lists .pin-mark').waitFor({ state: 'detached' });
+  assert.deepEqual((await heads()).map((h) => h[0]), ['Needs you', 'Sessions']);
+  assert.equal(await page.locator('.inbox-none').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1268,8 +1295,8 @@ for (const size of [wide, { width: 1680, height: 900 }]) test(`${size.width} wid
   }));
   await page.locator('.inbox-lists.columns .queue-count').first().waitFor();
   const wideRows = await seen();
-  assert.equal(wideRows.length, 2);
-  for (const r of wideRows) {
+  assert.equal(wideRows.length, 3);
+  for (const r of wideRows.slice(0, 2)) {
     assert.ok(r.whole && r.lines <= (size === wide ? 1 : 2), `the title has all its words: ${JSON.stringify(r)}`);
     assert.ok(r.marks.y >= r.name.b - 2 && r.marks.x >= r.sub.r - 1 && r.marks.r <= r.row.r, `its marks are beside what it says: ${JSON.stringify(r)}`);
     assert.ok(r.time.y < r.name.b && r.time.x >= r.name.r - 1, `the time stays beside the title: ${JSON.stringify(r)}`);
@@ -1278,7 +1305,7 @@ for (const size of [wide, { width: 1680, height: 900 }]) test(`${size.width} wid
   // Text at 20 px takes the groups apart under 1550 px, and the third's own place under 2100: there each has as much room for its larger words.
   if (size.width === 1680) {
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 20 } });
-    for (const [width, share] of [[1680, 1.5], [2100, 2]] as const) {
+    for (const [width, share] of [[1680, 1.5], [2100, 1.5]] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.reload();
       await page.locator('.inbox-lists.columns .queue-count').first().waitFor();
@@ -1354,6 +1381,14 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what a 
   await ctx.close();
 });
 
+test('a session at its limit is counted once, as held up', { skip, timeout: 60_000 }, async () => {
+  for (const [rests, says] of [[['Stops'], 'Held up 1'], [['Rests'], 'Held up 0'], [['Rests', 'Stops', 'Sleeps'], 'Held up 1']] as const) {
+    const { ctx, page } = await open(browser, dist, { width: 1440, height: 900 }, { Works: 'busy', ...Object.fromEntries(rests.map((r) => [r, 'idle'])) }, { limits: { Stops: 'Resets at 5 pm' } });
+    assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 0', says]);
+    await ctx.close();
+  }
+});
+
 // What needs you stands on a request's own tone, the other groups on a card's: the words there, an answer's line and fill and a command's
 // band are each measured on what they stand on, as the page has it, in every theme it can wear (ah's two, ours, and Omarchy's own).
 const themes: Array<{ id: string; mode?: 'dark' | 'light'; palette?: OmarchyPalette }> = [
@@ -1363,11 +1398,11 @@ const themes: Array<{ id: string; mode?: 'dark' | 'light'; palette?: OmarchyPale
     id: `the desktop's ${id}`, palette: { id, name: id, mode: contrast(colors.background!, '#000000') < contrast(colors.background!, '#ffffff') ? 'dark' : 'light', colors } as OmarchyPalette,
   })),
 ];
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in every theme the Inbox's words read, and an answer has its line and its fill, on what they stand on`, { skip, timeout: 120_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in every theme the Inbox's words read, and an answer has its line, and in the dark its fill, on what they stand on`, { skip, timeout: 120_000 }, async () => {
   assert.equal(themes.length, 41);
   const yes = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
   const { ctx, page, errors } = await open(browser, dist, phone ? { width: 393, height: 852 } : wide, { Asks: 'waiting', Waits: 'waiting', Third: 'waiting', Works: 'busy', Done: 'attention', Writes: 'attention', Stops: 'attention' }, {
-    drafts: { Writes: 'Then tag it' }, limits: { Stops: 'Resets at 5 pm' },
+    pins: ['Done'], drafts: { Writes: 'Then tag it' }, limits: { Stops: 'Resets at 5 pm' },
     requests: { Asks: { kind: 'command', text: 'Bash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: false, options: yes } as Ask }, told: { Asks: './keys/rotate.sh', Works: './keys/check.sh' },
   });
   const faults: string[] = [];
@@ -1385,7 +1420,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
     const ask = palette && fittedTones(omarchyVars(palette))['--ask'];
     await page.waitForFunction(({ mode, ask }) => (mode ? document.documentElement.dataset.theme === mode && !document.documentElement.style.getPropertyValue('--ask') : document.documentElement.style.getPropertyValue('--ask') === ask), { mode, ask });
     if (process.env.AH_UI_SHOTS && mode) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `ground-${phone ? 'phone' : 'desktop'}-${id}.png`) });
-    const found = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!;
       /** These colors, laid one over the other. */
       const laid = (colors: string[]) => {
@@ -1395,6 +1430,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
       const under = (el: Element | null): string[] => (el ? [...under(el.parentElement), getComputedStyle(el).backgroundColor] : []);
       const out: Array<{ what: string; of: string; on: string; least: number }> = [];
       const put = (what: string, el: Element, color: string, on: Element, least: number) => out.push({ what, of: laid([...under(on), color]), on: laid(under(on)), least });
+      const plain: boolean[] = [];
       const lists = document.querySelector('.inbox-lists')!;
       for (const el of lists.querySelectorAll('*')) {
         const says = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(' ').trim();
@@ -1406,12 +1442,25 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
       }
       for (const el of lists.querySelectorAll('.ask-option:not(.lead)')) {
         put('an answer\'s line', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
-        put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
+        // On a light page it has the card's own color: a grey one looked switched off.
+        if (document.documentElement.dataset.theme === 'light') plain.push(laid([...under(el.parentElement), getComputedStyle(el).backgroundColor]) === laid(under(el.parentElement)));
+        else put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
       }
+      const filter = document.querySelector('.filter-btn[data-on]');
+      if (filter) {
+        put('the edge of the filter that\'s on', filter, getComputedStyle(filter).borderTopColor, filter.parentElement!, 3);
+        put('its icon', filter, getComputedStyle(filter.firstElementChild!).backgroundColor, filter, 3);
+      }
+      for (const el of lists.querySelectorAll('.pin-mark')) put('the pin', el, getComputedStyle(el).color, el, 3);
       for (const el of lists.querySelectorAll('.ask-band')) put('the command\'s band', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.14);
+      if (plain.includes(false)) out.push({ what: 'an answer\'s fill on a light page, not the card\'s own', of: '#000000', on: '#000000', least: 3 });
       return out;
     });
-    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .status-word']) assert.ok(await page.locator(part).count(), part);
+    const found = await measure();
+    for (const part of ['.ask-option .ask-label', '.need-line .need-title', '.rows .doing', '.rows .age', '.rows .draft-label', '.rows .held', '.rows .asks', '.pin-mark']) assert.ok(await page.locator(part).count(), part);
+    await filterTo(page, 'Working');
+    await page.locator('.section-row .btn').waitFor();
+    found.push(...await measure());
     assert.ok(found.filter((f) => f.what.startsWith('an answer')).length >= 6 && found.some((f) => f.what.startsWith('the command')), `${found.map((f) => f.what)}`);
     // (Painted in whole steps of color: a hundredth is nobody's.)
     for (const { what, of, on, least } of found) if (contrast(of, on) < least - 0.01) faults.push(`${id}: ${what} is ${contrast(of, on).toFixed(2)}:1, ${of} on ${on}`);

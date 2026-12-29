@@ -92,7 +92,7 @@ private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool
 }
 
 /// What you read or write stands on one ground from edge to edge, no band under a bar or a box: the
-/// surface, and on a phone the lighter of the two in a light theme; a session, that ground in its project's color.
+/// surface, and on a phone the lighter of the two in a light theme; a session's too, whatever its project.
 ///
 /// Every row is that very color, but round a conversation's message box: iOS 26 draws the shadow of the
 /// box's glass out to the screen's edge there, 1 to 4 levels at its darkest. That's allowed and no more:
@@ -102,12 +102,11 @@ private func edge(of screen: some View, _ palette: ThemePalette, under bar: Bool
 func whatYouReadOrWriteStandsOnOneGround(_ palette: ThemePalette) async throws {
     let phone = UIDevice.current.userInterfaceIdiom == .phone
     let ground = levels(phone ? palette.reading : palette.surface)
-    // A session's is its project's room.
-    let room = levels(palette.inRoom(try #require(ProjectColor.hue(of: "app")), wide: !phone).reading)
-    #expect(room != ground)
+    // The sessions' project has a color of its own, for its name in a list: none of it is here.
+    _ = try #require(ProjectColor.hue(of: "app"))
     let device = DeviceDescriptor(name: "phone", client: "c")
     let scene = SceneModel(sceneID: "ground", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: device, allowLoopback: true
     )))
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: NoHost(), credentials: AccountCredentials(token: "t", onRejected: {}), device: device)
@@ -122,9 +121,9 @@ func whatYouReadOrWriteStandsOnOneGround(_ palette: ThemePalette) async throws {
         let conversation = try await edge(of: SessionScreen(session: session, scene: scene, compactHeader: true, inNavigationBar: true), palette, under: true)
         #expect(!conversation.box.isEmpty && conversation.box.lowerBound > conversation.rows.count / 2, "\(name): the box is at the foot")
         // The strip of sub-sessions ends in a hairline of its own.
-        let off = conversation.off(room, outside: conversation.box)
+        let off = conversation.off(ground, outside: conversation.box)
         #expect(key == "s" ? off.count == 1 && off[0].count == 1 : off.isEmpty, "\(name): \(off.map { "\($0) \(conversation.rows[$0.lowerBound])" })")
-        #expect(conversation.fades(from: room), "\(name), round its box: \(Set(conversation.rows[conversation.box]))")
+        #expect(conversation.fades(from: ground), "\(name), round its box: \(Set(conversation.rows[conversation.box]))")
     }
     let new = try await edge(of: NewSessionScreen(draft: NewSessionDraft(scene: scene, context: SceneModel.NewSessionContext()), scene: scene, inNavigationBar: true), palette)
     #expect(new.off(ground).isEmpty, "New Session: \(new.off(ground))")
@@ -141,9 +140,11 @@ func whatStandsInAConversationTakesItsMeasuredTones(_ palette: ThemePalette) {
     let theme = Theme(palette: palette, followsSystem: false), reading = theme.forReading
     #expect(UIColor(theme.page) == UIColor(phone ? theme.background : theme.surface))
     #expect(UIColor(theme.raised) == .cached(hex: palette.raised) && UIColor(theme.sunken) == .cached(hex: palette.sunken))
-    #expect(UIColor(reading.bubble) == .cached(hex: phone ? tones.bubble : palette.raised))
+    #expect(UIColor(reading.bubble) == .cached(hex: phone ? tones.bubble : tones.wide.bubble))
     #expect(UIColor(reading.raised) == .cached(hex: phone ? tones.raised : palette.raised))
-    #expect(UIColor(reading.inBubble.text2) == .cached(hex: phone ? tones.words : palette.text2))
+    #expect(UIColor(reading.inBubble.text2) == .cached(hex: phone ? tones.words : tones.wide.words))
+    #expect(UIColor(reading.inBubble.sunken) == .cached(hex: phone ? tones.bubbleCode : tones.wide.sunken))
+    #expect(UIColor(reading.inBubble.raised) == .cached(hex: phone ? tones.bubbleCode : tones.wide.code))
     // A request's card is a list's own; in a phone's conversation, that conversation's.
     for (theme, tones) in [(theme, RequestTones(palette, reading: false)), (reading, RequestTones(palette, reading: phone))] {
         #expect(UIColor(theme.request(\.card)) == .cached(hex: tones.card))

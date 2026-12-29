@@ -130,6 +130,12 @@ test('oversized, interrupted, stalled and over-quota uploads are refused and lea
     assert.equal(over.status, 507, over.body);
     assert.equal(JSON.parse(over.body).code, 'upload_quota');
 
+    // Those that arrive at once count each other: 3 of the 6 MB are taken, so one of 2 MB fits, and what was there stays.
+    const atOnce = await Promise.all(Array.from({ length: 6 }, (_, i) => upload(ah, `/api/upload?name=many${i}.bin`, 2 * MB)));
+    assert.deepEqual(atOnce.map((r) => r.status).sort(), [201, 507, 507, 507, 507, 507]);
+    assert.equal(statSync(join(dir, 'old.bin')).size, 3 * MB);
+    assert.equal(readdirSync(dir).reduce((sum, n) => sum + statSync(join(dir, n)).size, 0), 5 * MB);
+
     // Names can't climb out of the upload folder.
     const sneaky = await upload(ah, `/api/upload?name=${encodeURIComponent('../../../evil.sh')}`, 10);
     assert.equal(sneaky.status, 201, sneaky.body);

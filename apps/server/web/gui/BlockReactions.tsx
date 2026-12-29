@@ -1,5 +1,5 @@
 import { onPressOutside } from '../closingPress.ts';
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Icon } from '../icons.tsx';
 import { haptic } from '../haptic.ts';
 import { reactionWords, type Reaction } from '../reactions.ts';
@@ -67,7 +67,7 @@ function actsAt(block: HTMLElement, scroller: HTMLElement): { left: number; top:
  * The reactions' place: over what opened them, React in the pointer's buttons (`acts`) or else the
  * block, at its start; under it when there's no room above. `from`: where in the pill it grows from.
  */
-function barAt(block: HTMLElement, scroller: HTMLElement, acts: { left: number; top: number } | null): { left: number; top: number; from: string } {
+function barAt(block: HTMLElement, scroller: HTMLElement, acts: { left: number; top: number } | null): CSSProperties {
   const box = block.getBoundingClientRect();
   const view = scroller.getBoundingClientRect();
   const over = acts ? { top: acts.top, bottom: acts.top + ACTS.h } : box;
@@ -78,7 +78,8 @@ function barAt(block: HTMLElement, scroller: HTMLElement, acts: { left: number; 
   const above = over.top - BAR.h - GAP;
   const fits = above >= Math.max(view.top + 4, seen.top - 8);
   const top = fits ? above : Math.min(over.bottom + GAP, seen.bottom - BAR.h - 4);
-  return { left, top, from: `${acts ? acts.left + REACT_AT - left : BAR.w / 2}px ${fits ? '100%' : '0%'}` };
+  // Out of the button (styles.css .opens): a circle there, as high as the bar.
+  return { left, top, '--open-x': acts ? Math.max(0, Math.min(1, (acts.left + REACT_AT - left - BAR.h / 2) / (BAR.w - BAR.h))) : 0.5 } as CSSProperties;
 }
 
 /**
@@ -282,7 +283,7 @@ function BlockActs({ at, open, onEnter, onLeave, onQuote, onReact }: { at: { lef
 }
 
 /** The reactions; opened from the keyboard, the first takes it. ← and → move between them. */
-function ReactionBar({ at, keys, onPick }: { at: { left: number; top: number; from: string }; keys: boolean; onPick: (r: Reaction) => void }) {
+function ReactionBar({ at, keys, onPick }: { at: CSSProperties; keys: boolean; onPick: (r: Reaction) => void }) {
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (keys) bar.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
@@ -296,12 +297,14 @@ function ReactionBar({ at, keys, onPick }: { at: { left: number; top: number; fr
     all[(i + step + all.length) % all.length]?.focus();
   };
   return (
-    <div ref={bar} className="reaction-bar" role="toolbar" aria-label="React" style={{ left: at.left, top: at.top, transformOrigin: at.from }} onKeyDown={arrows}>
-      {REACTIONS.map((r) => (
-        <button key={r.label} className="reaction" aria-label={reactionWords(r)} title={r.label} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(r)}>
-          <span aria-hidden>{r.emoji}</span>
-        </button>
-      ))}
+    <div ref={bar} className="reaction-bar opens" role="toolbar" aria-label="React" style={at} onKeyDown={arrows}>
+      <div>
+        {REACTIONS.map((r) => (
+          <button key={r.label} className="reaction" aria-label={reactionWords(r)} title={r.label} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(r)}>
+            <span aria-hidden>{r.emoji}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

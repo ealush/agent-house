@@ -32,36 +32,68 @@ function arrange(windows: Win[]): Win[] {
 }
 
 /**
- * How the sidebar orders sessions inside a block (Settings → Appearance → Order sessions):
- * `message` puts the one with the latest message first, either side's; `yours` the one you
- * wrote to last; `manual` keeps the order you dragged, with sessions never arranged in the order they were opened.
+ * How lists order the sessions that are neither pinned nor in a Chief's block (Settings → Appearance → Order sessions):
+ * `yours` puts the one you wrote to last first, so only you move them; `message` the one with the latest message, either
+ * side's; `manual` keeps the order you dragged, with sessions never arranged in the order they were opened.
  */
 export type SessionOrder = 'message' | 'yours' | 'manual';
 
-/** When the person last spoke to a session, in epoch seconds: the last message of theirs, else when it was opened. */
-export function yoursAt(w: Pick<Win, 'reply' | 'createdAt'>): number {
+/** When the person last spoke to a session, in epoch seconds: the last message of theirs. A terminal has none: when it was opened. 0: they never did, an agent started it. */
+export function yoursAt(w: Pick<Win, 'reply' | 'createdAt' | 'agent'>): number {
   if (w.reply?.userAt) return w.reply.userAt / 1000;
   if (w.reply?.role === 'user' && w.reply.at) return w.reply.at / 1000;
-  return typeof w.createdAt === 'number' ? w.createdAt : 0;
+  return w.agent ? 0 : (w.createdAt ?? 0);
 }
 
-/** The time a non-manual order sorts by, newest first. */
-function orderTime(w: Win, order: Exclude<SessionOrder, 'manual'>): number {
-  return order === 'yours' ? yoursAt(w) : lastActive(w);
+/** The latest time known of each session: a host that starts again, or a conversation cleared, has none for a while, and nothing moves for that. */
+const spoke = new Map<string, number>();
+export function spokeAt(w: Win): number {
+  const at = Math.max(yoursAt(w), spoke.get(w.uid) ?? 0);
+  if (at) spoke.set(w.uid, at);
+  return at;
 }
+/** You started it here: yours before you've said a word. */
+export const startedHere = (uid: string) => void spoke.set(uid, Date.now() / 1000);
 
-function byTime(windows: Win[], order: Exclude<SessionOrder, 'manual'>): Win[] {
-  return [...windows].sort((a, b) => orderTime(b, order) - orderTime(a, order) || a.key.localeCompare(b.key));
-}
+/** A session, and those it manages that stand in its block. */
+export type Team = { w: Win; workers: Win[] };
+export const chief = (w: Win) => w.supervision?.role === 'chief';
+/** Whether it stands in its Chief's block among these: a pinned one has a place of its own. */
+export const inTeam = (w: Win, windows: Win[]): boolean => !w.pinned && !chief(w) && !!w.supervision?.managedBy && windows.some((x) => chief(x) && x.host === w.host && x.uid === w.supervision!.managedBy);
+/** These, each Chief with its workers by when they were opened. */
+export const teamsOf = (windows: Win[]): Team[] =>
+  windows
+    .filter((w) => !inTeam(w, windows))
+    .map((w) => ({ w, workers: chief(w) ? windows.filter((x) => x.supervision?.managedBy === w.uid && x.host === w.host && inTeam(x, windows)).sort((a, b) => created(a) - created(b) || a.key.localeCompare(b.key)) : [] }));
 
 /**
- * Row order inside one block. A pin stays at the top of its block. Everything else follows the
- * order asked for: by the latest message (the default), by your latest message, or manually: a
- * drag key, with never-arranged rows in opening order. A request to you counts as a message.
+ * Every list's order, and the only one: what's pinned, then each Chief with its workers, then the rest. Each session stands in one place, and nothing here asks
+ * what one is doing: that is a mark on its row. What's pinned and the Chiefs stand as you arranged them, one never arranged by when it was
+ * opened, as a Chief's workers do. The rest follows `order`: your own latest message (the default; one you never wrote to, which an agent started, comes in at the
+ * end), either side's, or as arranged.
  */
+export function standing(windows: Win[], order: SessionOrder = 'yours'): { pinned: Team[]; chiefs: Team[]; rest: Win[] } {
+  const teams = teamsOf(windows);
+  const arranged = (is: (w: Win) => boolean) => arrange(teams.map((t) => t.w).filter(is)).map((w) => teams.find((t) => t.w === w)!);
+  const rest = teams.map((t) => t.w).filter((w) => !w.pinned && !chief(w));
+  const at = order === 'message' ? lastActive : spokeAt;
+  return {
+    pinned: arranged((w) => w.pinned),
+    chiefs: arranged((w) => !w.pinned && chief(w)),
+    rest: order === 'manual' ? arrange(rest) : rest.sort((a, b) => at(b) - at(a) || created(a) - created(b) || a.key.localeCompare(b.key)),
+  };
+}
+
+/** The same as one list, top to bottom. */
 export function sortWindows(windows: Win[], order: SessionOrder = 'manual'): Win[] {
-  const band = (ws: Win[]) => (order === 'manual' ? arrange(ws) : byTime(ws, order));
-  return [...band(windows.filter((w) => w.pinned)), ...band(windows.filter((w) => !w.pinned))];
+  const { pinned, chiefs, rest } = standing(windows, order);
+  return [...[...pinned, ...chiefs].flatMap((t) => [t.w, ...t.workers]), ...rest];
+}
+
+/** Those a session can be dragged among: the others that stand where it does. None for a Chief's worker. */
+export function besides(windows: Win[], w: Win): Win[] {
+  const { pinned, chiefs, rest } = standing(windows, 'manual');
+  return [pinned.map((t) => t.w), chiefs.map((t) => t.w), rest].find((ws) => ws.some((x) => x.key === w.key)) ?? [];
 }
 
 /**
@@ -82,19 +114,15 @@ export function pinsFirst(windows: Win[]): Win[] {
   return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
-/** The Inbox's order among idle and done sessions, and the sidebar's one list: pins on top, then the latest active (or the latest of yours). */
-export function byRecency(windows: Win[], order: SessionOrder = 'message'): Win[] {
-  const by = order === 'yours' ? 'yours' : 'message';
-  return [...windows].sort((a, b) => Number(b.pinned) - Number(a.pinned) || orderTime(b, by) - orderTime(a, by) || a.key.localeCompare(b.key));
-}
-
-/** A block: a Space's sessions, a project's (those in no Space), or a machine's when there are several. `id` keeps its place and fold. */
-export type SideSection = { id: string; name: string; kind: 'space' | 'project' | 'host' | 'recent'; windows: Win[] };
+/** A block: what's pinned, a Space's sessions, a project's (those in no Space), or a machine's when there are several. `id` keeps its place and fold. */
+export type SideSection = { id: string; name: string; kind: 'pinned' | 'space' | 'project' | 'host' | 'recent'; windows: Win[] };
 
 /** How the sidebar groups sessions (Settings → Appearance): `project`, a block per Space (and per project outside one); `recent`, one list of every session, whatever Space it is in. */
 export type SessionSort = 'project' | 'recent';
 /** The one block of the latest-active list: it has no header. */
 export const RECENT_SECTION = '';
+/** What's pinned, whatever project it's in: over all others, and never moved. No project's name has a line break. */
+export const PINNED_SECTION = '\npinned';
 
 function openedAt(ws: Win[]): number {
   let min = Number.POSITIVE_INFINITY;
@@ -166,13 +194,27 @@ export const blockOf = (x: { project: string; space?: string | null; host: strin
   multiHost ? { kind: 'host', name: x.host } : x.space ? { kind: 'space', name: x.space } : { kind: 'project', name: x.project };
 
 /**
- * Sidebar paint order. One block per Space, then one per project for the sessions in none (the
+ * Sidebar paint order: what's pinned, each pinned Chief with its workers, then `groupedSections` with the others. A project whose sessions are all
+ * up there has no block; a Space keeps its own, the way into it.
+ */
+export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
+  const groups = groupedSections(windows, multiHost, savedGroups, sort, made, within);
+  const top = sort === 'recent' ? [] : standing(windows, within).pinned.flatMap((t) => [t.w, ...t.workers]);
+  if (!top.length) return groups;
+  const up = new Set(top.map((w) => w.key));
+  // Each block's place comes from all of its sessions: pinning one moves no block.
+  const below = groups.map((g) => ({ ...g, windows: g.windows.filter((w) => !up.has(w.key)) })).filter((g) => g.windows.length || g.kind === 'space');
+  return [{ id: PINNED_SECTION, name: 'Pinned', kind: 'pinned', windows: top }, ...below];
+}
+
+/**
+ * Every session in its block. One block per Space, then one per project for the sessions in none (the
  * Spaces `made` and still empty too), or per host when more than one machine is online. A block stays in the order its first session was opened,
  * unless `savedGroups` records a drag. Drag keys apply only inside the block.
  */
-export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
+export function groupedSections(windows: Win[], multiHost: boolean, savedGroups: string[] = [], sort: SessionSort = 'project', made: string[] = [], within: SessionOrder = 'manual'): SideSection[] {
   // The one list has no header: nothing to fold or move, and no Space to be in.
-  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, name: '', kind: 'recent', windows: byRecency(windows, within) }] : [];
+  if (sort === 'recent') return windows.length ? [{ id: RECENT_SECTION, name: '', kind: 'recent', windows: sortWindows(windows, within === 'manual' ? 'yours' : within) }] : [];
   // A Space is one that was made (docs/spec/17-spaces.md); sessions in none are their project's.
   // The two can share a name: a project's block is then its own.
   const spaces = new Set([...made, ...windows.map((w) => w.space ?? '')].filter(Boolean));

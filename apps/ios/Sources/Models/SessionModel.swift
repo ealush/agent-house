@@ -46,6 +46,19 @@ final class SessionModel: Identifiable {
     var restoreRequest: String?
     /// A rename in progress (⌃⌥N): Return saves, Escape cancels.
     var renaming: String?
+    /// How its setup went, asked for: under its header until it's hidden (`SetupBanner`).
+    var showsSetup = false
+    /// Its project's setup page has just gone from over it: a tap now was for that page's Save, not for Send or Stop under it.
+    private(set) var settles = false
+    @ObservationIgnored private var settled: Task<Void, Never>?
+    func setupPageWent() {
+        settles = true
+        settled?.cancel()
+        settled = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SetupWords.rest))
+            if !Task.isCancelled { self?.settles = false }
+        }
+    }
     private(set) var busy: Set<String> = []
     /// The agent as the screen shows it (`AgentHold`), kept from this session's row.
     private(set) var hold = AgentHold()
@@ -333,13 +346,6 @@ final class SessionModel: Identifiable {
 
     var row: SessionRow? { slot.row }
     var history: HistoryRow? { child != nil ? nil : hub.history.first { $0.id == key || $0.dto.ref == ref } }
-    /// The project it's in, if any; a subagent's is that of the session it works for.
-    var project: String? {
-        // Live first: History is read off the whole hub.
-        if let row { return row.dto.project }
-        if let child { return rootSlot(host: child.host)?.row?.dto.project }
-        return history?.dto.project
-    }
     /// "Moving to studio…" while it's on its way to another machine: it runs on neither, and there's
     /// nothing to resume until it's there, or the move failed.
     var onItsWay: String? { row == nil ? history?.dto.moving?.words : nil }
@@ -949,6 +955,18 @@ final class SessionModel: Identifiable {
         return ok
     }
 
+    /// Runs the setup again in this session's terminal, `command` being the line you were shown: its agent goes on
+    /// meanwhile. The host's words when it won't: another line is agreed to by now, or none.
+    func setUpAgain(_ command: String, env: String?) async -> String? {
+        do {
+            try await api.setUpAgain(ref, command: command, env: env)
+            hub.refresh(host: host)
+            return nil
+        } catch {
+            return APIError.wrap(error).message
+        }
+    }
+
     /// Resume an ended session in place; returns its live key.
     func resume() async -> String? {
         var key: String?
@@ -957,6 +975,8 @@ final class SessionModel: Identifiable {
             // A subagent's host is its key's too (a Codex thread going on as a session of its own).
             let host = self.host
             key = host.map { "\($0)/\(result.uid)" } ?? result.uid
+            // One whose agent is gone but not its shell comes this way too (Continue, with the same agent).
+            if let said = result.said { notify(said) }
             hub.refresh(host: host)
         }
         return key
@@ -994,20 +1014,6 @@ final class SessionModel: Identifiable {
         let api = api
         let ref = ref
         return (try? await FeedProjection.readLastAssistant { before, limit in try await api.feedPage(ref, before: before, limit: limit) }) ?? FeedProjection.lastAssistantText(feed.entries)
-    }
-
-    /// Send to…: a subscription summary plus the latest reply, for another session.
-    func handoff(summarize: Bool, subscription: String?) async -> String? {
-        let api = api
-        let ref = ref
-        guard let read = try? await FeedProjection.readHandoff(page: { before, limit in try await api.feedPage(ref, before: before, limit: limit) }) else { return nil }
-        var summary = ""
-        if summarize && !read.transcript.isEmpty {
-            do { summary = try await api.summarize(read.transcript, subscriptionId: subscription) } catch {
-                notify("Couldn’t summarize: \(APIError.wrap(error).message)", tone: .error)
-            }
-        }
-        return FeedProjection.handoffText(summary: summary, latest: read.latest)
     }
 
     /// Continue in…: this conversation as the first message for another agent (no model).

@@ -21,20 +21,25 @@ export function partOf<T extends ComponentType<any>>(load: () => Promise<T>, ahe
   let here: T | null = null;
   let is: 'coming' | 'missing' | 'again' = 'coming';
   let asking = false;
+  /** You pressed Try again while a try was on its way. */
+  let once = false;
   const heard = new Set<() => void>();
   const tell = (now: typeof is) => {
     is = now;
     heard.forEach((f) => f());
   };
-  const fetch = async () => {
-    if (here || asking) return;
+  const fetch = async (pressed = false) => {
+    if (here || asking) return void (once = pressed || once);
     asking = true;
+    once = false;
     here = (await quietly(load).catch(() => null)) ?? null;
     // The button goes: what you opened keeps the keys.
     if (here) document.activeElement?.closest('.picker-missing')?.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });
     // With the host out of reach it isn't missing, it's waited for.
     const now = here || (await hostUp()) ? 'missing' : 'coming';
     asking = false;
+    // That one may have failed before you pressed: yours is made now, and it goes on saying so.
+    if (once && !here) return void fetch();
     tell(now);
   };
   const use = () => useSyncExternalStore((f) => (heard.add(f), () => void heard.delete(f)), () => here ?? is);
@@ -62,7 +67,7 @@ export function partOf<T extends ComponentType<any>>(load: () => Promise<T>, ahe
     return (
       <div className={`${sorry} picker-missing`} role="alert">
         <span>This couldn’t load.</span>
-        <button type="button" className="btn small" onClick={() => (tell('again'), void fetch())}>{Is === 'again' ? 'Trying…' : 'Try again'}</button>
+        <button type="button" className="btn small" onClick={() => (tell('again'), void fetch(true))}>{Is === 'again' ? 'Trying…' : 'Try again'}</button>
       </div>
     );
   });

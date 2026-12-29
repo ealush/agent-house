@@ -125,7 +125,7 @@ private let ctrlK = Chord("k", ctrl: true)
 @MainActor
 @Test func aTwoKeyChordWaitsForItsSecondKeyInTheWindow() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
@@ -157,7 +157,7 @@ private let ctrlK = Chord("k", ctrl: true)
 @MainActor
 @Test func behindASheetKeysReachOnlyDialogCommandsAndEscapeClosesIt() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
@@ -182,7 +182,7 @@ private let ctrlK = Chord("k", ctrl: true)
 
 @MainActor
 @Test func theNameChosenForThisDeviceIsTheOneTheHostIsTold() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = testFolder.appendingPathComponent(UUID().uuidString)
     func services() throws -> AppServices {
         AppServices(
             database: try AppDatabase(directory: directory),
@@ -228,7 +228,7 @@ private let ctrlK = Chord("k", ctrl: true)
 @MainActor
 @Test func aStacksListTakesPlainKeysOnlyWhileItHasThePage() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )

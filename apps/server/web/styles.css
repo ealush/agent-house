@@ -103,9 +103,11 @@ a {
 }
 
 /* A dialog takes focus itself when it opens, so its first control isn't chosen for
-   you; the ring would outline the whole sheet. Its controls still show theirs. */
+   you; the ring would outline the whole sheet. Its controls still show theirs. A menu opened
+   by a key has it too until the first arrow, and its first line already shows as the current one. */
 dialog:focus-visible,
-.action-sheet:focus-visible {
+.action-sheet:focus-visible,
+.ah-menu:focus-visible {
   outline: none;
 }
 
@@ -134,6 +136,30 @@ li {
 .pill,
 kbd {
   font-variant-numeric: tabular-nums;
+}
+
+/* A count on its way to the next (rollDigits.ts): a picture of its digits over them, each in its own place. */
+[data-rolls] {
+  position: relative;
+}
+.rolling,
+.rolling > span,
+.rolling > span::after {
+  position: absolute;
+  inset: 0;
+}
+.rolling > span {
+  overflow: hidden;
+}
+.rolling > span::before {
+  display: block;
+  content: attr(data-now);
+}
+.rolling > span::after {
+  content: attr(data-was);
+}
+.rolling > span[data-was='']::after {
+  content: none;
 }
 
 /* Code reads as typed: no programming ligatures (=> ≠ ⇒). A `font:` shorthand
@@ -375,23 +401,7 @@ html {
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--room-edge, var(--reading)) !important;
-}
-
-/* A session's room there (rooms.ts), on each of the three: what's inherited would have the whole page styled anew. */
-@property --room-edge {
-  syntax: '*';
-  inherits: false;
-}
-
-/* A session's page has a little of its project's color: rooms.ts puts the ground and what lies on it here. */
-[data-colored] {
-  --canvas: var(--room);
-  /* A pane has no ground of its own otherwise. */
-  background: var(--canvas);
-  --link: var(--read-link);
-  --chip-fill: var(--read-chip);
-  --chip-ink: var(--read-chip-ink);
+  background: var(--reading) !important;
 }
 
 .page {
@@ -1852,6 +1862,19 @@ a.side-session {
   font-size: var(--type-12);
   font-weight: 500;
 }
+/* One to press reads as the words it is, with a finger's room around them. */
+button.session-review {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--page-muted);
+}
+button.session-review::after {
+  content: '';
+  position: absolute;
+  inset: -14px -8px;
+}
 
 /* What else is going on, beside the state: words, as quiet as the line under them. */
 .session-line > .pill:not(.state-label, .ended) {
@@ -1868,6 +1891,12 @@ a.side-session {
 
 .session-line > .recovery-pill.waiting {
   color: var(--accent);
+}
+
+/* Something went wrong: the color errors have, not the one of what waits for you. */
+.session-line > .session-setup[data-tone='failed'],
+.session-review[data-tone='failed'] {
+  color: var(--danger);
 }
 
 :where(:root:not([data-touch])) .session-line > button.pill:hover {
@@ -2555,6 +2584,13 @@ a.side-session {
   --answer-quiet: color-mix(in srgb, var(--text) 30%, var(--text-2));
   /* And further up under the pointer, as the fill comes nearer to it. */
   --answer-quiet-over: color-mix(in srgb, var(--text) 50%, var(--text-2));
+}
+
+/* On a light page a grey fill reads as switched off: the edge makes the button, on the card's own color. */
+:root[data-theme='light'] :is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
+  --answer-ground: var(--answer-on);
+  --answer-hover: color-mix(in srgb, var(--text) 5%, var(--answer-on));
+  --answer-press: color-mix(in srgb, var(--text) 12%, var(--answer-on));
 }
 
 /* An agent's choices, and the answers to what its reply ends in, stand on the conversation. */
@@ -3264,9 +3300,11 @@ a.btn {
 /* AhMenu (AhMenu.tsx, React Aria): the same menu (the .menu rules take its items too), in a
    popover React Aria places against the button. The popover is only a frame for it. */
 .ah-menu-popover {
+  --open-ground: var(--glass-bar-fill);
   display: flex;
   flex-direction: column;
   z-index: var(--layer-sheet);
+  border-radius: var(--corner-menu);
   outline: none;
 }
 
@@ -3275,14 +3313,14 @@ a.btn {
   min-height: 0;
   max-height: none;
   margin: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
-.ah-menu-popover[data-placement='top'] > .menu {
-  transform-origin: bottom right;
-}
-
-.ah-menu-popover[data-align='start'] > .menu {
-  transform-origin: top left;
+.ah-menu-popover[data-placement='top'] {
+  --open-y: 1;
 }
 
 /* The current item, however it got there: the pointer over it, arrows, typeahead. Not for a
@@ -3293,6 +3331,26 @@ a.btn {
   background: var(--line);
 }
 
+/* The highlight on its way from line to line with a mouse (menuGlide.ts): under the words of both. Only a line it has gone to
+   has one, so a menu opens with nothing more in it. */
+.ah-menu:not(.sheet) {
+  isolation: isolate;
+}
+.ah-item[data-glides] {
+  position: relative;
+}
+.ah-item[data-glides]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--line);
+  opacity: 0;
+  pointer-events: none;
+}
+
 .menu .ah-item[data-disabled] {
   opacity: 0.5;
 }
@@ -3301,6 +3359,15 @@ a.btn {
 .menu .ah-item {
   cursor: default;
   outline: none;
+}
+
+/* A shade alone is little to go by where more contrast is asked for, and gone where the colours are the system's. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .menu button:focus-visible,
+  .menu .ah-item[data-focus-visible] {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+  }
 }
 
 /* By the device, not by what touched it last: rows that grew under a finger gave its tap to another. */
@@ -3721,6 +3788,12 @@ a.btn {
   margin: 0;
   color: var(--danger);
   font-size: var(--type-13);
+}
+
+.form-error-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .actions {
@@ -7032,35 +7105,55 @@ ul.queue-items {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
-:is(.composer.message-box :is(.popover.up, .suggest), .composer .queue-rows.popover) {
+:is(.message-box, .queue-tray) .popover.up {
+  --open-h: 0px;
+  /* The box itself, taller: its ground goes on down behind the words as far as the box's corners are round. */
+  --open-tail: var(--corner-composer);
+  --open-ground: var(--fill);
+  --open-shadow: var(--edge), var(--lift);
+  --open-blur: none;
+  z-index: -1;
   inset-inline: 0;
   bottom: 100%;
   min-width: 0;
   max-width: none;
+  padding: 0;
+  border-radius: var(--corner-composer) var(--corner-composer) 0 0;
+  /* Its shadow falls round it, not on the box; its hairline goes on into the box's. */
+  clip-path: polygon(-48px -48px, calc(100% + 48px) -48px, calc(100% + 48px) 100%, calc(100% + 1px) 100%, calc(100% + 1px) calc(100% + var(--open-tail)), -1px calc(100% + var(--open-tail)), -1px 100%, -48px 100%);
+}
+
+:is(.message-box, .queue-tray) .popover.up > * {
   /* `--under`: how high the box is, or what of it stays in sight under this (Composer.tsx). Two rows of it at the least,
      over the session's header if need be: a phone on its side, its keyboard up. */
   --above: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--under, 126px));
   max-height: min(var(--lid, 420px), max(calc(var(--above) - var(--mobile-header-height, 64px) - 24px), min(88px, calc(var(--above) - 8px))));
   overflow: hidden auto;
   overscroll-behavior: contain;
-  border: 0;
-  border-radius: var(--corner-composer) var(--corner-composer) 0 0;
-  background: var(--fill);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: var(--edge), var(--lift);
-  /* Its shadow falls round it, not on your words. */
-  clip-path: inset(-48px -48px 0);
-  transform-origin: bottom;
-  animation: box-opens var(--dur-2) var(--ease);
+}
+
+/* On a session's box it's the whole box grown taller, hairline and shadow too, so it has no seam. */
+.message-box:not([data-over]) .popover.up {
+  --open-tail: var(--under, var(--corner-composer));
+  clip-path: none;
+}
+
+.message-box:not([data-over]) .popover.up::before {
+  border-radius: var(--corner-composer);
+}
+
+.composer.message-box[data-lid]:not([data-over], .refused) {
+  box-shadow: none;
 }
 
 /* Too little room over the box, or none: over its words, on its bottom line. */
-.composer.message-box[data-over] :is(.popover.up, .suggest) {
+.message-box[data-over] .popover.up {
+  --open-tail: 0px;
+  z-index: var(--layer-panel);
   bottom: var(--under);
 }
 
-.composer.message-box[data-over] .queue-rows.popover {
+.message-box[data-over] .queue-tray > .popover.up {
   --lid: min(420px, var(--most));
 }
 
@@ -7073,22 +7166,21 @@ ul.queue-items {
   margin-bottom: var(--named);
 }
 
-.composer.message-box[data-lid]:not([data-over]) {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-
 /* What you're naming (Finder.tsx): the best one at the foot, nearest your words, the others over it. */
-.composer.message-box > .finder {
+.message-box .finder {
+  position: static;
   display: flex;
   flex-direction: column-reverse;
   gap: 2px;
   padding: 8px;
+  border: 0;
+  background: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  box-shadow: none;
 }
 
-.composer.message-box > .finder > .box-row {
+.message-box .finder > .box-row {
   flex: none;
   align-items: center;
   gap: 14px;
@@ -7097,7 +7189,7 @@ ul.queue-items {
   border-radius: var(--corner-block);
 }
 
-.composer.message-box > .finder > .on {
+.message-box .finder > .on {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   box-shadow: none;
 }
@@ -7191,7 +7283,7 @@ ul.queue-items {
 
 /* What + holds (AddMenu.tsx), nearest your words first: what to attach, the three signs, what you sent lately. */
 /* All of it at once, where there's the height. */
-.composer.message-box .popover.up:has(> .box-add) {
+.message-box [aria-haspopup='menu'] ~ .popover.up > * {
   --lid: 560px;
 }
 
@@ -7268,24 +7360,6 @@ ul.queue-items {
 
 :where(:root:not([data-touch])) .box-tile:hover {
   background: color-mix(in srgb, var(--text) 12%, transparent);
-}
-
-/* It rises out of the box, its foot where the words begin. By a mask, not a clip: what's still hidden can be pressed. */
-@keyframes box-opens {
-  from {
-    mask: linear-gradient(#000 0 0) center bottom / calc(100% + 96px) 0 no-repeat no-clip;
-    transform: translateY(12px);
-  }
-
-  to {
-    mask: linear-gradient(#000 0 0) center bottom / calc(100% + 96px) calc(100% + 48px) no-repeat no-clip;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .composer.message-box :is(.popover.up, .suggest) {
-    animation: send-fade var(--dur-fade) var(--ease-settle);
-  }
 }
 
 .box-rows {
@@ -9525,18 +9599,16 @@ ul.queue-items {
   z-index: var(--layer-panel);
   min-width: 300px;
   max-width: min(420px, calc(100vw - 24px));
+  /* For its ground's edge (.opens). */
+  padding: 1px;
   border-radius: var(--corner-menu);
-  border: 1px solid transparent;
-  background: var(--glass-fill);
   --link: var(--read-link);
   --chip-fill: var(--read-chip);
   --chip-ink: var(--read-chip-ink);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-elev-1);
 }
 
 .popover.up {
+  --open-y: 1;
   bottom: calc(100% + 8px);
 }
 
@@ -12456,6 +12528,21 @@ li:first-child > .palette-section {
   }
 }
 
+/* What a key opened is still loading: said only where it takes a while, up where the palette will be. */
+.coming {
+  top: 12vh;
+  bottom: auto;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-13);
+  animation: whichkey-in var(--dur-instant) var(--delay-word) backwards;
+}
+
 /* Long lists lay out only what is on screen (History holds 150 conversations). */
 .history-list li {
   content-visibility: auto;
@@ -12468,33 +12555,71 @@ li:first-child > .palette-section {
   animation: sheet-in var(--dur-2) var(--ease);
 }
 
-/* Menus and popovers grow out of the button that opened them. */
-.menu,
-.popover {
-  transform-origin: top right;
-  animation: pop-in var(--dur-fade) var(--ease);
+/* What opens is one shape, grown out of what was pressed (a menu, a popover, what stands on the message box, a pull request's
+   card, the reactions). Its ground, ::before, has the fill, the edge and the shadow, and uncovers what's in it, which stands
+   where it stays. `--open-x`, `--open-y`: where along it that was, 0 to 1; `--open-w`, `--open-h`: how big it is there:
+   as wide as it gets, so that no word in it is ever cut off at a side, but for the reactions, which have none.
+   `--open-shut`: how much of the way is left; a little under 0 as it goes past its place. It's asked for by the two that need
+   it and goes no further down, or every line in there would be styled anew in every frame. */
+@property --open-shut {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
 }
 
-.popover {
-  transform-origin: top left;
+/* What it is where nothing else is said. Each says it anew, so none has what another it stands in was told. */
+:where(.opens) {
+  --open-x: 0;
+  --open-y: 0;
+  --open-w: 100%;
+  --open-h: 28px;
+  --open-tail: 0px;
+  --open-rim: transparent;
+  --open-ground: var(--glass-fill);
+  --open-blur: var(--glass-blur);
+  --open-shadow: var(--glass-elev-1);
 }
 
-.popover.up {
-  transform-origin: bottom left;
+.opens {
+  animation: opens var(--dur-open) var(--spring-open);
 }
 
-.popover.right {
-  transform-origin: top right;
+.opens::before,
+.opens > * {
+  --open-shut: inherit;
+  /* How much narrower and lower it still is. */
+  --open-less-x: calc(var(--open-shut) * (100% - var(--open-w)));
+  --open-less-y: calc(var(--open-shut) * (100% - var(--open-h)));
 }
 
-.popover.up.right {
-  transform-origin: bottom right;
+.opens::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--open-less-y) * var(--open-y)) calc(var(--open-less-x) * (1 - var(--open-x))) calc(var(--open-less-y) * (1 - var(--open-y)) - var(--open-tail)) calc(var(--open-less-x) * var(--open-x));
+  border: 1px solid var(--open-rim);
+  border-radius: inherit;
+  background: var(--open-ground);
+  -webkit-backdrop-filter: var(--open-blur);
+  backdrop-filter: var(--open-blur);
+  box-shadow: var(--open-shadow);
 }
 
-@keyframes pop-in {
+/* By a mask, not a clip: what's still covered can be pressed. Once it's open there is none, and nothing in it is cut. */
+.opens > * {
+  animation: covers var(--dur-open);
+}
+
+@keyframes covers {
+  from,
+  to {
+    mask: linear-gradient(#000 0 0) calc(100% * var(--open-x)) calc(100% * var(--open-y)) / calc(100% - var(--open-less-x)) calc(100% - var(--open-less-y)) no-repeat no-clip;
+  }
+}
+
+@keyframes opens {
   from {
-    opacity: 0;
-    transform: scale(0.92);
+    --open-shut: 1;
   }
 }
 
@@ -12518,12 +12643,41 @@ li:first-child > .palette-section {
 .btn,
 .icon-btn,
 .key {
-  transition: transform var(--dur-1) var(--ease), border-color var(--dur-1), background-color var(--dur-1), filter var(--dur-1);
+  transition: transform var(--dur-press) var(--spring-press), border-color var(--dur-1), background-color var(--dur-1), filter var(--dur-1);
 }
 
 .btn:active:not(:disabled, [data-missed]),
 .icon-btn:active:not(:disabled, [data-missed]) {
   transform: scale(0.97);
+  transition-duration: var(--dur-1);
+  transition-timing-function: var(--ease);
+}
+
+:is(:is(.ask-banner, .approval, .card-needs) .btn, .ask-row, .ask-option, .closing-answer) {
+  position: relative;
+  isolation: isolate;
+}
+
+/* A press lights an answer up from where it came down (pressLight.ts), under its words, in the color it has while it's held down:
+   over that or any other fill of its own it goes no further, so its words read on it as they do then (test/answers.test.ts). */
+:is(:is(.ask-banner, .approval, .card-needs) .btn, .ask-row, .ask-option, .closing-answer)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(closest-side, var(--press-light, var(--answer-press)), transparent) no-repeat;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:is(.btn.primary, .ask-option.lead)::after {
+  --press-light: var(--accent-press);
+}
+
+/* The chosen one under a reply is the other way round. */
+.closing-answer[aria-pressed='true']::after {
+  --press-light: color-mix(in srgb, var(--canvas) 14%, var(--text));
 }
 
 /* Everything else you press gives a little too: chips, segments, the send
@@ -13011,11 +13165,18 @@ button.nudge-text {
 @media (prefers-reduced-motion: reduce) {
   .dialog[open],
   .dialog[open]::backdrop,
-  .menu,
-  .popover,
   .toast,
   .nudge {
     animation: fade-in var(--dur-fade) var(--ease) !important;
+  }
+
+  .opens,
+  .action-sheet {
+    animation: send-fade var(--dur-1) var(--ease) !important;
+  }
+
+  .opens > * {
+    animation: none;
   }
 }
 
@@ -13037,9 +13198,9 @@ button.nudge-text {
   pointer-events: none;
   opacity: 0;
   transition:
-    transform var(--dur-glide, var(--dur-2)) var(--ease),
-    width var(--dur-glide, var(--dur-2)) var(--ease),
-    height var(--dur-glide, var(--dur-2)) var(--ease),
+    transform var(--dur-glide, var(--dur-smooth)) var(--spring-smooth),
+    width var(--dur-glide, var(--dur-smooth)) var(--spring-smooth),
+    height var(--dur-glide, var(--dur-smooth)) var(--spring-smooth),
     filter var(--dur-1),
     opacity var(--dur-seen, var(--dur-1));
 }
@@ -13464,9 +13625,22 @@ a:active {
    no room (negative margins give back its height and the page's padding), and
    it shows only once the large title has scrolled under it. Without
    scroll-driven animations it never shows, and the page is as before. */
+/* Elsewhere it would stand over the title. */
+.page-bar {
+  display: none;
+}
+
 @supports (animation-timeline: scroll()) {
   .page[data-title]::before {
     content: attr(data-title);
+  }
+
+  .page[data-title]:has(> .page-bar)::before {
+    content: none;
+  }
+
+  .page[data-title]::before,
+  .page-bar {
     position: sticky;
     /* Sticky measures from inside the page's padding: reach past it to the edge. */
     top: -28px;
@@ -13502,14 +13676,37 @@ a:active {
   }
 
   /* Where a request's card reaches out past the text, into a wider margin, the bar covers it there too; its name stays. */
-  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before {
+  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before,
+  .app:not(.narrow) .page-bar {
     margin-inline-start: -56px;
     padding-inline-start: 40px;
   }
 
-  .narrow .page[data-title]::before {
+  .narrow .page[data-title]::before,
+  .narrow .page-bar {
     top: -18px;
     margin: -18px -16px -26px;
+  }
+
+  /* With a filter on: the name is cut, never what the list shows. On a Space's Notes nothing is filtered. */
+  .page > .page-bar {
+    display: flex;
+    justify-content: center;
+  }
+
+  .page-bar > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .page-bar > b {
+    flex: none;
+    font-weight: inherit;
+    white-space: pre;
+  }
+
+  .page:not(:has(.filter-btn)) > .page-bar > b {
+    display: none;
   }
 }
 
@@ -15423,7 +15620,9 @@ label:has(> input[type='checkbox'][switch]) {
   gap: 20px 32px;
 }
 .usage-limits li {
+  overflow-wrap: anywhere;
   display: grid;
+  align-content: start;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 12px;
 }
@@ -16398,6 +16597,12 @@ button.note-went {
   justify-content: flex-end;
   gap: 8px;
 }
+.space-portal-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
 .space-portal-tabs {
   justify-self: start;
   max-width: 100%;
@@ -16427,82 +16632,18 @@ button.note-went {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.space-chief-strip {
+.space-chiefs {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  align-items: start;
   gap: 10px;
 }
-.space-chief-title {
-  margin: 0 0 4px;
-  font-size: var(--type-14);
-  font-weight: 600;
-}
-.space-chief-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 10px;
-}
-.space-chief-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.space-chief-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.space-chief-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  padding: 0;
-}
-.space-chief-role {
-  color: var(--muted);
-  font-size: var(--type-12);
+.space-chiefs:empty {
+  display: none;
 }
 /* An idle one has no mark, so no gap for one; it's still said to a screen reader. */
-:is(.space-chief-main, .worker-chip) > .dot.idle {
+.worker-chip > .dot.idle {
   position: absolute;
-}
-.space-chief-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.space-chief-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.space-chief-name-row .name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.space-chief-info .sub {
-  font-size: var(--type-12);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.space-chief-workers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 2px;
 }
 .worker-chip {
   display: inline-flex;
@@ -16522,20 +16663,28 @@ button.note-went {
   border-color: var(--accent);
   background: var(--raised);
 }
-.worker-chip-repo {
-  color: var(--muted);
-  font-size: var(--type-11);
-}
+/* In a Chief's card, under its row: as far in as the row's words end on the other side. */
 .space-chief-quick {
-  padding-top: 0;
+  padding: 2px 10px 4px;
 }
 /* The Chief's box (ComposerBar chief): the session's box, its words up to 160 px as the app's. */
 .space-chief-quick .composer {
   margin: 0;
   width: auto;
+  /* As far from the card as it is from the page elsewhere. */
+  --box: color-mix(in srgb, var(--text) 7%, var(--group));
+  --box-focus: color-mix(in srgb, var(--text) 9%, var(--group));
+  --read-box-hint: color-mix(in srgb, var(--text) 72%, var(--group));
 }
 .composer.chief textarea {
   max-height: 160px;
+}
+/* As tall as the buttons beside it, so its one line is level with them. */
+@media (pointer: coarse) {
+  .composer.chief textarea {
+    min-height: 44px;
+    padding-block: 11px;
+  }
 }
 .space-input,
 .space-select {
@@ -16957,6 +17106,7 @@ select.space-select {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  padding: 4px 16px 6px;
 }
 .wake-pill {
   display: inline-flex;
@@ -17353,7 +17503,6 @@ select.space-select {
 }
 .ns-where .popover {
   left: 0;
-  transform-origin: top left;
 }
 .ns-prompt .icon-btn[aria-disabled='true'] {
   opacity: 0.4;
@@ -17420,6 +17569,23 @@ select.space-select {
 .ns-set[aria-expanded='true'] {
   background: color-mix(in srgb, var(--text) 11%, transparent);
 }
+.ns-setup-asks .linkish {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* It says what its next press does (a setup nobody has answered), and on a phone that has a line of its own under your words. */
+.narrow .ns-prompt[data-says] .composer-row {
+  flex-wrap: wrap;
+}
+.narrow .ns-prompt[data-says] .composer-input {
+  order: -1;
+  flex: 1 0 100%;
+}
+.ns-prompt[data-says] .composer-actions {
+  margin-inline-start: auto;
+}
+
 /* Its words are the box's target too, no wider than they are. */
 .ns-trust {
   align-items: center;

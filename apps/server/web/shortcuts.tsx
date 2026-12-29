@@ -1,11 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { keepListFocus, roveKey } from './rove.ts';
+import { loadRetry, quietly } from './hostReach.ts';
 import { registerProvider, type PaletteNode, type ProviderId } from './paletteProviders.ts';
 import {
   chordParts,
-  modLabel,
-  chordsFor,
-  continuations,
   formatChord,
   handleShortcutKey,
   hintChord,
@@ -27,12 +25,14 @@ export const loadCommandViews = () => import('./CommandPalette.tsx').then((m) =>
 /**
  * Those views, once loaded: drawn in the same commit that opens them, so the keys typed right
  * after ⌘⇧P land in the palette (React.lazy would draw them a beat later, even when loaded).
- * Asks for them when `want` and they aren't here yet.
+ * Asks for them when `want` and they aren't here yet; Coming.tsx has the keys until then.
  */
-export function useCommandViews(want: boolean): CommandViews | null {
+export function useCommandViews(want: boolean, onMissing: () => void): CommandViews | null {
   const [, loaded] = useState(0);
   useEffect(() => {
-    if (want && !views) void loadCommandViews().then(() => loaded((n) => n + 1), () => {});
+    // Cut off once, it's asked for again with your words kept; only then is the page loaded anew for it, as for any part.
+    // A beat later: asked at once, WebKit answers with the same failure and fetches nothing.
+    if (want && !views) void loadRetry(() => quietly(loadCommandViews).catch(() => new Promise((r) => setTimeout(r, 100)).then(loadCommandViews)), (m) => !!m?.CommandPalette).then(() => loaded((n) => n + 1), onMissing);
   }, [want]);
   return views;
 }
@@ -137,74 +137,3 @@ export function ConfirmKeys() {
     </span>
   );
 }
-
-/**
- * Which-key, like Omarchy's: hold ⌃⌥ or ⌃⇧ (⌘⇧ on a Mac) for a moment and the
- * chords that work right now appear, each with its key. Any other key, or
- * letting go, hides it; the chord itself still runs as usual.
- */
-// Memoized, as Shortcuts: no props, its own state; the app's redraws pass it by.
-export const WhichKey = memo(function WhichKey() {
-  const [shown, setShown] = useState<{ mods: string[]; items: ReturnType<typeof chordsFor>; then?: boolean } | null>(null);
-  useEffect(() => {
-    let timer: number | undefined;
-    // The first key of a two-key chord is down: its list stays until the second key comes.
-    let waiting = false;
-    const reset = () => {
-      window.clearTimeout(timer);
-      timer = undefined;
-      setShown(null);
-    };
-    const lead = (e: Event) => {
-      const first = (e as CustomEvent<Chord | null>).detail;
-      waiting = !!first;
-      reset();
-      if (first) timer = window.setTimeout(() => setShown({ mods: chordParts(first), items: continuations(first, isMac()), then: true }));
-    };
-    const up = () => !waiting && reset();
-    const down = (e: KeyboardEvent) => {
-      const modOnly = ['Control', 'Alt', 'Shift', 'Meta'].includes(e.key);
-      if (waiting) return;
-      if (!modOnly || e.repeat) {
-        if (!modOnly) reset();
-        return;
-      }
-      const mods = { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey };
-      const pair = Object.values(mods).filter(Boolean).length === 2 && (mods.ctrl || mods.meta);
-      window.clearTimeout(timer);
-      if (!pair) return setShown(null);
-      timer = window.setTimeout(() => {
-        const items = chordsFor(mods, isMac(), loadOverrides());
-        const caps = (['ctrl', 'shift', 'alt', 'meta'] as const).filter((m) => mods[m]).map((m) => modLabel(m));
-        if (items.length) setShown({ mods: caps, items });
-      }, 650);
-    };
-    window.addEventListener('keydown', down, true);
-    window.addEventListener('keyup', up, true);
-    window.addEventListener('blur', reset);
-    window.addEventListener('ah:chord-lead', lead);
-    return () => {
-      window.removeEventListener('keydown', down, true);
-      window.removeEventListener('keyup', up, true);
-      window.removeEventListener('blur', reset);
-      window.removeEventListener('ah:chord-lead', lead);
-      window.clearTimeout(timer);
-    };
-  }, []);
-  if (!shown) return null;
-  return (
-    <div className="whichkey" role="status" aria-label={shown.then ? 'Waiting for the second key' : 'Shortcuts for these keys'}>
-      <div className="whichkey-head">
-        <Keycaps keys={shown.mods} /> <span>{shown.then ? '…' : '+'}</span>
-      </div>
-      <ul>
-        {shown.items.map((it) => (
-          <li key={it.id}>
-            <kbd>{it.key}</kbd>
-            <span>{it.label}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-});

@@ -1,0 +1,16 @@
+
+✻ Brewed for 0s
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Help  General   Commands
+        Custom commands
+
+  Claude understands your codebase, makes
+  edits with your permission, and runs
+  commands — right from your terminal.
+  Shortcuts
+  ! for       esc twice to     ctrl+shift+_
+  shell mode  clear input      to undo
+  / for       shift+tab to     ctrl+z to
+  commands    cycle modes      suspend
+  @ for file  ctrl+o to see    ctrl+v to
+  paths       full transcript  paste images ↓

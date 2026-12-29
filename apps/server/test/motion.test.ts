@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COMPUTER, GO_MS, spring, SPRINGS, transition } from '../web/motion.ts';
+import { COMPUTER, DUR, GO_MS, spring, SPRINGS, transition } from '../web/motion.ts';
 import { crossing, detent, Drag, project } from '../web/gesture.ts';
 
+const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
+const token = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(css)?.[1] ?? '';
 const values = (easing: string) => easing.slice('linear('.length, -1).split(',').map(Number);
 /** Where a spring is `ms` in. */
 const at = (s: Parameters<typeof spring>[0], ms: number) => {
@@ -34,6 +36,18 @@ test("a spring let go at a finger's speed is already moving, and further along e
   assert.ok(at({ ...SPRINGS.smooth, velocity: -20 }, 16) < 0);
 });
 
+test('what opens goes about 2 % past its place on its own spring and is there within 0.4 s', () => {
+  const v = values(token('spring-open'));
+  const ms = parseInt(token('dur-open'));
+  assert.ok(Math.max(...v) > 1.015 && Math.max(...v) < 1.025, `${Math.max(...v)}`);
+  assert.ok(ms >= 340 && ms <= 400, `${ms} ms`);
+  // As SwiftUI's response 0.30 with a damping of 0.78 has it, up to a last step nobody sees.
+  v.slice(0, -1).forEach((is, i) => assert.ok(Math.abs(is - at({ duration: 0.3, bounce: 0.22 }, (i / (v.length - 1)) * ms)) < 0.004, `${is}, step ${i}`));
+  assert.ok(v.at(-1) === 1 && Math.abs(v.at(-2)! - 1) < 0.006);
+  const without = css.slice(css.indexOf('@supports not (transition-timing-function: linear(0, 1))'));
+  for (const name of ['open', ...Object.keys(SPRINGS)]) assert.ok(without.includes(`--spring-${name}: var(--ease);`), `${name} without linear()`);
+});
+
 test('what takes you somewhere has one time on a computer, the same in CSS and in script', () => {
   const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
   const at = css.indexOf(`@media ${COMPUTER} {`);
@@ -51,6 +65,8 @@ test('tokens.css has the springs motion.ts makes, so CSS and script move alike',
     assert.equal(new RegExp(`--spring-${name}:\\s*([^;]+);`).exec(css)?.[1], easing, `--spring-${name}`);
     assert.equal(new RegExp(`--dur-${name}:\\s*([^;]+);`).exec(css)?.[1], `${duration}ms`, `--dur-${name}`);
   }
+  // A row of the sidebar takes its curve from there, and its time from here (useFlip.ts).
+  assert.equal(DUR.smooth, spring(SPRINGS.smooth).duration);
 });
 
 test("a drag's speed is the finger's lately, not since it touched down", () => {

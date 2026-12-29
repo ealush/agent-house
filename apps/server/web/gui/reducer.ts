@@ -150,7 +150,7 @@ function projectFrom(entries: Entry[]): { block: Block; from: Entry[] }[] {
   return out;
 }
 
-const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+export const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * project(), keeping what didn't change: a block made of the same entries as last time is the

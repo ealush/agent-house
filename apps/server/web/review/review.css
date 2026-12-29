@@ -5097,14 +5097,6 @@ button.findings-label {
   width: calc(100cqw - 54px);
 }
 
-/* Its menu stands on the bar's own glass, so it can't blur what's behind it: solid, and no taller than the screen. */
-.layer.phone .merge-bar .popover {
-  max-height: calc(var(--vh) - var(--safe-top) - 104px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--raised);
-}
-
 /* Reading is routine: its button is plain. Pink is for what sends or merges. */
 .btn.primary.calm:not(:disabled) {
   border-color: transparent;

@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptFile, transcriptOf, windows } from './fake-agents.ts';
 import { conversationId } from '../server/portable/extract.ts';
@@ -32,6 +33,8 @@ test('Claude → Codex → Claude: context carries, lineage holds, sources stay 
     const exportRes = await http(ah, 'GET', `/api/portable/conversations/${claude.uid}`);
     assert.equal(exportRes.status, 200, exportRes.body);
     const doc = exportRes.json().conversation;
+    assert.equal(exportRes.json().path, null);
+    assert.equal(existsSync(join(ah.dir, 'state', 'ah', 'portable')), false, 'reading it wrote nothing');
     assert.equal(doc.format, 'ah.portable-conversation');
     assert.equal(doc.source.harness, 'claude');
     assert.equal(doc.source.harnessId, claude.harnessId);
@@ -177,6 +180,33 @@ test('a conversation coming back to Codex is handed over, never resumed from a c
     const back = (await http(ah, 'POST', `/api/portable/conversations/${linked.childUid}/preview`, { body: { to: 'codex' } })).json();
     assert.equal(back.blocked, null, JSON.stringify(back.blocked));
     assert.equal(back.strategy, 'context-handoff', JSON.stringify(back).slice(0, 400));
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// Reading a conversation writes nothing, so its family can't count on a row a read left.
+test('a lineage names every conversation in it: only read, forked by its own agent, and with the first one removed from the list', async () => {
+  const ah = await startBed();
+  try {
+    const first = await launch(ah, 'claude', ah.project, 'Login fix');
+    await say(ah, first.uid, 'Fix the flaky login test');
+    const nodes = async (uid: string) => (await http(ah, 'GET', `/api/portable/conversations/${uid}/lineage`)).json().nodes.map((n: any) => [n.harness, n.harnessName, n.harnessId, n.title, !!n.host, n.current]);
+    for (let i = 0; i < 2; i++) assert.equal((await http(ah, 'GET', `/api/portable/conversations/${first.uid}`)).status, 200);
+    assert.deepEqual(await nodes(first.uid), [['claude', 'Claude Code', first.harnessId, 'Login fix', true, true]]);
+
+    const r = await http(ah, 'POST', `/api/portable/conversations/${first.uid}/continue`, { body: { to: 'claude', intent: 'fork', name: 'Another way' } });
+    assert.equal(r.status, 201, r.body);
+    const op = r.json().operation;
+    assert.equal(op.state, 'linked');
+    const fork = await until(async () => (await windows(ah)).find((w) => w.uid === op.childUid && w.harnessId), 15000, 'the fork');
+    const both = (current: string) => [first, fork].map((w) => ['claude', 'Claude Code', w.harnessId, w === first ? 'Login fix' : 'Another way', true, w.uid === current]);
+    const sorted = (rows: unknown[][]) => [...rows].sort((a, b) => String(a[3]).localeCompare(String(b[3])));
+    for (const uid of [first.uid, fork.uid]) assert.deepEqual(sorted(await nodes(uid)), sorted(both(uid)));
+
+    await http(ah, 'POST', `/api/sessions/${first.uid}/terminate`);
+    await until(async () => (await http(ah, 'DELETE', `/api/sessions/${first.uid}`)).status === 200, 15000, 'removed from the list');
+    assert.deepEqual(sorted(await nodes(fork.uid)), sorted(both(fork.uid)), 'named all the same');
   } finally {
     await cleanup(ah);
   }

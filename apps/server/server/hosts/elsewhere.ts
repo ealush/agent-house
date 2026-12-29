@@ -71,6 +71,10 @@ export type ElsewhereDeps = {
 
 /** Conversations of one host looked through, the latest first. */
 const SEARCH_MAX = 2000;
+/** How long the hub waits for a host's search; the host stops it then. */
+export const HUB_WAITS_MS = 5000;
+/** A host that didn't answer a search in time, as people read it after its name. */
+export const TOOK_TOO_LONG = 'took too long to answer';
 
 /** Its attached shell's number, beside its own among a host's aliases. */
 const shellKey = (uid: string) => `${uid}/terminal`;
@@ -92,6 +96,9 @@ function latest(map: Map<string, string>, key: string, value: string): void {
   map.set(key, value);
   if (map.size > 5000) map.delete(map.keys().next().value!);
 }
+
+/** Who asks, as this ah found it, for a machine that has to take its word. Neither a person nor open: that machine doesn't know them. What `open` counts for is that machine's to say (`ownerKnown`, http.ts). */
+const whoAsks = (req: IncomingMessage, person: boolean, device: string | null) => (person ? { person: true, ...(device ? { device } : {}) } : askerOf(req).kind === 'open' ? { open: true } : {});
 
 export class Elsewhere {
   private d: ElsewhereDeps;
@@ -677,7 +684,7 @@ export class Elsewhere {
     const actor = this.actor(req);
     const mode = op.action ? this.d.assertControl(actor, rec.id, op.action) : 'control';
     const body = as!.method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
-    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, ...(person ? { person: true, ...(device ? { device } : {}) } : askerOf(req).kind === 'open' ? { open: true } : {}), house: this.house(rec.id) };
+    const args = { uid: rec.id, op: op.name, parts, query: url.searchParams.toString(), body, actor, mode, ...whoAsks(req, person, device), house: this.house(rec.id) };
     this.reachable(rec);
     this.able(host, op.needs);
     if (op.stream) {
@@ -716,7 +723,7 @@ export class Elsewhere {
    * Answers a request of yours about a joined host itself (`?host=<id>`): its files, for now. False
    * when it names this machine, or none. What isn't asked of hosts is refused: never done here instead.
    */
-  async atHost(req: IncomingMessage, res: ServerResponse, url: URL, path: string, track: (conn: { close: () => void }) => () => void): Promise<boolean> {
+  async atHost(req: IncomingMessage, res: ServerResponse, url: URL, path: string, track: (conn: { close: () => void }) => () => void, person = false, device: string | null = null): Promise<boolean> {
     const id = url.searchParams.get('host');
     if (id === null) return false;
     const host = this.d.hosts.get(id);
@@ -731,7 +738,7 @@ export class Elsewhere {
     this.able(host, r.needs);
     const query = new URLSearchParams(url.searchParams);
     query.delete('host');
-    const args = { method, path, query: query.toString() };
+    const args = { method, path, query: query.toString(), ...(r.who ? whoAsks(req, person, device) : {}) };
     const note = (status: number) => r.audit && this.d.audit(req, r.audit, { host: id, status, path: (query.get('path') ?? query.get('dir') ?? query.get('name') ?? '').slice(0, 1024) });
     if (!r.stream) {
       const body = method === 'GET' ? null : (await readBody(req, MESSAGE_BODY)).toString();
@@ -799,7 +806,10 @@ export class Elsewhere {
       asked.map(async ({ host, recs }) => {
         if (!this.d.links.online(host.id)) return { host: host.name, error: 'offline' };
         const mine = new Map(recs.sort((a, b) => b.lastActivityAt - a.lastActivityAt).slice(0, SEARCH_MAX).map((r) => [`${r.harness}:${r.harnessId}`, r]));
-        const reply = await this.d.links.call(host.id, 'search', { params: { ...params, host: undefined, refs: [...mine.keys()] }, lineage }, 5000).catch(() => null);
+        const began = Date.now();
+        const reply = await this.d.links.call(host.id, 'search', { params: { ...params, host: undefined, refs: [...mine.keys()] }, lineage }, HUB_WAITS_MS).catch(() => null);
+        // It's up for all we know, and busy with another search perhaps. It stops then too, and may say so a moment before.
+        if (reply?.status !== 200 && Date.now() - began >= HUB_WAITS_MS - 100) return { host: host.name, error: TOOK_TOO_LONG };
         const body = reply?.status === 200 ? (reply.body as SearchResponse) : null;
         if (!body || !Array.isArray(body.results)) return { host: host.name, error: reply ? 'unsupported' : 'unreachable' };
         const results = body.results.flatMap((h) => {
@@ -836,11 +846,11 @@ export class Elsewhere {
   }
 
   /** A message for one (Core.send): already decided and remembered here. Its host writes on it who it's from. */
-  async say(uid: string, m: { text: string; from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers: an older host there doesn't read it. */ prompt?: string; unattended?: true } & Decided): Promise<Record<string, unknown>> {
+  async say(uid: string, m: { text: string; from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers: an older host there doesn't read it. */ prompt?: string; /** Sessions of this House it names: nor does it read these. */ sessions?: string[]; unattended?: true } & Decided): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
     if (m.from && (this.d.hosts.get(rec.hostId!)?.info?.features.messageFrom ?? 0) < 2) m = { ...m, ...forOlderHost(m.from, m.text) };
-    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, ...(m.prompt ? { prompt: m.prompt } : {}), actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : m.open ? { open: true } : {}), ...(m.unattended ? { unattended: true } : {}) }, 60_000);
+    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, ...(m.prompt ? { prompt: m.prompt } : {}), ...(m.sessions ? { sessions: m.sessions } : {}), actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : m.open ? { open: true } : {}), ...(m.unattended ? { unattended: true } : {}) }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }

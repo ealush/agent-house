@@ -27,6 +27,7 @@ POST   ^\/api\/auth\/password$
 GET    ^\/api\/state$
 GET    ^\/api\/capabilities$
 GET    ^\/api\/events$
+GET    ^\/api\/briefing$
 GET    ^\/api\/projects$
 GET    ^\/api\/dir$
 POST   ^\/api\/windows$
@@ -107,6 +108,8 @@ POST   ^\/api\/windows\/(@\d+)\/branches$
 GET    ^\/api\/windows\/(@\d+)\/pull$
 GET    ^\/api\/checkouts\/setup$
 PUT    ^\/api\/checkouts\/setup$
+GET    ^\/api\/sessions\/([\w-]{1,40})\/setup$
+POST   ^\/api\/sessions\/([\w-]{1,40})\/setup$
 GET    ^\/api\/checkouts$
 POST   ^\/api\/checkouts\/gc$
 GET    ^\/api\/checkouts\/(ck-[\w-]{1,32})$
@@ -123,6 +126,8 @@ POST   ^\/api\/subscriptions\/models$
 DELETE ^\/api\/subscriptions\/([\w-]{1,40})$
 POST   ^\/api\/subscriptions\/default$
 POST   ^\/api\/summarize$
+GET    ^\/api\/summarize\/used$
+PUT    ^\/api\/summarize\/used$
 GET    ^\/api\/windows\/(@\d+)\/chat$
 PUT    ^\/api\/windows\/(@\d+)\/chat\/subscription$
 POST   ^\/api\/windows\/(@\d+)\/chat$

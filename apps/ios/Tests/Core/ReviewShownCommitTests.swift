@@ -462,7 +462,7 @@ private func opened(_ host: PushedHost) async -> ReviewModel {
 /// A window on the review of layer 7, wide (the stack's list beside the layer), as the host first had it.
 @MainActor private func window(_ host: PushedHost, at route: ReviewRoute) async throws -> (SceneModel, ReviewModel) {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: URLSessionTransport(),
         device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )

@@ -36,7 +36,8 @@ enum LinkTones {
         case .request: RequestTones(palette, reading: true).box
         case .wideRequest: RequestTones(palette, reading: false).box
         case .card: CardTones(palette).code
-        case .lists, .box, .surface, .wideBubble, .wideOther, .field, .glass: palette.sunken
+        case .wideBubble: tones.wide.sunken
+        case .lists, .box, .surface, .wideOther, .field, .glass: palette.sunken
         }
         return under.map { ThemePalette.mix($0, set, 0.5) }
     }
@@ -51,7 +52,7 @@ enum LinkTones {
         case .box: [palette.tile]
         case .card: [CardTones(palette).card]
         case .surface: [palette.surface]
-        case .wideBubble: [palette.raised]
+        case .wideBubble: [ReadingTones(palette).wide.bubble]
         case .wideOther: [ThemePalette.mix(palette.surface, palette.raised, 0.45)]
         case .wideRequest: [RequestTones(palette, reading: false).card]
         case .field: [palette.platter]

@@ -6,8 +6,9 @@
 // Claude Code writes an assistant message as several lines, one per content block,
 // each repeating the message's `usage`: a message counts once, by its id. Codex
 // writes a `token_count` event per turn with that turn's tokens (`last_token_usage`)
-// and the provider's rate-limit windows. Other harnesses don't record usage there:
-// their usage is unknown, and says so.
+// and the provider's rate-limit windows. Claude Code's plan windows live in
+// its profile instead (local.ts).
+import { limitName } from './windows.ts';
 import { open, stat } from 'node:fs/promises';
 
 export type UsageEvent = {
@@ -76,8 +77,16 @@ export function parseUsageLine(adapter: string, line: string, state: ParseState,
     if (d?.type !== 'event_msg' || p.type !== 'token_count') return none;
     const at = Date.parse(d.timestamp) || now;
     const limits: LimitEvent[] = [];
-    for (const window of ['primary', 'secondary']) {
-      const r = p.rate_limits?.[window];
+    // Codex can report more than one allowance. Only the default bucket
+    // has the original bare names, which the scheduler treats as shared.
+    const bucket = p.rate_limits;
+    const id = limitName(bucket?.limit_id);
+    const scope = id === 'codex' ? null : limitName(bucket?.limit_name) ?? id;
+    for (const slot of ['primary', 'secondary']) {
+      // A malformed name must not turn a scoped limit into a shared one.
+      if (id !== 'codex' && !scope && (bucket?.limit_id || bucket?.limit_name)) continue;
+      const window = scope ? `${scope} ${slot}` : slot;
+      const r = bucket?.[slot];
       if (!r || typeof r !== 'object') continue;
       const resetsAt = typeof r.resets_at === 'number' ? Math.floor(r.resets_at) : typeof r.resets_in_seconds === 'number' ? Math.floor(at / 1000 + r.resets_in_seconds) : null;
       limits.push({ window, usedPercent: typeof r.used_percent === 'number' ? r.used_percent : null, windowMinutes: typeof r.window_minutes === 'number' ? r.window_minutes : null, resetsAt, at: Math.floor(at / 1000) });

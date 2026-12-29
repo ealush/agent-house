@@ -76,6 +76,20 @@ Isolation is skipped automatically when:
   job without one runs in place (no branch per run), or
 - the caller explicitly opted out (`worktree: false`, "Use main checkout").
 
+git that doesn't answer (its time limit, a computer too busy to run it) is no reason to skip it: whether the
+folder is a repository, or has a commit, isn't known then. A session that would get its own checkout isn't started in
+the project's folder instead. `POST /api/windows` and `GET /api/dir` answer `503 git_unanswered`, nothing is started, and
+starting in the folder itself is the person's own word (`worktree: false`). So too where it falls silent only while the
+checkout is made: what there was of it is taken back. What git refuses is an answer: no
+repository there, one it won't touch, a computer without git.
+A start nobody watches is refused the same way and says so: `session_spawn` to the agent that called it, a job in its
+run, which is tried again as its `retries` say. Nothing was started, so another try never makes a second session, and one
+under the same `requestId` isn't told the old refusal: it starts it.
+A session that goes on in a checkout that's there (resumed, brought back, moved, continued in another agent) is started
+all the same; with that checkout on ah's record it keeps its ports and its place there. One whose checkout was cleaned up
+isn't started elsewhere: `503 git_unanswered`. Brought back by ah itself, it's tried that once and waits for you with the
+reason.
+
 The session starts in the folder it was asked for: one started in the project's
 `packages/app` runs in the worktree's `packages/app`, as do a fork of it and a conversation
 continued in a new worktree. When the worktree's commit hasn't that folder (nobody
@@ -214,8 +228,10 @@ checkout; any branch with work stays.
 - **New session (web & native):** Coding agents in a Git repository default to an isolated
   checkout automatically, with an explicit toggle to use the main checkout instead. On
   `409 checkout_owned`, the client surfaces who owns the checkout and lets the user launch
-  an isolated checkout instead. Against a host without the `checkouts` feature, both keep
-  the old opt-in switch, off by default.
+  an isolated checkout instead. On `503 git_unanswered` it offers both: try again, or start in
+  the folder itself. Untouched, the switch shows what the host does: `GET /api/dir` says
+  `isolates: false` where `checkouts.autoIsolate` is off. Against a host without the `checkouts`
+  feature, both keep the old opt-in switch, off by default.
 - **Checkouts & storage view (web & native):** Groups checkouts by repository,
   showing owner agent and status, branch, ahead/dirty counts, overlapping files,
   compatibility check status, pin toggle, a new session in the repository, and what they take on
@@ -226,6 +242,8 @@ checkout; any branch with work stays.
 - **CLI:** `ah new` supports `--no-worktree` (alongside `--worktree`); `ah checkouts`
   lists repositories, overlaps, and storage, with `ah checkouts gc [--dry-run]`,
   `ah checkouts check <id>`, and `ah checkouts pin <id> [--unpin]`.
+  `ah checkouts setup [dir]` shows a project's setup (CHK-7), its variables by name alone
+  where people sign in, and can't change it.
 
 ## CHK-7 · A project's setup
 
@@ -243,7 +261,26 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   checkout only, never from a session's own, where an agent could write one. It does nothing until
   you've answered. An answer names the proposal it was shown; one that has changed since is
   `409 setup_changed`. A proposal that changes later asks again, the old one beside it, and nothing
-  runs meanwhile.
+  runs meanwhile. Nor is it given over somebody's newer one: `at` names the answer it was shown, and another
+  given since is `409 setup_changed` too. The page keeps what you wrote, shows the line saved meanwhile, and Save
+  answers again.
+- **A yes is to the line and to the variables the project sets for it** (`env` in that file, CHK-3), one of your own too: they
+  can have the same line run another program (`npm_config_script_shell`, `MAKEFLAGS`). Clients show them beside the line, each
+  as `NAME=value`, whole and marked as the line is (`env`), and an answer names the ones it was shown. Any other since, one
+  more or one less, is `changed`: nothing runs, and it's asked again with the old ones beside them (`wasEnv`); `newLine` says
+  whether the line proposed is another one as well, or the first since an answer. The line's
+  window gets those that were agreed to, never what the file says by then; and line and variables are compared once more, as
+  one yes, just before the line is typed. An answer from before they were part of it is asked for once more where there are
+  any, and says that they weren't shown then (`wasEnv.shown` false), never that there were none. It's the line that doesn't
+  run without a yes: the session itself gets the project's variables as ever, with a setup or without, and nobody is asked.
+- **What a variable says is for a person's eyes**: it can be a key. Anybody else gets the names (`env.names`; `lines` and `id`
+  null), the host's own token included, and so the `ah` command. Where sign-in is off nobody can tell, and whoever asks sees them,
+  but a session that says it's one.
+- **Another machine's projects** are set up from here by a person too (`?host=`): this ah tells that one whether a person
+  asks, as it found itself. One too old to hear that is refused with `501 unsupported_on_host`, and nothing is set.
+  Where sign-in is off here, nobody can tell who asks. A machine with sign-in on takes that for nobody's yes (`403
+  person_only`, and names only): sign in here, or agree on that machine itself. One with sign-in off takes it from
+  whoever asks, as it does its own.
 - **The line is exactly what you saw.** Clients show it whole, with a mark for every character that
   can't be seen. One line, up to 2,000 characters; line breaks, control characters and invisible
   ones are refused (`400 setup_command`).
@@ -251,12 +288,16 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
   a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
   its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
-- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent) or made again after
-  cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
+- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent, one that moved here) or
+  made again after cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
   then: one that's gone, grew too large, became a link, looks like a secret nobody ticked, is there already, is being
   written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
   A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
   session in the main checkout, or in one that has had its setup, gets nothing.
+- **Silence is no answer here either.** While git gives none, reading a project's setup or saving it is
+  `503 git_unanswered`, not "no project" and not "no files". A checkout made in that moment starts without its setup and says that
+  it couldn't be read; a file git wasn't heard about is left out, with that as the reason, and git isn't waited for again
+  with each of the others.
 - **What a session keeps of it is so.** A checkout says in its own git folder that its setup is still to come
   (`ah-setup-due`), from before anybody can be in it until the session's record is written. An ah that's stopped
   meanwhile leaves that, and the next start there goes on with the copying. A checkout made again is a new one: what its
@@ -309,8 +350,41 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   too, is thrown away right before the agent starts: it's neither words for the agent nor an answer to what that asks first.
   Ctrl-C as well: the one that stopped the setup is seldom the last, and the next would meet the agent's start. So that waits
   until nothing has been pressed for half a second, and some seconds at most where a key is held down.
+- **What a setup prints stands in its window, and nowhere ah tells or keeps**: it may be a key. While it runs, the session's
+  `detail` is ah's own words, and after one that failed, was stopped or was cut off they stay until that window has an agent or
+  somebody has entered a command there. Of every screen ah reads by itself it leaves out all that stands over the place where the
+  setup ended, whatever it says, with the whole of a line that began over it: so that's in no state, alert, list for another
+  session, or file. It finds the place again, in a window of any size, by the last lines there were as the setup ended: a hash of
+  each, in their order, kept with the window alone (`server/setupSaid.ts`). Whoever
+  opens the terminal has them, and so has a session that reads that terminal on purpose. What a program that the setup left
+  running prints later isn't told apart from what else is printed there. A joined machine on an older ah still sends the last
+  line its setup printed: a hub can't tell which line that is.
 - **That line works in the session's own terminal alone, and once.** In any other it runs nothing and says where it
   belongs: the agent would start where ah doesn't see it. Entered again it finds its note gone, or the agent's line.
+- **One that didn't go well says what it said.** `GET /api/sessions/:uid/setup` gives a person the end of what it printed (`said`;
+  `cut` when there was more, also when the terminal no longer has all of it). It can hold a key: it's kept by tmux with the
+  session's window and goes with it, never in ah's files, its log or its state, and an agent isn't given it by this
+  route. It does stand in the terminal, which an agent on this machine can read, as any other. One whose window went while
+  it ran is `unknown`, its words gone with it: `setup.at` says when it began.
+- **And it can be run again**: the command you agree to at that moment, a corrected one too, with the variables agreed to
+  with it. `GET` names both (`now`: `command` and `env`, or `why` there's none), a client shows them beside its button, and
+  `POST` there names them back. If they aren't exactly the ones agreed to by then (changed, taken away, the trust taken back),
+  nothing runs: 409 `setup_changed`, with the reason. **It runs in the checkout the setup was given for**, which is kept with
+  what it came to (its place, and which folder that was): never in the one the session's window stands in, that a `cd` makes
+  another session's, or the project's main checkout, where no setup runs. That one's port and variables go with it, and `now`
+  says which it is (`root`), and whose setup it is (`project`), also for a session that started without one: it can be answered from there. Gone, moved, another one at its place or another session's by now: `root` is null, `why` says it,
+  and nothing runs (409 `setup_nowhere`); looked at once more right before the line is typed. It runs from its top, in the session's own terminal (09), as its agent has the window by
+  then: `setup.again` says since when, no other command is taken there meanwhile (`terminal_busy`), a second press is
+  refused (`setup_running`), and how it ends is how the checkout is set up. Cured before its agent heard of the failure,
+  it isn't told. Its line goes into a terminal opened for that press, once its shell reads: nobody had that
+  one in front of them, so nobody typed there. In one that's open already its shell is replaced by a fresh one first, with
+  those variables and none of the old ones, what stood there kept in its history (`freshShell`). That's done only at a free prompt,
+  below the line ah typed there last: after any command of yours, behind something half typed, in one you opened
+  yourself, or with a program in front, nothing is touched and it says so (`409 window_not_free`). And should what looked like a
+  free prompt have been the rest of a half entered command, that's gone with its shell and never runs. Closing that terminal
+  always helps: a new one opens for it. Where something else takes the line all the
+  same, it hasn't run, doesn't run later, and the setup is what it was. Meanwhile the session isn't moved (`session_busy`):
+  half of what it makes would go along. For a session on another machine both are asked there, on that machine's own page.
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
 - It runs once for each checkout, with the first session that starts in it, and only that start carries it: resumed or
   restarted there, with another model or none, nothing is run again, whatever is agreed to by then. An ah that's stopped
@@ -322,9 +396,38 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   isn't written for, which a `.bashrc` may hand over to, runs none of it. So the setup runs once, however often and by
   whomever that line is entered; one left standing at a prompt does nothing once the setup is another start's, or taken
   back. While the note is there it hasn't run, and never reads `done`. `unknown` is one that nobody saw end.
+- A session that moves has the setup of the machine it moves to, after its unfinished work is in place. The setup of the
+  one it left doesn't travel.
 - A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
   `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
+- **Where you say it**: New session's Setup page. While nothing of it runs yet, that's the first thing it says:
+  "Nothing runs until you save." A proposal stands there whole, with a mark for whatever can't be
+  seen in it, and beside the one before when it has changed; **Use this line** puts it in the box, **Save** answers
+  exactly what's shown, **Save without a setup** is an answer too (**Remove setup** where there is one). A line that looks like it holds a key says that every agent
+  in the project could read it. Under it stand the variables the project sets for it, each whole, and those agreed to before when they
+  have changed; with no line there are none. The files are listed with their size; one that looks like a secret says so and is never ticked for you,
+  nor one you ticked before it held one ("Looks like a secret now"), also when that shows only as Save is refused: the next Save
+  isn't a yes to it. **A press is a yes only to what stood there to be read before it**: the line, each variable and what's proposed have
+  been in sight since they last changed, all of each, clear of the bars and the keyboard, for a moment at rest. Until then the button takes
+  you there ("Look at the variable first"), and after a refused Save the page goes to the first that changed by itself. Nothing of it was
+  new for a second before the press began. So the second of two quick presses, or Enter again and again, answers nothing that the first brought up. The same
+  goes for Start under the page as it closes, and in a session for running the line again, for putting away what it says, and for
+  the chat's Send and Stop and the terminal's keys as the page goes from over them.
+  As the words on a button change, no other answer comes to stand where it was. What was new since this page opened stands
+  beside what it had shown, also where nobody had answered that yet.
+  An answer that comes after its page was closed closes nothing else,
+  and what's written while it's saved stays, to be saved too.
+- **What can't be read holds nothing up**: with no answer about the folder or its setup within five seconds New session says so,
+  with **Try again**, and asks again by itself; one that comes after all is taken. A press on Start before that waits for
+  it, starts nothing past a question nobody saw, and says so; the next one starts. Where the answer comes after all, "Not started yet"
+  stays until that next press: nothing starts by itself later.
+- **In the session**: "Setting up" with its time, where its state stands; then nothing when it went well. Where its shell doesn't go on by itself the
+  session needs you, and its request says why, with the line to enter. **Setup failed** opens under the header by itself: the line of its output that says why, whole, and that something may be missing. A line
+  that looks like it holds a key isn't shown there, and that's said: it waits behind "See what it said". What was put
+  away, and **Setup stopped**, **Setup may be unfinished** (`unknown`), **No setup** or what wasn't copied, is a word in the header
+  that opens the same. The line that runs again stands beside its button, on one row when all of it is a press away with
+  everything it printed ("See what it said"), else whole, or six rows of it that are seen to go on, and "Show all of it". The variables it runs with stand under it the same way.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
-(`{ cwd, command, files, secrets, proposal }`) answers it, with neither a command nor files for none.
+(`{ cwd, command, files, secrets, proposal, env, at }`) answers it, with neither a command nor files for none.

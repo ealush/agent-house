@@ -16,11 +16,12 @@ function measure(box: HTMLElement): Spots {
   return out;
 }
 
-/** What stands elsewhere than in `from` comes from there. */
-function play(box: HTMLElement, from: Spots): void {
+/** What stands elsewhere than in `from` comes from there. `springs`: as the highlight behind the rows does (styles.css .glide), by its own token. */
+function play(box: HTMLElement, from: Spots, springs?: boolean): void {
   const now = measure(box);
   // A wholly new list (another page, a new filter) is not a move.
   if (![...now.keys()].some((k) => from.has(k))) return;
+  const how = springs ? { duration: DUR.smooth, easing: getComputedStyle(box).getPropertyValue('--spring-smooth') } : { duration: DUR.tile, easing: EASE };
   for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) {
     const to = now.get(el.dataset.flip!);
     if (!to) continue;
@@ -32,7 +33,7 @@ function play(box: HTMLElement, from: Spots): void {
     const dx = was.x - to.x;
     const dy = was.y - to.y;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { id: 'flip', duration: DUR.tile, easing: EASE });
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { id: 'flip', ...how });
   }
 }
 /** Does `change`, which moves something in `box` with the list's order as it is, and has it glide. */
@@ -58,7 +59,7 @@ export function glides(box: HTMLElement, change: () => void): void {
  * `whole`: every part of the list has been read. The change that completes it is the page loading,
  * not something moving, so it's drawn in place at once.
  */
-export function useFlip<T extends HTMLElement>(order: string, whole = true) {
+export function useFlip<T extends HTMLElement>(order: string, whole = true, springs?: boolean) {
   const ref = useRef<T>(null);
   const shown = useRef<string | null>(null);
   const before = useRef<Spots | null>(null);
@@ -76,7 +77,7 @@ export function useFlip<T extends HTMLElement>(order: string, whole = true) {
     if (!box || !from) return;
     for (const el of box.querySelectorAll<HTMLElement>('[data-flip]')) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel();
     holdStay(box);
-    play(box, from);
+    play(box, from, springs);
   }, [order, whole]);
   return ref;
 }

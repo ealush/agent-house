@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
+import { mayBeAsking, ownBoxUp, callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -545,4 +545,60 @@ test("what tmux looks for before the Enter: the row of the sign-in's own above i
   assert.equal(at('Sign in to orbit', ' Enter your key.', ' > sk-secret and more words', ' enter submit • esc exit'), ' Enter your key.');
   assert.equal(at('Open the page in the browser of this machine, then come back', ' Enter API key: sk-secret'), 'Open the page in the browser', 'as the window breaks it');
   for (const none of [['Enter API key: sk secret words'], ['sk secret words', ' enter submit • esc exit'], []]) assert.equal(at(...none), undefined);
+});
+
+test('what may be a list is one with a cursor on a row, or with the keys to pick one', () => {
+  const head = ['● The list is sorted.', '', '  Orbit has a new home for its notes.', ''];
+  const keys = [['', '  enter to go on'], ['', '  [space] pick  [q] leave'], ['  esc to leave'], ['', '  ↑↓ move']];
+  const none = [[], ['', '  [q] leave'], ['  Notes stay private.', '  Read more at orbit.', '  [q] leave']];
+  const pointed = [['  ❯ 1. Move them now', '    2. Keep them here'], ['  ❯ Move them now', '    Keep them here'], ['    Move them now', '  ▸ Keep them here'], ['> Move them now', '  Keep them here']];
+  const bare = [['  1. Move them now', '  2. Keep them here'], ['  1) Move them now', '  2) Keep them here'], ['│ ◉ Move them now │', '│ ○ Keep them here │'], ['  [x] Move them now', '  [ ] Keep them here'], ['  (m) Move them now', '  (k) Keep them here']];
+  for (const rows of pointed) for (const foot of [...keys, ...none]) assert.equal(mayBeAsking([...head, ...rows, ...foot]), true, [...rows, ...foot].join('\n'));
+  for (const rows of bare) for (const foot of keys) assert.equal(mayBeAsking([...head, ...rows, ...foot]), true, [...rows, ...foot].join('\n'));
+  for (const rows of bare) for (const foot of [...none, ['', '› Ask anything', '  ⏎ send   ⌃C quit'], ['', '> ', '  enter to send']]) assert.equal(mayBeAsking([...head, ...rows, ...foot]), false, [...rows, ...foot].join('\n'));
+  for (const l of ['Move them now? (y/n)', 'Move them now? [Y/n]', 'Move them now? [yes/no]: ']) assert.equal(mayBeAsking([...head, l]), true, l);
+  for (const at of [
+    [], ['READY'], head, ['> Sort the list', '', 'Sorted.'], ['- orbit', '- atlas'], ['● Sorted.', '● Tested.'], ['It took 2. seconds', 'and 3. more'],
+    ['Signed in', '› Ask anything', '  ⏎ send   ⌃C quit'], ['> Write here', '  ~/code/orbit'], ['❯ Write here', '  atlas-2 · 40% left'],
+  ]) assert.equal(mayBeAsking(at), false, at.join('\n'));
+});
+
+test("the agents' real pickers are held, and their real prompts take a message, whatever list the answer over them ends in", () => {
+  const at = (f: string) => readFileSync(new URL(`./fixtures/gates/${f}.txt`, import.meta.url), 'utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd());
+  const held = (f: string) => {
+    const shown = at(f).filter((l) => l.trim()).slice(-40);
+    const preset = DEFAULT_PRESETS.find((p) => f.includes(p.id) || (p.id === 'antigravity' && f.includes('agy')));
+    return mayBeAsking(at(f)) || pickerLast(shown) || pickerAtBottom(shown) || !!readGate(shown, compileGates(preset ?? {}));
+  };
+  const pickers = ['agy-0-color-scheme', 'agy-0-terms', 'agy-1-login-method', 'claude-1-theme', 'claude-2-login-method', 'crush-1-model-picker', 'hermes-1-no-provider', 'muse-2-login-picker', 'pi-2-login-method', ...readdirSync(new URL('./fixtures/gates/', import.meta.url)).filter((f) => f.startsWith('trust-')).map((f) => f.replace('.txt', ''))];
+  for (const f of pickers) assert.equal(held(f), true, f);
+  // Where the box begins, and an answer in the place of what stood over it.
+  const prompts: Record<string, RegExp> = { 'copilot-2-prompt-signed-out': /^─{20}/, 'hermes-4-prompt-after-cancel': /^ ⚕ unknown/, 'opencode-1-prompt-no-signin': /^\s*┃$/, 'pi-1-prompt-no-models': /^─{20}/ };
+  for (const [f, begins] of Object.entries(prompts)) {
+    const lines = at(f);
+    assert.equal(mayBeAsking(lines), false, f);
+    const ends = lines.findLastIndex((l) => l.trim());
+    const from = begins.source.startsWith('^─') ? lines.slice(0, lines.findLastIndex((l) => begins.test(l))).findLastIndex((l) => begins.test(l)) : lines.findIndex((l) => begins.test(l));
+    assert.ok(from > 0 && from < ends, f);
+    for (const answer of [['  1. orbit', '  2. atlas', '  3. studio'], ['  [x] orbit', '  [ ] atlas', '  [ ] studio'], ['  ○ orbit', '  ◉ atlas']]) for (const gap of [[], ['']])
+      assert.equal(mayBeAsking(['  Three are left:', '', ...answer, ...gap, ...lines.slice(from, ends + 1)]), false, `${f} under ${answer[0]}`);
+  }
+});
+
+test("OpenCode's, Pi's, Crush's and Qwen's boxes under real answers: words, a numbered list, a checklist", () => {
+  const dir = new URL('./fixtures/prompts/', import.meta.url);
+  const files = readdirSync(dir);
+  assert.equal(files.length, 24);
+  for (const f of files) {
+    const lines = readFileSync(new URL(f, dir), 'utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd());
+    const shown = lines.filter((l) => l.trim()).slice(-40);
+    assert.equal(ownBoxUp(shown), true, `${f}: its box is known`);
+    assert.equal(mayBeAsking(lines) || pickerLast(shown) || pickerAtBottom(shown), false, `${f}: takes a message`);
+    // A draft of two lines in it is no list either.
+    const drafted = lines.flatMap((l) => (/^\s*>\s/.test(l) && l === lines.findLast((o) => /^\s*>\s/.test(o)) ? [`${/^\s*/.exec(l)![0]}> orbit`, `${/^\s*/.exec(l)![0]}  atlas`] : [l]));
+    if (/^(?:crush|qwen)/.test(f)) assert.equal(mayBeAsking(drafted), false, `${f}: with a draft in it`);
+  }
+  // What Crush asks stands over the chat, its box still drawn below.
+  const crush = readFileSync(new URL('crush-words-100.txt', dir), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  assert.equal(ownBoxUp([...crush.slice(0, 6), '  ↑/↓ choose • enter confirm', ...crush.slice(6)]), false);
 });

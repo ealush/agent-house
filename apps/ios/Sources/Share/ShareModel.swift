@@ -250,18 +250,25 @@ final class ShareModel {
             }
             machine = its.id
         }
+        // A terminal gets a HEIC as it is; an agent, a JPEG it can read, as from the app's own box.
+        let agents: Bool = if case .session(let s) = destination { s.agent != nil } else { true }
         var uploaded: [String] = []
         // Files go to the machine that runs the session (a peer's own disk, a joined machine's).
         for (index, file) in files.enumerated() {
             phase = .uploading(done: index, of: files.count, fraction: 0)
             do {
-                let path = try await api.on(machine).upload(name: file.name, file: file.url) { fraction in
+                let progress: @Sendable (Double) -> Void = { fraction in
                     Task { @MainActor [weak self] in
                         guard let self, case .uploading(let done, let of, _) = self.phase, done == index else { return }
                         self.phase = .uploading(done: done, of: of, fraction: fraction)
                     }
                 }
-                uploaded.append(path)
+                if agents, let name = AgentPicture.jpegName(for: file.name) {
+                    let jpeg = try await AgentPicture.jpeg(Data(contentsOf: file.url, options: .mappedIfSafe), longestSide: AgentPicture.longestSideShared)
+                    uploaded.append(try await api.on(machine).upload(name: name, data: jpeg, progress: progress))
+                } else {
+                    uploaded.append(try await api.on(machine).upload(name: file.name, file: file.url, progress: progress))
+                }
             } catch {
                 phase = .failed("\(file.name) didn’t upload: \(await message(for: error)) Nothing was sent.")
                 return

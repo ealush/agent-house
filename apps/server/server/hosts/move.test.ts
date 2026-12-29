@@ -87,6 +87,8 @@ test('a session with messages waiting is not at rest', () => {
   assert.throws(() => mustRest({ status: 'idle', queued: 1 }, 0), /still queued/);
   assert.throws(() => mustRest(undefined, 1), /still queued/);
   mustRest({ status: 'attention', queued: 0 }, 0);
+  assert.throws(() => mustRest({ status: 'idle', queued: 0, setup: { again: 7 } }, 0), /setup is running again/, 'beside its agent, that rests');
+  mustRest({ status: 'idle', queued: 0, setup: { again: null } }, 0);
   mustRest(undefined, 0);
 });
 

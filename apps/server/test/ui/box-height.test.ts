@@ -198,6 +198,8 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
     await still(box);
     const said = page.locator('.gui .msg').last();
     const stood = [await at(box), await at(said)];
+    const own = await box.evaluate((el) => { const s = getComputedStyle(el); return [s.backgroundColor, s.boxShadow, 'none']; });
+    assert.match(own[1]!, /0px 0px 0px 1px/);
     const reached = async (what: string, lid: Locator, atLeast: number) => {
       await lid.waitFor();
       await page.waitForTimeout(300);
@@ -205,7 +207,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
       await shot(page, `${name.replace(/\W+/g, '-')}-${whole ? 'whole' : 'small'}-${what.replace(/\W+/g, '-')}`);
       const { rows, out } = await outOfReach(lid);
       assert.deepEqual(out, [], `${what}: out of reach`);
-      assert.notEqual(await lid.evaluate((el) => getComputedStyle(el).boxShadow), 'none', `${what}: it stands off what's under it`);
+      assert.deepEqual(await lid.evaluate((el) => { const s = getComputedStyle(el.closest('.opens')!, '::before'); return [s.backgroundColor, s.boxShadow, s.backdropFilter]; }), own, `${what}: it's the box, taller: its fill, its line, its shadow`);
       assert.ok(rows >= atLeast, `${what}: ${rows} rows`);
       // (On its side, with a line for what waits too, three lines of your words come first.)
       const least = options === sideways ? 110 : 132;
@@ -224,7 +226,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
       ['what waits', box.locator('.queue-fold'), 15],
     ] as const) {
       await press(button);
-      const lid = box.locator('.popover.up');
+      const lid = box.locator('.popover.up > *');
       await reached(what, lid, atLeast);
       await closed(what, lid);
     }
@@ -302,7 +304,7 @@ for (const [name, options, size] of [
     ] as const) {
       if (tight && what === 'what waits') continue;
       await open();
-      const lid = what === 'names' ? box.locator('.finder') : box.locator('.popover.up');
+      const lid = what === 'names' ? box.locator('.finder') : box.locator('.popover.up > *');
       await lid.waitFor();
       for (const [where, to] of [['there', size], ['back', options.viewport!]] as const) {
         await page.setViewportSize(to);

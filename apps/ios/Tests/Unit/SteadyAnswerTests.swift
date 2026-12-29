@@ -26,11 +26,12 @@ private final class Page {
     let window: UIWindow
     private let host: UIHostingController<AnyView>
 
-    init?(top: CGFloat) {
+    /// `list`: it's on the card "a", which stands over a list.
+    init?(top: CGFloat, over list: RowMoves? = nil) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
-        host = UIHostingController(rootView: Self.answer(top))
+        host = UIHostingController(rootView: AnyView(Self.answer(top).environment(\.rowMoves, list).environment(\.overList, list == nil ? nil : "a")))
         host.safeAreaRegions = []
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -117,6 +118,23 @@ private final class Page {
     #expect(page.takes(392) == true, "it has stood here since")
 }
 
+/// A card that has just come in over a list stands where a row was, and the finger was going for that.
+@MainActor
+@Test func anAnswerOfACardThatHasJustComeOverAListRestsAsLongAsItsRows() throws {
+    let list = RowMoves()
+    list.stands([])
+    let page = try #require(Page(top: 300, over: list))
+    defer { page.close() }
+    let came = CACurrentMediaTime()
+    list.stands(["a"], now: came)
+    page.wait(1.2)
+    for after in [0.45, 0.6, 0.74] { #expect(page.takes(320, came: came + after) == false, "\(after) s after it came") }
+    #expect(page.takes(320, came: came + 1) == true)
+    // Another one comes in over it: this one has long been read.
+    list.stands(["b", "a"])
+    #expect(page.takes(320) == true)
+}
+
 /// And a card, which holds every tap for its first moment.
 @MainActor
 @Test func aCardJudgesAFingerByWhenItCameDown() throws {
@@ -125,7 +143,10 @@ private final class Page {
     card.asks("a")
     #expect(holds(CACurrentMediaTime()), "it isn't drawn yet")
     let asked = CACurrentMediaTime()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    // It counts as drawn once the run loop is about to rest, which it may not come to in one short turn when UIKit has work:
+    // till it takes a finger.
+    let long = Date(timeIntervalSinceNow: 10)
+    repeat { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) } while holds(CACurrentMediaTime()) && Date() < long
     let drawn = CACurrentMediaTime()
     Thread.sleep(forTimeInterval: SettlingGroundView.moment + 0.3)
     #expect(holds(asked + 0.01), "it had only just come")
@@ -139,7 +160,7 @@ private final class Page {
 @Test func anAnswerAToastHasJustLeftTakesNoTap() throws {
     let page = try #require(Page(top: 620))
     let scene = SceneModel(sceneID: "steady", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: DeviceDescriptor(name: "Test", client: "test"), allowLoopback: true)))
     let over = UIWindow(windowScene: try #require(page.window.windowScene))
     over.frame = page.window.frame

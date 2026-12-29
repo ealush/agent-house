@@ -10,6 +10,8 @@ struct MacStatusMark: View {
     var tight = false
     /// The heading over its row says it.
     var evident = false
+    /// In a list of sessions (`StatusMark.list`).
+    var list = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -21,7 +23,7 @@ struct MacStatusMark: View {
                 .help("Needs you").accessibilityLabel("Needs you")
         } else {
             HStack(spacing: 5) {
-                StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil, evident: evident)
+                StatusMark(word: row.word, since: row.word == .working ? row.dto.workingSince : nil, evident: evident, list: list ? theme.asksWords : nil)
                 if words { said }
             }
         }

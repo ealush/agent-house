@@ -55,6 +55,7 @@ ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (
 // map as gaps (docs/native/PARITY.md tracks them) and don't fail the check; a route with
 // neither a call, a reason nor an entry here does.
 const PENDING = {
+  'GET /api/briefing': 'Briefing: the web page ships first; the native Briefing page is pending.',
   'GET /api/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
@@ -67,8 +68,6 @@ const PENDING = {
   'GET /api/kept': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'GET /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'DELETE /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
-  'GET /api/checkouts/setup': 'How a project\'s new checkouts are set up: a line in New session, once a host announces it.',
-  'PUT /api/checkouts/setup': 'How a project\'s new checkouts are set up: a line in New session, once a host announces it.',
   'GET /api/migrations': 'Move a session to another host.',
   'GET /api/migrations/(mg-[0-9a-f]{8})': 'Move a session to another host.',
   'POST /api/migrations/preview': 'Move a session to another host.',

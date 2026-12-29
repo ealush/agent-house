@@ -38,3 +38,17 @@ import Testing
     #expect(GreyTones.grey("#8b949e", background: "#0d1117", surface: "#010409", text: "#ffffff") == "#8b949e")
     #expect(GreyTones.grey("#808080", background: "#808080", surface: "#808080", text: "#818181") == "#818181", "text that doesn't read either is as far as it goes")
 }
+
+/// The filter button while it filters, on a phone's ground and on a wide page: its icon reads, and nobody misses that it's on.
+@Test func aChosenFilterIsSeenInEveryTheme() {
+    let palettes = [("ah-dark", ThemePalette.dark), ("ah-light", .light)] + BuiltinPalette.all.map { ($0.id, $0.palette) }
+    #expect(palettes.count == 17)
+    for (id, palette) in palettes {
+        for flat in [false, true] {
+            let page = flat ? palette.surface : CardTones(palette).ground, tones = FilterTones(palette, flat: flat), clear = FilterTones(palette, flat: flat, clear: true)
+            #expect(ThemePalette.contrast(palette.text, tones.on) >= 4.5, "\(id), \(flat ? "wide" : "phone"): its icon")
+            #expect(ThemePalette.contrast(tones.edge, page) >= 3, "\(id), \(flat ? "wide" : "phone"): its line \(tones.edge) on \(page)")
+            #expect(ThemePalette.contrast(clear.edge, page) >= 4.5, "\(id), more contrast")
+        }
+    }
+}

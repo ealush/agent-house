@@ -72,3 +72,24 @@ test('namePictures: a picture the agent took out of the words ("[Image #3]") is 
   assert.equal(namePictures('[Image #1] [Image #2]', 1).text, '@Picture [Image #2]');
   assert.deepEqual(namePictures('[Image #1] what is this', 0), { text: '[Image #1] what is this', tokens: [] });
 });
+
+test("a file's chip is the one ah put in, whatever is written around it, never the same name written by hand", async () => {
+  const { attachmentChips, follow, namesIn, withoutFile } = await import('../web/attachmentText.ts');
+  const { uploadToken } = await import('../web/uploads.ts');
+  assert.equal(uploadToken('v.mp4', namesIn([], 'Compare @v.mp4 in the repo with this one: ')), 'v-2.mp4', 'a name that is in the text is taken');
+  const file = { id: 1, name: 'v.mp4', image: false, token: 'v.mp4' };
+  const at = (text: string) => (follow([file], text), attachmentChips([file], text).map((c) => c.start));
+  assert.deepEqual(at('see @v.mp4 '), [4]);
+  assert.deepEqual(at('see @v.mp4 and @v.mp4'), [4], 'written after it');
+  assert.deepEqual(at('unlike @v.mp4 there, see @v.mp4 and @v.mp4'), [25], 'and before it, at once');
+  assert.equal(withoutFile(file, 'unlike @v.mp4 there, see @v.mp4 and @v.mp4')?.text, 'unlike @v.mp4 there, see and @v.mp4');
+  assert.deepEqual(at('unlike @v.mp4 there'), [7], 'its own is gone: the one that is left');
+  assert.deepEqual(at('nothing'), []);
+  assert.deepEqual(at('back @v.mp4'), [5]);
+  // A letter at a time, right in front of it.
+  for (const n of Array.from('not @v.mp4 but ', (_, i) => i + 1)) at(`${'not @v.mp4 but '.slice(0, n)}back @v.mp4`);
+  assert.deepEqual(at('not @v.mp4 but back @v.mp4'), [20]);
+  at('@v.mp4');
+  for (const n of Array.from('Unlike @v.mp4 ', (_, i) => i + 1)) at(`${'Unlike @v.mp4 '.slice(0, n)}@v.mp4`);
+  assert.deepEqual(at('Unlike @v.mp4 @v.mp4'), [14]);
+});

@@ -13,7 +13,7 @@ import GRDB
 @Suite(.serialized, .enabled(if: LiveHost.available, "needs scripts/integration.sh"))
 struct ModelIntegrationTests {
     private func app(device: String = "iPhone") throws -> AppModel {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = testFolder.appendingPathComponent(UUID().uuidString)
         let services = AppServices(
             database: try AppDatabase(directory: root),
             vault: CredentialVault(store: MemorySecretStore()),
@@ -152,7 +152,7 @@ struct ModelIntegrationTests {
         let account = try await phone.enroll(address: LiveHost.origin.absoluteString, code: try await LiveHost.setupCode(), label: "Phone")
         let shell = try await LiveHost.launch(account.api, preset: "shell", label: "video")
         let composer = ComposerModel(api: account.api, outbox: phone.outbox, key: shell.uid, uid: shell.uid, isShell: false)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let file = testFolder.appendingPathComponent(UUID().uuidString + ".mov")
         try Data(count: 51 * 1024 * 1024).write(to: file)
 
         composer.attachVideo(name: "video.mov") { (file, Data([1])) }

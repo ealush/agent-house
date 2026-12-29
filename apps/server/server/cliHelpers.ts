@@ -5,6 +5,8 @@ import type { Ask, WindowView } from './sessions.ts';
 import { readsAsYes, type ScreenOption } from './choices.ts';
 import type { Entry } from './feed/schema.ts';
 import { PART_NOTE } from './permission.ts';
+import { drawn } from './checkouts/drawn.ts';
+import type { SetupLine, SetupView, SetVars } from './checkouts/setup.ts';
 
 /** An answer that leaves open whether what was asked for was done: asking again under the same `requestId` says, and never does it twice. */
 export const isUncertain = (code: unknown): boolean => code === 'launch_uncertain' || code === 'host_lost' || code === 'answer_lost';
@@ -282,4 +284,34 @@ export function formatFeedEntries(entries: Array<Pick<Entry, 'role' | 'at' | 'pa
     out.push(`--- ${who}${when} ---\n${chunks.join('\n')}`);
   }
   return out.join('\n\n') + (out.length ? '\n' : '');
+}
+
+/** A project's setup in lines (docs/spec/18-checkouts.md, CHK-7). A line of somebody else's is shown as the host draws it, and so is every name: what can't be seen, by its own, and nothing of it reaches the terminal as a key. */
+export function setupSays(v: SetupView): string[] {
+  if (!v.project) return ['no project with checkouts of its own here'];
+  const seen = (d: SetupLine['drawn']) => d.map((p) => ('mark' in p ? `<${p.mark}>` : p.text)).join('');
+  const line = (l: SetupLine) => seen(l.drawn) + (l.secret ? '  (looks like it holds a key)' : '');
+  const name = (n: string) => seen(drawn(n));
+  // Their values are a person's to see, and nobody can tell here that you are one: their names, then.
+  const vars = (s: Pick<SetVars, 'names' | 'lines'>) => (s.lines ? s.lines.map(line) : s.names.length ? [`${s.names.join(', ')}  (what they say is shown in New session)`] : []);
+  const out = [`${name(v.project.name)}  ${name(v.project.path)}`];
+  if (!v.trusted) return [...out, `${v.another ? 'You trusted a project at this path before. This is another copy of it. ' : ''}Not trusted yet: nothing of it is run or copied. Its first agent asks you.`];
+  if (v.state === 'ask') out.push('Not answered yet: new sessions start without a setup. It waits for a person’s answer, in New session.');
+  const unseen = v.wasEnv?.shown === false;
+  // An older machine says by the one before alone whether the line is another.
+  const onlyVars = v.wasEnv && !(v.newLine ?? v.was);
+  if (v.state === 'changed') out.push(`${onlyVars ? (unseen ? 'It sets variables for its setup that you haven’t been shown' : 'The variables it sets for its setup have changed') : v.was ? 'What it proposes has changed' : 'It proposes a setup now'}: new sessions start without a setup until you’ve looked at it in New session.`);
+  if (v.state === 'none') out.push('No setup, as you answered.');
+  if (v.command) out.push(`Command   ${line(v.command)}`);
+  // They can have the same line run another program: agreed to with it.
+  const agreed = v.wasEnv ?? v.env;
+  if (v.command && agreed) for (const l of vars(agreed)) out.push(`With      ${l}`);
+  for (const f of v.files) out.push(`Copied    ${name(f.path)}${f.secret ? '  (looks like a secret)' : ''}`);
+  if (v.at && v.state !== 'ask') out.push(`Answered  ${new Date(v.at * 1000).toLocaleString()}${v.by ? ` on ${name(v.by)}` : ''}`);
+  if (v.was) out.push(`Proposed before  ${line(v.was)}`);
+  if (v.proposal) out.push(`Proposed  ${line(v.proposal)}`);
+  if (v.env && (v.wasEnv || !v.command)) for (const l of vars(v.env)) out.push(`Sets now  ${l}`);
+  else if (v.wasEnv?.names.length) out.push('Sets now  no variables');
+  if (!v.proposal && v.state === 'ask' && v.suggestion) out.push(`Suggested ${line(v.suggestion)}  (by ${v.suggestion.from.join(' and ')}; it hasn’t run)`);
+  return out;
 }

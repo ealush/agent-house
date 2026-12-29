@@ -41,6 +41,16 @@ const OPTION = /^\s*(?:[❯›>▶●⟩]\s*)?(\d{1,2})(?:[.)]\s+|\s{2,})(\S.*?)
 const CURSOR = /^\s*[❯›>▶⟩]/;
 /** The line under a dialog's answers that says what its keys do ("Press enter to confirm or esc to cancel", Codex): never the end of its last answer. */
 const FOOT = /^\s*(?:press )?enter to (?:confirm|submit)\b/i;
+/**
+ * The line Codex's newer menus end with, the last thing on the screen: "enter select · esc back", in two where the window is
+ * narrower than that. Where it begins, or -1. It says that a menu is up, whatever its rows look like: folded beside what they
+ * mean, they may reach far over it.
+ */
+export function menuFoot(lines: string[]): number {
+  const last = lines.findLastIndex((l) => l.trim());
+  const ends = (from: number) => from >= 0 && /(?:^|[^a-z])enterselect[·•]escback$/i.test(lines.slice(from, last + 1).join('').replace(/\s+/g, ''));
+  return ends(last) ? last : ends(last - 1) ? last - 1 : -1;
+}
 /** A row inside a drawn box ("│ ● 1. Trust folder │", Gemini): its text, and that it was boxed. */
 const BOXED = /^\s*│\s?(.*?)\s*│?\s*$/;
 
@@ -61,13 +71,40 @@ export function parseScreenOptions(lines: string[]): ScreenOption[] {
 export function parsePicker(lines: string[], max = 8, begins?: Begins): Picker | null {
   const clipped = parseClipped(lines, max);
   if (clipped) return clipped;
-  const found: Picker | null = parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
+  const foot = menuFoot(lines);
+  const rows = foot < 0 ? lines : lines.slice(0, foot);
+  const found: Picker | null = modelOffer(lines) ?? parseNumbered(rows, max) ?? parseCursorList(rows, max) ?? parseHotkeyList(rows, max) ?? parseRadioList(rows) ?? parsePlanReview(rows);
   if (!found) return null;
   const picker = begins && approving(found.options) ? proven(lines, found, begins) : found;
   // More of it than its top edge is off the pane, by its own count: what looks like its beginning isn't.
   const more = lines.slice(picker.end + 1, picker.end + 4).map((l) => MORE.exec(l)).find(Boolean);
   return more && Number(more[1]) > 1 ? { ...picker, cut: true, from: undefined } : picker;
 }
+
+/**
+ * Codex's offer of a cheaper model near a usage limit, in the place of its message box, with "Switch to …" chosen beforehand: an
+ * Enter there changes the model. Its rows have what they mean beside them, folded in a column of its own in a narrow window, so it's
+ * read by all its words from its heading to its foot, which is the last thing on the screen; its rows are said in their own words.
+ */
+export function modelOffer(lines: string[]): Picker | null {
+  const from = lines.findLastIndex((l) => /^\s*Approaching rate limits\s*$/.test(l));
+  if (from < 0) return null;
+  const said = lines.slice(from).join('').replace(/\s+/g, '');
+  const m = /^ApproachingratelimitsSwitchto(.+?)forlowercreditusage\?([›❯]?)1\.Switchto.*?([›❯]?)2\.Keepcurrentmodel(?:([›❯]?)3\.Keepcurrent.*)?enter.*esc(?:to)?(?:go)?(?:back|cancel)$/.exec(said);
+  const cursor = m ? [m[2], m[3], m[4]].findIndex(Boolean) : -1;
+  if (!m || cursor < 0) return null;
+  const labels = [`Switch to ${m[1]}`, 'Keep current model', ...(/[›❯]?3\.Keepcurrent/.test(m[0]) ? ['Keep current model (never show again)'] : [])];
+  return {
+    options: labels.map((label, i) => ({ key: String(i + 1), label })),
+    context: `Approaching rate limits\nSwitch to ${m[1]} for lower credit usage?`,
+    cut: false,
+    cursor,
+    start: lines.findIndex((l, i) => i > from && /^\s*[›❯]?\s*1\. /.test(l)),
+    end: lines.findLastIndex((l) => /\benter\b/i.test(l)) - 1,
+  };
+}
+/** Whether that's what a waiting session asks (`Ask`). */
+export const offersModel = (ask: { text: string } | null | undefined): boolean => /^Approaching rate limits\nSwitch to .+ for lower credit usage\?$/.test(ask?.text ?? '');
 
 /** `from`, `end`: the lines its top edge and its last answer stand on; no `from` when that edge isn't in sight. `clipped`: not all its rows are on screen, so `options` are only some of them. */
 export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; from?: number; start?: number; end: number; clipped?: true };
@@ -878,8 +915,21 @@ export function isV2QuestionDialog(lines: string[]): boolean {
       /^Type something else$/.test(ROW.exec(l)?.[4] ?? ''),
   );
   if (own) return true;
+  if (asksHowToResume(lines)) return false;
   return V2_QUESTION_KEYS.test(keys) && (above.some((l) => ROW.test(l)) || above.some((l) => V2_SCROLLED.test(l)));
 }
+
+/**
+ * Claude Code (2.1.358) asks how to go on with a long conversation of hours ago, last on its screen: "Resume from
+ * summary", "Resume full session as-is", "Don't ask again". No hook speaks of it: SessionStart said "idle" just before.
+ */
+export function asksHowToResume(lines: string[]): boolean {
+  const shown = lines.filter((l) => l.trim());
+  const picker = parsePicker(shown);
+  return !!picker && picker.cursor !== undefined && shown.length - 1 - picker.end <= 2 && waysToResume(picker.options);
+}
+/** Those are its answers. */
+export const waysToResume = (options: readonly ScreenOption[] = []) => options.some((o) => /^Resume (?:from summary|full session)\b/.test(o.label));
 
 /** The 2.1.346 review: the answers, then "❯ 1. Submit answers / 2. Cancel" over its footer. */
 export function isV2Review(lines: string[]): boolean {

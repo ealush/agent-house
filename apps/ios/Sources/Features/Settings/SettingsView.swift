@@ -584,20 +584,20 @@ private struct AppearanceSection: View {
                     Text("All sessions").tag(DevicePreferences.SessionSort.recent)
                 }
                 Picker("Order", selection: $app.preferences.sessionOrder) {
-                    Text("Latest message").tag(DevicePreferences.SessionOrder.message)
                     Text("Your latest message").tag(DevicePreferences.SessionOrder.yours)
+                    Text("Latest message").tag(DevicePreferences.SessionOrder.message)
                     Text("As arranged").tag(DevicePreferences.SessionOrder.manual)
                 }
                 Picker("Group the Inbox by", selection: $app.preferences.inboxGrouping) {
-                    Text("Status").tag(DevicePreferences.InboxGrouping.status)
+                    Text("Nothing").tag(DevicePreferences.InboxGrouping.status)
                     Text("Space").tag(DevicePreferences.InboxGrouping.project)
                 }
             } header: {
                 Text("Sessions")
             } footer: {
                 switch app.preferences.sessionOrder {
-                case .message: Text("The session with the newest message, yours or the agent’s, is first. Pinned sessions stay on top.")
-                case .yours: Text("The session you wrote to last is first. A host that hasn’t updated yet doesn’t say when that was: its sessions go by your last message the app has seen.")
+                case .message: Text("The session with the newest message, yours or the agent’s, is first, so rows move while agents work. Pinned sessions and Chiefs of Staff stay on top.")
+                case .yours: Text("The session you wrote to last is first, whatever the others do. Pinned sessions and Chiefs of Staff stay on top, where you drag them. A host that hasn’t updated yet doesn’t say when that was: its sessions go by your last message the app has seen.")
                 case .manual: Text("Rows stay where you drag them, and new sessions join in the order they were opened. Drag in a Space’s block; “All sessions” has none.")
                 }
             }
@@ -1026,7 +1026,7 @@ private struct NotificationsSection: View {
                 Banner(text: error, tone: .error).formBanner()
             }
             if !push.pushUnavailable, let status = model.status, !status.configured, relayOffer == .none {
-                Banner(text: "This host has no APNs key configured, so it can’t notify this device yet. Its owner adds one under `apns` in the host’s config.", tone: .warning).formBanner()
+                Banner(text: RelayWords.onlyWhileOpen(account.hostname), tone: .info).formBanner()
             }
             if push.authorization == .denied {
                 #if targetEnvironment(macCatalyst)

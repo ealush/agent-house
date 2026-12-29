@@ -259,6 +259,8 @@ struct SessionDTO: Codable, Equatable, Sendable {
     let scm: ScmDTO?
     /// The joined machine it runs on (`multiHostExecution`); nil: the host itself.
     let host: SessionHostDTO?
+    /// How its own checkout was set up (`checkoutSetup`); nil where nothing was to be, or from an older host.
+    let setup: SessionSetupDTO?
 
     // Unknown values fail decoding, rather than inventing an idle/safe state.
     enum Status: String, Codable, Sendable {
@@ -310,7 +312,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         case terminal
         case id, uid, session, index, name, title, agent, harnessId, model, statusSource, command, cwd, project, projectPath, space
         case branch, worktree, status, detail, limit, ask, answerable, askId, viewers, devices, activity, createdAt, panes, pinned
-        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, turnSince, waitingSince, supervision, scm, host
+        case queued, unsent, queueHeld, order, launch, launchModel, launchEffort, launchMode, feed, fork, reply, draft, continued, subagents, busySince, turnSince, waitingSince, supervision, scm, host, setup
     }
 
     init(from decoder: any Decoder) throws {
@@ -367,6 +369,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
         // A state this build doesn't know leaves the glyph out, never the session.
         scm = try? c.decodeIfPresent(ScmDTO.self, forKey: .scm)
         host = try? c.decodeIfPresent(SessionHostDTO.self, forKey: .host)
+        setup = try? c.decodeIfPresent(SessionSetupDTO.self, forKey: .setup)
     }
 }
 
@@ -463,6 +466,8 @@ struct AskDTO: Codable, Equatable, Sendable {
         var callback: String? = nil
         /// Esc goes back a step, as the screen says.
         var back: Bool? = nil
+        /// `trust`: you've trusted a project at this path before, and this is another one.
+        var another: Bool? = nil
     }
 
     enum Kind: String, Codable, Sendable {

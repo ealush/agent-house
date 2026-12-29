@@ -603,6 +603,45 @@ test('an alert Deny can answer has Deny and Approve…, and Android’s monochro
   }
 });
 
+test('an alert goes by where you’re going, not by the page still drawn as you leave it', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    await ctx.grantPermissions(['notifications']);
+    const sw = await worker(ctx);
+    await record(sw);
+    // The browser takes its time to begin a move, as on a busy device.
+    await page.evaluate(() => {
+      const held = window as unknown as { begin: () => void };
+      Object.assign(document, { startViewTransition: (land: () => void) => {
+        const finished = new Promise<void>((done) => (held.begin = () => (land(), done())));
+        return { ready: finished, finished, skipTransition() {} };
+      } });
+    });
+    const drawn = page.getByRole('form', { name: 'Message composer' });
+    const begin = () => page.evaluate(() => (window as unknown as { begin: () => void }).begin());
+    await drawn.waitFor();
+    const ask = async (title: string) => {
+      await pushed(sw, { ...ASK, title, tag: uid, url: `/#${uid}`, uid });
+      await new Promise((r) => setTimeout(r, 1000));
+      return (await shown(sw)).filter((n) => n.title === title).length;
+    };
+    assert.equal(await ask('On screen'), 0, 'about the one you look at: no banner');
+    await page.evaluate(() => (location.hash = ''));
+    assert.equal(await ask('Leaving'), 1, 'you’re leaving it');
+    assert.equal(await drawn.count(), 1, 'and it’s still drawn');
+    await begin();
+    await drawn.waitFor({ state: 'detached' });
+    assert.equal(await ask('Left'), 1);
+    await page.evaluate((uid) => (location.hash = uid), uid);
+    assert.equal(await ask('Coming'), 0, 'you’re on your way to it');
+    assert.equal(await drawn.count(), 0);
+    await begin();
+    await drawn.waitFor();
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('Deny answers on the host for the prompt the alert was about, and says so when it didn’t take', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await installed();
   try {

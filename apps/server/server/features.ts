@@ -11,6 +11,8 @@
 
 /** Feature name → contract version. Each feature module adds itself when it ships. */
 export const FEATURES: Record<string, number> = {
+  /** GET /api/briefing?from=&to=: a day's turns on this host, end exclusive (at most 25 hours); each turn's changes come from the next snapshot in its session. */
+  briefing: 1,
   /** Per-session companion shells: /api/sessions/:uid/terminal, windows' terminal status. 2: GET …/terminal/text, POST's `run: false`. */
   attachedTerminal: 2,
   /** GET /api/capabilities and these versions. */
@@ -57,8 +59,9 @@ export const FEATURES: Record<string, number> = {
   reviewDiffFiles: 1,
   /** A layer's `dispatch` (and `review.fixing[]` in the state) says where its message is: `phase` queued | delivered | working, by the message itself, and `asks` while the agent waits for your answer. `state` "unsent": you took it out of the queue. */
   reviewMessagePhase: 1,
-  /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
-  usage: 1,
+  /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage).
+   * 2: shared and model-specific plan windows, including Claude Code's local /usage report. */
+  usage: 2,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
   activityPush: 1,
   /** GET/PUT/DELETE /api/push/relay, POST /api/push/relay/test: alerts for the App Store app while it's closed, sealed for the phone and passed on by a relay (server/pushRelay.ts). Off until the host sets one: `configured`. */
@@ -68,7 +71,7 @@ export const FEATURES: Record<string, number> = {
    * 2: ah brings the first two causes back by itself (server/revive.ts); one it couldn't carries `interrupted.failed` ({ at, error }).
    */
   interruptions: 2,
-  /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, on its conversation (`resumed: true`); what waited queued goes in once it's back. */
+  /** POST /api/sessions/:ref/resume on a live session whose agent has exited (Send Now's 409 `agent_gone`) starts the agent again in its window, in a fresh shell, on its conversation (`resumed: true`); what waited queued goes in once it's back. Where its shell isn't surely free (something half typed, a job still running under it), it goes on in a new window, and `left` names the old one, a terminal of its own now. */
   resumeInPlace: 1,
   /**
    * Sessions on other hosts of this House (docs/spec/20-one-house.md): POST /api/windows takes
@@ -116,7 +119,7 @@ export const FEATURES: Record<string, number> = {
   folderFiles: 1,
   /** A prompt is answered once: a second approve/deny/choose for the prompt just answered is 409 `already_answered`. 2: POST …/send takes `prompt` too, the `askId` its sender saw: one key ("2") or words that would answer another request are 409 `prompt_changed`, one key for none 409 `not_waiting`, and nothing is typed or queued. */
   answerOnce: 2,
-  /** Windows' `queueHeld` ({ reason, since }): why what's queued isn't going in now, and since when the oldest has waited. New reasons may be added: one a client doesn't know is its turn. */
+  /** Windows' `queueHeld` ({ reason, since }): why what's queued isn't going in now, and since when the oldest has waited. New reasons may be added: one a client doesn't know is its turn. `covered` may name the program that lies over the agent, `by`. */
   queueHeld: 1,
   /** Windows' `cwdGone`: true while nothing is at the session's `cwd` any more (its folder was deleted). */
   cwdGone: 1,
@@ -129,8 +132,10 @@ export const FEATURES: Record<string, number> = {
   /** /api/checkouts: concurrent agent workspaces with automatic worktree isolation, atomic exclusive writer ownership, runtime ports, overlap & merge-tree checks, and disk-pressure-aware GC (server/checkouts, docs/spec/18-checkouts.md). */
   checkouts: 1,
   /** GET /api/checkouts/setup?cwd= : what's run and copied in a new session's checkout of that project, what the project proposes and what could be copied, by name.
-   * PUT (a person signed in, in a project they've trusted) `{ cwd, command, files, secrets, proposal }` answers it: `proposal` is the id of the one shown. Both take `?host=<id>` (server/checkouts/setup.ts). Windows' `setup` ({ state, at, command, exit, why, left }, or null) says how the session's own went: `running` (its agent starts after it), `done`, `failed`, `unknown`, `without`; a client that knows no other takes a new one for `unknown`. */
-  checkoutSetup: 1,
+   * PUT (a person signed in, in a project they've trusted) `{ cwd, command, files, secrets, proposal, env, at }` answers it: `proposal` is the id of the one shown, `env` that of the variables shown, `at` (may be left out) when the answer shown was given, null for none; 409 `setup_changed` when one of them is another by now. Both take `?host=<id>` (server/checkouts/setup.ts). Windows' `setup` ({ state, at, command, exit, why, left, again }, or null) says how the session's own went: `running` (its agent starts after it), `done`, `failed`, `unknown`, `without`; a client that knows no other takes a new one for `unknown`.
+   * 2: the view has `env` ({ id, names, lines }, or null), the variables the project's `.ah/workspace.json` sets for the line, and `wasEnv` ({ names, lines, shown }), those agreed to before they changed; `shown` false: agreed to before they were shown, so it isn't known which. `lines`, each as NAME=value, and `id` are for a person alone: null for anybody else. A yes is to the line and to them: a client shows both, and an answer with a command that doesn't name them is 409 `setup_changed`. A machine with 2 takes its hub's word that a person asks (`?host=`).
+   * 3: GET /api/sessions/:uid/setup (a person signed in): `{ command, said, cut, now }`, the end of what a failed one printed, null when that's not kept (`command` null: it started without one); `now` ({ command, env, why, root, project }) is the line agreed to at this moment with the variables it runs with, or why there's none; `root` the session's own checkout, where it runs whatever folder its window is in (null: it's gone, or another's by now), `project` whose setup it is. POST there with that `command` and the id of that `env` runs it in the session's terminal, `again` in its row since when; 409 `setup_changed` when they're not those agreed to by then, `setup_nowhere` without that checkout. */
+  checkoutSetup: 3,
   /** Every message ah types is watched until the agent's conversation shows it; one whose own turn isn't found is listed first in GET /api/sessions/:uid/queue?unsent=1 with `unsent: true` (it may have arrived, and clients say so; send-now sends it again, DELETE lets it go), counted in windows' `unsent`. 2: until it shows there, it's the window's `delivering` (`{ id, text, at }`, else null), and Send again takes what's left of the first one out of the agent's box before typing it again. */
   unsent: 2,
   /** Windows' `turnSince`: epoch seconds when the turn that runs (or asks you something) began, null between turns (server/turnClock.ts). Streams say `event: ping` with `{ every }` ms, so a connection gone silent is known for dead. */
@@ -171,6 +176,8 @@ export const FEATURES: Record<string, number> = {
   replyUserAt: 1,
   /** WebSocket /ws/live: a page's event streams (/api/events, a session's /feed/stream, and a linked machine's as `/h/<host>/…`), all over one connection (server/live.ts, frames in server/mux/frames.ts). The same streams stay at their own addresses. */
   live: 1,
+  /** GET /api/summarize/used `{ used }`: what wrote Send to…'s summaries, the last used first: ids of subscriptions a summary came from (POST /api/summarize, asked by a person), and "none" for "No summary", which PUT there `{ id: "none" }` says. Without it each device keeps its own. */
+  summaryUsed: 1,
   /** DELETE /api/auth/passkeys/:id ends every sign-in made with it (`ended`: how many); GET /api/auth/overview's sessions say which passkeys can have made each (`madeWith`), and `?unsure=1` ends those with more than one too. */
   passkeySignIns: 1,
 };

@@ -12,18 +12,19 @@ import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { movedOf } from './ending.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
-import { procTree, withArgv, descendants, type Proc } from './procs.ts';
+import { procTree, withArgv, descendants, onTerminal, processStarted, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
-import { rowSetup, setupGate, type RowSetup } from './checkouts/setupModel.ts';
+import { rowSetup, setupDetail, setupGate, type RowSetup } from './checkouts/setupModel.ts';
+import { forgetSetupSaid, setupSaid, setupSaidNow, underSetup, withOver, type Left } from './setupSaid.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
-import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { menuFoot, modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -107,9 +108,9 @@ export type WindowView = {
   delivering: { id: string; text: string; at: number } | null;
   /**
    * Why what's queued isn't going in now (server/queue.ts, `queueHeld`), and since when the
-   * oldest of it has waited (epoch seconds). Null when nothing is queued, or it's going in.
+   * oldest of it has waited (epoch seconds). `by`: the program that covers its agent. Null when nothing is queued, or it's going in.
    */
-  queueHeld?: { reason: QueueHold; since: number } | null;
+  queueHeld?: { reason: QueueHold; since: number; by?: string } | null;
   /** How its new checkout was set up, its project having a setup; `running`: its agent starts once that's over (setupRun.ts). */
   setup?: RowSetup | null;
   /** Manual sidebar order (F43): sparse `ah.order` key, null when never arranged. */
@@ -505,7 +506,7 @@ function shellAgain(w: RawWindow, prev: SessionRecord | undefined): boolean {
   return !!prev && !prev.harnessId && (w.agentTag || prev.meta['ah.launchedAs']) === 'shell' && shellPromptCommand(w.command);
 }
 
-function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, matchers: Array<[string, RegExp]>) {
+function detectAgent(w: Pick<RawWindow, 'panePid'>, procs: Awaited<ReturnType<typeof procTree>>, matchers: Array<[string, RegExp]>) {
   // Shell wrappers often exec the agent, replacing the pane's root process.
   for (const proc of descendants(procs, w.panePid, true)) {
     const names = processNames(proc.argv);
@@ -515,6 +516,67 @@ function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, 
   }
   return null;
 }
+
+/** How soon (s) after the agent a program under it is still part of its start: what its launcher runs. */
+const WITH_ITS_START = 3;
+/** Editors and pagers are nobody's launcher: one is over the agent however soon it's opened. (No age for them: a Mac tells starts in whole seconds, so 3.9 s can read as 3, and by a clock that can be set back.) */
+const OVER_IT = /^(?:n?vim?|n?vim[.-][\w.-]+|view|r?nano|pico|emacs(?:client)?(?:[.-][\w.-]+)?|helix|hx|micro|kak|joe|jed|mcedit|less|more|most|man)$/;
+
+/**
+ * The program an agent has handed its terminal to, by name, and null while the agent itself is in front: the editor it opens
+ * for what you write (Ctrl+G in Claude Code, Codex and Gemini CLI), a pager, a shell. It's a child in the agent's own process
+ * group, so tmux still names the agent; what tells it from the servers and tools an agent runs is that the terminal is its
+ * input and its output. The agent itself may be such a child: under a launcher that goes by its name too, or that ran it as
+ * it started. Put aside (Ctrl+Z), it has whatever you run from its shell in front of it, since whenever; that shell at its prompt
+ * isn't said here. A command the agent runs in a terminal of its own (Codex, a dev server) isn't over it.
+ * One look; throws when that can't tell, which isn't "nobody" (`lookOver`).
+ */
+export async function programOver(panePid: number, presets: Preset[], tree = procTree(), reads = onTerminal, began = processStarted): Promise<string | null> {
+  const procs = await withArgv(await tree, [panePid]);
+  if (!procs.size) throw new Error('no list of processes');
+  const matchers = compileMatchers(presets);
+  const agent = detectAgent({ panePid }, procs, matchers);
+  if (!agent) return null;
+  const is = matchers.find(([id]) => id === agent.id)![1];
+  const its = descendants(procs, panePid, true).find((p) => p.pid === agent.pid);
+  const aside = its?.fg === false;
+  const under = descendants(procs, aside ? panePid : agent.pid).filter((p) => p.fg && p.tty === its?.tty && !processNames(p.argv).some((n) => is.test(n) || (aside && SHELLS.test(n))));
+  const there = await reads(under.map((p) => p.pid));
+  if (!there.size) return null;
+  for (const p of under.reverse()) {
+    if (!there.has(p.pid)) continue;
+    const name = processNames(p.argv).at(-1) ?? '';
+    if (!aside && !OVER_IT.test(name)) {
+      const after = seconds(await began(p.pid)) - seconds(await began(agent.pid));
+      if (Number.isNaN(after)) throw new Error('no start time');
+      // Before the agent that runs it: the clock was set back.
+      if (after >= 0 && after <= WITH_ITS_START) continue;
+    }
+    return name.replace(/^-|[^\w.+-]/g, '').slice(0, 30) || 'a program';
+  }
+  return null;
+}
+
+/** A look that took longer (ms) may have missed what was opened meanwhile. */
+const LATE_LOOK = 300;
+
+/** programOver's `look`, taken again when it failed or came late with nobody: three at most, none begun after 3 s. Throws when the last can't tell either. */
+export async function lookOver(look: () => Promise<string | null>): Promise<string | null> {
+  const from = performance.now();
+  for (let left = 2; ; left--) {
+    const t0 = performance.now();
+    const last = () => !left || performance.now() - from > 3000;
+    try {
+      const by = await look();
+      if (by !== null || performance.now() - t0 <= LATE_LOOK || last()) return by;
+    } catch (err) {
+      if (last()) throw err;
+    }
+  }
+}
+
+/** When a process began (procs.ts processStarted), in seconds: the kernel's ticks, a hundred each, or the date `ps` says. */
+const seconds = (started: string | undefined) => (/^\d+$/.test(started ?? '') ? Number(started) / 100 : Date.parse(started ?? '') / 1000);
 
 const processKey = (p: Proc) => `${p.pid}:${p.started ?? ''}`;
 
@@ -631,6 +693,8 @@ const screenWaits = (tail: string[], rules: RegExp[]) => ({
   drawn: rules.length > 0 && promptDrawn(tail, rules),
   asks: (rules.length > 0 && screenAsks(tail, rules)) || (pickerAtBottom(tail) && !ownBoxUp(tail)),
 });
+/** A request no hook speaks of is on the screen: read from there, whatever its hook said last. */
+const asksUntold = (preset: Pick<Preset, 'id' | 'feed'> | undefined, tail: string[]) => (preset?.feed ?? preset?.id) === 'claude' && asksHowToResume(tail) && !ownBoxUp(tail) && !isQuestionDialog(tail);
 /** A question its hook reported has gone from the screen: cancelling it with Esc sends no hook. */
 const questionGone = (asked: Ask | null, tail: string[]) => asked?.kind === 'choice' && !asksOverBox(tail) && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2';
 const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail));
@@ -650,7 +714,7 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
   // Not read (its window went meanwhile): the paste itself says so.
   if (screen === null) return false;
   const tail = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-TAIL);
-  return (o.new && notUp(tail, takes, o.launched)) || !tail.length || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+  return (o.new && notUp(tail, takes, o.launched)) || !tail.length || menuFoot(tail) >= 0 || pickerAtBottom(tail) || pickerLast(tail) || promptDrawn(tail, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
 /** agy's question, with nothing on screen that names it: its conversation does (agyAskingFor). */
@@ -820,6 +884,12 @@ export function requestRows(ask: Ask, begins: Begins | null, shown: Screen, { sc
   return { from, to };
 }
 
+/** What a short window has scrolled off its top, but for what a setup printed there. */
+const scrolledUp = async (windowId: string, setup: readonly string[]): Promise<string[]> => {
+  const { text, over } = await captureHistory(windowId, 40).catch(() => ({ text: '', over: null }));
+  return setup.length ? underSetup(withOver(screenLines(text), over), setup).lines : text.split('\n');
+};
+
 export type AskingNow = { screen: string; lines: string[]; askId: string | null; /** The same as `askId`, but for what only agy's conversation says of it: ah may have found that since. */ unnamedId: string | null; ask: Ask | null; /** What its hook reported. */ hook: Ask | null; /** The screen as drawn and the hook's report as tmux has them, and where on it the request stands. Null: none of it does. */ drawn: string[]; report: string[]; rows: Rows | null; /** The rows that say what is asked. */ words: string[] };
 
 /**
@@ -830,19 +900,21 @@ export type AskingNow = { screen: string; lines: string[]; askId: string | null;
 export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId' | 'ask'>, config: Config): Promise<AskingNow> {
   const preset = config.presets.find((p) => p.id === w.agent);
   const asked = preset?.questions === 'agy' && w.ask?.kind === 'choice' ? await agyAskingFor(config, preset.id, w.harnessId) : null;
-  const above = w.ask?.gate ? (await captureHistory(w.id, 40).catch(() => '')).split('\n') : [];
-  const { screen, width, drawn, report, hook: said } = await captureAsking(w.id);
-  const shown = screenLines(screen, Infinity, width);
+  const its = setupSaidNow(w.id);
+  const above = w.ask?.gate ? await scrolledUp(w.id, its) : [];
+  const { screen, over, width, drawn, report, hook: said } = await captureAsking(w.id);
+  const shown = underSetup(withOver(screenLines(screen, Infinity, width), over), its);
   const lines = shown.lines.slice(-TAIL);
   const begins = beginsOn(preset, shown);
-  const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
+  const untold = asksUntold(preset, lines);
+  const hook = !untold && said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const told = toldBy(config, w.agent, said.told);
   const stands = hook && said.state !== 'waiting' ? standing({ screen: shown, agent: w.agent, begins, wants: said.wants, told }) : null;
   if (hook && stands) Object.assign(hook, stands);
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
   const rules = (preset?.waitingPatterns ?? []).map((p) => new RegExp(p, 'm'));
   const shows = hook ? null : screenWaits(lines, rules);
-  const waits = gate || (hook ? !!stands || (said.state === 'waiting' && !questionGone(hook.ask, lines)) : shows!.drawn || shows!.asks);
+  const waits = gate || untold || (hook ? !!stands || (said.state === 'waiting' && !questionGone(hook.ask, lines)) : shows!.drawn || shows!.asks);
   const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told, asked }) : null;
   return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
 }
@@ -916,10 +988,38 @@ export function typedRows(before: string[], now: string[], text: string): string
   return null;
 }
 
-/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. */
-export async function requestUp(windowId: string): Promise<boolean> {
+/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. `preset`: also one that only a message's Enter would be held for (takesEnter). */
+export async function requestUp(windowId: string, preset?: Pick<Preset, 'waitingPatterns'>): Promise<boolean> {
   const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-  return pickerLast(tail) && !inputBoxUp(tail);
+  return (pickerLast(tail) && !inputBoxUp(tail)) || (!!preset && takesEnter(tail, preset));
+}
+
+export type MessageBlock = 'list' | 'maybe' | 'covered' | 'unread' | null;
+
+/**
+ * What stands in the way of a message, from a single look at the pane, `width` columns wide. Claude Code can report idle for
+ * minutes with its box covered and no picker to recognise. `covered`: no box, and what lies there is a view of its own. `unread`:
+ * neither is known. That's no proof of either, so it only holds a message for a while (queue.ts UNREAD_SECONDS): a box drawn in a
+ * way ah has never seen would hold it for ever. Other agents can be line readers.
+ */
+export function messageBlock({ text: screen, width }: { text: string; width: number }, preset: Pick<Preset, 'waitingPatterns' | 'feed' | 'midTurnInput'>): MessageBlock {
+  const lines = screen.replace(/\n$/, '').split('\n').map((l) => l.trimEnd());
+  const tail = lines.filter((l) => l.trim()).slice(-40);
+  if (takesEnter(tail, preset)) return 'list';
+  const boxless = preset.feed === 'claude' && preset.midTurnInput && !ownBoxUp(lines) && !boxDrawn(lines, width);
+  // Send Now can override a possible picker only where the agent can take a message.
+  if (mayBeAsking(lines)) return boxless ? 'list' : 'maybe';
+  return !boxless ? null : viewOpen(lines, width) ? 'covered' : 'unread';
+}
+
+/** Its screen may be asking something, in a way ah doesn't know (mayBeAsking). */
+export async function mayAsk(windowId: string): Promise<boolean> {
+  return mayBeAsking((await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()));
+}
+
+/** A window's screen, to tell whether it's still the same: its words. Not its numbers, nor what turns by itself (a clock, a spinner). */
+export async function screenWords(windowId: string): Promise<string> {
+  return steady((await capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter(Boolean).join('\n')).replace(/\d+/g, '0');
 }
 
 /**
@@ -978,7 +1078,7 @@ export function withoutField(tail: string[], before: string[], text: string): st
 export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns'>, text = '', before: string[] = []): boolean {
   if (inputBoxUp(tail)) return false;
   const rest = (withoutField(tail, before, text) ?? tail).slice(-40);
-  return pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+  return menuFoot(rest) >= 0 || pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
 /**
@@ -1115,7 +1215,7 @@ export function shellDetail(lines: string[], atPrompt: boolean): string | null {
  * screenTail on purpose: status reads only the visible screen, so an old
  * prompt in the scrollback can never make a session look like it needs you.
  */
-const promptScroll = stillScreen((windowId) => capturePane(windowId, 200));
+const promptScroll = stillScreen((windowId) => captureScreen(windowId, 200));
 
 /**
  * A window's non-empty lines, captured again only when it printed something since. Its activity
@@ -1124,8 +1224,8 @@ const promptScroll = stillScreen((windowId) => capturePane(windowId, 200));
  * on a busy machine the answer took a second, a question drawn meanwhile was missed, and nothing
  * printed after it to have the screen read again. Nor is one kept from before its window had this `width`: its rules are read by it.
  */
-export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number }>, last = Infinity) {
-  const kept = new Map<string, { activity: number; asked: number } & Screen>();
+export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number; /** Not null once a setup's line has been typed there. */ over?: Over | null }>, last = Infinity) {
+  const kept = new Map<string, { activity: number; asked: number } & Left>();
   const read = async (windowId: string, activity: number, wide?: number): Promise<string[]> => {
     const hit = kept.get(windowId);
     if (hit?.activity === activity && (!wide || hit.width === wide) && hit.asked > activity + 1) return hit.lines.slice(-last);
@@ -1133,10 +1233,10 @@ export function stillScreen(capture: (windowId: string) => Promise<string | { te
     const said = await capture(windowId).catch(() => null);
     // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
     if (said === null) return [];
-    const { text, width } = typeof said === 'string' ? { text: said, width: 0 } : said;
+    const { text, width, over } = typeof said === 'string' ? { text: said, width: 0 } : said;
     // All of it is kept: a request may be taller than the lines that tell whether there is one.
     const screen = screenLines(text, Infinity, width);
-    kept.set(windowId, { activity, asked, ...screen });
+    kept.set(windowId, withOver({ activity, asked, ...screen }, over));
     return screen.lines.slice(-last);
   };
   return Object.assign(read, { kept });
@@ -1177,13 +1277,16 @@ let reading: Promise<unknown> = Promise.resolve();
 /** The tmux server whose windows the registry has: the last finished read's (its pid; 0 before the first). */
 let lastRead = 0;
 
-export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set(), launchLine: ReadonlyMap<string, string> = new Map()): Promise<WindowView[]> {
-  const run = reading.then(() => readWindows(config, viewerMap, registry, launching, launchLine));
+/** The agent has answered since the usage-limit notice on its screen, first seen at `at`: it isn't at that limit any more (RecoveryEngine.answeredAfter). */
+type WentOn = (uid: string, notice: string, at: number) => Promise<boolean>;
+
+export function buildWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string> = new Set(), launchLine: ReadonlyMap<string, string> = new Map(), wentOn: WentOn = async () => false): Promise<WindowView[]> {
+  const run = reading.then(() => readWindows(config, viewerMap, registry, launching, launchLine, wentOn));
   reading = run.catch(() => {});
   return run;
 }
 
-async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>, launchLine: ReadonlyMap<string, string>): Promise<WindowView[]> {
+async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>, launchLine: ReadonlyMap<string, string>, wentOn: WentOn): Promise<WindowView[]> {
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
   const server = serverSeen().pid;
   const sameServer = server > 0 && server === lastRead;
@@ -1220,11 +1323,19 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // One that says only when a turn ended (Codex's) says nothing of the turn after it, nor that
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
-      const hooked = reported && !onlyEnds;
-      const tail = await screenTail(w.windowId, w.activity, w.width);
+      const drawn = await screenTail(w.windowId, w.activity, w.width);
+      // Without what a setup printed there: that's nobody's to have but who opens the window.
+      let said = await setupSaid(w);
+      // Its line went in since the windows were listed.
+      const meanwhile = (of: typeof screenTail) => !w.setUp && !!of.kept.get(w.windowId)?.over;
+      if (meanwhile(screenTail)) said = null;
+      const shown = said ? underSetup(screenTail.kept.get(w.windowId) ?? { lines: drawn, at: [], width: 0 }, said) : { lines: [], at: [], width: 0 };
+      const tail = said && !said.length ? drawn : shown.lines.slice(-TAIL);
+      const untold = asksUntold(config.presets.find((p) => p.id === agent), tail);
+      const hooked = reported && !onlyEnds && !untold;
       // A repaint without a visible change is not work: the clock advances only
       // when the text does, so an idle TUI's timer repaints go quiet on time.
-      const content = trackContent(contentClock.get(w.windowId), tail.join('\n'), w.activity, now);
+      const content = trackContent(contentClock.get(w.windowId), drawn.join('\n'), w.activity, now);
       contentClock.set(w.windowId, content);
       const quiet = outputQuiet(now, w.activity, config.idleAfter) || now - content.at >= config.idleAfter;
       let hookAsk = hooked ? parseJson<Ask>(w.hookAsk) : null;
@@ -1235,7 +1346,6 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
       // and Esc takes the footer away with the dialog.
       if (hooked && hookState === 'waiting' && questionGone(hookAsk, tail)) hookState = 'working';
-      const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
       const begins = beginsOn(config.presets.find((p) => p.id === agent), shown);
       if (hooked && w.wants) {
         let stands = hookState === 'waiting' ? null : standing({ screen: shown, agent, begins, wants: w.wants, told: toldBy(config, agent, w.told) });
@@ -1260,7 +1370,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let gate = agent ? readGate(tail, gates, [], { hooked }) : null;
       // A short window (a phone's keyboard up, the card under it) may have scrolled the
       // sign-in's link off the screen, leaving its footer: the scrollback has it.
-      if (agent && !gate && mayHaveScrolled(tail)) gate = readGate(tail, gates, (await captureHistory(w.windowId, 40).catch(() => '')).split('\n'), { hooked });
+      if (agent && !gate && mayHaveScrolled(tail)) gate = readGate(tail, gates, await scrolledUp(w.windowId, said ?? []), { hooked });
       // Before there's an agent, its checkout's setup may wait for you.
       gate ??= setupGate(registry.get(w.uid)?.meta['ah.setup'], w.settingUp);
       // Any other picker drawn at the bottom of a hookless agent's screen is a question
@@ -1280,7 +1390,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A drawn picker is unambiguous, so it needs no quiet period (Claude redraws
       // a permission prompt every second, which would otherwise read as working):
       // the question dialog, its review step, or a prompt rule over a numbered picker.
-      const dialog = !!gate || !!waits?.drawn;
+      const dialog = !!gate || untold || !!waits?.drawn;
       const inTurn = onlyEnds && turnRowShows(tail, now - content.at);
       // Started and still loading: working, as the start of a turn is. Its hooks, once they speak, know better.
       const line = agent && !reported && now - w.createdAt < DRAW_WAIT ? launchLine.get(w.windowId) : undefined;
@@ -1292,7 +1402,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         viewers,
         idleAfter: config.idleAfter,
         quiet,
-        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: hookAt, doneAt: w.doneAt } : null,
+        hook: reported && !gate && !untold && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: hookAt, doneAt: w.doneAt } : null,
         screenWaiting: asks,
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
@@ -1302,7 +1412,11 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
 
       // Register every window, shells included (F3).
       let uid = w.uid;
-      if (uid && launching.has(uid)) return null;
+      if (uid && launching.has(uid)) {
+        // One that goes on in a new window hasn't ended while that is opened.
+        alive.add(uid);
+        return null;
+      }
       if (!uid) {
         // One a running session is in keeps that session's uid: a new one would end the session,
         // and its conversation and queue with it.
@@ -1320,7 +1434,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         cwd: w.path,
         model,
         title: w.name,
-        status,
+        // Codex offers a cheaper model at its limit, at rest: ended there, it wasn't cut off in the middle of anything.
+        status: status === 'waiting' && modelOffer(tail) ? 'attention' : status,
         tmux: { session: w.session, windowId: w.windowId },
         activity: w.activity,
         createdAt: w.createdAt || undefined,
@@ -1377,18 +1492,29 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         // One that ah runs under another name (a preset of your own) words it as the agent it is.
         const { seen, notice } = limitSeen(preset?.feed ?? agent, tail, was, status === 'busy', now);
         if (seen !== was) registry.setMeta(uid, 'ah.limitSeen', seen);
-        limit = notice?.label ?? null;
-        limitResetsAt = notice?.resetsAt ?? null;
+        // The notice stands there on after it has gone on.
+        const at = notice && status !== 'busy' && status !== 'waiting' && !(await wentOn(uid, notice.label, seen!.at)) ? notice : null;
+        limit = at?.label ?? null;
+        limitResetsAt = at?.resetsAt ?? null;
       }
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
-      const detail = limit && status !== 'busy' && status !== 'waiting'
+      const setup = rowSetup(rec.meta['ah.setup'], w.settingUp);
+      const atPrompt = async () => {
+        const lines = await promptScroll(w.windowId, w.activity);
+        return !said || meanwhile(promptScroll) ? [] : underSetup(promptScroll.kept.get(w.windowId) ?? { lines, at: [], width: 0 }, said).lines;
+      };
+      // One whose setup didn't go well says so until somebody has entered a command there.
+      const setupSays = w.settingUp || (w.setUp && !agent) ? setupDetail(setup) : undefined;
+      const detail = setupSays
+        ? (!w.settingUp && (prompt ? shellDetail(await atPrompt(), true) : !shellPromptCommand(w.command) && shellDetail(tail, false))) || setupSays
+        : limit && status !== 'busy' && status !== 'waiting'
         ? limit
         // What it last did isn't what it asks now: clients take this for the command to approve.
         : permission
         ? (ask && wholeOf(ask) ? `$ ${wholeOf(ask)}` : !ask?.cut && permission.command ? `$ ${permission.command}` : null)
         : hookDetail
         ? hookDetail.kind === 'command' ? `$ ${hookDetail.text}` : hookDetail.text
-        : agent ? null : shellDetail(prompt ? await promptScroll(w.windowId, w.activity) : tail, prompt);
+        : agent ? null : shellDetail(prompt ? await atPrompt() : tail, prompt);
       const launch = launchSummary(rec, preset);
       const supervision = supervisionOf(rec.meta as Record<string, unknown>);
       if (status === 'busy') {
@@ -1435,7 +1561,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         unsent: 0,
         delivering: null,
         queueHeld: null,
-        setup: rowSetup(rec.meta['ah.setup'], w.settingUp),
+        setup,
         order: typeof rec.meta['ah.order'] === 'number' ? (rec.meta['ah.order'] as number) : null,
         launch,
         launchModel: typeof rec.meta['ah.launch.model'] === 'string' ? (rec.meta['ah.launch.model'] as string) : null,
@@ -1476,16 +1602,18 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
   for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);
+  forgetSetupSaid((id) => liveIds.has(id));
   const visible = views.filter((v): v is WindowView => v !== null);
   for (const v of visible) {
     const terminal = raw.find((w) => w.session === TERMINAL_PREFIX + v.uid);
     v.terminal = terminal ? terminalView(terminal, procs) : null;
+    if (v.setup && terminal?.settingUp) v.setup.again = terminal.settingUp;
   }
   return visible;
 }
 
 export function terminalView(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>): AttachedTerminal {
-  return { id: w.windowId, cwd: shortPath(w.path), command: w.command, busy: !atShellPrompt(w.command, procs, w.panePid, true) };
+  return { id: w.windowId, cwd: shortPath(w.path), command: w.command, busy: w.settingUp > 0 || !atShellPrompt(w.command, procs, w.panePid, true) };
 }
 
 // ---------- transcript adoption (F10): live agent windows without hooks learn their conversation id

@@ -105,8 +105,9 @@ export type Left = { hostId: string; harness: string; harnessId: string; copy?: 
 /** A copy on its way to a host, or a folder made there for it, written down before it's sent or asked for: whatever ends the move, or this ah, it's taken back. */
 export type Arriving = { hostId: string; id: string };
 
-/** Refused while it works, asks something or has messages waiting: stopped then, it would lose them. */
-export function mustRest(w: Pick<WindowView, 'status' | 'queued'> | undefined, queued: number, typing = false): void {
+/** Refused while it works, asks something or has messages waiting: stopped then, it would lose them. And while its setup runs again, beside its agent: half of what that makes would go along. */
+export function mustRest(w: (Pick<WindowView, 'status' | 'queued'> & { setup?: { again: number | null } | null }) | undefined, queued: number, typing = false): void {
+  if (w?.setup?.again) throw new HostError(409, 'its setup is running again: wait until it’s done, or stop it in its terminal, then move it', 'session_busy');
   if (w && w.status !== 'idle' && w.status !== 'attention') throw new HostError(409, w.status === 'waiting' ? 'it’s waiting for an answer: answer it first, then move it' : 'it’s working: wait until it’s done, or stop it, then move it', 'session_busy');
   if (w?.queued || queued) throw new HostError(409, 'messages are still queued for it: send or remove them first', 'session_busy');
   if (typing) throw new HostError(409, 'a message is still on its way into it: wait a moment, then move it', 'session_busy');

@@ -541,6 +541,12 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     return () => clearTimeout(t);
   }, [client, target, text]);
 
+  // What reads quotes loads after the first screen (quotesLater.ts), and changes no word of the box: a save still waiting
+  // takes them along. One that went without them doesn't go again: its draft may be sent or cleared elsewhere by then.
+  useEffect(() => {
+    if (pending.current?.text === text) pending.current.parts = partsRef.current;
+  }, [text, parts?.length]);
+
   /** On this device, until the host has it. Nothing in the box over nothing on the host is nothing to keep. */
   function keep(text: string, at: number, over: string) {
     if (text || over) keepWords({ kind: 'draft', base: client.base, uid: target, text, at, over, parts: partsRef.current, ...(lost?.length ? { lost } : {}), ...(on ? { on } : {}) });
