@@ -60,7 +60,9 @@ struct AlertWords {
     let count: Int?
 
     static let categories: Set<String> = ["AH_APPROVAL", "AH_REPLY"]
+}
 
+extension AlertWords {
     init?(_ userInfo: [AnyHashable: Any], signIns: [String: PushSignIn], counts: [String: Int], now: Date = Date()) {
         guard let alert = SealedAlert(userInfo, as: .alert, signIns: signIns), alert.isNews(at: now), let box = SealedAlert.box(userInfo), let ah = alert.ah,
               let words = alert.aps["alert"] as? [String: Any], let title = words["title"] as? String, !title.isEmpty else { return nil }
@@ -86,13 +88,20 @@ struct AlertWords {
 
     /// The alerts this one takes the place of: the same session's, from the same host. A note the app left
     /// there itself (an answer that didn't go through) stays.
-    func replaces(_ delivered: [Delivered]) -> [String] {
-        guard !thread.isEmpty else { return [] }
-        return delivered.filter { other in
-            guard other.thread == thread, let ah = other.userInfo["ah"] as? [String: Any], ah["event"] as? String != "failed" else { return false }
-            return ah["origin"] as? String == origin
-        }.map(\.id)
+    struct Older: Sendable {
+        let thread: String
+        let origin: String
+
+        func among(_ delivered: [Delivered]) -> [String] {
+            guard !thread.isEmpty else { return [] }
+            return delivered.filter { other in
+                guard other.thread == thread, let ah = other.userInfo["ah"] as? [String: Any], ah["event"] as? String != "failed" else { return false }
+                return ah["origin"] as? String == origin
+            }.map(\.id)
+        }
     }
+
+    var older: Older { Older(thread: thread, origin: origin) }
 }
 
 /// Each host's last count of sessions waiting on you, for the badge while the app is closed: a host's own

@@ -62,7 +62,7 @@ enum AppProtocol {
     /// called behind. By hand; `check-app.mjs` holds each to a gate, and keeps it out of `requires`.
     static let optional: [String: Int] = [
         // BEGIN optional
-        // Alerts through the relay: it joins `requires` once a build has the relay's keys.
+        // Alerts through the relay: it joins `requires` once they're on for everyone. Till then no host is behind for them.
         "pushRelay": 1,
         // A host can have it turned off (`AH_MOVE_WORK=0`), which no update changes.
         "moveWork": 1,

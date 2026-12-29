@@ -69,7 +69,12 @@ private struct Shell {
         for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(50)) }
         try #require(done(), what)
     }
-    func still() async throws { try await Task.sleep(for: .milliseconds(900)) }
+    /// Time alone says little when the machine stood still for all of it: then nothing has been drawn yet, and iOS 26
+    /// puts a page pushed over one that wasn't drawn in place without moving it. So a few turns of the run loop too.
+    func still() async throws {
+        try await Task.sleep(for: .milliseconds(900))
+        for _ in 0..<3 { try await Task.sleep(for: .milliseconds(50)) }
+    }
 }
 
 private let stack = ReviewRoute(stack: "s1"), pull = ReviewRoute(stack: "s1", pr: 7)
