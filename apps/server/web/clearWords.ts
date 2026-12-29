@@ -15,15 +15,12 @@ export const clearQuestion = (features?: Record<string, number>): string =>
     ? 'Pasted and dropped files are deleted, also ones your conversations still show. Files a waiting message, draft, job, note or your recent prompts still need stay, and so does everything from the last day.'
     : 'Everything in ~/.cache/ah/uploads is deleted.';
 
-const named = (title: string) => (title ? ` “${title}”` : '');
-
 /** Why nothing (more) went: whose words are about the whole folder. Never the words themselves. */
 export function heldWords(held: ClearHeld): string {
   switch (held.kind) {
     case 'job': return held.title ? `the job “${held.title}” works on the whole folder` : 'a job works on the whole folder';
     case 'message': return held.title ? `a message waiting for “${held.title}” is about the whole folder` : 'a waiting message is about the whole folder';
     case 'draft': return held.title ? `a draft for “${held.title}” is about the whole folder` : 'a draft is about the whole folder';
-    case 'move': return `the move of${named(held.title) || ' a session'} still needs the whole folder`;
     case 'copy': return 'a conversation is still being copied to another agent, and its attachments aren’t all known yet';
     default: return 'something still to run needs the whole folder';
   }

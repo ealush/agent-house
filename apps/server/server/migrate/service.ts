@@ -1,5 +1,5 @@
 import type { UploadCollect } from '../uploadScan.ts';
-import { Owned, uploadJson } from '../uploadReferences.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // Moving a stopped session to another host (docs/spec/13-conductor.md, CND-3).
 //
 // The source drives; the destination checks, stages, restores and verifies. Each
@@ -201,10 +201,11 @@ export class MigrationService {
       const rows = await this.db.migration.findMany({
         where: { id: { gt: after }, state: { notIn: ['completed', 'verified', 'cancelled'] } },
         orderBy: { id: 'asc' }, take: 100,
-        select: { id: true, title: true, manifestJson: true, sourceCwd: true, destCwd: true },
+        select: { id: true, manifestJson: true, sourceCwd: true, destCwd: true },
       });
-      // What a move still has to carry is its own: about the whole folder, it keeps it, by the session's name.
-      emit(rows.flatMap((r) => [r.sourceCwd, r.destCwd, new Owned({ kind: 'move', title: r.title }, [uploadJson(r.manifestJson, 'unfinished moves')])]));
+      // A move names its files one by one. Its record also says where the uploads were (`from.uploadsDir`), in every
+      // move: that is no word about the folder, so a move never keeps all of it (a failed one stays on record for good).
+      emit(rows.flatMap((r) => [r.sourceCwd, r.destCwd, uploadJson(r.manifestJson, 'unfinished moves')]));
       if (rows.length < 100) break;
       after = rows.at(-1)!.id;
       await new Promise<void>((done) => setImmediate(done));

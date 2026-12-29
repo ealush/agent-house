@@ -5,15 +5,16 @@
  * Whose words they are, for the answer when they keep the whole folder: what kind of thing, and its
  * title or its session's name. Never the words themselves: a message is its writer's.
  */
-export type UploadOwner = { kind: 'job' | 'message' | 'draft' | 'move' | 'copy'; title: string };
+export type UploadOwner = { kind: 'job' | 'message' | 'draft' | 'copy'; title: string };
 /** What the durable scan found beside what it handed over piece by piece. `held`: nothing may go, and whose it is. */
 export type UploadProtection = { content: unknown[]; held?: UploadOwner | null };
 
 /**
- * Words that will still run or be sent: a job, a waiting message, a draft, a move under way. Only
- * there does a mention of the folder itself keep everything in it ("sort ~/.cache/ah/uploads" will
- * read whatever is there then). Everywhere else (notes, mail, tasks, Space files, the prompt history)
- * the folder is often only spoken of, and a file stays when it's named by its path.
+ * Words that will still run or be sent: a job, a waiting message, a draft. Only there does a mention
+ * of the folder itself keep everything in it ("sort ~/.cache/ah/uploads" will read whatever is there
+ * then). Everywhere else (notes, mail, tasks, Space files, the prompt history) the folder is often
+ * only spoken of, and a file stays when it's named by its path. A move is not such words: it names
+ * its files one by one, and its record carries the folder's path by itself.
  */
 export class Owned {
   readonly owner: UploadOwner;
@@ -35,7 +36,7 @@ export class Written {
 }
 
 /** Tables whose rows are such words, for a write Clear sees only as it's made (readGate's journal): no title is known there. */
-const WRITTEN: Record<string, UploadOwner['kind']> = { Job: 'job', JobRun: 'job', Migration: 'move' };
+const WRITTEN: Record<string, UploadOwner['kind']> = { Job: 'job', JobRun: 'job' };
 /** What the journal hands over, each write read as its table's owner would be: a job's words keep the whole folder they're about, a note's don't. */
 export const written = (content: unknown[]): unknown[] => content.map((c) => (c instanceof Written && c.table && WRITTEN[c.table] ? new Owned({ kind: WRITTEN[c.table], title: '' }, c.args) : c));
 
