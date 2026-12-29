@@ -31,13 +31,16 @@ test('a folder is a real ZIP64, including empty folders and Unicode names, witho
   assert.equal(plan.files, 1);
   assert.equal(plan.bytes, 5);
   assert.equal(plan.skipped, 4);
+  assert.equal(plan.links, 2);
+  assert.equal(plan.excluded, 2);
+  assert.equal(plan.other, 0);
   const zip = join(root, 'test.zip');
   await writeFile(zip, await bytes(plan));
-  const names = (await promisify(execFile)('unzip', ['-Z1', zip], { encoding: 'utf8' })).stdout;
+  const names = (await promisify(execFile)('unzip', ['-Z1', zip], { encoding: 'utf8', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })).stdout;
   assert.match(names, /Atlas\/empty\//);
   assert.match(names, /Orbit 🌍 "notes"\.txt/);
   assert.doesNotMatch(names, /private|escape|inside-link/);
-  assert.equal((await promisify(execFile)('unzip', ['-p', zip, '*notes*'], { encoding: 'utf8' })).stdout, 'hello');
+  assert.equal((await promisify(execFile)('unzip', ['-p', zip, '*notes*'], { encoding: 'utf8', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })).stdout, 'hello');
   assert.equal((await planArchive(folder, true)).files, 3);
 });
 
@@ -102,4 +105,16 @@ test('the confirmed revision is required to stay current; joined hosts gate both
     assert.equal(hostRoute('POST', path), null);
   }
   assert.equal(hostRoute('GET', '/api/fs/archive')!.stream, 'out');
+});
+
+test('one name a zip cannot carry is left out and counted, not the whole folder', async () => {
+  const folder = join(root, 'bad-names');
+  await mkdir(folder);
+  await writeFile(join(folder, 'good.txt'), 'good');
+  await writeFile(join(folder, 'bad\\name.txt'), 'bad');
+  const plan = await planArchive(folder);
+  assert.equal(plan.files, 1);
+  assert.equal(plan.other, 1);
+  assert.equal(plan.skipped, 1);
+  assert.ok(plan.entries.every((e) => !e.name.includes('\\')));
 });

@@ -13,7 +13,7 @@ import { crc32 } from 'node:zlib';
 import { encodedFileName, FsError, safePath } from './files.ts';
 
 type Entry = { path: string; name: string; dir: boolean; size: number; mtimeMs: number; dev: number; ino: number };
-export type ArchivePlan = { name: string; files: number; bytes: number; skipped: number; revision: string; entries: Entry[] };
+export type ArchivePlan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; revision: string; entries: Entry[] };
 const changed = () => new FsError(409, 'a file changed; check the size and download again');
 const same = (e: Entry, s: Stats) => e.dev === s.dev && e.ino === s.ino && e.size === s.size && e.mtimeMs === s.mtimeMs;
 
@@ -21,7 +21,7 @@ export async function planArchive(input: string, includeDependencies = false): P
   const folder = await safePath(input);
   if (!(await lstat(folder)).isDirectory()) throw new FsError(400, 'not a directory');
   const entries: Entry[] = [];
-  let files = 0, bytes = 0, skipped = 0;
+  let files = 0, bytes = 0, links = 0, excluded = 0, other = 0;
   let visited = 0;
   let metadataBytes = 0;
   const rootName = basename(folder) || 'files';
@@ -29,9 +29,11 @@ export async function planArchive(input: string, includeDependencies = false): P
     if (++visited > 100_000 || depth > 128) throw new FsError(413, 'too many files or folders; download a smaller folder');
     metadataBytes += Buffer.byteLength(path) + Buffer.byteLength(name) + 128;
     if (metadataBytes > 16 * 1024 * 1024) throw new FsError(413, 'too many file names; download a smaller folder');
-    if (/[\\\x00-\x1f]/.test(name)) throw new FsError(400, 'a file name cannot be represented safely in a zip');
+    // One name a zip cannot carry safely is left out and counted, not the whole folder.
+    if (/[\\\x00-\x1f]/.test(name)) { if (depth === 0) throw new FsError(400, 'a file name cannot be represented safely in a zip'); other++; return; }
     const s = await lstat(path).catch(() => { throw new FsError(403, 'a file cannot be read'); });
-    if (s.isSymbolicLink() || (!s.isFile() && !s.isDirectory())) { skipped++; return; }
+    if (s.isSymbolicLink()) { links++; return; }
+    if (!s.isFile() && !s.isDirectory()) { other++; return; }
     // Recheck every directory: an ancestor may have been replaced while walking.
     const real = await realpath(path);
     if (real !== path || (real !== folder && !real.startsWith(folder + sep))) throw changed();
@@ -41,14 +43,14 @@ export async function planArchive(input: string, includeDependencies = false): P
     if (!dir) { files++; bytes += s.size; return; }
     const children = await opendir(path).catch(() => { throw new FsError(403, 'a folder cannot be read'); });
     for await (const { name: child } of children) {
-      if (!includeDependencies && (child === '.git' || child === 'node_modules')) { skipped++; continue; }
+      if (!includeDependencies && (child === '.git' || child === 'node_modules')) { excluded++; continue; }
       await walk(join(path, child), `${name}/${child}`, depth + 1);
     }
   }
   await walk(folder, rootName, 0);
   entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const revision = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
-  return { name: rootName + '.zip', files, bytes, skipped, revision, entries };
+  return { name: rootName + '.zip', files, bytes, skipped: links + excluded + other, links, excluded, other, revision, entries };
 }
 
 function stamp(ms: number): [number, number] {

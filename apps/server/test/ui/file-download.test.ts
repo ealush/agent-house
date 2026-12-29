@@ -65,7 +65,7 @@ for (const [engine, type, executablePath] of engines) {
       const api = url.pathname;
       if (api === '/api/fs/file') return route.fulfill({ body: 'Orbit notes\n', headers: { 'content-type': 'text/plain', 'content-length': '12' } });
       const json = api === '/api/fs/list' ? { path: '/Atlas', parent: null, roots: ['/Atlas'], entries: names.map((name) => ({ name, type: 'file', size: 12, mtime: 0 })) } :
-        api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: url.searchParams.has('includeDependencies') ? 4 : 2, bytes: 5 * 1024 ** 3, skipped: 2, revision: url.searchParams.has('includeDependencies') ? 'included' : 'default' } :
+        api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: url.searchParams.has('includeDependencies') ? 4 : 2, bytes: 5 * 1024 ** 3, skipped: 4, links: 2, excluded: url.searchParams.has('includeDependencies') ? 0 : 2, other: 0, revision: url.searchParams.has('includeDependencies') ? 'included' : 'default' } :
         api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? { ...fixture('capabilities'), features: FEATURES } :
         api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/queue') || api.endsWith('/prompts') ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
       return route.fulfill({ json }).catch(() => {});
@@ -90,6 +90,16 @@ for (const [engine, type, executablePath] of engines) {
     });
     await files.getByText('2 selected', { exact: true }).waitFor();
     assert.equal(await files.getByRole('button', { name: 'Save or share…', exact: true }).count(), 0);
+    const line = await files.evaluate((panel) => {
+      const el = panel.querySelector('.fs-transfer')!;
+      const before = (panel as HTMLElement).style.width;
+      (panel as HTMLElement).style.width = '393px';
+      const tops = [...el.children].map((c) => Math.round(c.getBoundingClientRect().top));
+      const fits = el.scrollWidth <= el.clientWidth;
+      (panel as HTMLElement).style.width = before;
+      return { tops, fits };
+    });
+    assert.ok(line.fits && Math.max(...line.tops) - Math.min(...line.tops) < 16, `selection bar wraps at 393: ${JSON.stringify(line)}`);
     await files.locator('.fs-transfer').getByRole('button', { name: 'Download', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => (globalThis as any).downloads), names.map((name) => ({ name, path: '/Atlas/' + name })));
     await files.locator('.fs-transfer').getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -105,17 +115,20 @@ for (const [engine, type, executablePath] of engines) {
       await files.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-preview.png`) });
     }
     await files.locator('.fs-preview').getByRole('button', { name: 'Close', exact: true }).click();
-    await files.getByRole('button', { name: 'Download folder', exact: true }).click();
+    await files.getByRole('button', { name: 'This folder: more', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Download folder', exact: true }).click();
     const folder = page.getByRole('dialog', { name: 'Download folder', exact: true });
-    await folder.getByText('2 files · 5.0 GB before zip', { exact: true }).waitFor();
-    assert.equal(new URL((await folder.getByRole('link', { name: 'Download zip', exact: true }).getAttribute('href'))!).searchParams.get('revision'), 'default');
+    await folder.getByText('Atlas.zip · 2 files · 5.0 GB before zip', { exact: true }).waitFor();
+    await folder.getByText('2 links are left out.', { exact: true }).waitFor();
+    assert.equal(new URL((await folder.getByRole('link', { name: 'Download', exact: true }).getAttribute('href'))!).searchParams.get('revision'), 'default');
     await folder.getByRole('checkbox', { name: 'Include .git and node_modules' }).check();
-    await folder.getByText('4 files · 5.0 GB before zip', { exact: true }).waitFor();
-    const zip = new URL((await folder.getByRole('link', { name: 'Download zip', exact: true }).getAttribute('href'))!);
+    await folder.getByText('Atlas.zip · 4 files · 5.0 GB before zip', { exact: true }).waitFor();
+    const zip = new URL((await folder.getByRole('link', { name: 'Download', exact: true }).getAttribute('href'))!);
     assert.equal(zip.pathname, '/api/fs/archive');
     assert.equal(zip.searchParams.get('includeDependencies'), '1');
     assert.equal(zip.searchParams.get('revision'), 'included');
     if (process.env.AH_DOWNLOAD_SHOTS) await folder.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-folder.png`) });
+    await folder.getByRole('button', { name: 'Cancel', exact: true }).click();
     await ctx.close();
 
     // Home-screen iPad: the one Download button prepares, then a fresh tap opens the sheet.

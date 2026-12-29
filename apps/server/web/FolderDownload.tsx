@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Sheet } from './sheet.tsx';
-import { FileDownload, FileShare } from './FileDownload.tsx';
+import { FileDownload } from './FileDownload.tsx';
 import { errorText } from './errors.ts';
 
-type Plan = { name: string; files: number; bytes: number; skipped: number; revision: string };
+type Plan = { name: string; files: number; bytes: number; skipped: number; links: number; excluded: number; other: number; revision: string };
 function archiveUrl(fileUrl: string, plan: boolean, include: boolean, revision?: string) {
   const url = new URL(fileUrl, location.href);
   url.pathname = url.pathname.replace(/\/fs\/file$/, '/fs/archive' + (plan ? '/plan' : ''));
@@ -32,16 +32,18 @@ export function FolderDownload({ url, onClose }: { url: string; onClose: () => v
   return <Sheet label="Download folder" className="folder-download" onClose={onClose}>
     <div className="folder-download-body">
       <h2>Download folder</h2>
-      <p className="hint">One zip file. Links are left out.</p>
+      <p className="hint">One zip file.</p>
       <label className="check"><input type="checkbox" checked={include} onChange={(e) => { setPlan(null); setInclude(e.target.checked); }} /><span>Include .git and node_modules</span></label>
       {error ? <p className="form-error" role="alert">{error}</p> : !plan ? <p role="status">Checking the size…</p> : <>
-        <p>{plan.files} {plan.files === 1 ? 'file' : 'files'} · {size(plan.bytes)} before zip</p>
-        <p className="hint">{plan.name}{plan.skipped ? ` · ${plan.skipped} left out` : ''}</p>
+        <p>{plan.name} · {plan.files} {plan.files === 1 ? 'file' : 'files'} · {size(plan.bytes)} before zip</p>
+        {plan.links > 0 && <p className="hint">{plan.links} {plan.links === 1 ? 'link is' : 'links are'} left out.</p>}
+        {plan.excluded > 0 && <p className="hint">.git and node_modules are left out unless you include them.</p>}
+        {plan.other > 0 && <p className="hint">{plan.other} {plan.other === 1 ? 'item' : 'items'} a zip cannot carry {plan.other === 1 ? 'is' : 'are'} left out.</p>}
         <p className="hint">If a file changes or the connection stops, download again.</p>
       </>}
       <div className="folder-download-actions">
-        {plan && <><FileDownload url={download} name={plan.name} label="Download zip" /><FileShare files={[{ url: download, name: plan.name }]} /></>}
-        <button className="btn ghost small" onClick={onClose}>Close</button>
+        {plan && <FileDownload filled url={download} name={plan.name} label="Download" />}
+        <button className="btn ghost small" onClick={onClose}>Cancel</button>
       </div>
     </div>
   </Sheet>;

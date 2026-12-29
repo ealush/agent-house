@@ -6419,7 +6419,7 @@ label:has(> input[type='checkbox'][switch]) small {
 .narrow .fs-row:has(.fs-row-menu) > .fs-act {
   display: none;
 }
-.narrow .fs-row-menu {
+.narrow .fs-row-menu, .fs-row-menu-always {
   display: inline-flex;
 }
 /* In a Space's sheet the browser keeps to the screen: a long path scrolls in its bar. */
