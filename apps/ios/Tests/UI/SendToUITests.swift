@@ -64,7 +64,7 @@ final class SendToUITests: XCTestCase {
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5), "put away by a tap elsewhere")
         try await Task.sleep(for: .seconds(1))
         link.tap()
-        XCTAssertTrue(app.navigationBars.staticTexts[Self.from].firstMatch.waitForExistence(timeout: 15), "it opens the session it names")
+        XCTAssertTrue(isOpen(Self.from), "it opens the session it names")
         keep("opened")
     }
 
@@ -93,9 +93,12 @@ final class SendToUITests: XCTestCase {
         let screen = app.windows.firstMatch.frame
         XCTAssertTrue(screen.insetBy(dx: 0, dy: 60).contains(link), "it's in sight: \(link) of \(all)")
         keep("right-to-left")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: link.midX, dy: link.midY)).tap()
-        print("pressed the link at \(link), of \(all)")
-        XCTAssertTrue(app.navigationBars.staticTexts[Self.third].firstMatch.waitForExistence(timeout: 15), "it opens the session it names")
+        // On an iPad it goes on in a second line, and the middle of its frame is on the words before it: at the right of
+        // its last line it is the link on both.
+        let press = CGVector(dx: link.maxX - 30, dy: link.maxY - 10)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(press).tap()
+        print("pressed at \(press), the link \(link), of \(all)")
+        XCTAssertTrue(isOpen(Self.third), "it opens the session it names")
     }
 
     // MARK: Steps
@@ -136,6 +139,16 @@ final class SendToUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "\(title) in the list")
         row.tap()
         XCTAssertTrue(app.textViews["composer"].waitForExistence(timeout: 15), "\(title) is open")
+    }
+
+    /// Its name at the top: in the navigation bar on a phone, in the conversation's own header on an iPad.
+    private func isOpen(_ title: String) -> Bool {
+        let end = Date().addingTimeInterval(15)
+        while Date() < end {
+            if app.staticTexts.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex.contains(where: { $0.exists && $0.frame.midY < 110 }) { return true }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return false
     }
 
     /// To the list again, on a phone; an iPad has it beside the conversation.
