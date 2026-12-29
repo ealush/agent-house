@@ -224,7 +224,7 @@ struct UsageView: View {
                         // At the largest text the number stands under the name: beside it, it broke the name's words.
                         let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
                         row {
-                            Text(UsageModel.windowWords(w, agent: agent(w.harness))).font(.ah(.callout))
+                            Text(UsageModel.windowWords(w, agent: agent(w.harness))).font(.ah(.callout)).fixedSize(horizontal: false, vertical: true)
                             if !typeSize.isAccessibilitySize { Spacer() }
                             Text(w.usedPercent.map { "\(Int(min(max($0, 0), 100)))% used" } ?? "Use unknown")
                                 .font(.ah(.callout).monospacedDigit()).foregroundStyle(tint(w.usedPercent)).layoutPriority(1)
