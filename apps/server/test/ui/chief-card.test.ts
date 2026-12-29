@@ -252,7 +252,7 @@ for (const engine of ENGINES) describe(engine[0], { concurrency: 3, skip: !engin
     assert.deepEqual(await menu(page), says);
     assert.ok(says.length > 3, says.join());
     assert.deepEqual(await looks(), listed);
-    assert.equal((await row(page).innerText()).replace(/\s+/g, ' '), was.replace(/\s+/g, ' ').replace('Launch · ', ''), "its Space's own page doesn't name the Space again");
+    assert.equal((await row(page).innerText()).replace(/\s+/g, ' '), was.replace(/\s+/g, ' ').replace('Launch · launch-site · ', ''), "its Space's own page names neither the Space again nor the one folder all its rows are in");
     await row(page).click();
     await page.waitForURL((u) => u.hash.includes(chief.uid));
     await end();

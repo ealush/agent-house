@@ -2586,6 +2586,13 @@ button.session-review::after {
   --answer-quiet-over: color-mix(in srgb, var(--text) 50%, var(--text-2));
 }
 
+/* On a light page a grey fill reads as switched off: the edge makes the button, on the card's own color. */
+:root[data-theme='light'] :is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask) {
+  --answer-ground: var(--answer-on);
+  --answer-hover: color-mix(in srgb, var(--text) 5%, var(--answer-on));
+  --answer-press: color-mix(in srgb, var(--text) 12%, var(--answer-on));
+}
+
 /* An agent's choices, and the answers to what its reply ends in, stand on the conversation. */
 :is(.widget-choices, .closing-ask) {
   --answer-on: var(--canvas);

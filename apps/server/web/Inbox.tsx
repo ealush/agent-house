@@ -37,6 +37,7 @@ import { QueueCount, StatusMark } from './states.tsx';
 import { handPlace } from './place.ts';
 import { needsYou, needWords, statusWord, unseen } from './status.ts';
 import { behind, cardsOf, counts, doing, long, older, teamLine, useFocusFollows, useLooks, useStanding, useSteadyTaps, type Doing } from './inboxLayout.ts';
+import { readAsk } from './askView.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
@@ -577,7 +578,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
         </div>
       ) : (() => {
         const top = pinned.length + chiefs.length > 0;
-        const rows = { allWindows: all.windows, multiHost, narrow, onOpen, inProject: !!chosen, open: !!only, mine: standing.mine };
+        const rows = { allWindows: all.windows, multiHost, narrow, onOpen, inProject: chosen ? folders(state.windows) : undefined, open: !!only, mine: standing.mine };
         const sessionContent = (
           <div className={`inbox-lists${columns ? ` columns${top ? ' three' : ''}` : ''}`} {...standing.on} {...taps}>
             {!incidents.length && empty}
@@ -1074,10 +1075,14 @@ function Filter({ button, windows, only, narrow, onPick }: { button: React.RefOb
   );
 }
 
-type RowsProps = { allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; inProject?: boolean; open?: boolean; mine?: () => void; box?: ChiefBox };
+/** The folders a Space's sessions are in: one, which each of its rows would say, or several. */
+type Folders = 'one' | 'several';
+const folders = (ws: Win[]): Folders => (ws.every((w) => w.project === ws[0].project) ? 'one' : 'several');
+
+type RowsProps = { allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; inProject?: Folders; open?: boolean; mine?: () => void; box?: ChiefBox };
 /** What a Chief's card on its Space's page has besides its row and its workers: its message box between them, and what stands under all. */
 export type ChiefBox = (w: Win) => [ReactNode, ReactNode];
-/** `teams`: sessions with those that stand under them. `inProject`: the rows sit under their Space's heading, so they only show differing repo folders. `open`: every Chief's workers show. `mine`: you did something to one of them; these are the Inbox's own lists, with the cards over them. */
+/** `teams`: sessions with those that stand under them. `inProject`: the rows sit under their Space's heading, so they only show their repo folders, and only where these differ. `open`: every Chief's workers show. `mine`: you did something to one of them; these are the Inbox's own lists, with the cards over them. */
 export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: NONE })), allWindows = windows, multiHost, narrow, onOpen, inProject, open, mine, box }: RowsProps & { windows?: Win[]; teams?: Team[] }) {
   // A finger held on a row: its menu, as iOS lists open one (PressMenu.tsx).
   const actions = useContext(SessionActionsContext);
@@ -1113,7 +1118,7 @@ export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: N
       {teams.map(({ w, workers }) => {
         const chief = w.supervision?.managedBy;
         const shown = open || kept.has(`team:${w.key}`);
-        return <SessionRow key={w.key} w={w} workers={workers} team={workers.length && !open ? teamLine(workersOf(allWindows, w.uid, w.host), shown) : ''} open={shown} asked={!!mine} manager={(chief && allWindows.find((x) => x.host === w.host && x.uid === chief)) || null} multiHost={multiHost} narrow={narrow} inProject={!!inProject} acts={!!actions} api={api} box={box} />;
+        return <SessionRow key={w.key} w={w} workers={workers} team={workers.length && !open ? teamLine(workersOf(allWindows, w.uid, w.host), shown) : ''} open={shown} asked={!!mine} manager={(chief && allWindows.find((x) => x.host === w.host && x.uid === chief)) || null} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={!!actions} api={api} box={box} />;
       })}
     </ul>
   );
@@ -1125,11 +1130,11 @@ const Cards = ({ teams, ...rows }: RowsProps & { teams: Team[] }) => cardsOf(tea
 type RowApi = { open: (w: Win) => void; bind: ReturnType<typeof usePressMenu>['bind']; actions: SessionActions };
 
 /** One session in the Inbox: drawn again when it changed, or when its age's clock moves. Always as high, whatever it does. `workers`: those in its block, `team` the line that counts them, `open` shows them; `under`: it's one of them. `asked`: what it asks is on its card over the list. */
-const SessionRow = memo(function SessionRow({ w, workers, team, open, under, asked, manager, multiHost, narrow, inProject, acts, api, box }: { w: Win; workers: Win[]; team?: string; open?: boolean; under?: boolean; asked: boolean; manager: Win | null; multiHost: boolean; narrow: boolean; inProject: boolean; acts: boolean; api: RowApi; box?: ChiefBox }) {
+const SessionRow = memo(function SessionRow({ w, workers, team, open, under, asked, manager, multiHost, narrow, inProject, acts, api, box }: { w: Win; workers: Win[]; team?: string; open?: boolean; under?: boolean; asked: boolean; manager: Win | null; multiHost: boolean; narrow: boolean; inProject: Folders | undefined; acts: boolean; api: RowApi; box?: ChiefBox }) {
   const now = useNow();
   const { color } = look(w.agent);
   const place = inProject
-    ? [machineName(w, multiHost), w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
+    ? [machineName(w, multiHost), inProject === 'several' && w.space && w.space !== w.project ? w.project : null].filter(Boolean).join(' · ')
     : where(w, machineName(w, multiHost));
   const since = workingSince(w);
   // A working session's mark has its time (StatusMark); any other says when it was last active.
@@ -1140,7 +1145,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
   const mark = says === 'asks' || says === 'held' ? null : <StatusMark w={w} />;
   const handoff = useContext(HandoffContext);
   // What it last said, asks, or has waiting in its box (sessionLine.tsx).
-  const said = says === 'asks' ? 'Needs you' : sessionLine(box ? { ...w, draft: null } : w);
+  const said = says === 'asks' ? (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent).kind : 'Waiting for you') : sessionLine(box ? { ...w, draft: null } : w);
   const [write, more] = box?.(w) ?? [];
   // Said by class: a :has() in the stylesheet would have a whole conversation styled again at its first letter.
   const signs = w.queued > 0 || !!shownPull(w.scm);
@@ -1211,7 +1216,7 @@ function Grouped({ windows, by, ...rows }: RowsProps & { windows: Win[]; by: 'ho
           <h2 className={`section-label ${i === 0 ? 'first' : ''}`} data-flip={`h:${section.id}`}>
             <span className="section-name" dir="auto" title={section.name}>{section.name}</span> <span className="count">{section.windows.length}</span>
           </h2>
-          <Cards {...rows} teams={teamsOf(section.windows)} multiHost={rows.multiHost && by !== 'host'} inProject={by === 'project'} />
+          <Cards {...rows} teams={teamsOf(section.windows)} multiHost={rows.multiHost && by !== 'host'} inProject={by === 'project' ? folders(section.windows) : undefined} />
         </section>
       ))}
     </>

@@ -434,9 +434,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
-- **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
-  every palette), 14 under the pointer, 18 pressed, its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
-  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
+- **Every answer looks like a button**, by a fill and an edge. On the web the fill in dark is 10% of the text's color over the card (1.15:1 or more in
+  every palette), 14 under the pointer, 18 pressed; in light it's the card's own ground, so the edge alone draws it, 5 under the pointer and 12 pressed; its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more in dark, none in light).
   The filled one has an edge of its own color, a step further off the card where the fill alone stands nearer than 3:1 (`--ask-lead-edge`: ah's own dark), and
   the one that's in the box its own. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
   Held down, by a finger, a mouse or a key, only its fill gets stronger: it never moves, shrinks or fades. In the app each has an edge of at least 3:1 against the card in every palette,
