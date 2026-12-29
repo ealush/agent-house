@@ -1,3 +1,4 @@
+import type { UploadCollect } from '../uploadScan.ts';
 // Portable conversations, orchestrated: read a conversation into a portable
 // document, preview what continuing it elsewhere would transfer, do it, and keep
 // the lineage (docs/spec/13-conductor.md, "Portable conversations").
@@ -79,6 +80,8 @@ export type PortableDeps = {
   /** Recreates a removed worktree from its preserved branch, and says which folder of it to go on in for `cwd`; null if git refuses. */
   recreateWorktree?: (repoRoot: string, targetPath: string, branch: string, cwd: string) => Promise<string | null>;
   uploadDirs: () => string[];
+  /** Keeps source attachments readable while a document discovers and copies them. */
+  usingUploads?: () => () => void;
   changed: () => void;
 };
 
@@ -131,6 +134,13 @@ export class PortableService {
   constructor(store: PortableStore, deps: PortableDeps) {
     this.store = store;
     this.deps = deps;
+  }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> { return this.store.uploadContent(keep); }
+
+  /** A continuation may still be collecting the parent's attachments: Clear waits until it is settled. */
+  async usesUploads(): Promise<boolean> {
+    return this.pending.size > 0 || (await this.store.unfinished()).length > 0;
   }
 
   private preset(id: string): Preset | undefined {
@@ -187,15 +197,18 @@ export class PortableService {
     if (!adapter) throw new PortableError(422, 'unsupported_source', `ah can't read ${this.name(r.harness)} conversations yet (no transcript reader)`);
     if (!r.harnessId || !r.file) throw new PortableError(422, 'no_transcript', 'this session has no conversation on disk yet');
     const id = conversationId(r.harness, r.harnessId);
-    const doc = await extract(
-      { host: this.deps.host(), harness: r.harness, adapter, harnessId: r.harnessId, file: r.file, uid: r.uid ?? undefined, title: r.title, cwd: r.cwd, model: r.model ?? undefined },
-      { uptoBytes: o.uptoBytes, attachDir: o.write === false ? undefined : this.store.attachDir(id), uploadDirs: this.deps.uploadDirs() },
-    );
-    doc.lineage = await this.lineageRefs(doc.id);
-    if (o.write === false) return { doc, path: null };
-    const path = await this.store.writeDoc(doc);
-    await this.store.upsertConversation(doc, path);
-    return { doc, path };
+    const release = this.deps.usingUploads?.();
+    try {
+      const doc = await extract(
+        { host: this.deps.host(), harness: r.harness, adapter, harnessId: r.harnessId, file: r.file, uid: r.uid ?? undefined, title: r.title, cwd: r.cwd, model: r.model ?? undefined },
+        { uptoBytes: o.uptoBytes, attachDir: o.write === false ? undefined : this.store.attachDir(id), uploadDirs: this.deps.uploadDirs() },
+      );
+      doc.lineage = await this.lineageRefs(doc.id);
+      if (o.write === false) return { doc, path: null };
+      const path = await this.store.writeDoc(doc);
+      await this.store.upsertConversation(doc, path);
+      return { doc, path };
+    } finally { release?.(); }
   }
 
   /**

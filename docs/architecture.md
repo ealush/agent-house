@@ -166,7 +166,7 @@ running session's back.
 | Identity & access | Passkeys, native devices, tokens, the gate, admission | `auth.ts`, `gate.ts`, `admission.ts` | `Auth.identify` → `Caller` |
 | Hosts | Peers, proxying `/h/<host>/…` | `peers.ts` | `Peers` |
 | Hosts of this House | Machines that joined this ah: pairing, their connection, the sessions on them | `hosts/`: `protocol.ts`, `operations.ts` pure; `hub.ts`, `elsewhere.ts` on the hub; `runner.ts`, `execute.ts` on the host; `api/hosts.ts` | `HostStore` (`Host`), `Launches` (`Launch`), `Elsewhere` (`RemoteWindow`, the last inventory) |
-| Files & uploads | Rooted file access, streamed uploads | `files.ts`, `uploads.ts` | `safePath`, `receive` |
+| Files & uploads | Rooted file access, streamed uploads; Clear preserves pending input, jobs, moves and receiving uploads | `files.ts`, `uploads.ts`, `uploadReferences.ts` (pure matching) | `safePath`, `receive`; each owning context supplies pending content, wired in `main.ts` |
 | Voice, side chats, subscriptions | Provider calls through your subscriptions | `voice.ts`, `sidechat.ts` | `VoiceService`, `SideChatStore` |
 | Updates | Moving the checkout to GitHub's main, rebuild, watched restart and going back, on every machine of the House | `update.ts`, `updateWatchdog.ts`, `houseUpdate.ts` | `/api/system/version`, `/api/system/update` |
 | Attention | Web Push, APNs, Live Activities, alerts through a relay | `push.ts`, `apns.ts`, `pushRelay.ts` | `Push.alert` |
@@ -211,3 +211,25 @@ running session's back.
    under their own id at start (the send ledger makes that safe) would close it.
 6. **Tests aren't type-checked** (`tsconfig.json` covers `server/` and `web/`).
 
+
+Clear asks the durable upload owners once in pages of 100 rows. It starts a temporary write
+journal at the gated database boundary before that scan, including statements and transactions
+already under way. The journal extracts matching upload names into a set; unrelated saves do
+not prevent deletion. Each unlink follows a live draft/queue check without an intervening await.
+No file is moved aside. A refused durable scan removes nothing, and stopping Clear leaves every
+remaining file at its original path. Mail protects unread receivers still in the registry;
+reading as the receiver records a receipt without acknowledging, independently for broadcasts.
+Older mail without a recorded receipt remains conservatively unread until the receiver reads it.
+
+Whose words they are decides what a mention of the folder itself means (`uploadReferences.ts`).
+An owner of words that will still run or be sent (a job, a waiting message, a draft, a move
+under way) hands them over as `Owned`, with its kind and title: there the folder, however it's
+written, keeps everything in it, and the route answers who (`held`). Everyone else hands over
+plain content, where only a file named by its path counts: notes, mail and Space files speak
+of the folder all the time. The journal carries each write's table (`Written`), so a job saved
+while Clear scans is read as a job's and a note as a note's.
+
+Space files are read through links (`spaces/uploadFiles.ts`): `AGENTS.md`, `memory/*.md` and the
+files directly in `artifacts/`. Files inside folders under `artifacts/` are not read. A drafts
+file that can't be parsed is moved aside by `Drafts` at start and its raw text is still read;
+a single bad row is only left out.

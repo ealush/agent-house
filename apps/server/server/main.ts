@@ -1,4 +1,5 @@
 import { Briefing } from './briefing.ts';
+import { SharedSettings } from './sharedSettings.ts';
 // ah's HTTP/WebSocket front door.
 //
 // Invariants, in the order a request meets them:
@@ -61,7 +62,7 @@ import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
 import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
-import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
+import { admit, declaredLength, streamToFile, sweepParts, keepUploads } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
 import { ReviewService, readTextFile, type SessionLite, type Transcript } from './review/service.ts';
@@ -117,7 +118,7 @@ import { asksNothing, lacking, offersOf, type HostPreset } from './hosts/offers.
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
-import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
+import { resolveSpawnSupervision, shouldMuteAlert, siblingGroupOf, supervisionOf } from './supervision.ts';
 import { linesAfter, ownAfter, readAfter } from './jobs/transcript.ts';
 import type { OwnAsk } from './jobs/turn.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
@@ -130,6 +131,8 @@ import { localWindows } from './usage/local.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
 import { discover, forgetTranscript } from './discovery.ts';
+import { gateOf } from './readGate.ts';
+import { written } from './uploadReferences.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -400,6 +403,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
   recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
+  usingUploads: () => keepUploads(UPLOAD_DIR),
   changed: () => sessions.changed(),
 });
 core.afterTick.add(() => portable.reconcile());
@@ -587,6 +591,7 @@ const bumpFleet = () => {
   sessions.changed();
 };
 const mailbox = new MailboxStore(getDb(), bumpFleet);
+const storedSettings = new SharedSettings(getDb());
 const fleetTasks = new TaskStore(getDb(), bumpFleet);
 
 // What agents want you to know (server/notices). Its supervisor has it as mail, and is woken only for what's worth your attention.
@@ -609,7 +614,17 @@ const spacesStateDir = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.loca
 const spaces = new SpacesService({
   root: expandHome(config.spaces.root),
   stateFile: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'spaces.json'),
-  fs: nodeSpaceFs,
+  fs: {
+    ...nodeSpaceFs,
+    write: async (path, text) => {
+      const over = gateOf(defaultDbPath()).trackWrite([text]);
+      try { return await nodeSpaceFs.write(path, text); } finally { over(); }
+    },
+    saveJson: async (path, value) => {
+      const over = gateOf(defaultDbPath()).trackWrite([value]);
+      try { return await nodeSpaceFs.saveJson(path, value); } finally { over(); }
+    },
+  },
   current: async () => {
     const s = await core.published();
     return {
@@ -1280,6 +1295,26 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
+  pendingUploads: async (keep) => {
+    await checkouts.uploadContent(keep);
+    await portable.uploadContent(keep);
+    await spaces.uploadContent(keep);
+    await envStore.uploadContent(keep);
+    await storedSettings.uploadContent(keep);
+    await setups.uploadContent(keep);
+    await review.uploadContent(keep);
+    await notices.uploadContent(keep);
+    await notes.uploadContent(keep);
+    await fleetTasks.uploadContent(keep);
+    await core.pendingUploadContent(keep);
+    await scheduler.uploadContent(keep);
+    await migrations.uploadContent(keep);
+    await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })), keep);
+    // A conversation still being copied to another agent hasn't named all its attachments yet: until it has, nothing goes.
+    return { content: [], held: (await portable.usesUploads()) ? { kind: 'copy', title: '' } : null };
+  },
+  currentUploadContent: () => [...drafts.uploadContent((uid) => core.titleOf(uid)), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets],
+  watchUploadWrites: (add) => gateOf(defaultDbPath()).watchWrites((content) => add(written(content))),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,

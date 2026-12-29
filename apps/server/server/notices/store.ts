@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // What an agent wants you to know (`notify_user`, `ah notify`): on disk and in the Inbox until
 // you dismiss it. One worth your attention is told to your devices too, unless the session's
 // alerts are muted: then once its supervisor has had its time with it (server/heldAlerts.ts).
@@ -64,6 +65,10 @@ export class NoticesStore {
   }
 
   private now = () => Math.floor(this.deps.now?.() ?? Date.now() / 1000);
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan('', (after) => this.db.notice.findMany({ where: { id: { gt: after }, dismissedAt: null }, orderBy: { id: 'asc' }, take: 100, select: { id: true, text: true } }), (row) => row.id, keep);
+  }
 
   /** What's open, read once at startup and after each change. */
   async load(): Promise<void> {

@@ -1,3 +1,5 @@
+import type { UploadCollect } from '../uploadScan.ts';
+import { Owned, uploadJson } from '../uploadReferences.ts';
 // The scheduler: durable jobs that start agents, speak to sessions, and wait for your
 // decisions, on a time, a cron schedule, another job finishing, or a session going
 // idle or ending (docs/spec/13-conductor.md, CND-4).
@@ -582,6 +584,45 @@ export class Scheduler {
     // A question that's been answered was one message, not work to look back on among the jobs.
     const rows = await this.db.job.findMany({ where: { NOT: { state: { in: ['done', 'cancelled', 'failed'] }, triggerJson: '{"kind":"manual"}', createdBy: { startsWith: 'session:' }, actionJson: { contains: '"freeText":true' } } }, orderBy: { createdAt: 'desc' }, take: 200 });
     return Promise.all(rows.map((r) => this.view(r)));
+  }
+
+  /** Not the paginated UI list: paused jobs, open decisions and unfinished runs still need their files. */
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    const content: unknown[] = [];
+    const emit = keep ?? ((values: unknown[]) => { content.push(...values); });
+    // A job's words will still run: one about the whole folder keeps it, by the job's name. An unfinished run's are its job's.
+    const jobIds = new Set<string>();
+    const ofRuns = new Map<string, unknown[]>();
+    for (let after = ''; ;) {
+      const runs = await this.db.jobRun.findMany({
+        where: { id: { gt: after }, state: { in: ['eligible', 'running', 'waiting', 'uncertain'] } },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, jobId: true, deliveryJson: true, outcomeJson: true },
+      });
+      for (const run of runs) {
+        jobIds.add(run.jobId);
+        const theirs = ofRuns.get(run.jobId) ?? [];
+        ofRuns.set(run.jobId, theirs);
+        theirs.push(run.deliveryJson === null ? null : uploadJson(run.deliveryJson, 'pending job deliveries'), run.outcomeJson === null ? null : uploadJson(run.outcomeJson, 'pending job outcomes'));
+      }
+      if (runs.length < 100) break;
+      after = runs.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    for (let after = ''; ;) {
+      const jobs = await this.db.job.findMany({
+        where: { id: { gt: after }, OR: [{ state: { notIn: ['done', 'failed', 'cancelled'] } }, { id: { in: [...jobIds] } }] },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, name: true, actionJson: true, triggerJson: true, policyJson: true },
+      });
+      emit(jobs.map((j) => new Owned({ kind: 'job', title: j.name }, [{ name: j.name, action: uploadJson(j.actionJson, 'pending jobs'), trigger: uploadJson(j.triggerJson, 'pending job triggers'), policy: uploadJson(j.policyJson, 'pending job policies') }, ...(ofRuns.get(j.id) ?? [])])));
+      for (const j of jobs) ofRuns.delete(j.id);
+      if (jobs.length < 100) break;
+      after = jobs.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    for (const theirs of ofRuns.values()) emit(theirs); // a run whose job is gone: the files it names
+    return content;
   }
 
   async run(runId: string): Promise<RunView> {

@@ -85,7 +85,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
           {section === 'environment' && <EnvironmentPanel />}
           {section === 'spaces' && <SpacesPanel />}
           {section === 'search' && <SearchSettingsPanel />}
-          {section === 'system' && <SystemPanel />}
+          {section === 'system' && <SystemPanel features={features} />}
         </div>
       </div>
     </div>

@@ -1,3 +1,5 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // A project's setup on this machine (docs/spec/18-checkouts.md, CHK-7): what a person agreed to have run and
 // copied in a new session's copy of it. A project may propose the line, in the main checkout's
 // `.ah/workspace.json`; it's read from there only, as an agent can write one in its own copy, and it does
@@ -161,6 +163,12 @@ export class CheckoutSetups {
     this.db = db;
     this.trusted = deps.trusted;
     this.another = deps.another ?? (() => false);
+  }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    const values = (rows: Array<{ command: string | null; filesJson: string; secretsJson: string; proposal: string | null; envJson: string | null }>) => rows.map((row) => ({ command: row.command, files: uploadJson(row.filesJson, 'saved checkout setup'), secrets: uploadJson(row.secretsJson, 'saved checkout setup'), proposal: row.proposal, env: row.envJson === null ? null : uploadJson(row.envJson, 'saved checkout setup') }));
+    const rows = await uploadScan('', (after) => this.db.checkoutSetup.findMany({ where: { project: { gt: after } }, orderBy: { project: 'asc' }, take: 100, select: { project: true, command: true, filesJson: true, secretsJson: true, proposal: true, envJson: true } }), (row) => row.project, keep ? (page) => keep(values(page)) : undefined);
+    return values(rows);
   }
 
   /** The main checkout of the project `dir` is in, and what the project is known by; null without one. */

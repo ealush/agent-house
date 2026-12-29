@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from './uploadScan.ts';
 // Session environment (Settings → Environment): variables every session
 // window starts with, so an agent can reach a key or a tool's config without
 // it living in a shell profile. Chat subscriptions can hand their key to
@@ -76,6 +77,11 @@ export class EnvStore {
 
   constructor(dbPath = process.env.AH_DB_FILE ?? defaultDbPath()) {
     this.db = getDb(dbPath);
+  }
+
+  /** Values may name input files; matched internally and never returned to a caller. */
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan('', (after) => this.db.envVar.findMany({ where: { name: { gt: after } }, orderBy: { name: 'asc' }, take: 100, select: { name: true, value: true } }), (row) => row.name, keep);
   }
 
   async list(): Promise<{ vars: EnvVarInfo[]; exports: EnvExport[] }> {

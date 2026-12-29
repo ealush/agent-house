@@ -161,6 +161,7 @@ const CORE = [
   'recovery/settings.ts',
   'review/stack.ts',
   'imagePaths.ts',
+  'uploadReferences.ts',
   'review/owners.ts',
   'review/view.ts',
   'usage/prices.ts',

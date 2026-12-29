@@ -1,3 +1,5 @@
+import { uploadScan, type UploadCollect } from './uploadScan.ts';
+import { Owned, uploadJson } from './uploadReferences.ts';
 // Durable record of every session this host has run, kept beside tmux rather
 // than in it. tmux forgets everything when its server dies (reboot, crash);
 // this store is what lets a session be found and resumed from any device later.
@@ -173,6 +175,7 @@ export class Registry {
   /** A write is waiting for the one before it: what changes until it starts goes in with it. */
   private waiting = false;
   private loaded: Promise<void> | null = null;
+  private unreadableInputs = false;
   /** Read from disk, and not found running yet by this ah. */
   private unseen = new Set<string>();
   private db: PrismaClient;
@@ -202,6 +205,7 @@ export class Registry {
       this.self = self;
       for (const r of this.records.values()) r.hostId ??= self;
       for (const row of rows) {
+        try { this.inputReferences(row.metaJson); } catch { this.unreadableInputs = true; }
         if (!this.records.has(row.uid)) {
           this.records.set(row.uid, fromRow(row));
           this.unseen.add(row.uid);
@@ -209,6 +213,23 @@ export class Registry {
         if (!this.saved.has(row.uid)) this.saved.set(row.uid, JSON.stringify(toRow(fromRow(row))));
       }
     })());
+  }
+
+  private inputReferences(raw: string): unknown[] {
+    const meta = uploadJson(raw, 'saved session input') as Record<string, unknown>;
+    const fail = () => { throw new Error('Clear stopped: saved session input could not be read. Restore it before clearing uploads.'); };
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return fail();
+    for (const key of ['ah.queue', 'ah.unsent', 'ah.left']) if (meta[key] !== undefined && !Array.isArray(meta[key])) return fail();
+    if (meta['ah.delivering'] !== undefined && (!meta['ah.delivering'] || typeof meta['ah.delivering'] !== 'object' || Array.isArray(meta['ah.delivering']))) return fail();
+    return ['ah.queue', 'ah.unsent', 'ah.left', 'ah.delivering'].map((key) => meta[key]);
+  }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    if (this.unreadableInputs) throw new Error('Clear stopped: saved session input could not be read at startup. Restore it before clearing uploads.');
+    // What waits to be sent to a session is its own: about the whole folder, it keeps it, by the session's name.
+    const of = (row: { title: string; metaJson: string; cwd: string }) => [row.cwd, new Owned({ kind: 'message', title: row.title }, this.inputReferences(row.metaJson))];
+    const rows = await uploadScan('', (after) => this.db.session.findMany({ where: { uid: { gt: after } }, orderBy: { uid: 'asc' }, take: 100, select: { uid: true, title: true, metaJson: true, cwd: true } }), (row) => row.uid, keep ? (page) => keep(page.flatMap(of)) : undefined);
+    return rows.flatMap(of);
   }
 
   /** This host's id, once loaded. */
