@@ -77,6 +77,10 @@ targets:
       - target: AgentHubNativeShare
         embed: true
         platformFilter: iOS
+      # Open an alert that came sealed through the relay (an iPhone's and iPad's).
+      - target: AgentHubNativeNotify
+        embed: true
+        platformFilter: iOS
       # Native AppKit plugin bundle for Mac-only desktop integrations (Dock menu, menu-bar item,
       # global hotkey); never built or embedded for iPhone or iPad.
       - target: AgentHubMacBridge
@@ -132,6 +136,37 @@ targets:
         INFOPLIST_FILE: Share/Info.plist
         CODE_SIGN_ENTITLEMENTS: Share/AgentHubNativeShare.entitlements
         PRODUCT_NAME: AgentHubNativeShare
+        MARKETING_VERSION: 1.1.7
+        CURRENT_PROJECT_VERSION: 1
+        GENERATE_INFOPLIST_FILE: NO
+        SUPPORTS_MACCATALYST: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+  AgentHubNativeNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Notify
+      # Opening a box, and the Keychain group its secrets are in, compiled as the app compiles them.
+      # No client and no sign-ins.
+      - path: Sources/Push/PushSeals.swift
+      - path: Sources/Push/PushSignIns.swift
+      - path: Sources/Push/SealedAlert.swift
+      - path: Sources/Persistence/SecretStore.swift
+      - path: Sources/Platform/KeychainSecretStore.swift
+      - path: Sources/Platform/AlertContent.swift
+      - path: Sources/Platform/NotificationService.swift
+    configFiles:
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
+    settings:
+      base:
+        # Registered at Apple under this id; it can't change afterwards.
+        PRODUCT_BUNDLE_IDENTIFIER: $(AH_BUNDLE_IDENTIFIER).notify
+        INFOPLIST_FILE: Notify/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Notify/AgentHubNativeNotify.entitlements
+        PRODUCT_NAME: AgentHubNativeNotify
         MARKETING_VERSION: 1.1.7
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: NO

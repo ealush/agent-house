@@ -84,7 +84,7 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
         .init(id: "a note of the app's", thread: "u1", userInfo: info(box, "failed")),
         .init(id: "placeholder", thread: "", userInfo: pushed(waiting())),
     ]
-    #expect(words.replaces(there) == ["old", "done"])
+    #expect(words.older.among(there) == ["old", "done"])
 }
 
 @Test func aTapOnAPlaceholderStillOpensItsSession() throws {
