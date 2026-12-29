@@ -307,10 +307,51 @@ test('prompt titles skip Send to… boilerplate and take the first real line', (
   assert.equal(promptTitle('Latest reply: Fixed it.'), 'Fixed it.');
   assert.equal(promptTitle('From #ab12cd34'), 'From #ab12cd34', 'nothing under it: still found, by the only line there is');
   assert.equal(promptTitle('From #ab12cd34\n\nSession summary:'), 'From #ab12cd34', 'headings alone likewise');
-  assert.equal(promptTitle('From #ab12cd34\n\n/clear'), null, 'what stands under the boilerplate still has to be a prompt');
+  assert.equal(promptTitle('From #ab12cd34\n\n/clear'), 'From #ab12cd34', 'under the boilerplate, never null: the From line names it');
+  assert.equal(
+    promptTitle('From #ab12cd34\n\nSession summary:\n/deploy finished, now check the logs'),
+    'From #ab12cd34',
+    'a slash line under the boilerplate is a real prompt, named by the From line',
+  );
+  assert.equal(
+    promptTitle('From #ab12cd34\n\nSession summary:\n<Button> no longer jumps'),
+    'From #ab12cd34',
+    'a tag line under the boilerplate likewise',
+  );
+  assert.equal(
+    promptTitle('From #ab12cd34\n\nSession summary:\n<system-reminder>be brief</system-reminder>\nFix the login form.'),
+    'Fix the login form.',
+    'a reminder under the boilerplate is passed over for the first line that can be a title',
+  );
+  assert.equal(promptTitle('From #ab12cd34\n\n<system-reminder>be brief</system-reminder>'), 'From #ab12cd34', 'a reminder alone under it: still found');
+  assert.equal(
+    promptTitle('From #ab12cd34\n\nSession summary:\nCaveat: the messages below were generated.\nFix the login form.'),
+    'Fix the login form.',
+    'a Caveat under the boilerplate is passed over likewise',
+  );
+  assert.equal(promptTitle('From #ab12cd34\n\nCaveat: the messages below were generated.'), 'From #ab12cd34', 'a Caveat alone under it: still found');
+  assert.equal(promptTitle('Session summary:\n/clear'), 'Session summary:', 'a heading alone, no From line: still never null');
+  assert.equal(promptTitle('From #ab12cd34\n\nSession summary:\n---\nFix the login form.'), 'Fix the login form.', 'a line without a letter or digit makes no name');
   assert.equal(promptTitle('Fix the login form.\n\nSession summary:\nDone.'), 'Fix the login form.', 'a normal title is unchanged');
   assert.equal(promptTitle('From the top, fix it\nmore'), 'From the top, fix it', 'From, but no boilerplate');
   assert.equal(promptTitle('Session summary of the bug\nmore'), 'Session summary of the bug', 'no heading colon, no skip');
+});
+
+test('a Claude conversation opened by Send to… whose summary starts with a slash is still found', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-claude-'));
+  try {
+    const file = join(dir, 'handoff1.jsonl');
+    const lines = [
+      JSON.stringify({ type: 'user', isSidechain: false, cwd: '/home/u/code/proj', sessionId: 'handoff1', message: { role: 'user', content: 'From #ab12cd34\n\nSession summary:\n/deploy finished, now check the logs' } }),
+      JSON.stringify({ type: 'assistant', isSidechain: false, cwd: '/home/u/code/proj', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'On it.' }] } }),
+    ];
+    await writeFile(file, `${lines.join('\n')}\n`);
+    const t = await parseClaude(file, 123);
+    assert.equal(t?.harnessId, 'handoff1', 'the conversation is found, not lost until a second message');
+    assert.equal(t?.title, 'From #ab12cd34');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a conversation that opens with another session's message in ah's tag is a conversation, titled by its words", async () => {
