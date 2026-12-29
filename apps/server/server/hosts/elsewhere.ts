@@ -73,6 +73,8 @@ export type ElsewhereDeps = {
 const SEARCH_MAX = 2000;
 /** How long the hub waits for a host's search; the host stops it then. */
 export const HUB_WAITS_MS = 5000;
+/** A host that didn't answer a search in time, as people read it after its name. */
+export const TOOK_TOO_LONG = 'took too long to answer';
 
 /** Its attached shell's number, beside its own among a host's aliases. */
 const shellKey = (uid: string) => `${uid}/terminal`;
@@ -804,7 +806,10 @@ export class Elsewhere {
       asked.map(async ({ host, recs }) => {
         if (!this.d.links.online(host.id)) return { host: host.name, error: 'offline' };
         const mine = new Map(recs.sort((a, b) => b.lastActivityAt - a.lastActivityAt).slice(0, SEARCH_MAX).map((r) => [`${r.harness}:${r.harnessId}`, r]));
+        const began = Date.now();
         const reply = await this.d.links.call(host.id, 'search', { params: { ...params, host: undefined, refs: [...mine.keys()] }, lineage }, HUB_WAITS_MS).catch(() => null);
+        // It's up for all we know, and busy with another search perhaps. It stops then too, and may say so a moment before.
+        if (reply?.status !== 200 && Date.now() - began >= HUB_WAITS_MS - 100) return { host: host.name, error: TOOK_TOO_LONG };
         const body = reply?.status === 200 ? (reply.body as SearchResponse) : null;
         if (!body || !Array.isArray(body.results)) return { host: host.name, error: reply ? 'unsupported' : 'unreachable' };
         const results = body.results.flatMap((h) => {

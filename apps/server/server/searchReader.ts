@@ -46,6 +46,8 @@ export class SearchReader {
   private waiting: Job[] = [];
   private serving = false;
   private closed = false;
+  private taken = false;
+  private line: Array<{ begin: () => void; failed: (err: Error) => void }> = [];
   private idle: ReturnType<typeof setTimeout> | null = null;
   /** How many questions its process was given. */
   begun = 0;
@@ -54,6 +56,43 @@ export class SearchReader {
   constructor(path: string, o: Turns & { waitedMs?: number; heldMs?: number } = {}) {
     this.path = path;
     this.o = o;
+  }
+
+  /**
+   * A whole search's turn, first come first served, until the function it gets is called: it asks two or three questions, and
+   * with each of them in line behind every other search's, all were answered only when the last one was.
+   */
+  turn(signal?: AbortSignal): Promise<() => void> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason);
+      if (this.closed) return reject(new Error('ah is stopping'));
+      const gone = () => {
+        this.line = this.line.filter((w) => w !== mine);
+        reject(signal!.reason);
+      };
+      const out = () => signal?.removeEventListener('abort', gone);
+      const mine = {
+        begin: () => {
+          out();
+          let over = false;
+          resolve(() => {
+            if (over) return;
+            over = true;
+            const next = this.line.shift();
+            if (next) next.begin();
+            else this.taken = false;
+          });
+        },
+        failed: (err: Error) => (out(), reject(err)),
+      };
+      if (this.taken) {
+        signal?.addEventListener('abort', gone, { once: true });
+        this.line.push(mine);
+      } else {
+        this.taken = true;
+        mine.begin();
+      }
+    });
   }
 
   matching(what: Matching, signal?: AbortSignal): Promise<Match[]> {
@@ -181,6 +220,7 @@ export class SearchReader {
   /** ah stops: ends its process, and what's asked with an error. */
   close(): void {
     this.closed = true;
+    for (const { failed } of this.line.splice(0)) failed(new Error('ah is stopping'));
     for (const job of [...(this.now ? [this.now] : []), ...this.waiting.splice(0)]) {
       job.dropped = true;
       job.failed(new Error('ah is stopping'));

@@ -475,3 +475,22 @@ test('a session cut off there is announced once, by how long ago it was there, w
   }
   await h.registry.settled();
 });
+
+test('a host that doesn’t answer a search in time isn’t called unreachable: it may be busy with another; one whose connection broke is', async (t) => {
+  const h = await house();
+  const e = h.make();
+  await e.inventory(h.host.id, says(win('far1', '@1', { harness: 'claude', harnessId: 'c1' })), () => true);
+  const said = async () => (await e.search({ q: 'walrus' }, null)).map((p) => p.error);
+  t.mock.timers.enable({ apis: ['Date'] });
+  const lost = () => Promise.reject(new HostError(504, 'far stopped answering; it may have done this', 'host_lost'));
+  h.link.call = async () => (t.mock.timers.tick(5000), lost());
+  assert.deepEqual(await said(), ['took too long to answer']);
+  // It gives up at the same time, and can say so first.
+  h.link.call = async () => (t.mock.timers.tick(4990), { status: 500, body: { error: 'internal error' } });
+  assert.deepEqual(await said(), ['took too long to answer']);
+  h.link.call = async () => (t.mock.timers.tick(1000), lost());
+  assert.deepEqual(await said(), ['unreachable']);
+  h.link.call = async () => ({ status: 501, body: {} });
+  assert.deepEqual(await said(), ['unsupported']);
+  await h.registry.settled();
+});
