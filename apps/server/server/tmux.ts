@@ -986,6 +986,11 @@ export async function paneCommand(windowId: string): Promise<string> {
   return (await tmux('display-message', '-p', '-t', windowId, '#{pane_current_command}')).trim();
 }
 
+/** The process a window's pane began with: its shell, or the agent started in its place. */
+export async function panePid(windowId: string): Promise<number> {
+  return Number((await tmux('display-message', '-p', '-t', windowId, '#{pane_pid}')).trim());
+}
+
 /**
  * Whether the program in a pane has asked for pastes in brackets, as an agent's TUI does once it has
  * the terminal (and a shell only while at its own prompt). Null where tmux can't say (before 3.7

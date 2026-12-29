@@ -1404,7 +1404,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       )}
       {w && !chief && (
         <QueueTray
-          meanwhile={!queueSlot && w.queued + w.unsent + yoursWait.length > 0 ? <QueueStandIn client={client} uid={w.uid} mine={yoursWait} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}
+          meanwhile={!queueSlot && w.queued + w.unsent + yoursWait.length > 0 ? <QueueStandIn client={client} uid={w.uid} mine={yoursWait} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} heldOver={w.queueHeld?.by} /> : null}
           key={target}
           ref={tray}
           held={lidOf.queue}
@@ -1417,6 +1417,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           notSent={w.unsent}
           heldReason={w.queueHeld?.reason}
           heldSince={w.queueHeld?.since}
+          heldOver={w.queueHeld?.by}
           canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
           undoes={canUndoDelete(features(w.host), 2)}
           onChange={onTrayChange}
