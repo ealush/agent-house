@@ -59,7 +59,7 @@ export default function StoragePanel({ state }: { state?: State | null }) {
   const [error, setError] = useState('');
   const machines = machinesOf(state, HOST_PAGES);
   useEffect(() => { const changed = () => { setScreen(screenOf()); setOffset(0); setQuery(''); }; window.addEventListener('hashchange', changed); return () => window.removeEventListener('hashchange', changed); }, []);
-  useEffect(() => { setSummary(null); setProject(null); setProjects([]); setFiles([]); setError(''); }, [client]);
+  useEffect(() => { setSummary(null); setProject(null); setProjects([]); setSessions([]); setFiles([]); setError(''); }, [client]);
   useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -91,11 +91,18 @@ export default function StoragePanel({ state }: { state?: State | null }) {
   const back = screen ? <button className="storage-back" onClick={() => go()}>
       <Icon name="back" size={18} />Storage</button> : null;
   const remaining = Math.max(0, (summary?.totalBytes ?? 0) - (summary?.projectBytes ?? 0) - Math.max(0, part('copies') - assigned('copies')) - part('attachments') - Math.max(0, part('archive') - assigned('archive')));
+  const matches = (title: string) => !q || title.toLocaleLowerCase().includes(q.toLocaleLowerCase());
+  const categories = summary?.countedAt ? [
+    { title: 'Backups and copies', detail: 'Shared backups and exports', size: Math.max(0, part('copies') - assigned('copies')), icon: 'copy' as const, kind: 'copies' },
+    { title: 'Attachments', detail: 'Pictures, videos and files', size: part('attachments'), icon: 'attach' as const, kind: 'attachments' },
+    ...(part('archive') - assigned('archive') > 0 ? [{ title: 'Unassigned archives', detail: '', size: part('archive') - assigned('archive'), icon: 'history' as const, kind: 'archive' }] : []),
+    { title: 'Other shared data', detail: 'Index overhead and logs', size: remaining, icon: 'stack' as const, kind: 'other' },
+  ].filter((c) => matches(c.title)) : [];
   const search = <div className="storage-find">
       <label>
       <Icon name="search" size={18} />
-      <input type="search" value={q} onChange={(e) => { setQuery(e.target.value); setOffset(0); }} placeholder={screen ? "Search files" : "Search storage"} aria-label={screen ? "Search files" : "Search storage"} />
-      </label>{!screen && <select value={sort} onChange={(e) => (() => { setSort(e.target.value); setOffset(0); })()} aria-label="Sort projects">
+      <input type="search" value={q} onChange={(e) => { setQuery(e.target.value); setOffset(0); }} placeholder={screen ? "Search files" : "Search storage"} aria-label={screen ? "Search files" : "Search projects and categories"} />
+      </label>{!screen && <select value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); }} aria-label="Sort projects">
       <option value="size">Size</option>
       <option value="used">Last used</option>
       <option value="name">Name</option>
@@ -108,7 +115,7 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       </div>
       <p className="storage-foot">Your files stay until you choose to clear them.</p>
       </>;
-  else if (screen.startsWith('project/')) content = project && <>
+  else if (screen.startsWith('project/')) content = project ? <>
       <div className="storage-card">
       <div className="storage-card-title">
       <h2>{project.name}</h2>
@@ -124,7 +131,7 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       </div>
       <div className="storage-card storage-list">{sessions.map((s) => <Row key={s.id} title={s.title} detail={`Last used: ${used(s.lastUsedAt)}`} size={bytes(s.bytes)} icon="chat" />)}</div>
       <p className="storage-foot">Project files and agents’ own files are not counted here.</p>
-      </>;
+      </> : <p className="storage-empty" role="status">Loading project…</p>;
   else if (screen.startsWith('files/')) { const kind = screen.slice(6) as StorageKind; content = <>
       <div className="storage-card-title">
       <h2 className="storage-title">{kind === 'copies' ? 'Backups and copies' : KINDS.find((k) => k.kind === kind)?.name ?? 'Files'}</h2>
@@ -137,20 +144,17 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       </div>}<section className="storage-card">
       <div className="storage-card-title">
       <h2>{summary?.host || 'This computer'}</h2>
-      <span>{summary?.countedAt ? `${bytes(summary.totalBytes)} used by ah` : 'Counting…'}</span>
+      <span>{summary?.countedAt ? `${bytes(summary.totalBytes)} used by ah` : summary?.partial ? 'Count unavailable' : 'Counting…'}</span>
       </div>{summary?.countedAt ? <>
       <Parts parts={summary.parts} />
       <div className="storage-card-foot">
       <span>{bytes(summary.availableBytes)} available on disk</span>
       <span>{counted}</span>
       </div>
-      </> : <p className="storage-empty" role="status">Counting storage in the background…</p>}</section>{summary?.countedAt ? <p className="storage-outside">Agents’ own files: {bytes(summary.agentBytes)}, not counted here</p> : null}<div className="storage-card storage-list storage-auto">
+      </> : <p className="storage-empty" role="status">{summary?.partial ? 'Storage could not be counted. Trying again shortly.' : 'Counting storage in the background…'}</p>}</section>{summary?.countedAt ? <p className="storage-outside">Agents’ own files: {bytes(summary.agentBytes)}, not counted here</p> : null}<div className="storage-card storage-list storage-auto">
       <Row title="Clean up automatically" size="Off" icon="clock" onClick={() => go('cleanup')} />
-      </div>{search}<div className="storage-card storage-list">{projects.map((p) => <Row key={p.id} title={p.name} detail={`Last used: ${used(p.lastUsedAt)}${p.worktrees ? ` · ${p.worktrees} ${p.worktrees === 1 ? 'worktree' : 'worktrees'}` : ''}`} size={bytes(p.bytes)} onClick={() => { setProject(null); go('project/' + p.id); }} />)}{summary?.countedAt ? <>
-      <Row title="Backups and copies" detail="Shared backups and saved exports" size={bytes(Math.max(0, part('copies') - assigned('copies')))} icon="copy" onClick={() => go('files/copies')} />
-      <Row title="Attachments" detail="Uploaded pictures, videos and files" size={bytes(part('attachments'))} icon="attach" onClick={() => go('files/attachments')} />{part('archive') - assigned('archive') > 0 && <Row title="Unassigned archives" size={bytes(part('archive') - assigned('archive'))} icon="history" onClick={() => go('files/archive')} />}<Row title="Other shared data" detail="Index overhead, logs and session details" size={bytes(remaining)} icon="stack" onClick={() => go('files/other')} />
-      </> : null}{!projects.length && q && <p className="storage-empty">No matching projects.</p>}</div>
-      <p className="storage-foot">{summary?.partial ? 'Some files could not be counted.' : 'Project sizes are estimates; shared files are counted once.'}</p>
+      </div>{search}<div className="storage-card storage-list">{projects.map((p) => <Row key={p.id} title={p.name} detail={`Last used: ${used(p.lastUsedAt)}${p.worktrees ? ` · ${p.worktrees} ${p.worktrees === 1 ? 'worktree' : 'worktrees'}` : ''}`} size={bytes(p.bytes)} onClick={() => { setProject(null); go('project/' + p.id); }} />)}{categories.map((c) => <Row key={c.kind} title={c.title} detail={c.detail} size={bytes(c.size)} icon={c.icon} onClick={() => go('files/' + c.kind)} />)}{!projects.length && !categories.length && q && <p className="storage-empty">No matching projects or categories.</p>}</div>
+      <p className="storage-foot">{summary?.partial ? 'Some files could not be counted.' : 'Estimates. Shared files counted once.'}</p>
       </>;
   return <div className="storage-panel" style={{ '--storage-target': '44px' } as CSSProperties}>{back}{error && <p className="panel-msg" role="alert">{error}</p>}{content}{screen !== 'cleanup' && (offset > 0 || total > limit) && <div className="storage-paging">{offset > 0 && <button className="btn" onClick={() => setOffset((n) => Math.max(0, n - limit))}>Previous</button>}<span>{offset + 1}–{Math.min(total, offset + limit)} of {total}</span>{offset + limit < total && <button className="btn" onClick={() => setOffset((n) => n + limit)}>Next</button>}</div>}</div>;
 }

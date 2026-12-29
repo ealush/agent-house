@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "id": "d3557393b647f24c909fa564",
+      "name": "example.txt",
+      "kind": "attachments",
+      "bytes": 4096,
+      "changedAt": 1798539791157,
+      "assigned": false
+    }
+  ],
+  "total": 1,
+  "countedAt": 1798539791217,
+  "state": "ready"
+}

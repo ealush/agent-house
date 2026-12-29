@@ -1,0 +1,29 @@
+{
+  "project": {
+    "id": "2433556cf8a2f196d1b95245",
+    "name": "home",
+    "bytes": 0,
+    "lastUsedAt": 1798539782000,
+    "worktrees": 0,
+    "estimated": true,
+    "parts": [
+      {
+        "kind": "other",
+        "bytes": 0
+      }
+    ],
+    "sessionCount": 1
+  },
+  "items": [
+    {
+      "id": "31ff32f9",
+      "title": "bash",
+      "bytes": 0,
+      "lastUsedAt": 1798539782000,
+      "estimated": true
+    }
+  ],
+  "total": 1,
+  "countedAt": 1798539791217,
+  "state": "ready"
+}

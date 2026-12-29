@@ -288,9 +288,19 @@ button.storage-row:hover {
   margin: 0;
 }
 
-.storage-more {
-  min-height: 44px;
+.storage-paging {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
   margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.storage-paging button {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 .storage-policy .storage-row {
