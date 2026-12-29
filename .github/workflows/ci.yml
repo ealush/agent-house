@@ -68,7 +68,7 @@ jobs:
 
   # Shards in parallel, each file in exactly one (node's --test-shard, by its place in the list, not by
   # what it takes: a new file moves every one after it to another shard). How many is said here alone: to
-  # add one, add its number. In three, one came to 19.8 of its 20 minutes; the last step warns from 15.
+  # add one, add its number. In five, one came to 18.9 of its 20 minutes; the last step warns from 15.
   # ci-ok fails if any shard does.
   server:
     needs: changes
@@ -78,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     name: server (${{ matrix.shard }}/${{ strategy.job-total }})
     steps:
       - run: echo "BEGAN=$(date +%s)" >> "$GITHUB_ENV"
