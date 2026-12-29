@@ -321,6 +321,39 @@ test('while the index is being brought up to date the page says so, asks again b
   await ctx.close();
 });
 
+test('typing on, or leaving, closes the search asked before: the host stops one nobody waits for', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const closed: string[] = [];
+  const said = (url: string) => new URL(url).searchParams.get('q')!;
+  const isSearch = (url: string) => /^\/api\/search(\/all)?$/.test(new URL(url).pathname);
+  page.on('requestfailed', (r) => { if (isSearch(r.url())) closed.push(said(r.url())); });
+  const asked: string[] = [];
+  // Never answered: as a host that is long at it.
+  await page.route((u) => isSearch(u.href), (route) => void asked.push(said(route.request().url())));
+  await page.goto(`http://localhost:${ah.port}/#search`);
+  const box = page.getByLabel('Search sessions and conversations');
+  await box.fill('tide');
+  await until(async () => asked.length === 1, 10_000, 'asked');
+  assert.deepEqual(closed, []);
+  await box.fill('tides');
+  await until(async () => asked.length === 2, 10_000, 'asked anew');
+  await until(async () => closed.length === 1, 5000, 'the first is closed');
+  await box.fill('');
+  await until(async () => closed.length === 2, 5000, 'nothing typed: that one too');
+  assert.deepEqual([asked, closed], [['tide', 'tides'], ['tide', 'tides']]);
+  // The switcher's as well.
+  await page.keyboard.press('Escape');
+  await page.goto(`http://localhost:${ah.port}/`);
+  await page.locator('.main').waitFor();
+  await page.keyboard.press('Control+Shift+K');
+  await page.locator('dialog.switcher[open] input').first().fill('harbour');
+  await until(async () => asked.at(-1) === 'harbour', 10_000, 'the switcher asks');
+  await page.keyboard.press('Escape');
+  await until(async () => closed.at(-1) === 'harbour', 5000, 'closed with it');
+  await ctx.close();
+});
+
 test('desktop: a session with what was typed in its name comes first, in Search and in the switcher', { skip, timeout: 120_000 }, async () => {
   // Opened first, so the least recent; its letters score below those of the one that hasn't the word at all.
   const elsewhere = join(scratch, 'chief-notes');

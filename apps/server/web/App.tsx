@@ -2293,7 +2293,7 @@ export function App({ onLock }: { onLock: () => void }) {
           windows={state.windows}
           history={state.history}
           hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
-          onSearchContent={(host, q) => clientFor(host).search(q)}
+          onSearchContent={(host, q, signal) => clientFor(host).search(q, false, signal)}
           onPick={(key) => {
             setSwitching(false);
             setSwitchTile(false);

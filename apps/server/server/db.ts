@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '../generated/prisma/client.ts';
 import { endMigrator, migrator, NotBegun } from './migrator.ts';
 import { withoutWriters } from './updateWatchdog.ts';
+import { gateOf, throughGate } from './readGate.ts';
 import { sqliteAdapter } from './sqliteAdapter.ts';
 
 const require = createRequire(import.meta.url);
@@ -43,7 +44,7 @@ export function getDb(path = defaultDbPath()): PrismaClient {
   if (!client) {
     prepareFile(path);
     // Prisma 7 reaches SQLite through a driver adapter (better-sqlite3), not an engine of its own.
-    client = new PrismaClient({ adapter: sqliteAdapter(path) });
+    client = new PrismaClient({ adapter: throughGate(sqliteAdapter(path), gateOf(path)) });
     clients.set(path, client);
   }
   return client;

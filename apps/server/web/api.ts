@@ -1001,7 +1001,7 @@ export function hostApi(base: string, machine = '') {
       r<ChatReply>('POST', `/api/sessions/${enc(uid)}/chat`, subscriptionId ? { text, subscriptionId } : { text }),
     clearChat: (uid: string) => r('DELETE', `/api/sessions/${enc(uid)}/chat`),
     pastChats: (q?: string) => r<ChatSummary[]>('GET', q ? `/api/chats?q=${enc(q)}` : '/api/chats'),
-    search: (p: SearchQuery, all = false) => {
+    search: (p: SearchQuery, all = false, signal?: AbortSignal) => {
       const qs = new URLSearchParams({ q: p.q });
       if (p.scope) qs.set('in', p.scope);
       if (p.role) qs.set('role', p.role);
@@ -1012,7 +1012,7 @@ export function hostApi(base: string, machine = '') {
       if (p.offset) qs.set('offset', String(p.offset));
       if (p.from) qs.set('from', String(p.from));
       if (p.to) qs.set('to', String(p.to));
-      return r<SearchResponse>('GET', `/api/search${all ? '/all' : ''}?${qs}`);
+      return r<SearchResponse>('GET', `/api/search${all ? '/all' : ''}?${qs}`, undefined, { signal });
     },
     /** An attached terminal's text for the chat (feature attachedTerminal 2): its newest command with what it printed, and the screen. */
     terminalText: (uid: string) =>
