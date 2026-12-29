@@ -85,6 +85,24 @@ function gluedAt(lines: string[], line: string, from: number, width: number): nu
   return -1;
 }
 
+/**
+ * Where words nothing else says stand last: their first line, their last, and where in that they end. On more than one where a
+ * shell breaks a line itself (zsh, wherever it's longer than the window is wide): tmux joins only what it broke. The blanks at a
+ * line's end are gone by then, so none counts.
+ */
+function lastPlaceOf(lines: string[], words: string): { first: number; last: number; to: number } | null {
+  let all = '';
+  const from = lines.map((l) => ((all += l.replace(/\s/g, '')), all.length));
+  const wanted = words.replace(/\s/g, '');
+  const at = wanted ? all.lastIndexOf(wanted) : -1;
+  if (at < 0) return null;
+  const end = at + wanted.length;
+  const last = from.findIndex((n) => n >= end);
+  let [left, to] = [end - (from[last - 1] ?? 0), 0];
+  for (; left; to++) if (/\S/.test(lines[last][to])) left--;
+  return { first: from.findIndex((n) => n > at), last, to };
+}
+
 /** The window's lines as tmux joins them, from `from` (negative: in its history) to the cursor's. */
 async function linesTo(windowId: string, from: number, y: number): Promise<string[]> {
   const text = await tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(from), '-E', String(y));
@@ -232,13 +250,12 @@ export async function lastCommand(windowId: string, typedIn?: string): Promise<L
   let before = end;
   if (typedIn) {
     // The last that holds it: typed before its shell was at its prompt, the terminal showed it once before.
-    const index = lines.slice(0, end).findLastIndex((l) => l.includes(typedIn));
-    const to = index < 0 ? 0 : lines[index].indexOf(typedIn) + typedIn.length;
-    if (to && to % at.width === 0 && lines[index].length > to) {
-      lines.splice(index, 1, lines[index].slice(0, to), lines[index].slice(to));
+    const place = lastPlaceOf(lines.slice(0, end), typedIn);
+    if (place && place.to % at.width === 0 && lines[place.last].length > place.to) {
+      lines.splice(place.last, 1, lines[place.last].slice(0, place.to), lines[place.last].slice(place.to));
       end++;
     }
-    found = { index, lines: 1 };
+    found = place ? { index: place.last, lines: place.last - place.first + 1 } : { index: -1, lines: 1 };
   }
   for (const mark of found ? [] : [...kept].reverse()) {
     const index = Math.max(lines.lastIndexOf(mark.line, before - 1), gluedAt(lines, mark.line, before - 1, at.width));
