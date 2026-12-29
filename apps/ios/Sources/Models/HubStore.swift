@@ -819,6 +819,15 @@ final class HubStore {
         return (announced[machine]?["trustOnce"] ?? 0) >= 1
     }
 
+    /// A start asked again by its name is answered with the one there is, never started twice: one on a joined
+    /// machine, and any by a host with `checkoutSetup` (before it, one of its own wasn't known to).
+    nonisolated static func joins(_ request: NewSessionRequest, _ state: HubStateDTO?) -> Bool {
+        request.requestId != nil && (request.placement != nil || state?.supports("checkoutSetup") == true)
+    }
+    func joins(_ request: NewSessionRequest, host: String?) -> Bool {
+        Self.joins(request, state(host: host))
+    }
+
     /// The request a message to `key` names as the one it answers: none to a host known not to read it, which takes the
     /// message as it always has.
     func named(_ prompt: String?, for key: String) -> String? {

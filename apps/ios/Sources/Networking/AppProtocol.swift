@@ -16,6 +16,7 @@ enum AppProtocol {
         // BEGIN requires (check-app.mjs --write)
         "answerOnce": 2,
         "attachedTerminal": 2,
+        "checkoutSetup": 1,
         "checkouts": 1,
         "draftParts": 1,
         "fleet": 1,
@@ -86,6 +87,7 @@ enum AppProtocol {
     static let names: [String: String] = [
         "answerOnce": "refusing an answer meant for an earlier request",
         "attachedTerminal": "a terminal beside each session",
+        "checkoutSetup": "setting up agents’ new working copies",
         "checkouts": "separate working copies for agents",
         "draftParts": "quotes kept in a draft",
         "fleet": "agents’ shared tasks and mail",

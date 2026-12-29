@@ -85,8 +85,8 @@ struct NewSessionRequest: Encodable, Equatable, Sendable {
     var supervision: SupervisionDTO? = nil
     /// The joined machine to start on (`multiHostExecution`); nil: the host itself.
     var placement: Placement? = nil
-    /// Names this start, with a `placement`: asked again with the same one, the host answers with
-    /// the first result and never starts a second session (`LaunchAttempt`).
+    /// Names this start: asked again with the same one, the host answers with the first result and
+    /// never starts a second session (`LaunchAttempt`). An older one doesn't read it without a `placement`.
     var requestId: String? = nil
 
     struct Placement: Encodable, Equatable, Sendable { let hostId: String }

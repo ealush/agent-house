@@ -29,6 +29,8 @@ final class NewSessionDraft {
     private(set) var dirState: DirState?
     /// The folder and the machine it wasn't started in: git didn't answer there, so it couldn't get a checkout of its own.
     private var unansweredAt: String?
+    /// The folder is a repository with a commit: a checkout of its own can be made of it.
+    private var dirForks = false
     /// The machine won't look in that folder, in its words.
     private(set) var dirRefusal: String?
     /// Where new folders go on this host.
@@ -89,6 +91,12 @@ final class NewSessionDraft {
 
     enum Phase { case ready, starting }
     private(set) var phase: Phase = .ready
+    /// It has taken a while, and what takes it is the copy it will work in.
+    private(set) var copying = false
+    /// What it says while it starts.
+    var startingLine: String {
+        copying ? "Making its copy of \(folderName)…" : "Starting \(preset?.name ?? "the agent")…"
+    }
     /// The first message as it went, shown while the session starts.
     private(set) var sent: String?
     private(set) var error: String?
@@ -503,6 +511,7 @@ final class NewSessionDraft {
         guard cwd.trimmingCharacters(in: .whitespaces) == path, host == asked, machine == there else { return }
         dirRefusal = refusal
         dirState = status?.state
+        dirForks = status?.git == true && status?.hasHead != false
         if let status { (root, isolates) = (status.root, status.isolates) }
     }
 
@@ -580,11 +589,19 @@ final class NewSessionDraft {
             sent = shown.isEmpty ? nil : shown
             text = ""
         }
-        let key = await scene.create(attempt.name(request(preset)), host: host, failed: { [weak self] in
+        let asked = attempt.name(request(preset))
+        let slow = dirForks && asked.worktree ?? worktree ? Task { [weak self] in
+            // Most are there by then.
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.copying = true }
+        } : nil
+        let key = await scene.create(asked, host: host, failed: { [weak self] in
             guard let self else { return }
             attempt.ended($0)
             if case .gitUnanswered = $0 { unansweredAt = place }
         })
+        slow?.cancel()
+        copying = false
         guard let key else {
             // Not started: everything back as it was, the words in the box (its chips stayed).
             withAnimation(animated ? .smooth(duration: 0.3) : nil) {
@@ -871,7 +888,7 @@ struct NewSessionScreen: View {
             // The first message, where it will be in the conversation, while the host starts it.
             VStack(alignment: .trailing, spacing: 10) {
                 Spacer(minLength: 0)
-                UserBubble(text: sent, pending: "Starting \(agentName)…")
+                UserBubble(text: sent, pending: draft.startingLine)
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 12)
@@ -880,7 +897,7 @@ struct NewSessionScreen: View {
         } else if draft.phase == .starting {
             VStack(spacing: 10) {
                 ProgressView()
-                Text("Starting \(agentName)…").font(.ah(.callout)).foregroundStyle(theme.muted)
+                Text(draft.startingLine).font(.ah(.callout)).foregroundStyle(theme.muted)
             }
             .transition(.opacity)
         } else {
