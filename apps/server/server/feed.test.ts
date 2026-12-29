@@ -206,12 +206,16 @@ test('feed: a message Send Now typed again ahead of yours shows once, yours with
     await appendFile(file, user('u3', 'r1', 'first') + user('u4', 'r1', 'first\n\nsecond') + user('u5', 'r1', 'first\n\nsecond\n\nthird'));
     // One with its pictures, typed again with them: compared as you see them, paths and all.
     await appendFile(file, user('u6', 'x', '[Image #1] look') + user('m6', 'u6', '[Image: source: /up/a.png]', { isMeta: true }) + user('u7', 'x', '[Image #1] look\n\nand fix it') + user('m7', 'u7', '[Image: source: /up/a.png]', { isMeta: true }));
+    // The keyboard leaves a space (once, a line break) at the end of what it writes: Claude's
+    // line loses it, the text typed again keeps it at the join. The third came as a paste.
+    await appendFile(file, user('u11', 'q', 'paint the gate') + user('u12', 'q', 'paint the gate \n\nthen oil it') + user('u13', 'q', '<pasted_content id="made-up">\npaint the gate \n\nthen oil it\n\n\nthen lock it\n</pasted_content>'));
     // Not a repeat (Escape, the prompt edited, Enter): as it is. Nor one on a line of its own.
     await appendFile(file, user('u8', 'y', 'rename it') + user('u9', 'y', 'rename it to Picker') + user('u10', 'z', 'rename it to Picker\n\nthanks'));
     await feed.update();
     assert.deepEqual(shown().slice(2).map(([id, parts]) => [id, (parts as Array<{ text: string }>)[0].text]), [
       ['u3', 'first'], ['u4', 'second'], ['u5', 'third'],
       ['u6', '/up/a.png look'], ['u7', 'and fix it'],
+      ['u11', 'paint the gate'], ['u12', 'then oil it'], ['u13', 'then lock it'],
       ['u8', 'rename it'], ['u9', 'rename it to Picker'], ['u10', 'rename it to Picker\n\nthanks'],
     ]);
 

@@ -15,7 +15,7 @@ import { startAh, cleanup, http, until } from './helpers.ts';
 const boxed = fileURLToPath(new URL('./fixtures/boxed-agent.js', import.meta.url));
 
 /** A message in, and Send Now on the next before a word of answer: what the agent was given, and what ah shows as not sent after. */
-async function sendNow(flags: string) {
+async function sendNow(flags: string, first = 'Paint the fence green.', urgent = 'Then water the plants') {
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
@@ -29,11 +29,11 @@ async function sendNow(flags: string) {
     await until(async () => (await window())?.harnessId, 15000, 'its transcript adopted');
     await sleep(5500);
     const received = () => ah.tmux('capture-pane', '-pJ', '-t', id).match(/RECEIVED:.*/g)?.map((l) => l.trimEnd()) ?? [];
-    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Paint the fence green.' } })).json().outcome, 'delivered');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: first } })).json().outcome, 'delivered');
     await until(() => received().length === 1, 10000, 'the agent took the first message');
     // Its turn runs on without a word, past what counts as just sent.
     await sleep(5500);
-    const queued = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Then water the plants' } })).json();
+    const queued = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: urgent } })).json();
     assert.equal(queued.outcome, 'queued');
     const stopped = until(() => ah.tmux('show-options', '-wqv', '-t', id, '@ah-state').trim() === 'done', 20000, 'stopped').then(() => Date.now());
     const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued.queueId}/send-now`, {});
@@ -55,6 +55,15 @@ for (const late of [0, 300, 1500]) {
     assert.deepEqual([unsent, left], [0, 0], 'nothing shown as not sent, nothing owed');
   });
 }
+
+test('a handed-back prompt ending in a space joins the urgent message without it', { timeout: 90_000 }, async () => {
+  const { received, unsent, left } = await sendNow('--late=0', 'Paint the fence green. ', 'Then water the plants');
+  assert.deepEqual(received, [
+    'RECEIVED:Paint the fence green.',
+    'RECEIVED:Paint the fence green.  Then water the plants',
+  ]);
+  assert.deepEqual([unsent, left], [0, 0], 'nothing shown as not sent, nothing owed');
+});
 
 test('a stop that hands nothing back is not waited for: the conversation says so', { timeout: 90_000 }, async () => {
   const { received, took, unsent, left } = await sendNow('--keeps');

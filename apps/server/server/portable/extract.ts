@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
 import { join, relative, isAbsolute } from 'node:path';
-import { ADAPTERS, DOC_ADAPTERS, type Adapter, type DocAdapter } from '../feed/feed.ts';
+import { ADAPTERS, DOC_ADAPTERS, RESENDS, ResendTracker, type Adapter, type DocAdapter } from '../feed/feed.ts';
 import type { Entry, Part } from '../feed/schema.ts';
 import { PORTABLE_FORMAT, PORTABLE_VERSION, type Limitation, type PortableArtifact, type PortableAttachment, type PortableConversation, type PortableMessage, type PortablePart, type PortableSummary } from './schema.ts';
 import { DomainError } from '../errors.ts';
@@ -166,6 +166,7 @@ const IMAGE_EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '
 export async function extract(src: ExtractSource, opts: ExtractOptions = {}): Promise<PortableConversation> {
   const bounds = { ...BOUNDS, ...opts.bounds };
   const lineAdapter: Adapter | undefined = ADAPTERS[src.adapter];
+  const resends = new ResendTracker(RESENDS[src.adapter]);
   const docAdapter: DocAdapter | undefined = DOC_ADAPTERS[src.adapter];
   if (!lineAdapter && !docAdapter) throw new PortableError(422, 'unsupported_source', `ah can't read ${src.harness} conversations yet`);
   const s = await stat(src.file).catch(() => null);
@@ -323,8 +324,8 @@ export async function extract(src: ExtractSource, opts: ExtractOptions = {}): Pr
           if (m?.branch) project.branch = m.branch;
           if (m?.head) project.head = m.head;
           if (m?.summary) summaries.push({ line: seq, at: Date.now(), kind: 'compaction', text: clipText(m.summary, bounds.text).text });
-          const entry = lineAdapter(json, seq);
-          if (entry) await take(entry, seq);
+          const read = lineAdapter(json, seq);
+          if (read) await take(resends.shown(read, json), seq);
         }
         rest = Buffer.from(data);
       }

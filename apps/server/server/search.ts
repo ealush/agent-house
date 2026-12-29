@@ -11,7 +11,7 @@ import { stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { hostName } from './host.ts';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
-import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
+import { ADAPTERS, DOC_ADAPTERS, RESENDS, ResendTracker } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
 import { SearchRound } from './searchRound.ts';
 import { SearchReader } from './searchReader.ts';
@@ -141,9 +141,10 @@ export function buildFtsMatch(raw: string): string | null {
 /**
  * Bump when entryText changes what it produces: every transcript is indexed
  * again once, so old rows don't keep the old text (2: calls as words, not JSON; 3: what ah typed
- * for a session or for itself isn't said by you).
+ * for a session or for itself isn't said by you; 4: a prompt typed again ahead of an urgent
+ * one is indexed once, as the feed shows it).
  */
-const TEXT_VERSION = 3;
+const TEXT_VERSION = 4;
 
 /** Who said it, for `role:`: "user" is what you typed yourself, never what ah typed for another (server/envelope.ts). */
 const roleOf = (e: Entry) => (e.from ? 'system' : e.role);
@@ -416,6 +417,7 @@ export class SearchIndexer {
     this.clean.delete(key);
 
     let lastSeq = fromSeq;
+    const resends = new ResendTracker(RESENDS[src.adapter]);
     const rows = this.writer(src);
     if (fromByte >= s.size) {
       return rows.finish({ source: key, sig: sigAt(fromByte), last_key: lastSeq, entries: kept }, () => this.clean.add(key));
@@ -428,9 +430,9 @@ export class SearchIndexer {
       if (!line.trim()) return;
       let json: unknown;
       try { json = JSON.parse(line); } catch { return; }
-      const entry = parse(json, lineNo);
-      if (!entry) return;
-      await rows.add(entry);
+      const read = parse(json, lineNo);
+      if (!read) return;
+      await rows.add(resends.shown(read, json));
     };
     // Only whole lines count: a line still being written (no newline yet) is read next pass.
     let offset = fromByte;

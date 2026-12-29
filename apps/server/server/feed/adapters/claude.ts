@@ -185,8 +185,14 @@ export function claudePromptParent(line: any): string | null {
 export function claudeTypedAgain(was: Entry, e: Entry): Entry | null {
   if (e.role !== 'user' || e.step !== 'message' || was.role !== 'user' || was.parts.length !== 1 || e.parts.length !== 1) return null;
   const [w, p] = [was.parts[0], e.parts[0]];
-  if (w.type !== 'text' || p.type !== 'text' || !p.text.startsWith(`${w.text}\n\n`)) return null;
-  const rest = p.text.slice(w.text.length).trim();
+  if (w.type !== 'text' || p.type !== 'text') return null;
+  // The keyboard leaves a space at the end of what it writes: Claude's line loses it, the
+  // text typed again keeps it at the join ("…spark \n\nSplit…"), so compare without it.
+  const first = w.text.trimEnd();
+  if (!first || !p.text.startsWith(first)) return null;
+  const join = p.text.slice(first.length).match(/^[^\S\n]*\n\s*\n/);
+  if (!join) return null;
+  const rest = p.text.slice(first.length + join[0].length).trim();
   return rest ? { ...e, parts: [{ ...p, text: rest }] } : null;
 }
 
