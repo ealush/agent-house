@@ -463,9 +463,6 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const stepsHidden = useStepsHidden();
   const began = useRef(0);
   if (turn.kind === 'working') began.current = Math.abs(began.current - turn.since) < 5000 ? Math.min(began.current, turn.since) : turn.since;
-  // What was already there when the conversation opened draws still; what arrives after rises in.
-  const freshAfter = useRef<number | null>(null);
-  if (freshAfter.current === null && state.entries.length) freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([]);
   const works = useWorks(w);
   const turnsKept = works(SESSION_THERE);
@@ -563,6 +560,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const outbox = useOutbox(w.uid);
   const delivering = w.delivering;
   const sends = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
+  // What was already there when the conversation opened draws still, what was on its way in too; what arrives after rises in.
+  const freshAfter = useRef<number | null>(null);
+  const stood = useRef<Array<string | undefined>>([]);
+  if (freshAfter.current === null && state.entries.length) {
+    freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
+    stood.current = [delivering?.id, ...sends.map((o) => o.id)];
+  }
   // Once the conversation is here to say whether it has it.
   const loaded = state.status === 'live';
   useLayoutEffect(() => {
@@ -1468,7 +1472,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             {overAt(shown.length)}
 
             {outgoing.map((o) => (
-              <div key={o.id} className="msg user pending" data-out={o.id}>
+              <div key={o.id} className={`msg user pending${stood.current.includes(o.id) ? ' stood' : ''}`} data-out={o.id}>
                 <div className="bubble"><UserText text={o.text} mine /></div>
                 <div className="msg-meta">
                   {o.upload !== undefined ? (
