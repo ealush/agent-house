@@ -107,7 +107,12 @@ function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: numb
   const d = read(line);
   if (!d) return null;
   if (errorIn(adapter, d) !== null) return 'error';
-  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? 'asked' : null;
+  if (adapter === 'claude') {
+    if (d.isMeta || d.isApiErrorMessage || d.isSidechain) return null;
+    // Claude Code writes some in its model's place: "No response requested." after a turn cut off and resumed.
+    if (d.type === 'assistant') return d.message?.model === '<synthetic>' ? null : 'answer';
+    return d.type === 'user' ? 'asked' : null;
+  }
   if (adapter === 'codex') {
     const of = d.type === 'response_item' ? d.payload : null;
     if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? 'asked' : null;

@@ -196,6 +196,46 @@ for (const [agent, a] of Object.entries(REAL)) {
   });
 }
 
+// A turn cut off after the refusal and the session resumed, as those two wrote it: Claude Code answers in its model's place, Codex
+// leaves a note to it. Neither is an answer.
+const stamp = () => new Date().toISOString();
+const CUT = {
+  claude: () => [JSON.stringify({ type: 'assistant', timestamp: stamp(), isSidechain: false, message: { model: '<synthetic>', role: 'assistant', stop_reason: 'stop_sequence', stop_sequence: '', type: 'message', content: [{ type: 'text', text: 'No response requested.' }] } })],
+  codex: () => [codex('user', '<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>'), JSON.stringify({ timestamp: stamp(), type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted' } })],
+};
+for (const agent of ['claude', 'codex'] as const) {
+  const a = REAL[agent];
+  const cutOff = async (t: TestContext) => {
+    const later = clock(t, new Date(2026, 11, 29, 12).toISOString());
+    const s = await bed({ agent, lines: [a.asked(), a.answer()] });
+    const screen = a.screen(a.notice);
+    await s.tick(null, 'busy');
+    s.lines.push(a.asked(), a.refused());
+    await s.tick(screen);
+    later(0.1);
+    s.lines.push(a.asked(), ...CUT[agent]());
+    return { s, screen };
+  };
+  test(`${agent}: a turn cut off and resumed is no answer: its row keeps the limit`, async (t) => {
+    const { s, screen } = await cutOff(t);
+    assert.equal(await s.mark(screen), a.label);
+    s.lines.push(a.asked(), a.answer());
+    assert.equal(await s.mark(a.screen(a.notice, ...a.more)), null, 'its model’s own is');
+  });
+  test(`${agent}: a turn cut off and resumed is no answer: its queue stays held`, async (t) => {
+    const { s, screen } = await cutOff(t);
+    const before = s.held(screen);
+    assert.ok(before && before > 2.8, `held till three: ${before}`);
+    await s.tick(screen);
+    assert.equal(s.held(screen), before);
+    await s.tick(screen);
+    assert.equal(s.held(screen), before, 'look after look');
+    s.lines.push(a.asked(), a.answer());
+    await s.tick(a.screen(a.notice, ...a.more));
+    assert.equal(s.held(a.screen(a.notice, ...a.more)), null, 'its model’s own ends it');
+  });
+}
+
 test('without its own refusal in its conversation, only an answer after ah saw the notice ends it; one that quotes a notice doesn’t', async (t) => {
   const later = clock(t, new Date(2026, 11, 29, 12).toISOString());
   const a = REAL.claude;
