@@ -1299,14 +1299,11 @@ a.card-title::after {
 .mission-inbox .rows .status-word[data-tone='limited'] {
   color: var(--group-limited);
 }
-.mission-inbox .rows :is(.draft-label, .asks) {
+.mission-inbox .rows .draft-label {
   color: var(--group-accent);
 }
 .mission-inbox .rows .held {
   color: var(--group-limited);
-}
-.mission-inbox .rows .asks {
-  font-weight: 600;
 }
 .mission-inbox .requests .draft-label {
   color: var(--ask-link);

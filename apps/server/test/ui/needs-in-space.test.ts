@@ -182,6 +182,37 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: beside 
   await ctx.close();
 });
 
+test('in the sidebar a session that asks says so on its row, and the number stands on its Space only where no row does', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open(false, { waits: 'aaaa0001' });
+  const orbit = page.locator('.sidebar .side-block').filter({ has: page.getByRole('button', { name: 'Fold Orbit', exact: true }) });
+  await orbit.locator('.need-label').waitFor();
+  assert.equal(await orbit.locator('.side-needs').count(), 0, 'its row says it');
+  await page.getByRole('button', { name: 'Fold Orbit', exact: true }).click();
+  assert.equal(await orbit.locator('.side-needs').innerText(), '1', 'folded, no row does');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: on a Space's page a row names its folder only where they differ`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, goTo } = await open(phone, {});
+  const push = (second: string) => page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), (() => {
+    const state = stateOf({});
+    for (const w of state.windows) if (w.title !== 'Rotate the keys') Object.assign(w, { space: 'Orbit', project: second });
+    return state;
+  })());
+  const names = page.locator('main .rows .row .of');
+  assert.match(await names.first().innerText(), /studio/, 'among all sessions each says where it is');
+  await goTo('Orbit');
+  await push('studio');
+  await page.locator('main .rows .row', { hasText: 'Tidy the desk' }).waitFor();
+  assert.equal(await names.count(), 0, 'one folder: every row would say it');
+  await push('atelier');
+  await names.first().waitFor();
+  assert.deepEqual((await names.allInnerTexts()).sort(), ['atelier', 'atelier', 'studio']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 for (const verb of ['Restore all', 'Dismiss']) test(`${verb} on a Space's page is for its own sessions, not for the others cut off with them`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, posts, goTo } = await open(false, { cut: ['bbbb0001', 'bbbb0002', 'bbbb0003'] });
   await goTo('Orbit');

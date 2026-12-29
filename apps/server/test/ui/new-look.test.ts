@@ -213,9 +213,9 @@ for (const [name, options] of SCREENS) {
       await until(async () => (await ground(card)) === (await themes(page)), 5000, `${theme}: a card of the page's color`);
       const reads = await settingsRead(page);
       assert.ok(reads >= 4.5, `${theme}, an answer in the box: ${reads.toFixed(2)}`);
-      // The other one is a button to weak eyes too: an edge of 3:1 round a fill. The one in the box is all of its own color.
+      // The other one is a button to weak eyes too: an edge of 3:1, round a fill in dark and round the page's own color in light. The one in the box is all of its own color.
       const [other, picked] = [await drawn(page, answer('No')), await drawn(page, answer('Yes'))];
-      assert.ok(other.edge >= 2.95 && other.fill >= 1.14 && other.fill < 1.6, `${theme}: ${JSON.stringify(other)}`);
+      assert.ok(other.edge >= 2.95 && (theme === 'light' ? other.fill < 1.02 : other.fill >= 1.14 && other.fill < 1.6), `${theme}: ${JSON.stringify(other)}`);
       assert.ok(picked.edge >= 4.5 && Math.abs(picked.edge - picked.fill) < 0.5, `${theme}, picked: ${JSON.stringify(picked)}`);
       await shot(page, `${name}-answered${theme === 'light' ? '-light' : ''}`);
     }

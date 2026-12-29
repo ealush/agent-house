@@ -151,7 +151,7 @@ const takesPress = async (at: Locator) => {
 
 const themes = process.env.AH_THEMES ? process.env.AH_THEMES.split(',') : ['dark', 'light', 'catppuccin-latte', 'solarized-light', 'everforest'];
 for (const theme of themes) {
-  test(`${theme}: the card is neutral, its command a band across it, its words read, Deny has an edge and a fill, and Approve’s own color an edge as clear`, { skip, timeout: 60_000 }, async () => {
+  test(`${theme}: the card is neutral, its command a band across it, its words read, Deny has an edge, in dark a fill besides, and Approve’s own color an edge as clear`, { skip, timeout: 60_000 }, async () => {
     for (const desktop of [false, true]) for (const where of ['inbox', 'gui', 'terminal'] as const) {
       const at = `${theme}, ${desktop ? 'desktop' : 'phone'}, ${where}`;
       const { ctx, page, card } = await open(theme, desktop, where, 'approve');
@@ -170,7 +170,9 @@ for (const theme of themes) {
       assert.equal(ground, tone, `${at}: the card's own ground`);
       assert.ok(contrast(code, ground) >= 1.14, `${at}: the band is ${contrast(code, ground).toFixed(2)}:1`);
       assert.ok(contrast(edge, ground) >= 3, `${at}: Deny's edge is ${contrast(edge, ground).toFixed(2)}:1`);
-      assert.ok(contrast(fill, ground) >= 1.15, `${at}: Deny's fill is ${contrast(fill, ground).toFixed(2)}:1`);
+      // On a light card it's the card's own color: grey there looked like one you can't press.
+      if (contrast(ground, '#000000') > 10) assert.equal(fill, ground, `${at}: Deny's fill`);
+      else assert.ok(contrast(fill, ground) >= 1.15, `${at}: Deny's fill is ${contrast(fill, ground).toFixed(2)}:1`);
       assert.ok(contrast(leadEdge, ground) >= 3, `${at}: Approve's edge is ${contrast(leadEdge, ground).toFixed(2)}:1`);
       // Off the page by its tone, or by a line where a conversation or a wide page is as light as it is.
       if (where === 'inbox' && !desktop) assert.ok(contrast(ground, under) >= 1.07, `${at}: the card is ${contrast(ground, under).toFixed(2)}:1`);
@@ -445,7 +447,8 @@ for (const desktop of [false, true]) for (const talk of ['long', 'short', 'none'
   test(`${desktop ? 'desktop' : 'phone'}: a request drawn before its conversation has come stays where it is ${comes}`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, card } = await open('dark', desktop, 'gui', 'picker', 1500, talk);
     await card.waitFor();
-    assert.equal(await page.locator('.gui .gui-empty', { hasText: 'Connecting' }).count(), 1, 'the conversation is still on its way');
+    // Said after a moment, not at once: the conversation is still on its way.
+    await page.locator('.gui .gui-empty', { hasText: 'Connecting' }).waitFor();
     // Where it is in every frame from here on.
     await card.evaluate((el) => {
       const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
@@ -569,3 +572,24 @@ for (const [size, desktop, width] of [['desktop', true, 1280], ['phone', false, 
   assert.deepEqual(wrong, []);
   assert.ok(held > 150, `answers held ${held} times`);
 });
+
+for (const desktop of [false, true]) for (const [after, says] of [[60, false], [1500, true]] as const)
+  test(`${desktop ? 'desktop' : 'phone'}: a conversation that comes ${says ? 'late says so meanwhile, after a moment' : 'at once is all there is to see: no "Connecting…" before it'}`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open('light', desktop, 'gui', 'picker', after);
+    await page.addInitScript(() => {
+      const w = window as unknown as { stood?: number; said?: number };
+      const look = () => {
+        const empty = document.querySelector('.gui-empty');
+        if (empty) w.stood ??= performance.now();
+        if (empty?.textContent!.trim()) w.said ??= performance.now();
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.reload();
+    await page.locator('.gui .gui-feed .msg.agent').first().waitFor();
+    const { stood, said } = await page.evaluate(() => { const { stood, said } = window as unknown as { stood?: number; said?: number }; return { stood, said }; });
+    if (!says) assert.equal(said, undefined);
+    else assert.ok(said! - stood! > 200, `${Math.round(said! - stood!)} ms after the page`);
+    await ctx.close();
+  });
