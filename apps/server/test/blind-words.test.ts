@@ -68,7 +68,7 @@ test('words typed blind stand in the box, ahead of what is typed after them', { 
   const t = await terminal('box');
   t.say('w', 'go on');
   t.say('i', '!');
-  await until(() => t.keys().includes('!') || null, 5000, 'typed');
+  await until(() => (t.keys().includes('!') && t.went.length === 1) || null, 5000, 'typed');
   // As one paste: a request drawn since the host looked takes none for its answer.
   assert.deepEqual([t.keys(), t.went], ['\x1b[200~go on\x1b[201~!', [true]]);
   await t.end();
@@ -93,7 +93,8 @@ test('words typed blind go nowhere where something is asked, however it is drawn
       for (const words of ['1', 'y', 'go on']) t.say('w', words);
       // A key of somebody who sees it goes in, and comes after them.
       t.say('i', '2');
-      await until(() => t.keys().includes('2') || null, 8000, `${screen}: the key after them`);
+      // What it said comes over the socket, the key by a file: either can be here first.
+      await until(() => (t.keys().includes('2') && t.went.length === 3) || null, 8000, `${screen}: the key after them, and what became of each`);
       assert.deepEqual([t.keys(), t.went], ['2', [false, false, false]], screen);
       await t.end();
     }));
@@ -127,6 +128,7 @@ test('a key pressed by somebody who sees the screen isn’t held up by words tha
     await until(() => t.keys().includes(key) || null, 5000, 'the key');
     took.push(Date.now() - at);
   }
+  await until(() => t.went.length === 3 || null, 5000, 'said');
   assert.deepEqual([t.keys(), t.went], ['123', [false, false, false]]);
   assert.ok(Math.min(...took) < 300, `${took} ms`);
   await t.end();

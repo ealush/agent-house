@@ -260,6 +260,23 @@ test('a request is still seen: on every recorded screen that has one, under a bo
   for (const lines of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal(screenAsks(lines, rules('gemini')), true);
 });
 
+test('a request only half drawn, wherever it stops, is no free box: Grok leaves its box up, and its keys come last', () => {
+  const read = (f: string) => readFileSync(new URL(`./fixtures/${f}.txt`, import.meta.url), 'utf8').trimEnd();
+  const box = (screen: string) => ownBoxUp(screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()));
+  for (const f of ['plan-approval', 'approval-plan', 'question', 'question-inline']) {
+    const whole = read(`grok/${f}`);
+    for (let end = 1; end <= whole.length; end++) assert.equal(box(whole.slice(0, end)), false, `${f}, to ${JSON.stringify(whole.slice(Math.max(0, end - 30), end))}`);
+  }
+  // Drawn row by row over the box as it was: from its "Waiting for plan approval" on.
+  const now = read('grok/plan-approval').split('\n');
+  const free = [...now.slice(0, -5).map(() => ' Said before.'), ...now.slice(-4, -2), now.at(-2)!.replace(' · plan approval ─', '─'.repeat(17)), '  Shift+Tab:mode'];
+  free.unshift(' Said before.');
+  assert.equal(free.length, now.length);
+  assert.equal(box(free.join('\n')), true, 'a box of its own before it');
+  const waits = now.findIndex((l) => l.includes('Waiting for plan approval'));
+  for (let row = waits + 1; row <= now.length; row++) assert.equal(box([...now.slice(0, row), ...free.slice(row)].join('\n')), false, `${row} rows of it`);
+});
+
 test('right before the keys go in, the box being back means the request has gone', () => {
   const box = AT_REST.claude(['● Do you want to proceed?'], 'half a message');
   const up = ['Bash command', '  ls', 'Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Esc to cancel'];
