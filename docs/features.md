@@ -142,11 +142,14 @@ It never changes the model, provider or permissions. It is off unless you turn i
 ## Usage
 
 - Tokens by model, provider, day and conversation.
-- How much of your limits is used, for Codex. Claude Code tells that only to its own `/usage` and status
-  line, not in the files Agent House reads. There you see a limit once it's reached, with when it resets.
+- Plan limits for all models together and for individual models when reported, including unused
+  allowances. Each shows when it was reported and when it resets, if known. At 80% used it says
+  *Near limit*. For a fresh Claude Code reading, open `/usage` there and refresh Usage in Agent House.
+  Codex reports limits in its transcripts. On Omarchy, other agents can also report limits through
+  the local usage panel.
 - An estimated cost at list prices. Your plan may bill differently.
 
-Everything is read from the agents' own files on your computer. Export it as CSV or JSON.
+Agent House reads local files on the selected machine. You can export daily token counts and cost estimates as CSV or JSON.
 
 ## Spaces
 

@@ -57,8 +57,9 @@ export const FEATURES: Record<string, number> = {
   reviewDiffFiles: 1,
   /** A layer's `dispatch` (and `review.fixing[]` in the state) says where its message is: `phase` queued | delivered | working, by the message itself, and `asks` while the agent waits for your answer. `state` "unsent": you took it out of the queue. */
   reviewMessagePhase: 1,
-  /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
-  usage: 1,
+  /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage).
+   * 2: shared and model-specific plan windows, including Claude Code's local /usage report. */
+  usage: 2,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
   activityPush: 1,
   /** GET/PUT/DELETE /api/push/relay, POST /api/push/relay/test: alerts for the App Store app while it's closed, sealed for the phone and passed on by a relay (server/pushRelay.ts). Off until the host sets one: `configured`. */

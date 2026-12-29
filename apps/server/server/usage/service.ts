@@ -2,7 +2,7 @@
 //
 // Every number says where it came from:
 //  - tokens: `local_telemetry`, read from the harness's own transcript on this host;
-//  - rate-limit windows: `provider_telemetry` (what Codex records the provider told it),
+//  - rate-limit windows: `provider_telemetry` (the agent's report), `omarchy` (its local panel),
 //    `screen` (a limit notice), or `transcript` (an error line), with when it was seen;
 //  - cost: an `estimate` at list price (or your configured price), never a bill, with
 //    your billing for that provider (`api`, `subscription` or `unknown`) beside it;
@@ -11,8 +11,9 @@
 // money: the scheduler only waits on limits a provider stated.
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { conversationKey } from '../registry.ts';
-import { parseUsageLine, readFrom, type ParseState } from './ingest.ts';
-import { estimate, LIST_PRICES_AS_OF, priceOf, providerOf, type Price } from './prices.ts';
+import type { UsageWindow } from './windows.ts';
+import { parseUsageLine, readFrom, type LimitEvent, type ParseState } from './ingest.ts';
+import { estimate, LIST_PRICES_AS_OF, priceOf, providerOf } from './prices.ts';
 
 import type { UsageConfig } from './settings.ts';
 export { DEFAULT_USAGE, type UsageConfig } from './settings.ts';
@@ -22,6 +23,8 @@ export type UsageDeps = {
   transcripts: () => Promise<Array<{ harness: string; harnessId: string; file: string; updatedAt: number }>>;
   uidOf: (harness: string, harnessId: string) => string | null;
   config: () => UsageConfig;
+  /** Read the local plan reports when Usage opens, independently of transcript ingestion. */
+  localWindows?: () => Promise<UsageWindow[]>;
   /** Limits ah knows from recovery (server/recovery) and screens: harness, until when, why. */
   liveLimits: () => Array<{ harness: string; uid: string; resetsAt: number | null; source: 'screen' | 'transcript'; text: string }>;
 };
@@ -154,7 +157,7 @@ export class UsageService {
       bytes += r.next - offset;
       budget -= r.next - offset;
       const sums = new Map<string, { day: string; model: string; i: number; o: number; cr: number; cw: number; cw1h: number; re: number; m: number }>();
-      const limits: Array<{ window: string; usedPercent: number | null; windowMinutes: number | null; resetsAt: number | null; at: number }> = [];
+      const limits: LimitEvent[] = [];
       for (const line of r.lines) {
         const ev = parseUsageLine(t.harness, line, state);
         limits.push(...ev.limits);
@@ -189,13 +192,17 @@ export class UsageService {
   }
 
   /** Keeps a window's sample when it changed (not every turn's identical copy). */
-  private async recordLimits(harness: string, limits: Array<{ window: string; usedPercent: number | null; windowMinutes: number | null; resetsAt: number | null; at: number }>) {
+  private async recordLimits(harness: string, limits: LimitEvent[]) {
     const latest = new Map<string, (typeof limits)[number]>();
-    for (const l of limits) latest.set(l.window, l);
+    for (const l of limits) if ((latest.get(l.window)?.at ?? 0) <= l.at) latest.set(l.window, l);
     for (const l of latest.values()) {
       const prev = await this.db.rateLimitSample.findFirst({ where: { harness, window: l.window }, orderBy: { observedAt: 'desc' } });
       if (prev && prev.observedAt >= l.at) continue;
-      if (prev && prev.usedPercent === l.usedPercent && Math.abs((prev.resetsAt ?? 0) - (l.resetsAt ?? 0)) < 120) continue;
+      if (prev && prev.usedPercent === l.usedPercent && prev.windowMinutes === l.windowMinutes && Math.abs((prev.resetsAt ?? 0) - (l.resetsAt ?? 0)) < 120) {
+        // An unchanged percent (often 0) is still a new observation.
+        await this.db.rateLimitSample.update({ where: { id: prev.id }, data: { observedAt: l.at, resetsAt: l.resetsAt } });
+        continue;
+      }
       await this.db.rateLimitSample.create({ data: { harness, provider: providerOf('', harness), window: l.window, usedPercent: l.usedPercent, windowMinutes: l.windowMinutes, resetsAt: l.resetsAt, source: 'provider_telemetry', observedAt: l.at } });
     }
   }
@@ -266,7 +273,7 @@ export class UsageService {
 
   private notes() {
     return {
-      tokens: "Read from each agent's own transcript on this host (Claude Code and Codex record usage there; other agents don't, and their usage is unknown).",
+      tokens: "Read from each agent's own transcript on this host (Claude Code, Codex, pi and Copilot record tokens there when available).",
       cost: `An estimate at API list prices (Anthropic's, as of ${LIST_PRICES_AS_OF}) or your configured prices: not a bill. A subscription plan doesn't bill per token.`,
       listPricesAsOf: LIST_PRICES_AS_OF,
     };
@@ -292,14 +299,21 @@ export class UsageService {
     return { metered: METERED.has(harness), models, notes: this.notes() };
   }
 
-  /** Rate-limit windows and cooldowns ah knows now, each with its source. */
-  async limits() {
-    const since = now() - 86_400;
-    const samples = await this.db.rateLimitSample.findMany({ where: { observedAt: { gte: since } }, orderBy: { observedAt: 'desc' } });
+  private async transcriptWindows(t: number): Promise<UsageWindow[]> {
+    const since = t - 86_400;
+    const samples = await this.db.rateLimitSample.findMany({ where: { observedAt: { gte: since, lte: t } }, orderBy: { observedAt: 'desc' } });
     const latest = new Map<string, (typeof samples)[number]>();
     for (const s of samples) if (!latest.has(`${s.harness}|${s.window}`)) latest.set(`${s.harness}|${s.window}`, s);
-    const windows = [...latest.values()].map((s) => ({ harness: s.harness, provider: s.provider, window: s.window, usedPercent: s.usedPercent, windowMinutes: s.windowMinutes, resetsAt: s.resetsAt, source: s.source, observedAt: s.observedAt }));
-    const cooldowns = this.deps.liveLimits().filter((l) => !l.resetsAt || l.resetsAt > now());
+    return [...latest.values()].map((s) => ({ harness: s.harness, provider: s.provider, window: s.window, usedPercent: s.usedPercent, windowMinutes: s.windowMinutes, resetsAt: s.resetsAt, source: s.source, observedAt: s.observedAt }));
+  }
+
+  /** Limit windows are independent of the selected token history period.
+   * Discard expired samples after choosing the newest (no reviving an older reset). */
+  async limits() {
+    const t = now();
+    const [samples, local] = await Promise.all([this.transcriptWindows(t), this.deps.localWindows?.() ?? []]);
+    const windows = [...samples, ...local].filter((w) => w.observedAt >= t - 86_400 && w.observedAt <= t && (w.resetsAt === null || w.resetsAt > t));
+    const cooldowns = this.deps.liveLimits().filter((l) => !l.resetsAt || l.resetsAt > t);
     return { windows, cooldowns };
   }
 
@@ -316,8 +330,10 @@ export class UsageService {
     for (const l of this.deps.liveLimits()) {
       if (l.harness === harness && l.resetsAt && l.resetsAt > t && l.resetsAt > until) [until, why] = [l.resetsAt, l.text];
     }
-    const lim = await this.limits().catch(() => null);
-    for (const w of lim?.windows ?? []) {
+    // A model can be exhausted while the others still work. Local
+    // snapshots are for display only and never delay a job.
+    for (const w of await this.transcriptWindows(t).catch(() => [])) {
+      if (w.window !== 'primary' && w.window !== 'secondary') continue;
       if (w.harness === harness && (w.usedPercent ?? 0) >= 100 && w.resetsAt && w.resetsAt > t && w.resetsAt > until) [until, why] = [w.resetsAt, `${w.window} window at ${w.usedPercent}%`];
     }
     return until ? { until, why } : null;
