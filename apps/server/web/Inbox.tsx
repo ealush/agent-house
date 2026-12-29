@@ -465,12 +465,18 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     </div>
   );
 
-  const showing = only ? listed.filter((w) => doing(w) === only).length : 0;
+  // The heading counts the rows under it: those that do it, and those that stayed though they no longer do.
+  const rowsShown = [...pinned, ...chiefs].flatMap((t) => [t.w, ...t.workers]).concat(rest);
+  const showing = rowsShown.filter((w) => doing(w) === only).length;
+  const changed = rowsShown.length - showing;
+  const title = chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox';
   const filterButton = useRef<HTMLButtonElement>(null);
-  const filter = state.windows.length > 0 && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
+  const filter = !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
 
   return (
-    <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
+    <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={title} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
+      {/* The bar the title settles into (styles.css), with the filter: only the name in it is cut. */}
+      {only && !searching && <div className="page-bar"><span dir="auto">{title}</span><b> · {capital(only)}</b></div>}
       <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
@@ -584,15 +590,15 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
             </div>
             {/* What isn't there isn't lost. */}
-            {only && state.windows.length > 0 && (
-              <SectionLabel count={showing || undefined} rolls={only} first={!asks.length} flip="h:only" action={
+            {only && filter && (
+              <SectionLabel count={rowsShown.length ? showing : null} also={!!changed && `· ${changed} changed`} rolls={only} first={!asks.length} flip="h:only" action={
                 <button type="button" className="btn ghost small" onClick={() => { pick(null); filterButton.current?.focus({ preventScroll: true }); }}>Show all</button>
               }>
-                {showing ? capital(only) : `Nothing ${only}`}
+                {rowsShown.length ? capital(only) : `Nothing ${only}`}
               </SectionLabel>
             )}
             {!chosen && by !== 'status' ? (
-              <Grouped windows={[...pinned, ...chiefs].flatMap((t) => [t.w, ...t.workers]).concat(rest)} by={by} {...rows} />
+              <Grouped windows={rowsShown} by={by} {...rows} />
             ) : (
               <>
                 {top && (

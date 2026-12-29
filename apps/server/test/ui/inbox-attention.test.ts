@@ -191,7 +191,8 @@ test('the filter counts who works, who finished and who is held up; it shows onl
   await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Rests'], 'one that is done stays, one that starts joins');
   assert.deepEqual(await filterSays(page), ['All', 'Working 1', 'Finished 2', 'Held up 1']);
   await push({ ...all, Works: 'idle' }, { wrote });
-  await reads(page, ['Needs you', 'Asks', 'Nothing working', 'Works', 'Rests'], 'none works now, and those you were shown stay');
+  await reads(page, ['Needs you', 'Asks', 'Working', 'Works', 'Rests'], 'none works now, and those you were shown stay');
+  assert.match(await page.locator('.section-row').innerText(), /^Working\s+0\s+· 2 changed\s+Show all$/);
   await page.getByRole('button', { name: 'Show all' }).click();
   await reads(page, ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps'], 'all again');
   assert.deepEqual(await filterSays(page), ['All', 'Working 0', 'Finished 1', 'Held up 0']);

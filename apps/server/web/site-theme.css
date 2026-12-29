@@ -1603,6 +1603,16 @@ a.card-title::after {
 .inbox-lists:not(.columns) > .inbox-col:not(:empty) + :not(.section-row) {
   margin-top: var(--space-24);
 }
+/* With large text Show all goes under it, whole as well. */
+.inbox-lists:not(.columns) > .section-row {
+  flex-wrap: wrap;
+}
+.section-label .count {
+  white-space: nowrap;
+}
+.section-label .count + .count {
+  margin-inline-start: calc(-1 * var(--space-4));
+}
 /* 44 px to a finger. */
 .inbox-lists > .section-row > .btn {
   position: relative;

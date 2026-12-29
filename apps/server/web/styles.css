@@ -13603,9 +13603,22 @@ a:active {
    no room (negative margins give back its height and the page's padding), and
    it shows only once the large title has scrolled under it. Without
    scroll-driven animations it never shows, and the page is as before. */
+/* Elsewhere it would stand over the title. */
+.page-bar {
+  display: none;
+}
+
 @supports (animation-timeline: scroll()) {
   .page[data-title]::before {
     content: attr(data-title);
+  }
+
+  .page[data-title]:has(> .page-bar)::before {
+    content: none;
+  }
+
+  .page[data-title]::before,
+  .page-bar {
     position: sticky;
     /* Sticky measures from inside the page's padding: reach past it to the edge. */
     top: -28px;
@@ -13641,14 +13654,37 @@ a:active {
   }
 
   /* Where a request's card reaches out past the text, into a wider margin, the bar covers it there too; its name stays. */
-  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before {
+  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before,
+  .app:not(.narrow) .page-bar {
     margin-inline-start: -56px;
     padding-inline-start: 40px;
   }
 
-  .narrow .page[data-title]::before {
+  .narrow .page[data-title]::before,
+  .narrow .page-bar {
     top: -18px;
     margin: -18px -16px -26px;
+  }
+
+  /* With a filter on: the name is cut, never what the list shows. On a Space's Notes nothing is filtered. */
+  .page > .page-bar {
+    display: flex;
+    justify-content: center;
+  }
+
+  .page-bar > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .page-bar > b {
+    flex: none;
+    font-weight: inherit;
+    white-space: pre;
+  }
+
+  .page:not(:has(.filter-btn)) > .page-bar > b {
+    display: none;
   }
 }
 

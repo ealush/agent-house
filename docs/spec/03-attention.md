@@ -127,7 +127,9 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   something other than you: a limit, or a message that hasn't gone in. While it's on it can't be missed: the button is filled as the switch's chosen half is, with an edge of 3:1,
   never pink, and the list begins with what it shows and how many, "Working 2", and **Show all** at the end of that line. The sessions stand in the same order, each Chief's workers
   too, without the headings Chiefs and Sessions. What needs you is never filtered. One that was shown stays until you choose again, whatever it does next, and one
-  that comes to do the same joins; when none does any more it says "Nothing working". It lasts while the Inbox is open, into another Space too; a new start shows all.
+  that comes to do the same joins; the line counts the rows under it, those that do it and those that
+  only stayed: "Working 1 · 2 changed", "Working 0 · 2 changed"; "Nothing working" stands over no row. Scrolled down, where the button and that line have left the screen, the bar at the top
+  says it after the page's name, "Inbox · Working": a long name is cut, the filter's word never. It lasts while the Inbox is open, into another Space too; a new start shows all.
 - **Every row is as high as before whatever its session does**: a line of words under its name, two in a column (below). A
   name takes a second line for its own length, never for what stands beside it.
 - **Group by** None | Host | Space: at the end of the title's menu, per device
