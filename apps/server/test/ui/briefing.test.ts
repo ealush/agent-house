@@ -22,7 +22,7 @@ const from = Date.parse('2026-12-29T00:00:00Z') / 1000;
 const PROMPTS = [
   'Show me the plan before you touch the router',
   'Tighten the spacing on the narrow phone header and keep the back button at 44 px',
-  'Check the keyboard from the first line to the last',
+  'Message from Chief',
   'Add a regression test for the daylight saving boundary',
   'Rename the index migration before pushing the branch',
   'Trim the idle retry interval to thirty seconds',
@@ -44,12 +44,12 @@ before(async () => {
 });
 after(async () => { for (const b of browsers.values()) await b.close(); if (made) rmSync(made, { recursive: true, force: true }); });
 
-async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], feature = true, start = 'briefing', needs = 0 } = {}) {
+async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], feature = true, start = 'briefing', needs = 0, now = date } = {}) {
   const [name, type, path] = engine;
   if (!browsers.has(name)) browsers.set(name, withoutWorker(await type.launch({ executablePath: path })));
   const context = await browsers.get(name)!.newContext({ viewport: { width, height: 860 }, timezoneId: 'UTC', colorScheme: theme as 'light' | 'dark' });
   const page = await context.newPage();
-  await page.clock.install({ time: date });
+  await page.clock.install({ time: now });
   page.setDefaultTimeout(10_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -77,8 +77,9 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
     if (existsSync(path)) return route.fulfill({ path });
     if (url.pathname === '/api/briefing') {
       asked.push(url.search);
-      const empty = Number(url.searchParams.get('from')) < from;
-      return route.fulfill({ json: { from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), retention: { days: 7, turns: 50 }, sessions: empty ? [] : current } });
+      const reqFrom = Number(url.searchParams.get('from'));
+      const empty = reqFrom !== from;
+      return route.fulfill({ json: { from: reqFrom, to: Number(url.searchParams.get('to')), retention: { days: 7, turns: 50 }, sessions: empty ? [] : current } });
     }
     const json = url.pathname.endsWith('/auth/status') ? fixture('auth-status') : url.pathname.endsWith('/state') ? state :
       url.pathname.endsWith('/capabilities') ? { ...fixture('capabilities'), features } : url.pathname.endsWith('/history') ? { items: [] } :
@@ -101,7 +102,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     await end();
   });
 
-  test('newest five, disclosure, turn changes without before-start, blank prompts left out, ended sessions; arrows and Enter open the conversation', async () => {
+  test('newest five, disclosure, turn changes without comma or before-start, blank prompts left out, ended sessions; arrows and Enter open the conversation', async () => {
     const withBlank = record(1, 7);
     withBlank.turns.splice(2, 0, { id: 9999, turn: 99, createdAt: from + 14 * 3600 + 25 * 60, promptExcerpt: '   ', changes: null });
     const { page, end } = await at(engine, { sessions: [withBlank, record(0)] });
@@ -110,8 +111,8 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.match(await group.innerText(), /Ended/);
     assert.doesNotMatch(await page.locator('.briefing-page').innerText(), /before start|Prompt not recorded|No words|0 files/i);
     assert.equal(await group.locator('.briefing-turn').first().locator('.briefing-changes').count(), 0, 'newest turn shows no count');
-    assert.equal(await group.locator('.briefing-turn').nth(1).locator('.briefing-changes').innerText(), '3 files, +24 −6');
-    assert.equal(await group.locator('.briefing-turn').nth(3).locator('.briefing-changes').innerText(), '1 file, +12');
+    assert.equal(await group.locator('.briefing-turn').nth(1).locator('.briefing-changes').innerText(), '3 files +24 −6');
+    assert.equal(await group.locator('.briefing-turn').nth(3).locator('.briefing-changes').innerText(), '1 file +12');
     await group.getByRole('button', { name: '2 more' }).click();
     assert.equal(await group.locator('.briefing-turn').count(), 7);
     const links = group.locator('a');
@@ -123,15 +124,22 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     await end();
   });
 
-  test('the day stands still; later turns wait behind a new line, Yesterday reads the preceding day, and retention shows only before the window', async () => {
+  test('the day stands still while numbers, title and Ended fill in; new turns wait behind a new line, and retention shows only before the window', async () => {
     const { page, asked, set, end } = await at(engine);
     assert.equal(await page.locator('.briefing-note').count(), 0, 'no retention note on today');
-    set([record(1), record(0, 7)]);
+    const updatedAtlas = record(0, 7);
+    updatedAtlas.title = 'Atlas renamed';
+    updatedAtlas.ended = true;
+    updatedAtlas.turns[0].changes = { files: 2, insertions: 15, deletions: 1 };
+    set([record(1), updatedAtlas]);
     await page.clock.fastForward(30_001);
     await page.getByRole('button', { name: '1 new', exact: true }).waitFor();
-    assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Atlas 0']);
+    assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Atlas renamed']);
+    const atlasGroup = page.getByRole('region', { name: 'Atlas renamed' });
+    assert.match(await atlasGroup.innerText(), /Ended/);
+    assert.equal(await atlasGroup.locator('.briefing-turn').first().locator('.briefing-changes').innerText(), '2 files +15 −1');
     await page.getByRole('button', { name: '1 new', exact: true }).click();
-    assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Orbit 1', 'Atlas 0']);
+    assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Orbit 1', 'Atlas renamed']);
     await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
     await page.getByText('Nothing recorded this day.', { exact: true }).waitFor();
     assert.equal(await page.locator('.briefing-note').count(), 0, 'no retention note within 7 days');
@@ -144,6 +152,24 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
       await page.waitForFunction((want) => !document.querySelector('.briefing-page .hint')?.textContent?.includes('Reading') && document.querySelectorAll('.briefing-note').length === want, step === 6 ? 1 : 0);
     }
     assert.match(await page.locator('.briefing-note').innerText(), /7 days.*50 turns/);
+    await end();
+  });
+
+  test('left open over midnight on Today: shows the date while still open, and moves to the new day on return', async () => {
+    const { page, asked, end } = await at(engine, { now: new Date('2026-12-29T23:59:45Z') });
+    assert.equal(await page.locator('.page-head .tagline').innerText(), 'Today');
+    // Clock crosses midnight while still visible: keeps Dec 29's list, but says the date instead of "Today".
+    await page.clock.fastForward(30_001);
+    await page.waitForFunction(() => document.querySelector('.page-head .tagline')?.textContent !== 'Today');
+    assert.match(await page.locator('.page-head .tagline').innerText(), /December 29/);
+    assert.equal(await page.locator('.briefing-session').count(), 1);
+    // Coming back to the tab (visibilitychange) moves to the new day (Dec 30) and asks for it.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(() => document.querySelector('.page-head .tagline')?.textContent === 'Today');
+    await page.getByText('Nothing yet today.', { exact: true }).waitFor();
+    const params = new URLSearchParams(asked.at(-1));
+    assert.equal(Number(params.get('from')), from + 86400);
+    assert.equal(Number(params.get('to')), from + 2 * 86400);
     await end();
   });
 

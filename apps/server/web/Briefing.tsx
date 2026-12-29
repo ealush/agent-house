@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BriefingChanges, BriefingDay } from '../server/briefing.ts';
 import { request, type HostApi, type State } from './api.ts';
 import { PageHead } from './PageTitle.tsx';
@@ -19,13 +19,47 @@ const visible = (d: BriefingDay) => d.sessions
 const ids = (d: BriefingDay) => new Set(visible(d).flatMap((s) => s.turns.map((t) => t.id)));
 const changesText = (c: BriefingChanges) => {
   const diff = [c.insertions && `+${c.insertions}`, c.deletions && `−${c.deletions}`].filter(Boolean).join(' ');
-  return `${c.files} ${c.files === 1 ? 'file' : 'files'}${diff ? `, ${diff}` : ''}`;
+  return `${c.files} ${c.files === 1 ? 'file' : 'files'}${diff ? ` ${diff}` : ''}`;
 };
+
+/** Keep already-shown sessions and turns in their exact order, while filling in newly
+ * arrived counts on turns that had none, plus a changed session title or Ended status. */
+function mergeShown(prev: BriefingDay, next: BriefingDay): BriefingDay {
+  const sessions = new Map(next.sessions.map((s) => [s.uid, s]));
+  const turns = new Map(next.sessions.flatMap((s) => s.turns.map((t) => [t.id, t])));
+  return {
+    ...prev,
+    retention: next.retention,
+    sessions: prev.sessions.map((s) => {
+      const ns = sessions.get(s.uid);
+      return {
+        ...s,
+        title: ns ? ns.title : s.title,
+        ended: ns ? ns.ended : s.ended,
+        available: ns ? ns.available : s.available,
+        turns: s.turns.map((t) => {
+          const nt = turns.get(t.id);
+          return !t.changes && nt?.changes ? { ...t, changes: nt.changes } : t;
+        }),
+      };
+    }),
+  };
+}
 
 /** One local calendar day of this host's turns, newest first. The page stays still
  * while read; newer turns wait behind a single "N new" line at the top. */
 export function Briefing({ client, state }: { client: HostApi; state: State }) {
-  const [day, setDay] = useState(() => midnight(new Date()));
+  const [nowDay, setNowDay] = useState(() => midnight(new Date()));
+  const [day, setDay] = useState(() => nowDay);
+  const onToday = useRef(true);
+  const dayRef = useRef(day);
+  dayRef.current = day;
+  const pickDay = (d: Date) => {
+    const fresh = midnight(new Date());
+    setNowDay(fresh);
+    onToday.current = d.getTime() === fresh.getTime();
+    setDay(d);
+  };
   const [shown, setShown] = useState<BriefingDay | null>(null);
   const [incoming, setIncoming] = useState<BriefingDay | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +78,7 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
       try {
         const next = await request<BriefingDay>('GET', `${client.base}/api/briefing?from=${from}&to=${to}`, undefined, { signal: controller.signal });
         if (!controller.signal.aborted) {
-          setShown((prev) => prev ?? next);
+          setShown((prev) => (prev && prev.from === next.from && prev.to === next.to ? mergeShown(prev, next) : prev ?? next));
           setIncoming(next);
           setError(null);
         }
@@ -53,8 +87,21 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
       } finally { reading = false; }
     };
     void read();
-    const timer = window.setInterval(() => void read(), 30_000);
-    const wake = () => { if (!document.hidden) void read(); };
+    const timer = window.setInterval(() => {
+      const fresh = midnight(new Date());
+      setNowDay((prev) => (prev.getTime() === fresh.getTime() ? prev : fresh));
+      void read();
+    }, 30_000);
+    const wake = () => {
+      if (document.hidden) return;
+      const fresh = midnight(new Date());
+      setNowDay((prev) => (prev.getTime() === fresh.getTime() ? prev : fresh));
+      if (onToday.current && dayRef.current.getTime() !== fresh.getTime()) {
+        setDay(fresh);
+        return;
+      }
+      void read();
+    };
     document.addEventListener('visibilitychange', wake);
     return () => { controller.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', wake); };
   }, [client.base, from, to, supported, again]);
@@ -62,16 +109,15 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
   const sessions = record ? visible(record) : null;
   const known = record && ids(record);
   const fresh = incoming && known ? [...ids(incoming)].filter((id) => !known.has(id)).length : 0;
-  const todayStart = midnight(new Date());
-  const today = day.getTime() === todayStart.getTime();
+  const today = day.getTime() === nowDay.getTime();
   const retention = record?.retention ?? { days: 7, turns: 50 };
-  const retentionCutoff = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - retention.days);
+  const retentionCutoff = new Date(nowDay.getFullYear(), nowDay.getMonth(), nowDay.getDate() - retention.days);
   const beforeRetention = day.getTime() < retentionCutoff.getTime();
   const needs = needsYou(state);
 
   return <div className="page briefing-page" data-rove=".briefing-session a, .briefing-more">
     <PageHead title="Briefing" detail={today ? 'Today' : day.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}>
-      {!today && <button type="button" className="btn" onClick={() => setDay(midnight(new Date()))}>Today</button>}
+      {!today && <button type="button" className="btn" onClick={() => pickDay(midnight(new Date()))}>Today</button>}
     </PageHead>
     {needs > 0 && <a className="briefing-needs" href="#all">{needs} need{needs === 1 ? 's' : ''} you</a>}
     {fresh > 0 && <button type="button" className="btn briefing-new" onClick={() => { setShown(incoming); }}>{fresh} new</button>}
@@ -99,7 +145,7 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
       </div>}
       {record && <>
         {beforeRetention && <p className="briefing-note">Ended sessions are kept for {retention.days} days, and at most {retention.turns} turns a session.</p>}
-        <button type="button" className="btn briefing-previous" onClick={() => setDay(before(day))}>{today ? 'Yesterday' : 'Previous day'}</button>
+        <button type="button" className="btn briefing-previous" onClick={() => pickDay(before(day))}>{today ? 'Yesterday' : 'Previous day'}</button>
       </>}
     </>}
   </div>;

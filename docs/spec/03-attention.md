@@ -402,10 +402,13 @@ forgotten session’s retained rows have no link. Retention (7 days after a sess
 ends, 50 turns a session by default) is mentioned only as one plain line when the
 day asked for lies before that window.
 
-Rows do not change or reorder while read. A day-only poll, every 30 seconds while
-visible, announces added turns with “3 new”; pressing it adopts the new record.
-“Yesterday” at the end reads the preceding calendar day, then “Previous day”; Today
-returns to today. No records: “Nothing yet today.”, with the day-before button.
+Rows do not reorder while read: numbers filling in for an already-shown turn, a
+changed title and Ended update in place, while new turns wait behind “3 new”
+(from a day-only 30-second poll while visible). Left open over midnight on Today,
+the heading switches to the date while still open and advances to the new day on
+return (visibility). “Yesterday” at the end reads the preceding calendar day, then
+“Previous day”; Today returns to today. No records: “Nothing yet today.”, with the
+day-before button.
 The one count of what needs you links to the whole Inbox; no request is repeated here.
 Arrows walk session headings, turn links and disclosure buttons; Enter follows one.
 A host without `briefing` has no navigation item and receives no Briefing query.
