@@ -34,3 +34,14 @@ private let keys = ["a", "b", "c"]
     #expect(InboxKeyNav.action(for: .delete, command: false) == nil)
     #expect(InboxKeyNav.action(for: .down, command: true) == nil)
 }
+
+/// A session that waits on you has a line under "Needs you" and its row: by one name, a step down never got past it.
+@Test func theArrowsPassASessionThatStandsTwice() {
+    let keys = InboxKeyNav.keys(leads: ["chief", "w"], folded: ["chief", "w", "job:1"], rows: ["w", "lone"])
+    var at: String?, walked: [String] = []
+    for _ in keys { at = InboxKeyNav.moved(keys, from: at, by: 1); walked.append(at.map(InboxKeyNav.id) ?? "-") }
+    #expect(walked == ["chief", "w", "chief", "w", "job:1", "w", "lone"])
+    for _ in keys { at = InboxKeyNav.moved(keys, from: at, by: -1) }
+    #expect(at == "chief", "and back up")
+    #expect(InboxKeyNav.folded("chief") != "chief", "one of its two is lit at a time")
+}

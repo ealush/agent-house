@@ -137,14 +137,13 @@ struct SpaceChiefCards: View {
     let hub: HubStore
     let project: InboxProject
     let portal: SpacePortalModel
-    /// The page's, as they stand under a finger.
+    /// The page's, as they're drawn.
     let lists: InboxSections
+    let page: SteadyPage
     /// Its workers are in the filtered list then.
     let filtered: Bool
     /// The keyboard's row, on a Mac.
     var lit: String? = nil
-    /// The Chief whose box you write in, and the page as it stood when you began.
-    @State private var writing: (chief: String, since: InboxSections)?
     @Environment(\.inboxCards) private var cards
     @Environment(\.rowMoves) private var moves
 
@@ -161,7 +160,6 @@ struct SpaceChiefCards: View {
     }
 
     var body: some View {
-        let lists = lists.standing(writingTo: writing?.chief, since: writing?.since, closed: hub.hidden)
         if !lists.leads.isEmpty {
             let lines = Self.lines(lists, filtered: filtered, adopts: !unmanaged.isEmpty, scene: scene)
             Section {
@@ -216,12 +214,10 @@ struct SpaceChiefCards: View {
         #endif
     }
 
-    private func writes(_ chief: String, _ on: Bool) {
-        if on { writing = (chief, lists) } else if writing?.chief == chief { writing = nil }
-    }
-
     private func box(_ line: InboxCardRow) -> some View {
-        ChiefBox(chief: line.row, scene: scene) { writes(line.row.key, $0) }
+        ChiefBox(chief: line.row, scene: scene) { on in
+            if on { page.write(to: line.row.key, on: project, drawn: lists) } else { page.endWriting(to: line.row.key) }
+        }
         .padding(.top, 8)
         .padding(.bottom, line.place.joins ? 0 : 16)
         #if targetEnvironment(macCatalyst)

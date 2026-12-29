@@ -90,7 +90,7 @@ struct InboxView: View {
             AhSection {
                 group(lists.rows(of: pick), on: "picked", inbox: lists, space: space, heading: pick.standing.title, teams: false)
             } header: {
-                FilterHeading(standing: pick.standing, shown: lists.rows(of: pick)) { filter(nil) }
+                FilterHeading(standing: pick.standing, shown: lists.counted(of: pick)) { filter(nil) }
                     .modifier(InSight(from: barEnd, to: listEnd) { headingSeen = $0 })
             }
             .flatSection()
@@ -182,8 +182,8 @@ struct InboxView: View {
     var body: some View {
         let project = scene.shownInboxProject
         let inbox = hub.inbox(narrow: scene.narrow, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
-        // As they stand under a finger.
-        let drawn = inbox.standing(as: page.still.held, closed: hub.hidden)
+        // As they stand under a finger, and over a box you write in.
+        let drawn = page.drawn(inbox, on: project, closed: hub.hidden)
         let rows = project.map { p in hub.rows.filter { p.holds($0) } } ?? hub.rows
         let notes = project.map { p in hub.notes(scene.notes.summaries, in: p) } ?? scene.notes.summaries
         // "Not in a Space" is a filter, not a Space: no portal of its own.
@@ -274,7 +274,7 @@ struct InboxView: View {
                     }
                 } else {
                 if let space {
-                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: drawn, filtered: page.pick != nil)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: drawn, page: page, filtered: page.pick != nil)
                 }
                 if !needs.isEmpty {
                     NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, standing: standing)

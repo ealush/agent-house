@@ -440,9 +440,11 @@ struct InboxSections: Equatable, Sendable {
         waiting = rows.filter { $0.dto.status == .waiting && $0.dto.pinned } + rows.filter { $0.dto.status == .waiting && !$0.dto.pinned }
         let own = Set(rows.map(\.key))
         let placed = SessionOrdering.placed(rows + (leading ?? []).filter { !own.contains($0.key) }, order: order)
-        leads = leading == nil ? [] : placed.pinned.filter(\.isChief) + placed.chiefs
-        pinned = leading == nil ? placed.pinned : placed.pinned.filter { !$0.isChief }
-        chiefs = leading == nil ? placed.chiefs : []
+        // A Chief that's here but has another Space for its charge is a session like the others.
+        let led = Set((leading ?? []).map(\.key))
+        leads = (placed.pinned + placed.chiefs).filter { led.contains($0.key) }
+        pinned = placed.pinned.filter { !led.contains($0.key) }
+        chiefs = placed.chiefs.filter { !led.contains($0.key) }
         if let all {
             let here = Set((leads + pinned + chiefs).map(\.key))
             workers = SessionOrdering.teams(all).filter { here.contains($0.key) }
@@ -495,6 +497,9 @@ struct InboxSections: Equatable, Sendable {
         return everyone.filter { pick.keys.contains($0.key) && !cards.contains($0.key) }
     }
 
+    /// What the filter's heading counts: those, and the Chiefs on their cards that do it.
+    func counted(of pick: StandingPick) -> [SessionRow] { everyone.filter { pick.keys.contains($0.key) } }
+
     /// The app icon's badge: sessions that need you.
     var badge: Int { waiting.count }
 
@@ -522,19 +527,28 @@ struct InboxSections: Equatable, Sendable {
     }
 
     /// While you write to the Chief `key` in its card's box: nothing comes, goes or moves over that box since `held`,
-    /// when you began. A Chief that came since stands under it, and all under it is as it is now.
+    /// when you began. All under it is as it is now, but for this: each session stands once. One held over the box isn't
+    /// under it too, and one that would have gone up there meanwhile keeps a place in the list; one that's new waits.
     func standing(writingTo key: String?, since held: InboxSections?, closed: Set<String> = []) -> InboxSections {
-        guard let held, let place = held.leads.firstIndex(where: { $0.key == key }), !SessionOrdering.isRearranged(everyone, from: held.everyone) else { return self }
+        guard let held, let key, !closed.contains(key), let place = held.leads.firstIndex(where: { $0.key == key }), !SessionOrdering.isRearranged(everyone, from: held.everyone) else { return self }
         let now = Dictionary(everyone.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         func asNow(_ rows: some Sequence<SessionRow>) -> [SessionRow] { rows.filter { !closed.contains($0.key) }.map { now[$0.key] ?? $0 } }
-        let over = held.leads[..<place].map(\.key), stand = asNow(held.leads[...place])
+        let stand = asNow(held.leads[...place]), over = Set(stand.dropLast().map(\.key))
+        let teams = held.workers.filter { over.contains($0.key) }.mapValues { asNow($0) }
+        let there = Set(stand.map(\.key) + teams.values.joined().map(\.key))
+        func under(_ rows: [SessionRow]) -> [SessionRow] { rows.filter { !there.contains($0.key) } }
         var drawn = self
-        for chief in over { drawn.workers[chief] = held.workers[chief].map { asNow($0) }.flatMap { $0.isEmpty ? nil : $0 } }
-        // Each once: one that has gone from a card over the box to one under it still stands on the first.
-        let there = Set(stand.map(\.key) + over.flatMap { drawn.workers[$0] ?? [] }.map(\.key))
-        drawn.leads = stand + leads.filter { !there.contains($0.key) }
-        for chief in drawn.leads.map(\.key) where !over.contains(chief) { drawn.workers[chief]?.removeAll { there.contains($0.key) } }
-        drawn.workers = drawn.workers.filter { !$0.value.isEmpty }
+        drawn.leads = stand + under(leads)
+        drawn.pinned = under(pinned)
+        drawn.chiefs = under(chiefs)
+        drawn.rest = under(rest)
+        drawn.older = under(older)
+        drawn.workers = workers.filter { !over.contains($0.key) }.mapValues(under).merging(teams) { $1 }.filter { !$0.value.isEmpty }
+        let shown = Set(drawn.everyone.map(\.key))
+        for row in held.everyone where !shown.contains(row.key) {
+            guard let row = now[row.key] else { continue }
+            drawn.rest.insert(row, at: min(held.rest.firstIndex { $0.key == row.key } ?? .max, drawn.rest.count))
+        }
         return drawn
     }
 }

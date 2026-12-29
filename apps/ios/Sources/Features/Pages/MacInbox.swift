@@ -30,8 +30,8 @@ struct MacInbox: View {
     var body: some View {
         let project = scene.shownInboxProject
         let sections = hub.inbox(narrow: false, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
-        // As they stand under the pointer.
-        let lists = sections.standing(as: page.still.held, closed: hub.hidden)
+        // As they stand under the pointer, and over a box you write in.
+        let lists = page.drawn(sections, on: project, closed: hub.hidden)
         let groups = groups(lists)
         // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
         let all = hub.needs, waits = all.narrowed(to: project)
@@ -49,7 +49,7 @@ struct MacInbox: View {
                     HostBehindBanner(hub: hub).modifier(Plain())
                 }
                 if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
-                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, filtered: page.pick != nil, lit: keyRow)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, page: page, filtered: page.pick != nil, lit: keyRow)
                 }
                 needsYou(sections, drawn, live: live, cards: cards)
                 // With the sidebar hidden, nothing else says so.
@@ -107,18 +107,25 @@ struct MacInbox: View {
                     return .handled
                 }
                 let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
-                let keys = leads + folded + order
+                let keys = InboxKeyNav.keys(leads: leads, folded: folded, rows: order)
                 switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
                 case .up, .down:
                     move(keys, by: key == .up ? -1 : 1, proxy)
                     return .handled
                 case .open:
                     guard let keyRow, keys.contains(keyRow) else { return .ignored }
-                    if folded.contains(keyRow) { opened.insert(keyRow) } else { scene.openClicked(keyRow) }
+                    let id = InboxKeyNav.id(keyRow)
+                    if id != keyRow {
+                        opened.insert(id)
+                        // Its line is a card now: on to its row in the lists.
+                        self.keyRow = id
+                    } else {
+                        scene.openClicked(id)
+                    }
                     return .handled
                 case .terminate:
-                    guard let keyRow, keys.contains(keyRow), hub.row(keyRow) != nil else { return .ignored }
-                    scene.sheet = .confirmTerminate(keyRow)
+                    guard let keyRow, keys.contains(keyRow), hub.row(InboxKeyNav.id(keyRow)) != nil else { return .ignored }
+                    scene.sheet = .confirmTerminate(InboxKeyNav.id(keyRow))
                     return .handled
                 case nil: return .ignored
                 }
@@ -126,7 +133,7 @@ struct MacInbox: View {
             #if DEBUG
             // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
-                move(leads + folded + order, by: (note.object as? String) == "up" ? -1 : 1, proxy)
+                move(InboxKeyNav.keys(leads: leads, folded: folded, rows: order), by: (note.object as? String) == "up" ? -1 : 1, proxy)
             }
             #endif
         }
@@ -256,7 +263,7 @@ struct MacInbox: View {
     }
 
     @ViewBuilder private func line(_ request: Request) -> some View {
-        let lit = keyRow == request.id, open = { _ = opened.insert(request.id) }
+        let lit = keyRow == InboxKeyNav.folded(request.id), open = { _ = opened.insert(request.id) }
         switch request {
         case .interrupted(let incident):
             if let interruptions {
@@ -302,7 +309,7 @@ struct MacInbox: View {
     private func list(_ group: Group, of lists: InboxSections, now: InboxSections) -> some View {
         Section {
             if group.older { older(group.rows, open: scene.app.preferences.olderOpen) } else if let filter = group.filter {
-                FilterHeading(standing: filter, shown: group.rows) { page.choose(nil, of: now) }.modifier(Plain())
+                FilterHeading(standing: filter, shown: page.pick.map(lists.counted(of:)) ?? group.rows) { page.choose(nil, of: now) }.modifier(Plain())
             } else if group.headed { heading(group.title, nil) }
             ForEach(lines(group)) { line in
                 if case .team(let workers, let open) = line.part {
@@ -367,7 +374,7 @@ struct MacInbox: View {
 
     private func move(_ keys: [String], by step: Int, _ proxy: ScrollViewProxy) {
         keyRow = InboxKeyNav.moved(keys, from: keyRow, by: step)
-        if let keyRow { proxy.scrollTo(keyRow) }
+        if let keyRow { proxy.scrollTo(InboxKeyNav.id(keyRow)) }
     }
 
     /// A row on the page's own ground, no margins or line of the list's.
