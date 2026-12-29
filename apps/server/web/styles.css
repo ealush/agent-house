@@ -4729,12 +4729,18 @@ a.btn {
 
 .fs-transfer {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: 4px 10px;
   border-bottom: 1px solid var(--line);
+  white-space: nowrap;
 }
+.fs-selected { color: var(--muted); font-size: var(--type-13); }
+.fs-preview-head { flex-direction: column; align-items: stretch; gap: 8px; }
+.fs-preview-head h2.fs-preview-name { white-space: normal; overflow: visible; text-overflow: clip; }
+.fs-preview-name { margin: 0; font-size: var(--type-14); font-weight: 600; overflow-wrap: anywhere; }
+.fs-preview-actions { display: flex; align-items: center; gap: 8px; }
 .fs-select {
   display: inline-flex;
   align-items: center;
@@ -4742,9 +4748,16 @@ a.btn {
   min-width: 44px;
   min-height: 44px;
 }
+.fs-row > .btn { min-height: 44px; }
 .fs-row > .btn.fs-download {
   display: inline-flex;
   min-height: 44px;
+}
+/* At a phone's width a long name gives way last: Insert goes first (it is in the
+   preview and the menu), then the size. */
+@media (max-width: 480px) {
+  .fs-row > .btn.fs-insert { display: none; }
+  .fs-row .fs-size { display: none; }
 }
 
 .fs-foot {
@@ -4810,6 +4823,7 @@ a.btn {
 }
 
 .fs-name {
+  min-height: 44px;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -8686,11 +8700,15 @@ ul.queue-items {
 
 .file-preview-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
+.file-preview-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.file-preview-name { font-weight: 600; overflow-wrap: anywhere; }
+.file-preview-actions { display: flex; align-items: center; gap: 8px; }
 
 .file-preview-path {
   flex: 1;

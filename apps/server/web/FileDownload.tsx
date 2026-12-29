@@ -19,27 +19,46 @@ export function downloadFiles(files: DownloadFile[]) {
   }
 }
 
-/** A fallback for home-screen pages: preparation first, then a fresh tap opens the
- * system sheet (Save to Files). Never await a network read inside that final tap. */
-export function FileShare({ files }: { files: DownloadFile[] }) {
+/**
+ * Only a page opened from a home screen on iPhone or iPad needs the share sheet:
+ * there a plain download does not end in a file. Everywhere else the browser's own
+ * download is the one Download button, with no second "Save or share…" beside it.
+ */
+export function needsShareDownload(): boolean {
+  if (typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function') return false;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  if (!standalone) return false;
+  // iPadOS reports a Mac platform; its touch points give it away.
+  return /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+/** The Download button on a home-screen iPhone/iPad: prepare with progress first,
+ * then a fresh tap opens the system sheet (Save to Files). Never await a network
+ * read inside that final tap. */
+function ShareDownload({ files, className, ariaLabel, disabled }: {
+  files: DownloadFile[]; className: string; ariaLabel?: string; disabled?: boolean;
+}) {
   const [ready, setReady] = useState<File[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
   const key = JSON.stringify(files);
   useEffect(() => {
     setReady(null);
     setError('');
-    setBusy(false);
+    setProgress(null);
     return () => request.current?.abort();
   }, [key]);
-  if (typeof navigator.canShare !== 'function' || typeof navigator.share !== 'function') return null;
+  const busy = progress !== null;
 
   async function prepare() {
     request.current?.abort();
     const ask = request.current = new AbortController();
-    setBusy(true);
+    setProgress({ done: 0, total: 0 });
     setError('');
+    let done = 0;
     let total = 0;
     try {
       const copied: File[] = [];
@@ -48,27 +67,30 @@ export function FileShare({ files }: { files: DownloadFile[] }) {
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Couldn't read ${file.name} (${res.status})`);
         const reader = res.body?.getReader();
         if (!reader) throw new Error("Couldn't read this file");
+        const length = Number(res.headers.get('content-length'));
+        if (length > SHARE_MAX - done) throw new Error('Too large to save from the home screen (over 50 MB).');
+        if (length > 0) total += length;
         const chunks: Uint8Array<ArrayBuffer>[] = [];
         try {
-          if (Number(res.headers.get('content-length')) > SHARE_MAX - total) throw new Error('Use Download for files over 50 MB.');
           for (;;) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            total += value.byteLength;
-            if (total > SHARE_MAX) throw new Error('Use Download for files over 50 MB.');
+            const { value, done: ended } = await reader.read();
+            if (ended) break;
+            done += value.byteLength;
+            if (done > SHARE_MAX) throw new Error('Too large to save from the home screen (over 50 MB).');
             chunks.push(value);
+            if (!ask.signal.aborted) setProgress({ done, total });
           }
         } finally {
           await reader.cancel().catch(() => {});
         }
         copied.push(new File(chunks, file.name, { type: res.headers.get('content-type')?.split(';')[0] || 'application/octet-stream' }));
       }
-      if (!navigator.canShare({ files: copied })) throw new Error('This device cannot share these files. Use Download.');
+      if (!navigator.canShare({ files: copied })) throw new Error('This device cannot save these files.');
       if (!ask.signal.aborted) setReady(copied);
     } catch (e) {
       if (!ask.signal.aborted) setError(errorText(e));
     } finally {
-      if (!ask.signal.aborted) setBusy(false);
+      if (!ask.signal.aborted) setProgress(null);
     }
   }
 
@@ -80,13 +102,35 @@ export function FileShare({ files }: { files: DownloadFile[] }) {
     });
   }
 
+  const label = busy
+    ? progress.total > 0
+      ? `Preparing… ${Math.min(99, Math.floor((progress.done / progress.total) * 100))}%`
+      : `Preparing… ${(progress.done / (1024 * 1024)).toFixed(1)} MB`
+    : 'Download';
   return <>
-    {busy ? <button className="btn ghost small" onClick={() => { request.current?.abort(); setBusy(false); }}>Cancel preparation</button> :
-      <button className="btn ghost small" disabled={!files.length} onClick={ready ? share : prepare}>{ready ? (ready.length === 1 ? 'Save or share file' : `Share ${ready.length} files`) : 'Save or share…'}</button>}
+    <button type="button" className={className} disabled={disabled || busy || !files.length}
+      aria-label={ariaLabel} aria-live="polite" onClick={ready ? share : prepare}>{label}</button>
+    {busy && <button type="button" className="btn ghost small"
+      onClick={() => { request.current?.abort(); setProgress(null); }}>Cancel</button>}
     {error && <span className="form-error" role="alert">{error}</span>}
   </>;
 }
 
-export function FileDownload({ url, name, label = 'Download', ariaLabel }: DownloadFile & { label?: string; ariaLabel?: string }) {
-  return <a className="btn ghost small fs-download" href={url} download={name} target="_blank" rel="noopener" aria-label={ariaLabel}>{label}</a>;
+/** One file's Download: the filled ink button where the Chief asked for it
+ * (`filled`), a quiet row action elsewhere. On a home-screen iPhone/iPad the
+ * same button prepares, then opens the sheet. */
+export function FileDownload({ url, name, label = 'Download', ariaLabel, filled }: DownloadFile & {
+  label?: string; ariaLabel?: string; filled?: boolean;
+}) {
+  const className = filled ? 'btn light small fs-download' : 'btn ghost small fs-download';
+  if (needsShareDownload()) return <ShareDownload files={[{ url, name }]} className={className} ariaLabel={ariaLabel} />;
+  return <a className={className} href={url} download={name} target="_blank" rel="noopener" aria-label={ariaLabel}>{label}</a>;
+}
+
+/** Several files' one Download button (the selection bar). */
+export function FilesDownload({ files, filled, disabled }: { files: DownloadFile[]; filled?: boolean; disabled?: boolean }) {
+  const className = filled ? 'btn light small' : 'btn small';
+  if (needsShareDownload()) return <ShareDownload files={files} className={className} disabled={disabled} />;
+  return <button type="button" className={className} disabled={disabled || !files.length}
+    onClick={() => downloadFiles(files)}>Download</button>;
 }

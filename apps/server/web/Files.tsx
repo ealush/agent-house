@@ -6,8 +6,7 @@ import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
-import { PathName } from './PathName.tsx';
-import { FileDownload, FileShare, downloadFiles } from './FileDownload.tsx';
+import { FileDownload, FilesDownload, downloadFiles } from './FileDownload.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
 // down to this device, push files up into any folder, and hand a path to the
@@ -197,11 +196,11 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       </div>
 
       <div className="fs-transfer">
-        <button className="btn ghost small" aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>{selecting ? 'Done selecting' : 'Select files'}</button>
-        {selecting && <>
-          <button className="btn small" disabled={!chosen.length} onClick={() => downloadFiles(chosen)}>{chosen.length ? `Download ${chosen.length} ${chosen.length === 1 ? 'file' : 'files'}` : 'Download selected'}</button>
-          <FileShare files={chosen} />
-        </>}
+        {selecting ? <>
+          <span className="fs-selected" role="status">{chosen.length} selected</span>
+          <FilesDownload files={chosen} filled disabled={!chosen.length} />
+          <button className="btn ghost small" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Cancel</button>
+        </> : <button className="btn ghost small" aria-pressed={selecting} onClick={() => setSelecting(true)}>Select files</button>}
       </div>
 
       <div className="fs-list">
@@ -235,7 +234,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
                     <RowMenu name={e.name} actions={rowActions(abs, e.name)} download={e.type === 'file' ? fs.url(abs, true) : null} />
                   </>
                 ) : (
-                  <button className="btn ghost small" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
+                  <button className="btn ghost small fs-insert" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
                     Insert
                   </button>
                 )}
@@ -276,16 +275,18 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       {preview && (
         <div className="fs-preview" onClick={() => setPreview(null)}>
           <div className="fs-preview-card" onClick={(e) => e.stopPropagation()}>
-            <div className="capture-head">
-              <h2 className="hint"><PathName path={preview.path} /></h2>
-              <button className="btn small" onClick={() => insert(preview.path)}>
-                Insert
-              </button>
-              <FileDownload url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
-              <FileShare files={[{ url: fs.url(preview.path, true), name: preview.path.split('/').at(-1)! }]} />
-              <button className="btn ghost small" onClick={() => setPreview(null)}>
-                Close
-              </button>
+            <div className="capture-head fs-preview-head">
+              <h2 className="fs-preview-name">{preview.path.split('/').at(-1)}</h2>
+              <div className="fs-preview-actions">
+                <FileDownload filled url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
+                <button className="btn ghost small" onClick={() => insert(preview.path)}>
+                  Insert
+                </button>
+                <span className="spacer" />
+                <button className="icon-btn small" aria-label="Close" onClick={() => setPreview(null)}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
             </div>
             {preview.text !== undefined ? <pre>{preview.text}</pre> : <img src={fs.url(preview.path)} alt="" />}
           </div>
