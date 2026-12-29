@@ -266,7 +266,8 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
   for (const width of [393, 1440]) test(`${width}: hidden without the feature; cold Inbox never asks for Briefing, and Inbox is first`, async () => {
     const { page, asked, end } = await at(engine, { width, feature: false, start: 'inbox' });
     const nav = page.locator(width < 500 ? '.tabbar' : '.side-nav');
-    await nav.getByRole('button', { name: 'Inbox' }).waitFor();
+    // With the state: until it's here the sidebar shows every page.
+    await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
     assert.equal(await nav.getByRole('button', { name: 'Briefing', exact: true }).count(), 0);
     assert.deepEqual(asked, []);
     assert.match(await nav.locator('button').first().innerText(), /Inbox/);
