@@ -1102,6 +1102,11 @@ export class QueueManager {
     return this.unconfirmed.has(uid);
   }
 
+  /** Files in these messages may still be read: even a delivery seen in the transcript can be in a running turn. */
+  uploadContent(uid: string): unknown[] {
+    return [this.items(uid), this.unsent(uid), this.typing.get(uid), this.unconfirmed.get(uid), this.leftIn(uid)];
+  }
+
   /**
    * A message was typed into the session and its conversation, which ah can read, doesn't show it: the
    * agent hasn't begun on it. For as long as ah takes to see to it (confirmDeliveries: `graceMs`, and the

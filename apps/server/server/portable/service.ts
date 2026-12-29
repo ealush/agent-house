@@ -133,6 +133,11 @@ export class PortableService {
     this.deps = deps;
   }
 
+  /** A continuation may still be collecting the parent's attachments: Clear waits until it is settled. */
+  async usesUploads(): Promise<boolean> {
+    return this.pending.size > 0 || (await this.store.unfinished()).length > 0;
+  }
+
   private preset(id: string): Preset | undefined {
     return this.deps.presets().find((p) => p.id === id);
   }

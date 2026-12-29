@@ -59,6 +59,19 @@ type Claim = { bytes: number; part: string; path: string | null; over: number | 
 const underWay = new Map<string, { claims: Set<Claim>; counting: Set<number> }>();
 let counts = 0;
 
+const activeFiles = new Map<string, number>();
+const justUploaded = new Map<string, number>();
+/** The composer needs time to save the path an upload returns: Clear must not remove it between those requests. */
+const HAND_OVER_MS = 60_000;
+
+export function uploadInUse(path: string): boolean {
+  const here = resolve(path);
+  const below = here + '/';
+  const now = Date.now();
+  for (const [file, until] of justUploaded) if (until <= now) justUploaded.delete(file);
+  return [...activeFiles.keys(), ...justUploaded.keys()].some((file) => file === here || file.startsWith(below));
+}
+
 /**
  * Takes `more` bytes of the folder's limit for this upload, or what is left when that's at least `least`. Refuses when it isn't.
  * Between the count and the claim nothing is awaited, so no two uploads get the same room.
@@ -138,6 +151,33 @@ export async function admit(dir: string, declared: number | null, limits: Upload
  * uploads into your folders have none.
  */
 export async function streamToFile(body: Readable, target: string | ((n: number) => string), limits: UploadLimits, opts: { declared?: number | null; quotaDir?: string | null } = {}): Promise<{ path: string; bytes: number }> {
+  for (const [path, until] of justUploaded) if (until <= Date.now()) justUploaded.delete(path);
+  const held = new Set<string>();
+  const name = typeof target === 'string' ? () => target : target;
+  const track = (n: number) => {
+    const path = name(n);
+    const key = resolve(path);
+    if (!held.has(key)) {
+      held.add(key);
+      activeFiles.set(key, (activeFiles.get(key) ?? 0) + 1);
+    }
+    return path;
+  };
+  track(0);
+  try {
+    const out = await streamTracked(body, typeof target === 'string' ? target : track, limits, opts);
+    justUploaded.set(resolve(out.path), Date.now() + HAND_OVER_MS);
+    return out;
+  } finally {
+    for (const path of held) {
+      const n = activeFiles.get(path)! - 1;
+      if (n) activeFiles.set(path, n);
+      else activeFiles.delete(path);
+    }
+  }
+}
+
+async function streamTracked(body: Readable, target: string | ((n: number) => string), limits: UploadLimits, opts: { declared?: number | null; quotaDir?: string | null }): Promise<{ path: string; bytes: number }> {
   const quotaDir = opts.quotaDir ? resolve(opts.quotaDir) : null;
   const name = typeof target === 'string' ? () => target : target;
   const part = partOf(name(0));

@@ -1277,6 +1277,8 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
+  pendingUploads: async () => ({ content: [...await scheduler.uploadContent(), ...await migrations.uploadContent(), ...await mailbox.uploadContent()], all: await portable.usesUploads() }),
+  currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent()],
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,

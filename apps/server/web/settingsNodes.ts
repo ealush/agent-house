@@ -48,14 +48,15 @@ export async function clearUploads(): Promise<string | null> {
   if (
     !(await askConfirm({
       title: 'Clear the uploads folder?',
-      body: 'Everything in ~/.cache/ah/uploads is deleted.',
+      body: 'Delete unused pasted and dropped files. Files needed by drafts, pending messages, jobs and unfinished moves stay, as do uploads still arriving.',
       confirm: 'Clear uploads',
       danger: true,
     }))
   )
     return null;
   try {
-    const { removed } = await api.clearUploads();
+    const { removed, kept } = await api.clearUploads();
+    if (kept) return `Cleared ${removed} ${removed === 1 ? 'file' : 'files'}. Kept ${kept} ${kept === 1 ? 'entry' : 'entries'} still needed or being uploaded.`;
     return removed === 0 ? 'Uploads folder is already empty.' : removed === 1 ? 'Cleared 1 file from the uploads folder.' : `Cleared ${removed} files from the uploads folder.`;
   } catch (e) {
     showError(e, "Couldn't clear the uploads folder");

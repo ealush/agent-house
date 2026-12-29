@@ -1,13 +1,14 @@
 // File explorer + transfer: browse the host, pull files to the device you're on,
 // push files from it into any folder, so a path can be handed to a shell or agent.
-import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { open, readdir, realpath, stat, mkdir, rm } from 'node:fs/promises';
+import { createReadStream, existsSync, realpathSync, lstatSync, unlinkSync } from 'node:fs';
+import { open, readdir, realpath, stat, mkdir, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
-import { admit, declaredLength, streamToFile, UploadError, DEFAULT_UPLOAD_LIMITS, type UploadLimits } from './uploads.ts';
+import { admit, declaredLength, streamToFile, uploadInUse, UploadError, DEFAULT_UPLOAD_LIMITS, type UploadLimits } from './uploads.ts';
+import { uploadMentioned, uploadTexts, type UploadProtection } from './uploadReferences.ts';
 import { DomainError } from './errors.ts';
 import { expandHome } from './config.ts';
 
@@ -294,11 +295,11 @@ export async function dirStatus(input: string): Promise<DirState> {
 const UPLOADS_SUFFIX = `${sep}ah${sep}uploads`;
 
 /**
- * Delete every entry in ah's paste-upload directory (`~/.cache/ah/uploads`).
+ * Clear unneeded entries in ah's paste-upload directory (`~/.cache/ah/uploads`).
  * The directory stays. A path that is not that directory is refused, including
  * a symlink that points somewhere else.
  */
-export async function clearUploadDir(dir: string): Promise<number> {
+export async function clearUploadDir(dir: string, pending: () => Promise<UploadProtection> = async () => ({ content: [] }), current: () => unknown[] = () => []): Promise<number> {
   let real: string;
   try {
     real = await realpath(dir);
@@ -310,7 +311,38 @@ export async function clearUploadDir(dir: string): Promise<number> {
     return 0;
   }
   if (!real.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${real}`);
+  // Only names there when Clear began: a file uploaded alongside it isn't one of its candidates.
   const names = await readdir(real);
-  await Promise.all(names.map((name) => rm(join(real, name), { recursive: true, force: true })));
-  return names.length;
+  const remove = async (path: string): Promise<boolean> => {
+    // Part files belong to the receiving/sweeping code, never to Clear.
+    if (basename(path).startsWith('.') && basename(path).includes('.part-')) return false;
+    const held = await pending(); // A failed lookup aborts: nothing is guessed to be unreferenced.
+    const rel = relative(real, path);
+    const aliases = [path, join(resolve(dir), rel)];
+    for (const alias of [...aliases]) {
+      const home = relative(homedir(), alias);
+      if (!home.startsWith('..') && !home.startsWith(sep)) aliases.push(`~/${home}`);
+    }
+    // No await from this live view to the unlink: queue/draft changes cannot slip between them.
+    if (held.all || uploadInUse(path) || uploadMentioned(aliases, uploadTexts([...held.content, ...current()]))) return false;
+    const parent = realpathSync(dirname(path));
+    if (parent !== real && !parent.startsWith(real + sep)) throw new FsError(403, 'upload directory changed while clearing');
+    let info;
+    try { info = lstatSync(path); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      throw err;
+    }
+    if (!info.isDirectory()) {
+      unlinkSync(path); // A symlink itself, never its target; one flat file, not recursive synchronous I/O.
+      return true;
+    }
+    for (const name of await readdir(path)) await remove(join(path, name));
+    try { await rmdir(path); return true; } catch (err) {
+      if (['ENOTEMPTY', 'EEXIST'].includes((err as NodeJS.ErrnoException).code ?? '')) return false;
+      throw err;
+    }
+  };
+  let removed = 0;
+  for (const name of names) if (await remove(join(real, name))) removed++;
+  return removed;
 }

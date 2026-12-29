@@ -19,6 +19,7 @@ import type { Auth } from '../auth.ts';
 import type { Config } from '../config.ts';
 import { API_VERSION, type Core } from '../core.ts';
 import type { Harnesses } from '../harnesses.ts';
+import type { UploadProtection } from '../uploadReferences.ts';
 import { route, type Audit, type Route } from './router.ts';
 
 /**
@@ -56,6 +57,10 @@ export type SystemRouteDeps = {
   root: string;
   dist: string;
   uploadDir: string;
+  /** Durable work, without the UI lists' pagination. Failure prevents deletion. */
+  pendingUploads: () => Promise<UploadProtection>;
+  /** Drafts and deliveries as they stand at the instant a file would be removed. */
+  currentUploadContent: () => unknown[];
   /** ah's state directory and database: an update's record and the copy of the database it takes. */
   stateDir: string;
   dbPath: string;
@@ -198,7 +203,7 @@ export function updater({ root, dist, stateDir, dbPath, listening }: Pick<System
   };
 }
 
-export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, updater, houseUpdate }: SystemRouteDeps): Route[] {
+export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, pendingUploads, currentUploadContent, updater, houseUpdate }: SystemRouteDeps): Route[] {
   return [
     route('GET', /^\/api\/system\/audit$/, ({ res, url }) => {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 100));
@@ -339,9 +344,10 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
     }),
     route('POST', /^\/api\/system\/uploads\/clear$/, async ({ req, res }) => {
       try {
-        const removed = await clearUploadDir(uploadDir);
-        audit(req, 'system.uploads.clear', { removed });
-        return send(res, 200, { ok: true, removed });
+        const removed = await clearUploadDir(uploadDir, pendingUploads, currentUploadContent);
+        const kept = (await readdir(uploadDir)).length;
+        audit(req, 'system.uploads.clear', { removed, kept });
+        return send(res, 200, { ok: true, removed, kept });
       } catch (err) {
         const msg = (err as Error).message || 'could not clear uploads';
         console.error(`clear uploads failed: ${msg}`);

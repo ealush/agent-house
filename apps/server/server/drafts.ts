@@ -88,6 +88,11 @@ export class Drafts {
     return !!kept && kept.by?.kind !== 'unknown';
   }
 
+  /** Every unsent box, including ones addressed to a discovered conversation rather than a registry uid. */
+  uploadContent(): unknown[] {
+    return [...this.map.values()];
+  }
+
   /** What lists show of it (`WindowView.draft`): its words plain and clipped, as a last message is. */
   preview(uid: string): { text: string; at: number } | null {
     const d = this.map.get(uid);

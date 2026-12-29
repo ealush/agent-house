@@ -584,6 +584,19 @@ export class Scheduler {
     return Promise.all(rows.map((r) => this.view(r)));
   }
 
+  /** Not the paginated UI list: paused jobs, open decisions and unfinished runs still need their files. */
+  async uploadContent(): Promise<unknown[]> {
+    const runs = await this.db.jobRun.findMany({
+      where: { state: { in: ['eligible', 'running', 'waiting', 'uncertain'] } },
+      select: { jobId: true, deliveryJson: true, outcomeJson: true },
+    });
+    const jobs = await this.db.job.findMany({
+      where: { OR: [{ state: { notIn: ['done', 'failed', 'cancelled'] } }, { id: { in: [...new Set(runs.map((r) => r.jobId))] } }] },
+      select: { actionJson: true },
+    });
+    return [...jobs.map((j) => j.actionJson), ...runs.flatMap((r) => [r.deliveryJson, r.outcomeJson])];
+  }
+
   async run(runId: string): Promise<RunView> {
     const r = await this.db.jobRun.findUnique({ where: { id: runId } });
     if (!r) throw new JobError(404, 'not_found', 'no such run');

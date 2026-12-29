@@ -92,6 +92,11 @@ export class MailboxStore {
     this.onChange = onChange;
   }
 
+  /** Unacknowledged mail can still be read or handed to its recipient, even before it has a queue item. */
+  async uploadContent(): Promise<unknown[]> {
+    return this.db.mailboxMessage.findMany({ where: { ackedAt: null }, select: { subject: true, body: true, metaJson: true } });
+  }
+
   async send(input: {
     fromUid?: string | null;
     /** With no `fromUid`: you sent it, signed in; or the session a call without one said it was. */

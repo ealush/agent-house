@@ -191,6 +191,15 @@ export class MigrationService {
     return (await this.db.migration.findMany({ orderBy: { createdAt: 'desc' }, take: 50 })).map(view);
   }
 
+  /** Failed moves are retryable; offered manifests may be read before a move has a database row. */
+  async uploadContent(): Promise<unknown[]> {
+    const rows = await this.db.migration.findMany({
+      where: { state: { notIn: ['completed', 'verified', 'cancelled'] } },
+      select: { manifestJson: true },
+    });
+    return [...rows.map((r) => r.manifestJson), ...[...this.offers.values()].flatMap((paths) => [...paths.values()])];
+  }
+
   // ---------- source side
 
   private peerOr(name: string): Peer {

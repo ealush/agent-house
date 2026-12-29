@@ -1045,7 +1045,7 @@ export function hostApi(base: string, machine = '') {
      */
     update: (house = false) => r<{ ok: true; updated: boolean; from: string; to: string; restarting: boolean }>('POST', '/api/system/update', house ? { house: true } : {}),
     /** Settings → System: delete everything in ~/.cache/ah/uploads. */
-    clearUploads: () => r<{ ok: true; removed: number }>('POST', '/api/system/uploads/clear', {}),
+    clearUploads: () => r<{ ok: true; removed: number; kept?: number }>('POST', '/api/system/uploads/clear', {}),
     hooks: () => r<HooksStatus>('GET', '/api/system/hooks'),
     logging: () => r<LoggingStatus>('GET', '/api/system/logging'),
     setLogging: (server: boolean) => r<LoggingStatus>('PUT', '/api/system/logging', { server }),

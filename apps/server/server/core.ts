@@ -2433,6 +2433,11 @@ export class Core {
     return [...(unsent ? this.queues.unsent(uid) : []), ...this.queues.items(uid)].map(shownItem);
   }
 
+  /** Pending input on this machine, before and after it leaves the visible queue. */
+  uploadContent(): unknown[] {
+    return this.registry.all().flatMap((r) => this.queues.uploadContent(r.id));
+  }
+
   /** Where a message sent with an id of its sender's is (QueueManager.whereIs). On another machine only how many wait there is known. */
   async messageAt(uid: string, id: string): Promise<'queued' | 'delivered' | null> {
     const r = this.registry.get(uid);

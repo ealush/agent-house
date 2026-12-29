@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
+import { streamToFile, DEFAULT_UPLOAD_LIMITS } from './uploads.ts';
 import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType, sendFile } from './files.ts';
 
 // Tests browse under the system temp dir; nothing else is a root.
@@ -74,6 +75,48 @@ test('clearUploadDir creates a missing uploads directory and refuses anything el
   await assert.rejects(() => clearUploadDir(root), /refusing to clear/);
   assert.equal(await readFile(join(evil, 'precious'), 'utf8'), 'no');
   assert.equal(await readFile(join(root, 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('Clear keeps referenced files, referenced folders and upload parts, while removing unrelated files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ah-clear-'));
+  const uploads = join(root, 'ah', 'uploads');
+  await mkdir(join(uploads, 'folder'), { recursive: true });
+  const paths = ['draft.png', 'job with spaces.txt', 'unused.png', '.upload.part-abcd1234', 'folder/keep.txt'].map((name) => join(uploads, name));
+  for (const path of paths) await writeFile(path, 'content');
+  const removed = await clearUploadDir(uploads, async () => ({ content: [JSON.stringify({ then: { text: encodeURIComponent(paths[1]) } }), { files: [paths[4]] }] }), () => [{ parts: [{ body: paths[0] }] }]);
+  assert.equal(removed, 1);
+  assert.equal(existsSync(paths[2]), false);
+  for (const index of [0, 1, 3, 4]) assert.equal(await readFile(paths[index], 'utf8'), 'content');
+});
+
+test('Clear reads live drafts after the durable lookup, and a failed lookup preserves files', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const file = join(uploads, 'keep.png');
+  await writeFile(file, 'picture');
+  let live: unknown[] = [];
+  assert.equal(await clearUploadDir(uploads, async () => {
+    await new Promise((r) => setImmediate(r));
+    live = [{ text: file }];
+    return { content: [] };
+  }, () => live), 0);
+  await assert.rejects(clearUploadDir(uploads, async () => { throw new Error('cannot read pending work'); }), /cannot read pending work/);
+  assert.equal(await readFile(file, 'utf8'), 'picture');
+});
+
+test('Clear spares a receiving upload and its handover to the composer', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const body = new PassThrough();
+  const target = join(uploads, 'arriving.png');
+  const receiving = streamToFile(body, target, { ...DEFAULT_UPLOAD_LIMITS, minFreeBytes: 0 });
+  body.write('first');
+  await writeFile(join(uploads, 'unused.txt'), 'unused');
+  assert.equal(await clearUploadDir(uploads), 1);
+  body.end('last');
+  await receiving;
+  assert.equal(await readFile(target, 'utf8'), 'firstlast');
+  assert.equal(await clearUploadDir(uploads), 0, 'the path just returned to the composer is still needed');
 });
 
 test('uploads never overwrite and strip path tricks from names', async () => {
