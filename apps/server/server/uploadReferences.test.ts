@@ -82,7 +82,7 @@ test('wholeFolder looks only at what follows the name', () => {
   for (const rest of ['2', '-old', '_x', '.bak', 'é', '/a.png', '/a.png.', '/sub/a.png', '%2Fa.png', '\\/a.png']) assert.equal(after(rest), false, JSON.stringify(rest));
 });
 
-test('a write seen as it is made is its table’s: a job’s and a move’s words are owned, a note’s are not', () => {
+test('a write seen as it is made is its table’s: a job’s words are owned; a note’s and a move’s record are not', () => {
   assert.equal(tableOf('INSERT INTO `main`.`Job` (`id`, `name`) VALUES (?,?) RETURNING `id` AS `id`'), 'Job');
   assert.equal(tableOf('UPDATE `main`.`Note` SET `markdown` = ? WHERE `main`.`Note`.`id` = ?'), 'Note');
   assert.equal(tableOf('DELETE FROM `main`.`JobRun` WHERE 1=1'), 'JobRun');
@@ -96,6 +96,5 @@ test('a write seen as it is made is its table’s: a job’s and a move’s word
   };
   assert.deepEqual(seen('Job'), { held: { kind: 'job', title: '' }, kept: 1 });
   assert.deepEqual(seen('JobRun'), { held: { kind: 'job', title: '' }, kept: 1 });
-  assert.deepEqual(seen('Migration'), { held: { kind: 'move', title: '' }, kept: 1 });
-  for (const table of ['Note', 'MailboxMessage', 'FleetTask', 'Session', 'transcript_fts', null]) assert.deepEqual(seen(table), { held: null, kept: 1 }, String(table));
+  for (const table of ['Migration', 'Note', 'MailboxMessage', 'FleetTask', 'Session', 'transcript_fts', null]) assert.deepEqual(seen(table), { held: null, kept: 1 }, String(table));
 });

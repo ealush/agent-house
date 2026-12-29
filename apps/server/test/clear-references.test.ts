@@ -292,3 +292,32 @@ test('a Space file that really can’t be read stops Clear, and the answer names
     assert.equal(existsSync(unused), true);
   } finally { chmodSync(locked, 0o600); await cleanup(ah); }
 });
+
+// Every move's record carries where its uploads were (`from.uploadsDir`), by itself, not in anybody's words: a move that
+// failed keeps its record for good, and with the other machine gone it can't be cancelled.
+const moved = (f: Awaited<ReturnType<typeof fixture>>, state: string, files: unknown[]) => f.db.migration.create({ data: {
+  id: 'mv', role: 'outgoing', state, peer: 'atlas', title: 'Old session', harness: 'claude', harnessId: 'example',
+  manifestJson: JSON.stringify({ version: 1, id: 'mv', from: { host: 'orbit', home: join(f.dir, 'home'), uploadsDir: f.uploads }, session: { uid: 'example', title: 'Old session', cwd: '/example' }, project: {}, files, lineage: [] }),
+} });
+
+for (const state of ['failed', 'planned']) test(`a move that ${state}, with no upload in it, keeps nothing: its record names the folder only as where it was`, async () => {
+  const f = await fixture();
+  f.put('a.png'); f.put('b.png');
+  await moved(f, state, [{ name: 'transcript', role: 'transcript' }]);
+  const ah = await startAh({}, f.dir);
+  try {
+    assert.deepEqual(await clear(ah, await signIn(ah)), { ok: true, removed: 2, kept: 0 });
+  } finally { await cleanup(ah); }
+});
+
+test('a move that failed keeps the file it names, and only that one', async () => {
+  const f = await fixture();
+  const named = f.put('named.png');
+  const beside = f.put('beside.png');
+  await moved(f, 'failed', [{ name: 'transcript', role: 'transcript' }, { name: 'upload-1', role: 'upload', sourcePath: named }]);
+  const ah = await startAh({}, f.dir);
+  try {
+    assert.deepEqual(await clear(ah, await signIn(ah)), { ok: true, removed: 1, kept: 1 });
+    assert.deepEqual([existsSync(named), existsSync(beside)], [true, false]);
+  } finally { await cleanup(ah); }
+});

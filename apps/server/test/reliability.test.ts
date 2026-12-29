@@ -108,7 +108,7 @@ test('oversized, interrupted, stalled and over-quota uploads are refused and lea
     mkdirSync(dir, { recursive: true });
     const caps = (await http(ah, 'GET', '/api/capabilities')).json();
     assert.equal(caps.uploads.maxBytes, 4 * MB);
-    assert.equal(caps.features.uploads, 2);
+    assert.equal(caps.features.uploads, 3);
 
     // Declared too large: refused before a byte is read, with a code to branch on.
     const big = await upload(ah, '/api/upload?name=big.bin', 5 * MB);

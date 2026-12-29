@@ -99,14 +99,16 @@ What stays:
   notice not dismissed, an open review's findings and messages, a session variable, a
   checkout's setup, a preset, and a Space's preferences, memory and artifacts.
 - **The whole folder**, when words that will still run or be sent are about the folder
-  itself: a job, a waiting message, a draft, a move under way. However they put it: the
+  itself: a job, a waiting message, a draft. However they put it: the
   folder at the end of a sentence, before a colon, with a slash, with a pattern under it
   (`uploads/*.png`), in its `~` or `$HOME` form. Then nothing more is deleted and `held`
-  says whose words they are: `{ kind: "job" | "message" | "draft" | "move" | "copy", title }`,
+  says whose words they are: `{ kind: "job" | "message" | "draft" | "copy", title }`,
   the job's name or the session's (empty when only the kind is known), never the words.
   `copy`: a conversation is still being copied to another agent and hasn't named all its
   attachments. Everywhere else (notes, mail, tasks, Space files, the prompt history, notices,
-  reviews) the folder is often only spoken of, so only a named file counts there.
+  reviews) the folder is often only spoken of, so only a named file counts there. A move is
+  not such words either: it names its files one by one, and every move's record carries the
+  folder's path by itself, so a move that failed long ago keeps only the files it names.
 
 A Space's files are read through links, as their readers follow them: a Spaces folder on
 another disk, one `AGENTS.md` shared by several Spaces. A link that leads nowhere has no

@@ -31,12 +31,10 @@ test('when words still to run are about the whole folder, the page says whose, b
   assert.equal(clearedWords({ removed: 0, kept: 2, held: { kind: 'job', title: 'Sort pictures' } }), 'Nothing deleted: the job “Sort pictures” works on the whole folder.');
   assert.equal(clearedWords({ removed: 3, kept: 9, held: { kind: 'draft', title: 'Atlas' } }), 'Deleted 3 files. The rest stay: a draft for “Atlas” is about the whole folder.');
   assert.equal(heldWords({ kind: 'message', title: 'Orbit' }), 'a message waiting for “Orbit” is about the whole folder');
-  assert.equal(heldWords({ kind: 'move', title: 'Orbit' }), 'the move of “Orbit” still needs the whole folder');
   assert.equal(heldWords({ kind: 'copy', title: '' }), 'a conversation is still being copied to another agent, and its attachments aren’t all known yet');
   // One seen only as it was saved has no title yet.
   assert.equal(heldWords({ kind: 'job', title: '' }), 'a job works on the whole folder');
   assert.equal(heldWords({ kind: 'message', title: '' }), 'a waiting message is about the whole folder');
   assert.equal(heldWords({ kind: 'draft', title: '' }), 'a draft is about the whole folder');
-  assert.equal(heldWords({ kind: 'move', title: '' }), 'the move of a session still needs the whole folder');
   assert.equal(heldWords({ kind: 'of a newer host', title: 'x' }), 'something still to run needs the whole folder');
 });
