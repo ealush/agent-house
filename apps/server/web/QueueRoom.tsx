@@ -26,9 +26,10 @@ export function QueueLine({ next, behind, line, open = false, added = false, min
     flights.delete(mine!);
     const to = el.getBoundingClientRect();
     if (performance.now() - from.at > 600) return;
-    // Across first, then up: past the label, not over it.
+    // Across first, then up: past the label, not over it. The first of several lines stood higher than this one does,
+    // over what's now the conversation: it only comes across.
     el.animate([{ translate: `${from.left + 10 - to.left}px` }, { translate: '0px' }], spring({ duration: 0.18, bounce: 0 }));
-    el.animate([{ transform: `translateY(${from.top - to.top}px)` }, { transform: 'none' }], spring({ duration: 0.36, bounce: 0.2 }));
+    el.animate([{ transform: `translateY(${Math.max(0, from.top - to.top)}px)` }, { transform: 'none' }], spring({ duration: 0.36, bounce: 0.2 }));
   }, [mine]);
   return (
     <>

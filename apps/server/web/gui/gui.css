@@ -3306,6 +3306,60 @@
   font-size: var(--type-12);
 }
 
+/* What the turn edited, on that line: a second thing after the time, and as high as it. A finger's reach goes over and under it. */
+.gui .turn-changes-button {
+  position: relative;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  margin-inline: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--corner-block);
+  background: none;
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.gui .turn-changes-button::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) 0;
+}
+
+:where(:root:not([data-touch])) .gui .turn-changes-button:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+/* One file's name gives way; how many there are doesn't. */
+.gui .turn-files {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gui .turn-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.gui .turn-changes-button.open .tool-caret {
+  transform: rotate(90deg);
+}
+
+.gui .turn-changes {
+  margin-top: 6px;
+}
+
+.gui .turn-changes .turn-count {
+  color: var(--muted);
+  font-size: var(--type-12);
+}
+
 /* What the agent is at, beside "Working" (the app's activity glyphs): three dots for anything,
    three bars for a command, two scanning bars for files. Still under Reduce Motion. */
 .gui .activity {
