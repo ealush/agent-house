@@ -26,7 +26,7 @@ const count = (lines: DiffLine[], kind: DiffLine['kind']) => lines.filter((l) =>
 const looked = (lines: DiffLine[]) => count(lines, 'add') * count(lines, 'del') <= TABLE;
 const gap: DiffLine = { kind: 'hunk', text: '…', n: null };
 
-function read(kind: EditKind, { args }: ToolCall, { data }: ToolResult): [path: string, step: Step][] {
+function read(kind: EditKind, { args }: ToolCall, { data }: ToolResult): [path: string, step: Step, to?: string][] {
   if (kind === 'patch') {
     const text = s(args.input, args.patch, args.patchText);
     const files: { name: string; hunks: DiffLine[][] }[] = [];
@@ -35,11 +35,12 @@ function read(kind: EditKind, { args }: ToolCall, { data }: ToolResult): [path: 
       else if (l.kind === 'hunk') files.at(-1)?.hunks.push([]);
       else files.at(-1)?.hunks.at(-1)!.push(l);
     }
+    const moved = new Map([...text.matchAll(/^\*\*\* Update File: (.+)\n\*\*\* Move to: (.+)$/gm)].map((m) => [m[1], m[2]]));
     return files.map(({ name, hunks }) => {
       // Its lines are whole ones, but it may take one out and put the same in again.
       const lines = hunks.filter((h) => h.length).map((h) => diffLines(h.filter((l) => l.kind !== 'add').map((l) => l.text), h.filter((l) => l.kind !== 'del').map((l) => l.text)));
       // One taken away whole: the patch names it, and has none of its lines.
-      return [name, { lines: lines.flatMap((h) => [gap, ...h]), whole: lines.length > 0 && lines.every(looked) && !CUT.test(text) }];
+      return [name, { lines: lines.flatMap((h) => [gap, ...h]), whole: lines.length > 0 && lines.every(looked) && !CUT.test(text) }, moved.get(name)];
     });
   }
   const path = s(args.file_path, args.path, args.filePath, args.notebook_path);
@@ -153,7 +154,13 @@ export function turnEdits(items: Item[], results: Record<string, ToolResult>, ki
       if (!kind || !result || result.running || result.isError || result.refused) continue;
       let its = kept.get(call);
       if (its?.result !== result) kept.set(call, (its = { result, files: read(kind, call, result) }));
-      for (const [path, step] of its!.files) files.set(nameOf(path), [...(files.get(nameOf(path)) ?? []), step]);
+      for (const [path, step, to] of its!.files) {
+        const steps = [...(files.get(nameOf(path)) ?? []), step];
+        // Moved, it's the same file under its new name. What stood there is gone, and nothing says how long it was.
+        if (to) files.delete(nameOf(path));
+        const name = nameOf(to ?? path);
+        files.set(name, to && files.has(name) ? [...files.get(name)!, ...steps, { lines: [], whole: false }] : steps);
+      }
     }
   }
   // One that is again what it was hasn't changed.

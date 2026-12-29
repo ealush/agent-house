@@ -40,7 +40,7 @@ import { leaveDraft } from './useDraftSync.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { aimed, fromLine } from './sendTo.ts';
-import { moveMention, removeMention } from './mentions.ts';
+import { removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useSuggestions } from './Suggest.tsx';
@@ -792,6 +792,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   }
 
   // What's attached is a chip where it was put, as in a session's box: its path goes there.
+  follow(files, prompt);
   const chips: Chip[] = isShell ? [] : attachmentChips(files, prompt);
   const completion = useCompletion(isShell ? 'shell' : 'new-session', prompt, promptCaret);
   const suggestions = useSuggestions(there, '', completion.trigger, cwd && cwd !== '~' ? cwd : undefined);
@@ -825,7 +826,6 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   // The caret after the tokens, in the commit that put them there: a frame later it could land on
   // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
   const placedCaret = useRef<number | null>(null);
-  useLayoutEffect(() => follow(files, prompt), [files, prompt]);
   useLayoutEffect(() => {
     const caret = placedCaret.current;
     if (caret === null) return;
@@ -838,10 +838,6 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     const chip = file && attachmentChips([file], prompt)[0];
     if (chip) setTextAt(removeMention(prompt, chip));
     setFiles((l) => l.filter((f) => f.id !== id));
-  }
-  function moveChip(m: Chip, to: number) {
-    const next = moveMention(prompt, m, to, chips.filter((c) => c.start !== m.start));
-    if (next.text !== prompt) setTextAt(next);
   }
   function setTextAt(next: { text: string; caret: number }) {
     setPrompt(next.text);
@@ -881,7 +877,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   function letFilesGo(said: string) {
     if (files.length) {
       // Their chips go with them, from the last so each place still holds.
-      setPrompt(attachmentChips(files, prompt).reverse().reduce((t, chip) => removeMention(t, chip).text, prompt));
+      setPrompt(attachmentChips(files, prompt).sort((a, b) => b.start - a.start).reduce((t, chip) => removeMention(t, chip).text, prompt));
       setFiles([]);
       toast(said);
     }
@@ -1473,7 +1469,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
             placeholder={isShell ? 'Optional. Sent once it starts.' : `Message ${who}`}
           />
           {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
-          {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={moveChip} />}
+          {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={setTextAt} />}
         </div>
         <div className="composer-actions">
           <ComposerMic mic={mic} />

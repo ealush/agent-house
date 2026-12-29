@@ -30,7 +30,7 @@ import { forNow, forOf, keepFor, OLD, stillFor, type For } from './writtenFor.ts
 import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { attachmentChips, follow, loseChip, moveAttachments, namesIn, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutFile, withoutLost, type Attachment } from './attachments.tsx';
-import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
+import { removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import type { Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
@@ -318,7 +318,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The caret after the tokens, in the commit that put them there: a frame later it could land on
   // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
   const placedCaret = useRef<number | null>(null);
-  useLayoutEffect(() => follow(files, text), [files, text]);
   useLayoutEffect(() => {
     const caret = placedCaret.current;
     if (caret === null) return;
@@ -586,6 +585,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const typing = rawTrigger?.kind === 'file' ? rawTrigger.start : undefined;
   const mentions = useFileMentions(isShell || noFiles ? null : client.fs, w?.cwd, text, typing);
   // An attachment is a chip where it was put, too; its name wins over a file's of the same name.
+  follow(files, text);
   const named: Chip[] = isShell
     ? []
     : [...mentions.filter((m) => !files.some((f) => f.token === m.path)), ...attachmentChips(files, text).filter((m) => m.start !== typing)];
@@ -670,17 +670,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     else onNotice(`${m.file.name} is still uploading`);
   }
   /** A chip dragged to another place in the text. */
-  function moveChip(m: Chip, to: number) {
-    const next = moveMention(text, m, to, chips.filter((c) => c.start !== m.start));
-    if (next.text === text) return;
+  function moveChip(next: { text: string; caret: number }) {
     cursor.current = -1;
     withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
   }
   function dropMention(m: Chip) {
     if (m.file) return removeFile(m.file.id);
-    const next = removeMention(text, m);
-    cursor.current = -1;
-    withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
+    moveChip(removeMention(text, m));
   }
 
   /** "/" or "@" from the + menu: typed where the caret is, so its list opens as it does from the keys. */
