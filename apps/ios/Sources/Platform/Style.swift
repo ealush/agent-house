@@ -522,6 +522,15 @@ struct Theme: Hashable, Sendable {
         if followsSystem { return Color(uiColor: .dynamic(dark: CardTones.dark[keyPath: key], light: CardTones.light[keyPath: key])) }
         return Color(uiColor: .cached(hex: HexColors.shared.cards(of: palette)[keyPath: key]))
     }
+    /// A tone of the Inbox's filter button while it filters (`FilterTones`).
+    func filter(flat: Bool, clear: Bool) -> (KeyPath<FilterTones, String>) -> Color {
+        if followsSystem {
+            let dark = FilterTones(.dark, flat: flat, clear: clear), light = FilterTones(.light, flat: flat, clear: clear)
+            return { Color(uiColor: .dynamic(dark: dark[keyPath: $0], light: light[keyPath: $0])) }
+        }
+        let tones = FilterTones(palette, flat: flat, clear: clear)
+        return { Color(uiColor: .cached(hex: tones[keyPath: $0])) }
+    }
     /// "Needs you", and a session's limit, as words in a list's row.
     var asksWords: Color { cards(\.asks) }
     var limitWords: Color { cards(\.limited) }

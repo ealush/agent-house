@@ -82,6 +82,10 @@ final class SceneModel {
 
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
+    /// What the Inbox keeps while it's looked at, its filter too: the Mac's is in the window's bar.
+    let inboxPage = SteadyPage()
+    /// What the Inbox's list is filtered to, while that list is what it shows.
+    var inboxFilter: Standing? { searchOpen || inboxShowsNotes ? nil : inboxPage.pick?.standing }
 
     /// The job whose question an alert you opened is about: its card opens, then this goes.
     var askedAbout: String?
@@ -986,7 +990,7 @@ final class SceneModel {
         switch route {
         case .session(Self.newSessionKey): return "New Session"
         case .session(let key): return noteTitle(key) ?? hub?.row(key)?.title ?? subagentTitle(key) ?? hub?.history.first { $0.id == key }?.dto.title ?? "Session"
-        case .inbox: return searchOpen ? "Search" : shownInboxProject?.title ?? "Inbox"
+        case .inbox: return searchOpen ? "Search" : [shownInboxProject?.title ?? "Inbox", inboxFilter?.title].compactMap { $0 }.joined(separator: " · ")
         case .review: return shownStack.map { $0.layer?.title ?? $0.stack.title } ?? "Review"
         case .settings: return "Settings"
         case .worktrees: return "Worktrees"

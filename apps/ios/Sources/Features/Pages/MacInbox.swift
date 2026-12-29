@@ -16,7 +16,7 @@ struct MacInbox: View {
     /// The requests opened by hand, besides the first.
     @State private var opened: Set<String> = []
     /// What stands still while it's looked at.
-    @State private var page = SteadyPage()
+    private var page: SteadyPage { scene.inboxPage }
     /// The requests' order, and with it which one is open, held while the page is on screen: you read one
     /// with the pointer somewhere else, then go and click.
     @State private var standing = StandingOrder()
@@ -61,16 +61,7 @@ struct MacInbox: View {
                     }
                     .environment(\.overList, "notices")
                 }
-                if !lists.everyone.isEmpty {
-                    StandingBar(counts: sections.counts, picked: page.pick?.standing) { standing in
-                        page.still.letGo()
-                        page.tap(standing, of: sections)
-                    }
-                    .padding(.horizontal, MacSpace.l)
-                    .padding(.vertical, MacSpace.s)
-                    .modifier(Plain())
-                }
-                ForEach(groups) { group in list(group, of: lists) }
+                ForEach(groups) { group in list(group, of: lists, now: sections) }
                 if hub.awaitingState {
                     ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).modifier(Plain()) }
                 } else if hub.unreached {
@@ -284,17 +275,21 @@ struct MacInbox: View {
         /// The ones under each Chief of these.
         var workers: [String: [SessionRow]] = [:]
         var older = false
+        /// The pinned ones have no heading: they stand first, and each has its pin.
+        var headed = true
+        /// What the list is filtered to.
+        var filter: Standing?
         var id: String { older ? "older" : title }
     }
 
-    /// The lists as they're drawn: one under another, or by Space; with a count pressed, those alone.
+    /// The lists as they're drawn: one under another, or by Space; filtered, those alone.
     private func groups(_ lists: InboxSections) -> [Group] {
-        if let pick = page.pick { return [Group(title: pick.standing.title, rows: lists.rows(of: pick))] }
+        if let pick = page.pick { return [Group(title: pick.standing.title, rows: lists.rows(of: pick), filter: pick.standing)] }
         if scene.app.preferences.inboxGrouping == .project {
             let project = scene.shownInboxProject
             return scene.sidebarSections(of: lists.everyone.filter { project?.holds($0) ?? true }).map { Group(title: $0.id, rows: $0.families.sessions, workers: $0.families.workers) }.filter { !$0.rows.isEmpty }
         }
-        return [Group(title: "Pinned", rows: lists.pinned, workers: lists.workers), Group(title: "Chiefs", rows: lists.chiefs, workers: lists.workers), Group(title: "Sessions", rows: lists.rest),
+        return [Group(title: "Pinned", rows: lists.pinned, workers: lists.workers, headed: false), Group(title: "Chiefs", rows: lists.chiefs, workers: lists.workers), Group(title: "Sessions", rows: lists.rest),
                 Group(title: "Older", rows: lists.older, older: true)].filter { !$0.rows.isEmpty }
     }
 
@@ -303,9 +298,11 @@ struct MacInbox: View {
         return InboxCardRow.rows(group.rows, on: group.id, workers: group.workers, opened: Set(scene.app.preferences.openTeams))
     }
 
-    private func list(_ group: Group, of lists: InboxSections) -> some View {
+    private func list(_ group: Group, of lists: InboxSections, now: InboxSections) -> some View {
         Section {
-            if group.older { older(group.rows, open: scene.app.preferences.olderOpen) } else { heading(group.title, nil) }
+            if group.older { older(group.rows, open: scene.app.preferences.olderOpen) } else if let filter = group.filter {
+                FilterHeading(standing: filter, shown: group.rows) { page.choose(nil, of: now) }.modifier(Plain())
+            } else if group.headed { heading(group.title, nil) }
             ForEach(lines(group)) { line in
                 if case .team(let workers, let open) = line.part {
                     TeamLine(scene: scene, chief: line.row, workers: workers, open: open)
@@ -556,6 +553,7 @@ struct MacInboxRow: View {
                 } else if row.dto.queued > 0 {
                     Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
                 }
+                if row.dto.pinned { PinMark(color: theme.muted) }
                 if row.word != .working {
                     Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize()
                 }

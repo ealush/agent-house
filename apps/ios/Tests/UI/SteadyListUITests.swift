@@ -111,7 +111,7 @@ final class SteadyListUITests: XCTestCase {
             try await Task.sleep(for: .seconds(1))
             let said = try await log()
             // What it opened, if it was a row's.
-            if app.navigationBars.buttons["BackButton"].exists || !app.buttons["inbox-count:working"].exists { app.navigationBars.buttons.firstMatch.tap() }
+            if app.navigationBars.buttons["BackButton"].exists || !app.buttons["inbox-filter"].exists { app.navigationBars.buttons.firstMatch.tap() }
             return (over - late - (try XCTUnwrap(said.asked)), said.key)
         }
         for (least, most, first, key) in [(410.0, 520.0, 250.0, nil), (540, 690, 400, nil), (1000, 1400, 900, "1")] as [(Double, Double, Double, String?)] {
@@ -152,15 +152,16 @@ final class SteadyListUITests: XCTestCase {
             try await Task.sleep(for: .seconds(2))
         }
         keep("1 top")
-        let count = app.buttons["inbox-count:working"].firstMatch, team = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'team:'")).firstMatch
-        if count.exists {
-            count.tap()
+        let filter = app.buttons["inbox-filter"].firstMatch, team = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'team:'")).firstMatch
+        if filter.exists {
+            filter.tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Working '")).firstMatch.tap()
             try await Task.sleep(for: .seconds(1))
             keep("5 only the working ones")
-            count.tap()
+            app.buttons["inbox-show-all"].firstMatch.tap()
             try await Task.sleep(for: .seconds(1))
         }
-        if count.exists, team.exists {
+        if filter.exists, team.exists {
             team.tap()
             try await Task.sleep(for: .seconds(1))
             keep("6 a Chief opened")

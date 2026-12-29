@@ -78,6 +78,25 @@ struct CardTones: Hashable, Sendable {
     }
 }
 
+/// The Inbox's filter button while a filter is chosen (`FilterButton`), worked out from any palette by the ground it stands
+/// on: a phone's under its cards or, `flat`, a wide page's surface.
+struct FilterTones: Hashable, Sendable {
+    /// As the chosen half of the switch beside it; on a page that's white already, a step darker.
+    let on: String
+    /// A line round it that's 3:1 on the page: in a light theme its fill alone is hardly another.
+    let edge: String
+
+    init(_ palette: ThemePalette, flat: Bool, clear: Bool = false) {
+        let cards = CardTones(palette), ground = flat ? palette.surface : cards.ground
+        // As far as its icon still reads on it.
+        let on = !palette.isDark && !flat ? cards.card : [0.24, 0.2, 0.16, 0.12].lazy.map { ThemePalette.mix(ground, palette.text, palette.isDark ? $0 : $0 / 2) }
+            .first { ThemePalette.contrast(palette.text, $0) >= LinkTones.read } ?? ground
+        self.on = on
+        edge = clear ? palette.text : (0...50).lazy.map { ThemePalette.mix(on, palette.text, Double($0) / 50) }
+            .first { ThemePalette.contrast($0, ground) >= CardTones.edges } ?? palette.text
+    }
+}
+
 extension ThemePalette {
     /// WCAG's contrast between two colors, 1 to 21.
     static func contrast(_ a: String, _ b: String) -> Double {

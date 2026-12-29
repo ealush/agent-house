@@ -135,11 +135,12 @@ struct InboxHeading: View {
 
 /// The room over a card that has no heading, as its section's first row.
 struct InboxLead: View {
+    var height: CGFloat = 16
     @Environment(\.inboxCards) private var cards
 
     var body: some View {
         if cards {
-            Color.clear.frame(height: 16)
+            Color.clear.frame(height: height)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)

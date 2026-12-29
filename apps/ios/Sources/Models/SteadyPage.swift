@@ -147,12 +147,14 @@ final class SteadyPage {
         if next != older { older = next }
     }
 
-    /// A count tapped: those alone. Tapped again: everything.
-    func tap(_ standing: Standing, of sections: InboxSections) {
-        pick = pick?.standing == standing ? nil : StandingPick(standing, among: sections.everyone)
+    /// The filter: those alone, or all of them (nil). The chosen one again changes nothing: those that were shown stay.
+    func choose(_ standing: Standing?, of sections: InboxSections) {
+        still.letGo()
+        guard pick?.standing != standing else { return }
+        pick = standing.map { StandingPick($0, among: sections.everyone) }
     }
 
-    /// Those that have come to the tapped count since.
+    /// Those that have come to the chosen filter since.
     func join(_ rows: [SessionRow]) {
         guard var next = pick else { return }
         next.join(rows)

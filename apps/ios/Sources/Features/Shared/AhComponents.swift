@@ -431,6 +431,10 @@ struct AhSearchField: View {
 /// in the content, and the bar left to its buttons.
 struct AhPage: ViewModifier {
     let title: String
+    /// What its list is filtered to, and whether the bar says so now.
+    let filter: Standing?
+    let says: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var width: CGFloat = 0
@@ -460,7 +464,22 @@ struct AhPage: ViewModifier {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             // The title lives in the page (with its full stop); the bar keeps only its buttons.
-            .toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } }
+            // A filtered list says so there, once its own words are scrolled away.
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    if let filter {
+                        // Its room is kept while it isn't shown: a bar doesn't lay itself out anew for it.
+                        ZStack {
+                            FilteredTitle(name: title, filter: filter).hidden()
+                            if says { FilteredTitle(name: title, filter: filter).transition(.opacity) }
+                        }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: says)
+                        .allowsHitTesting(false)
+                    } else {
+                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    }
+                }
+            }
     }
 }
 
@@ -476,7 +495,7 @@ extension View {
         #endif
     }
 
-    func ahPage(_ title: String) -> some View { modifier(AhPage(title: title)) }
+    func ahPage(_ title: String, filter: Standing? = nil, says: Bool = false) -> some View { modifier(AhPage(title: title, filter: filter, says: says)) }
 
     /// A row on the theme's card (lists on ah's ground), its separators in the theme's hairline.
     /// Off, the row keeps the list's own ground (an iPad sidebar's glass).
