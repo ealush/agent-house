@@ -418,6 +418,34 @@ extension LaunchState {
     }
 }
 
+/// The tmux session a new one goes into: its host's own choice, read from its state whenever that's here, until you pick one
+/// or name a new one. Copied once as the page opened, it stayed empty where that came later, and nothing could be started.
+struct TmuxChoice: Equatable, Sendable {
+    /// Nil until you pick; nil inside it is "New…".
+    private var picked: String??
+    private var typed: String?
+
+    /// Nil: a new one, by `name`.
+    func session(on state: HubStateDTO?) -> String? {
+        if let picked { return picked }
+        return typed?.isEmpty == false ? nil : first(on: state)
+    }
+    func name(on state: HubStateDTO?) -> String { typed ?? (first(on: state) == nil ? state?.defaultSession ?? "" : "") }
+
+    mutating func pick(_ session: String?) { picked = .some(session) }
+    /// A field also writes back what it was given, which is no name of yours.
+    mutating func write(_ name: String, on state: HubStateDTO?) { if name != self.name(on: state) { typed = name } }
+
+    /// Pressed: what stood there is what's asked for, also after a wait, and when it's asked for again.
+    mutating func hold(on state: HubStateDTO?) {
+        if let session = session(on: state) { picked = .some(session) } else { typed = name(on: state) }
+    }
+
+    private func first(on state: HubStateDTO?) -> String? {
+        LaunchState.tmuxChoices(sessions: state?.sessions ?? [], defaultSession: state?.defaultSession ?? "").initial
+    }
+}
+
 /// Which says the model last: the pick made through ah (the session's `launchModel`) or what
 /// the agent last reported it runs (`model`). The agent reports only with what it writes, so
 /// after a switch mid-turn the chips went on naming the model before it until the next reply.

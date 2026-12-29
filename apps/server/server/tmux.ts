@@ -105,6 +105,8 @@ export type RawWindow = {
   wants: string;
   /** Since when its checkout is being set up, its agent not started yet (epoch seconds; 0: it isn't). */
   settingUp: number;
+  /** A setup's line ran in it, now or before: what that printed stands there (setupSaid.ts). */
+  setUp: boolean;
 };
 
 const WINDOW_FIELDS = [
@@ -142,6 +144,8 @@ const WINDOW_FIELDS = [
   '@ah-told',
   '@ah-wants',
   '@ah-setup',
+  '@ah-set-up',
+  'pane_start_path',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -179,6 +183,20 @@ export function rememberServer(pid: number): void {
  */
 export function livePath(path: string): string {
   return path.endsWith(' (deleted)') ? path.slice(0, -' (deleted)'.length) : path;
+}
+
+/** How long a window counts as just opened (seconds): its process may still be tmux's own copy. */
+const OPENING = 10;
+
+/**
+ * The folder a window's process is in. Before tmux 3.7 that process is first a copy of tmux's server, in the
+ * server's folder, and goes to the window's own a moment later (a longer one on a busy machine): till then it's in
+ * the folder it was opened in. A session that ended in that moment came back in the server's.
+ * A tmux somebody runs in a window looks the same, but not in a window just opened.
+ */
+export function folderOf(w: { command: string; path: string; startPath: string; createdAt: number }, now = Date.now() / 1000): string {
+  const opening = w.command === 'tmux' && w.createdAt > 0 && now - w.createdAt < OPENING;
+  return opening && w.startPath ? w.startPath : livePath(w.path);
 }
 
 /**
@@ -241,7 +259,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       bell: f[7] === '1',
       panePid: Number(f[8]),
       command: f[9],
-      path: livePath(f[10]),
+      path: folderOf({ command: f[9], path: f[10], startPath: f[33] ?? '', createdAt: Number(f[15]) || 0 }),
       title: f[11],
       panes: Number(f[12]),
       agentTag: f[13],
@@ -260,6 +278,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       told: f[29] ?? '',
       wants: f[30] ?? '',
       settingUp: Number(f[31]) || 0,
+      setUp: !!f[32],
     });
   }
   if (pid) {
@@ -507,28 +526,86 @@ export async function hasSession(name: string): Promise<boolean> {
   return (await listSessions()).includes(name);
 }
 
-type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string> };
+type NewWindow = { session: string; cwd: string; name: string; env?: Record<string, string>; /** Its options, there from its first moment. */ options?: Record<string, string>; /** Commands for the same step it's opened in, once it is. */ leaves?: string[][] };
+
+/** A window's prompt as it stood before ah's first line, and the last line ah typed in it (freePrompt.ts): on the window, so an ah that starts later has them too. */
+export const PROMPT = '@ah-prompt';
+export const OURS = '@ah-line';
+/** On a window whose shell is being replaced (freePrompt.ts, `freshShell`): its remain-on-exit from before. */
+export const RENEWING = '@ah-renewing';
+
+/** Makes a window a plain terminal of its own, under an id and a name of its own. */
+export const asTerminal = (windowId: string, uid: string, name: string): string[][] => [
+  ['set-option', '-w', '-t', windowId, '@ah-uid', uid],
+  ['set-option', '-w', '-t', windowId, '@ah-agent', 'shell'],
+  ...AGENTS.map((o) => ['set-option', '-w', '-q', '-u', '-t', windowId, o]),
+  ['rename-window', '-t', windowId, '--', name],
+];
+
+/** What undoes `asTerminal`, read before it. */
+export async function asItStands(windowId: string): Promise<string[][]> {
+  const names = ['@ah-uid', '@ah-agent', ...AGENTS];
+  const [name, ...values] = (await tmux('display-message', '-p', '-t', windowId, ['window_name', ...names].map((o) => `#{${o}}`).join('\n'))).split('\n');
+  return [...names.flatMap((o, i) => (values[i] ? [['set-option', '-w', '-t', windowId, o, values[i]]] : [])), ['rename-window', '-t', windowId, '--', name]];
+}
+export const together = (commands: string[][]) => tmux(...commands.flatMap((c, i) => (i ? [';', ...c] : c)));
 
 /** On a window whose agent's line hasn't gone in yet: the start isn't finished (startsCutShort). */
 export const STARTING = '@ah-starting';
 /** On a window whose checkout is being set up: when its setup's line went in (epoch seconds). Its agent starts once that's over (setupRun.ts). */
 export const SETTING_UP = '@ah-setup';
+export const settingUp = async (target: string): Promise<boolean> => !!(await tmux('show-options', '-w', '-q', '-v', '-t', target, SETTING_UP)).trim();
 /** On a window from then on: a setup's line ran in it, in a shell of its own beside the window's. */
 const SET_UP = '@ah-set-up';
+/** Beside it once the setup is over: the marks of the lines it printed (setupSaid.ts). */
+const SAID = '@ah-set-up-said';
+export const keepSetupMarks = (target: string, marks: string) => setWindowOption(target, SAID, marks);
+export const setupMarksOf = async (target: string) => (await tmux('show-options', '-w', '-q', '-v', '-t', target, SAID)).trim();
 /** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
 
 /**
- * The line that starts the agent ('' in a shell's session), the folder it starts in, and the checkout that's set up.
- * `typed`: what goes into the window for that; `dir`: the folder with the files it names (setupModel.ts); `note`: the one
- * by which the setup is still to come, taken away as it runs (copied.ts). All three are of this start alone.
+ * A line and its Enter into a terminal ah has just opened for it: whatever its shell shows there, nobody has typed anything,
+ * for nobody has had it in front of them. Not once somebody has: false. `options`: its own from the same step on.
  */
-export type AfterSetup = { line: string; cwd: string; root: string; note: string; dir: string; typed: string };
+export async function typeAsOpened(target: string, line: string, options: Record<string, string>): Promise<boolean> {
+  const then = Object.entries(options).map(([k, v]) => ['set-option', '-w', '-t', target, k, v]);
+  const step = [['set-option', '-w', '-t', target, OURS, line], ['send-keys', '-t', target, '-l', '--', line], ['send-keys', '-t', target, 'Enter'], ...then, ['display-message', '-p', 'typed']];
+  return (await tmux('if-shell', '-F', '-t', target, '#{==:#{window_active_clients},0}', step.map((c) => c.map(q).join(' ')).join(' ; '), 'display-message -p held')).trim() === 'typed';
+}
+
+/** On a session's window: what its setup said, when it failed. In tmux's memory alone, and gone with the window: it can hold a key. */
+const SETUP_SAID = '@ah-setup-said';
+/** What makes a window its agent's: all of it goes when the session goes on in another window. */
+const AGENTS = ['@ah-harness', '@ah-harness-id', '@ah-model', '@ah-detail', '@ah-ask', '@ah-done-at', '@ah-state', '@ah-state-at', '@ah-told', '@ah-wants', PROMPT, OURS, AFTER_SETUP, SETUP_SAID];
+
+/**
+ * The line that starts the agent ('' in a shell's session), the folder it starts in, and the checkout that's set up.
+ * `setup`: its command; `typed`: what goes into the window for that; `dir`: the folder with the files it names
+ * (setupModel.ts); `note`: the one by which the setup is still to come, taken away as it runs (copied.ts). All of this start
+ * alone. `again`: it's run once more, in the session's terminal, and no agent waits for it.
+ */
+export type AfterSetup = { line: string; cwd: string; root: string; setup: string; note: string; dir: string; typed: string; again?: true };
 /** As a window's option, from the window's first moment. */
 export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
 export async function afterSetupOf(target: string): Promise<AfterSetup | null> {
   try {
     return JSON.parse(await tmux('show-options', '-w', '-q', '-v', '-t', target, AFTER_SETUP)) as AfterSetup;
+  } catch {
+    return null;
+  }
+}
+
+/** What says so on a terminal in which a setup runs once more. */
+export const setsUpAgain = (a: AfterSetup): Record<string, string> => ({ [SETTING_UP]: String(Math.floor(Date.now() / 1000)), ...afterSetup(a) });
+
+export async function keepSetupSaid(target: string, said: { text: string; cut: boolean } | null): Promise<void> {
+  if (said?.text) await tmuxPrivately('set-option', '-w', '-t', target, SETUP_SAID, JSON.stringify(said));
+  else await tmux('set-option', '-w', '-q', '-u', '-t', target, SETUP_SAID);
+}
+export async function setupSaidOf(target: string): Promise<{ text: string; cut: boolean } | null> {
+  try {
+    return JSON.parse(await tmux('show-options', '-w', '-q', '-v', '-t', target, SETUP_SAID)) as { text: string; cut: boolean };
   } catch {
     return null;
   }
@@ -583,7 +660,7 @@ async function createWindowNow(opts: NewWindow): Promise<string> {
   const options = Object.entries(opts.options ?? {});
   const first = options.length ? `ah-${randomUUID()}` : opts.name;
   const made = `=${opts.session}:=${first}`;
-  const named = options.length ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name] : [];
+  const named = options.length || opts.leaves ? [...options.flatMap(([k, v]) => [';', 'set-option', '-w', '-t', made, k, v]), ';', 'rename-window', '-t', made, '--', opts.name, ...(opts.leaves ?? []).flatMap((c) => [';', ...c])] : [];
   const newWindow = async () => (await run('new-window', '-d', '-t', `=${opts.session}:`, '-n', first, '-c', opts.cwd, ...fmt, ...named)).trim();
   if (await hasSession(opts.session)) {
     try {
@@ -668,18 +745,11 @@ export async function readyForLine(target: string, text: string): Promise<void> 
   }
 }
 
-export async function sendLine(target: string, text: string): Promise<void> {
-  await readyForLine(target, text);
-  await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter');
-}
-
 const unset = (target: string, option: string) => [';', 'set-option', '-w', '-q', '-u', '-t', target, option];
 
-/** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
+/** The line that starts a window's agent, its shell ready for it (`readyForLine`). The line, its Enter and the end of STARTING are one command: between them a shell that comes up late would put its prompt behind the line, and nobody could tell the two apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
-  await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter', ...unset(target, STARTING));
+  await sendKeys(target, '-l', text, ';', 'send-keys', '-t', target, 'Enter', ...unset(target, STARTING));
 }
 
 /**
@@ -721,6 +791,23 @@ export async function newShell(): Promise<string> {
   const named = (command || shell).split(/\s+/).map((w) => basename(w)).filter((n) => /^(\w{0,3}sh|nu|elvish)$/.test(n));
   return named.at(-1) ?? '';
 }
+
+/**
+ * Ends the replacing of a shell, in one window or in all: keys get in again, and its remain-on-exit is as it was. Left in the
+ * middle, as ah was stopped or tmux failed at it, it may stand there dead: it gets its shell, and nothing is typed.
+ */
+export async function renewCutShort(only?: string): Promise<void> {
+  const out = await tmux('list-windows', '-a', '-F', `#{window_id} #{pane_dead} #{${RENEWING}}`).catch(() => '');
+  for (const [id, dead, was] of out.split('\n').map((l) => l.split(' '))) {
+    if (!was?.startsWith('was:') || (only && id !== only)) continue;
+    const stays = was.slice(4);
+    if (dead === '1') await tmux('respawn-pane', '-t', id);
+    await tmux('select-pane', '-e', '-t', id, ';', 'set-option', '-w', ...(stays ? ['-t', id, 'remain-on-exit', stays] : ['-q', '-u', '-t', id, 'remain-on-exit']), ...unset(id, RENEWING));
+  }
+}
+
+/** A setup run once more in this terminal is over: it's a shell like any other again. */
+export const setupAgainOver = async (target: string): Promise<void> => void (await tmux('set-option', '-w', '-q', '-u', '-t', target, SETTING_UP, ...unset(target, AFTER_SETUP)));
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };
 
@@ -914,6 +1001,11 @@ export async function paneCommand(windowId: string): Promise<string> {
   return (await tmux('display-message', '-p', '-t', windowId, '#{pane_current_command}')).trim();
 }
 
+/** The process a window's pane began with: its shell, or the agent started in its place. */
+export async function panePid(windowId: string): Promise<number> {
+  return Number((await tmux('display-message', '-p', '-t', windowId, '#{pane_pid}')).trim());
+}
+
 /**
  * Whether the program in a pane has asked for pastes in brackets, as an agent's TUI does once it has
  * the terminal (and a shell only while at its own prompt). Null where tmux can't say (before 3.7
@@ -928,29 +1020,58 @@ export async function capturePane(windowId: string, lines: number): Promise<stri
   return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-lines));
 }
 
-/** A window's screen, and how wide it is: one answer, so the two belong together. */
-export async function captureScreen(windowId: string): Promise<{ text: string; width: number }> {
-  const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width}', ';', 'capture-pane', '-p', '-J', '-t', windowId);
-  const end = out.indexOf('\n');
-  return { text: out.slice(end + 1), width: Number(out.slice(0, end)) || 0 };
+/**
+ * Where a setup's line has been typed, rows come with what stands over them as well, themselves at its end: by that ah tells which
+ * of them the setup left (setupSaid.ts). The first of the rows is whole there, however far up its line began. `headless`: that
+ * line goes up to the first row the window still has, so its beginning may be gone.
+ */
+export type Over = { text: string; headless: boolean };
+/** So many rows over them, and more where they begin within a line longer than that. */
+const OVER = 200;
+const overToo = (target: string, from: number, to: string[]) => [';', 'display-message', '-p', END, ';', 'if-shell', '-F', '-t', target, `#{${SET_UP}}`, ['capture-pane', '-p', '-J', '-t', q(target), '-S', String(-from), ...to].join(' ')];
+async function wholeFirst<T extends { text: string; over: string; history: number }>(from: number, read: (over: number) => Promise<T>): Promise<Omit<T, 'over' | 'history'> & { over: Over | null }> {
+  const rows = (text: string) => text.split('\n').length;
+  for (let n = from + OVER; ; n *= 4) {
+    const { over, history, ...got } = await read(n);
+    const whole = rows(over) > rows(got.text);
+    if (!over || whole || n >= history) return { ...got, over: over ? { text: over, headless: !whole && history > from } : null };
+  }
 }
+
+/** A window's rows, how wide it is, and what stands over them where a setup's line has been typed there: one answer, so they belong together. */
+const captureRowsOf = (windowId: string, from: number, ...to: string[]) =>
+  wholeFirst(from, async (over) => {
+    const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width} #{history_size}', ';', 'capture-pane', '-p', '-J', '-t', windowId, '-S', String(-from), ...to, ...overToo(windowId, over, to));
+    const end = out.indexOf('\n');
+    const [width, history] = out.slice(0, end).split(' ').map(Number);
+    const [text, more] = out.slice(end + 1).split(`${END}\n`);
+    if (more === undefined) throw new Error('tmux did not answer whole');
+    return { text, over: more, width: width || 0, history };
+  });
+
+/** A window's screen. `above`: with that many rows of what has scrolled off. */
+export const captureScreen = (windowId: string, above = 0) => captureRowsOf(windowId, above);
 
 async function leaveCopyMode(target: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
 }
 
 /** A window's screen and what its agent's hook last reported, as they are at one moment: tmux answers both in one go. */
-export async function captureAsking(windowId: string): Promise<Seen & { screen: string; width: number; hook: { state: string; at: number; harness: string; ask: string; wants: string; told: string } }> {
-  const format = [...REPORT.map((o) => `#{${o}}`), '#{@ah-told}', '#{pane_width}'].join(SEP) + END;
-  const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId);
-  // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
-  const [said, screen, drawn] = out.split(`${END}\n`);
-  if (drawn === undefined) throw new Error('tmux did not answer whole');
-  const report = fields(said);
-  const width = Number(report.pop()) || 0;
-  const told = report.pop() ?? '';
-  const [state, at, harness, ask, wants] = report;
-  return { screen, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, wants, told } };
+export async function captureAsking(windowId: string): Promise<Seen & { screen: string; over: Over | null; width: number; hook: { state: string; at: number; harness: string; ask: string; wants: string; told: string } }> {
+  const format = [...REPORT.map((o) => `#{${o}}`), '#{@ah-told}', '#{pane_width}', '#{history_size}'].join(SEP) + END;
+  const { text: screen, ...got } = await wholeFirst(0, async (n) => {
+    const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId, ...overToo(windowId, n, []));
+    // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
+    const [said, text, drawn, over] = out.split(`${END}\n`);
+    if (over === undefined) throw new Error('tmux did not answer whole');
+    const report = fields(said);
+    const history = Number(report.pop()) || 0;
+    const width = Number(report.pop()) || 0;
+    const told = report.pop() ?? '';
+    const [state, at, harness, ask, wants] = report;
+    return { text, over, history, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, wants, told } };
+  });
+  return { screen, ...got };
 }
 
 /** A pane's screen row by row, a line longer than the window broken where the window breaks it. */
@@ -959,11 +1080,10 @@ export async function captureRows(windowId: string): Promise<string[]> {
 }
 
 /** The last `lines` of scrollback above a pane's screen, without the screen. */
-export async function captureHistory(windowId: string, lines: number): Promise<string> {
+export async function captureHistory(windowId: string, lines: number): Promise<{ text: string; over: Over | null }> {
   // With none, tmux clamps the range to the screen's first line instead.
   const kept = Number((await tmux('display-message', '-p', '-t', windowId, '#{history_size}')).trim());
-  if (!kept) return '';
-  return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-Math.min(lines, kept)), '-E', '-1');
+  return kept ? captureRowsOf(windowId, Math.min(lines, kept), '-E', '-1') : { text: '', over: null };
 }
 
 export async function windowExists(windowId: string): Promise<{ session: string } | null> {

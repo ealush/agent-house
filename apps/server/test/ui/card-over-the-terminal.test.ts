@@ -41,7 +41,7 @@ const NOTES: [string, number, number, BrowserContextOptions][] = [['noted on its
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
 /** The same, for what comes after: every height, the next request, the card put aside. */
 const NOTED_ON: [string, number, BrowserContextOptions][] = [['noted at any height on its side', 844, PHONE], ['noted at any height on a phone', 390, PHONE], ['noted at any height on a desktop', 1280, {}]];
-const MORE = [...NOTES.flatMap(([name]) => [name, `${name}, late`]), ...NOTED_ON.map(([name]) => name), 'noted, then the next', 'noted, then folded', 'noted and back', ...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...NOTES.flatMap(([name]) => [name, `${name}, late`]), 'low, letters larger', ...NOTED_ON.map(([name]) => name), 'noted, then the next', 'noted, then folded', 'noted and back', ...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -96,7 +96,13 @@ while true; do nap 1; done
     files.set(name, [file, `asks-${i}`]);
     writeFileSync(file, words);
   }
-  browser = await chromium.launch({ executablePath: chrome });
+  // Without the terminal's font on this computer, as most devices are: the page's own comes a moment after the terminal has opened, and
+  // its rows are higher than the stand-in's.
+  const fonts = join(scratch, 'fonts.conf');
+  writeFileSync(fonts, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><selectfont><rejectfont><glob>*JetBrains*</glob></rejectfont></selectfont>
+<match target="pattern"><test name="family"><string>monospace</string></test><edit name="family" mode="assign" binding="strong"><string>Liberation Mono</string></edit></match></fontconfig>`);
+  browser = await chromium.launch({ executablePath: chrome, env: { ...process.env, FONTCONFIG_FILE: fonts } });
 });
 
 after(async () => {
@@ -174,9 +180,10 @@ const cards = (page: Page, ms: number) => page.evaluate((ms) => new Promise<stri
   look();
 }), ms);
 
-/** The words of the terminal in sight: under its room's top edge and over the card, whole rows only. */
+/** The words of the terminal in sight: under its room's top edge and over the card (what of it has scrolled out of its own frame covers nothing), whole rows only. */
 const inSight = (page: Page) => page.evaluate(() => {
-  const [top, foot] = [document.querySelector('.term')!.getBoundingClientRect().top, document.querySelector('.ask-folded, .ask-banner')!.getBoundingClientRect().top];
+  const at = (s: string) => document.querySelector(s)!.getBoundingClientRect().top;
+  const [top, foot] = [at('.term'), Math.max(at('.term-foot'), at('.ask-folded, .ask-banner'))];
   return [...document.querySelectorAll<HTMLElement>('.xterm-rows > div')].filter((r) => { const at = r.getBoundingClientRect(); return at.top >= top - 1 && at.bottom <= foot; }).map((r) => r.innerText.trimEnd()).filter(Boolean);
 });
 
@@ -410,6 +417,30 @@ test("the terminal's last two rows stand over the card in a low window, also wit
     const rows = await inSight(page);
     assert.ok(rows.length >= 2 && rows.at(-1)!.includes('2. No'), `at ${font} px: ${JSON.stringify(rows)}`);
   }
+  await ctx.close();
+});
+
+test("the terminal's last two rows stand over the card, also once two fingers made them larger", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('low, letters larger', 390, 600, 12, PHONE);
+  asks('low, letters larger');
+  await page.locator('.ask-banner').waitFor();
+  await page.waitForTimeout(700);
+  const height = () => page.locator('.xterm-rows > div').first().evaluate((e) => e.getBoundingClientRect().height);
+  const before = await height();
+  const first = await inSight(page);
+  assert.ok(first.length >= 2 && first.at(-1)!.includes('2. No'), `to begin with: ${JSON.stringify(first)}`);
+  const at = (await page.locator('.term').boundingBox())!;
+  const cdp = await ctx.newCDPSession(page);
+  const fingers = (apart: number) => [-1, 1].map((side, id) => ({ x: at.x + at.width / 2 + side * apart, y: at.y + 20, id }));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(60) });
+  for (let apart = 65; apart <= 110; apart += 5) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(apart) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until(async () => (await height()) > before * 1.4, 10_000, 'its rows are higher');
+  await page.waitForTimeout(1000);
+  const { wrong, reached, answers } = await card(page);
+  assert.deepEqual([wrong, reached], [[], answers], 'every answer is on the card, within reach');
+  const rows = await inSight(page);
+  assert.ok(rows.length >= 2 && rows.at(-1)!.includes('2. No'), `rows of ${before} px, then ${await height()}: ${JSON.stringify(rows)}`);
   await ctx.close();
 });
 

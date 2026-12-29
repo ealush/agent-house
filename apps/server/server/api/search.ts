@@ -1,14 +1,15 @@
 // Full-text search over transcripts and side chats (search.ts), on this host or every
 // host at once (peers answer for themselves; their results are merged here).
+import type { ServerResponse } from 'node:http';
 import { hostName } from '../host.ts';
 import { HttpError, readJson, send } from '../http.ts';
 import type { Peers } from '../peers.ts';
 import { peerUrlAllowed } from '../peerUrl.ts';
 import { type SearchParams, combineResponses } from '../search.ts';
-import type { Elsewhere } from '../hosts/elsewhere.ts';
+import { TOOK_TOO_LONG, type Elsewhere } from '../hosts/elsewhere.ts';
 import type { PortableService } from '../portable/service.ts';
 import type { SearchIndexer } from '../search.ts';
-import { route, type Audit, type Route } from './router.ts';
+import { route, type Audit, type Ctx, type Route } from './router.ts';
 
 /** Query params for /api/search and /api/search/all. Values are only ever bound parameters downstream. */
 function searchParams(url: URL): SearchParams {
@@ -38,6 +39,25 @@ export type SearchRouteDeps = {
   search: SearchIndexer;
   peers: Peers;
   elsewhere?: Pick<Elsewhere, 'search'>;
+};
+
+/** Aborted when whoever asked is gone before the answer: the page closed, or asked for something else. */
+function gone(res: ServerResponse): AbortSignal {
+  const asker = new AbortController();
+  const left = () => res.writableFinished || asker.abort();
+  if (res.destroyed) left();
+  else res.once('close', left);
+  return asker.signal;
+}
+
+/** Runs a search for this request; without an answer when nobody is there to get it. */
+const searching = (run: (c: Ctx, signal: AbortSignal) => Promise<unknown>) => async (c: Ctx) => {
+  const signal = gone(c.res);
+  try {
+    return await run(c, signal);
+  } catch (err) {
+    if (!signal.aborted) throw err;
+  }
 };
 
 type Found = Awaited<ReturnType<SearchIndexer['search']>>;
@@ -83,7 +103,7 @@ export function searchRoutes({ audit, portable, search, peers, elsewhere }: Sear
   };
   return [
     route('GET', /^\/api\/search\/status$/, async ({ res }) => send(res, 200, await search.status())),
-    route('GET', /^\/api\/search$/, async ({ res, url }) => {
+    route('GET', /^\/api\/search$/, searching(async ({ res, url }, signal) => {
       // ?lineage=<ref>: across every conversation that ref's lineage holds (forks, continuations in other agents).
       const lineage = url.searchParams.get('lineage');
       if (lineage && !/^[\w:.-]{1,80}$/.test(lineage)) throw new HttpError(400, 'invalid lineage');
@@ -91,11 +111,11 @@ export function searchRoutes({ audit, portable, search, peers, elsewhere }: Sear
       const refs = lineage ? { refs: await portable.lineageKeys(lineage) } : {};
       const { limit, offset, needed } = pageOf(params);
       const far = await there({ ...params, scored: true }, needed, lineage);
-      if (!far.length) return send(res, 200, await search.search({ ...params, ...refs }));
-      const here = await prefix(needed, (page) => search.search({ ...params, ...refs, ...page, scored: true }));
+      if (!far.length) return send(res, 200, await search.search({ ...params, ...refs }, signal));
+      const here = await prefix(needed, (page) => search.search({ ...params, ...refs, ...page, scored: true }, signal));
       return send(res, 200, combineResponses([{ host: hostName(), body: here }, ...far], { offset, limit, order: params.order ?? 'best' }));
-    }),
-    route('GET', /^\/api\/search\/all$/, async ({ res, url, m }) => {
+    })),
+    route('GET', /^\/api\/search\/all$/, searching(async ({ res, url }, signal) => {
       // Hub fan-out: our own results plus every peer's, merged. A peer that is
       // offline or errors becomes a note in the response, never a failed search.
       const params = searchParams(url);
@@ -104,7 +124,7 @@ export function searchRoutes({ audit, portable, search, peers, elsewhere }: Sear
       const recent = (page: { limit: number; offset: number }): SearchParams => ({ ...params, ...page, host: undefined, order: 'recent' });
       const far = there({ ...params, order: 'recent' }, needed, null);
       const parts: Part[] = await Promise.all([
-        ...(selected(hostName()) ? [prefix(needed, (page) => search.search(recent(page))).then((body) => ({ host: hostName(), body }))] : []),
+        ...(selected(hostName()) ? [prefix(needed, (page) => search.search(recent(page), signal)).then((body) => ({ host: hostName(), body }))] : []),
         ...peers.list().filter((peer) => selected(peer.name)).map(async (peer) => {
           if (!peer.online || !peerUrlAllowed(peer.url)) return { host: peer.name, error: 'offline' };
           try {
@@ -116,18 +136,18 @@ export function searchRoutes({ audit, portable, search, peers, elsewhere }: Sear
               }
               const r = await fetch(`${peer.url}/api/search?${qs}`, {
                 headers: peer.token ? { authorization: `Bearer ${peer.token}` } : {},
-                signal: AbortSignal.timeout(3000),
+                signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
                 redirect: 'manual',
               });
               if (!r.ok) throw new Error(`http ${r.status}`);
               return await r.json();
             });
             return { host: peer.name, body };
-          } catch { return { host: peer.name, error: 'unreachable' }; }
+          } catch (err) { return { host: peer.name, error: (err as Error)?.name === 'TimeoutError' ? TOOK_TOO_LONG : 'unreachable' }; }
         }),
       ]);
       return send(res, 200, combineResponses([...parts, ...(await far)], { offset, limit }));
-    }),
+    })),
     route('POST', /^\/api\/search\/rebuild$/, async ({ req, res }) => {
       void search.rebuild().catch((err) => console.error('search rebuild failed:', err));
       audit(req, 'search.rebuild');

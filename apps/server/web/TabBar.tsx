@@ -6,9 +6,9 @@ import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 // The app's tabs (apps/ios SceneRootController): every session is in the Inbox, Review is the
 // phone's way to its stacks, and More holds what has no tab (Notes, Jobs, Usage, Worktrees, the
 // commands). Search sits apart at the bar's end, as iOS 26's search tab does.
-const TABS = ['inbox', 'review', 'more'] as const;
+const TABS = ['inbox', 'briefing', 'review', 'more'] as const;
 export type Tab = (typeof TABS)[number];
-const ICON = { inbox: 'inbox', review: 'stack', more: 'more' } as const;
+const ICON = { briefing: 'history', inbox: 'inbox', review: 'stack', more: 'more' } as const;
 
 // How far above or below the bar a sliding finger can stray and still pick a tab.
 const SLOP = 48;
@@ -45,7 +45,8 @@ function tabAt(bar: DOMRect, tabs: { left: number; right: number }[], x: number,
  * menu (`more`) as a sheet over the bar.
  */
 /** `shown`: the tab you're on ('search' for Search). `badges`: a count on a tab's icon (what needs you, on the Inbox's); none at 0. */
-export function TabBar({ shown, badges, onPick, onSearch, more }: { shown: Tab | 'search'; badges: Partial<Record<Tab, number>>; onPick: (tab: Tab) => void; onSearch: () => void; more: MenuEntry[] }) {
+export function TabBar({ shown, badges, onPick, onSearch, more, briefing }: { briefing: boolean; shown: Tab | 'search'; badges: Partial<Record<Tab, number>>; onPick: (tab: Tab) => void; onSearch: () => void; more: MenuEntry[] }) {
+  const tabs = TABS.filter((p) => p !== 'briefing' || briefing);
   const moreButton = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const pick = (tab: Tab) => (tab === 'more' ? setMoreOpen(true) : onPick(tab));
@@ -60,9 +61,9 @@ export function TabBar({ shown, badges, onPick, onSearch, more }: { shown: Tab |
   const under = (x: number, y: number): Tab | null => {
     const el = nav.current;
     if (!el) return null;
-    const tabs = [...el.querySelectorAll<HTMLElement>(':scope > button')].map((b) => b.getBoundingClientRect());
-    const i = tabAt(el.getBoundingClientRect(), tabs, x, y);
-    return i === null ? null : TABS[i];
+    const bounds = [...el.querySelectorAll<HTMLElement>(':scope > button')].map((b) => b.getBoundingClientRect());
+    const i = tabAt(el.getBoundingClientRect(), bounds, x, y);
+    return i === null ? null : tabs[i];
   };
 
   const press = (e: PointerEvent) => {
@@ -109,11 +110,11 @@ export function TabBar({ shown, badges, onPick, onSearch, more }: { shown: Tab |
     <div className="tabdock">
       <nav ref={nav} className={`tabbar ${held ? 'held' : ''}`} data-rove onPointerDown={press}>
         <Glide match=".on" className="thumb" />
-        {TABS.map((p) => (
+        {tabs.map((p) => (
           <button key={p} ref={p === 'more' ? moreButton : undefined} className={on === p ? 'on' : ''} aria-current={shown === p ? 'page' : undefined} aria-haspopup={p === 'more' ? 'menu' : undefined} aria-expanded={p === 'more' ? moreOpen : undefined} onClick={(e) => click(e, p)}>
             <span className="tab-icon">
               <Icon name={ICON[p]} size={24} />
-              {(badges[p] ?? 0) > 0 && <span className="badge">{badges[p]}</span>}
+              {(badges[p] ?? 0) > 0 && <span className="badge" data-rolls="">{badges[p]}</span>}
             </span>
             <span className="tab-label">{p[0].toUpperCase() + p.slice(1)}</span>
           </button>

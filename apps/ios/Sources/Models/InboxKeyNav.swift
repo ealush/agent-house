@@ -4,6 +4,16 @@ import Foundation
 /// sessions in the order they're listed, Return opens it, ⌘⌫ asks to terminate it (the swipe's
 /// and the context menu's action, with the same confirmation).
 enum InboxKeyNav {
+    /// The page's stops, top to bottom. A session that waits on you has two, its line under "Needs you" (`folded`) and
+    /// its row: by one name for both, a step down from the second came from the first.
+    static func keys(leads: [String], folded: [String], rows: [String]) -> [String] { leads + folded.map(Self.folded) + rows }
+
+    /// The stop of a request that isn't open.
+    static func folded(_ id: String) -> String { "folded:\(id)" }
+
+    /// Whose stop it is.
+    static func id(_ stop: String) -> String { stop.hasPrefix("folded:") ? String(stop.dropFirst("folded:".count)) : stop }
+
     /// The row a step lands on: the first with no row highlighted going down, the last going up;
     /// otherwise one over, stopping at the ends (a list doesn't wrap). A highlighted row that left
     /// the list starts over, and no rows is no highlight.

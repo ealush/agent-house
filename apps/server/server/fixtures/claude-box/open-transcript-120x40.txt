@@ -1,0 +1,30 @@
+❯ Sort
+
+                                                                                                        claude-opus-5-6
+● ● Hello there. The list is sorted.
+
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Brewed for 0s
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /resume
+  ⎿  Resume cancelled
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in vi · ? for shortcuts            verbose

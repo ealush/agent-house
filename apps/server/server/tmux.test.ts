@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { livePath, codexInput, pendingInput, holdsMessages, allRows, wholeRows, END, SEP } from './tmux.ts';
+import { folderOf, livePath, codexInput, pendingInput, holdsMessages, allRows, wholeRows, END, SEP } from './tmux.ts';
 
 const dialogs = fileURLToPath(new URL('./fixtures/question-dialog', import.meta.url));
 
@@ -193,4 +193,14 @@ test('bringing a server back: what systemd and the cgroup say decides restart, r
   assert.equal(stateOfError({ stderr: 'error connecting to /tmp/tmux-1000/default (Permission denied)' }), 'unknown');
   assert.equal(stateOfError({ stderr: 'no current target' }), 'unknown');
   assert.equal(stateOfError(new Error('timed out')), 'unknown');
+});
+
+test('a window just opened is in the folder it was opened in while its process is still a copy of tmux, else where its process is', () => {
+  const w = { command: 'tmux', path: '/srv/tmux', startPath: '/work/orbit', createdAt: 1000 };
+  assert.equal(folderOf(w, 1001), '/work/orbit', "tmux before 3.7: its process hasn't left the server's folder");
+  assert.equal(folderOf({ ...w, command: 'bash', path: '/work/atlas' }, 1001), '/work/atlas', 'a shell that went elsewhere at once');
+  assert.equal(folderOf({ ...w, path: '/work/atlas' }, 1060), '/work/atlas', 'a tmux somebody runs in it later');
+  assert.equal(folderOf({ ...w, createdAt: 0 }, 1001), '/srv/tmux', "a window ah didn't open: nobody knows how new it is");
+  assert.equal(folderOf({ ...w, startPath: '' }, 1001), '/srv/tmux', "a tmux that doesn't say where it was opened");
+  assert.equal(folderOf({ ...w, command: 'bash', path: '/work/orbit (deleted)' }, 1001), '/work/orbit');
 });

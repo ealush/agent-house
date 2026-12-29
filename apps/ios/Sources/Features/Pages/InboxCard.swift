@@ -104,10 +104,13 @@ struct NeedsYouSymbol: View {
 
 /// Moved in to where the names of the rows above it start, at any text size.
 struct UnderNames: ViewModifier {
+    var on = true
+    /// A sidebar has less room to give.
+    var narrow = false
     @ScaledMetric(relativeTo: .body) private var text: CGFloat = 1
 
     func body(content: Content) -> some View {
-        content.padding(.leading, AgentMark.side(InboxView.rowMark, scale: text) + InboxView.markGap)
+        content.padding(.leading, !on ? 0 : narrow ? 16 : AgentMark.side(InboxView.rowMark, scale: text) + InboxView.markGap)
     }
 }
 
@@ -132,11 +135,12 @@ struct InboxHeading: View {
 
 /// The room over a card that has no heading, as its section's first row.
 struct InboxLead: View {
+    var height: CGFloat = 16
     @Environment(\.inboxCards) private var cards
 
     var body: some View {
         if cards {
-            Color.clear.frame(height: 16)
+            Color.clear.frame(height: height)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)

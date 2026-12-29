@@ -27,8 +27,29 @@ export type ErrorReply = {
   internal: boolean;
 };
 
+/** Another program has ah's database for longer than ah waits for it (sqliteAdapter.ts): Prisma's word for it, or the adapter's own from a COMMIT. */
+const databaseHeld = (err: unknown) => {
+  const e = err as { name?: string; code?: string; cause?: { kind?: string } } | null;
+  return (e?.name === 'PrismaClientKnownRequestError' && e.code === 'P1008') || (e?.name === 'DriverAdapterError' && e.cause?.kind === 'SocketTimeout');
+};
+
+/** The disk ah's database or a file is on has no more room: SQLite's word for it, through Prisma or as the adapter has it from a COMMIT, or the system's. */
+const diskFull = (err: unknown) => {
+  type Sqlite = { cause?: { originalCode?: string } };
+  const e = err as (Sqlite & { code?: string; syscall?: string; meta?: { driverAdapterError?: Sqlite } }) | null;
+  if ((e?.meta?.driverAdapterError ?? e)?.cause?.originalCode === 'SQLITE_FULL') return true;
+  // Of a watch, ENOSPC means too many watched files.
+  return (e?.code === 'ENOSPC' && e.syscall !== 'watch') || e?.code === 'EDQUOT';
+};
+
 /** What a failed request answers. Pure: the caller writes it. */
 export function errorReply(err: unknown): ErrorReply {
+  if (databaseHeld(err)) {
+    return { status: 503, body: { error: 'It couldn’t be saved: another program is using ah’s database, a backup perhaps. Try again in a moment.' }, close: false, internal: true };
+  }
+  if (diskFull(err)) {
+    return { status: 503, body: { error: 'It couldn’t be saved: the disk is full on the computer ah runs on. Make some room there and try again.' }, close: false, internal: true };
+  }
   const status = err instanceof DomainError ? err.status : 500;
   const internal = status === 500;
   // A command's own complaint (git, tmux) says more than "Command failed: …".

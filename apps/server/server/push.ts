@@ -426,8 +426,8 @@ export class Push {
    * for each time one sticks (its oldest message), never for a session whose question or screen
    * already alerted "needs you", nor one waiting out a usage limit, which goes in by itself at a time
    * that's known: its wait counts from there on. A queue behind a running turn is that turn's to end, and a screen
-   * over the box is mostly a request that alerts by itself: told only once it has waited six times
-   * as long, when either is more likely stuck.
+   * over the box then is mostly a request that alerts by itself: told only once it has waited six times
+   * as long, when either is more likely stuck. Between turns such a screen is one you left open.
    */
   private stuckQueues(windows: WindowView[], now: number, maxWait: number) {
     const named = namesIn(windows);
@@ -440,7 +440,7 @@ export class Push {
         continue;
       }
       const since = Math.max(this.here(`${w.uid}:queue`, w, held.since, now), this.limitedAt.get(w.uid) ?? 0);
-      if (now - since < (held.reason === 'working' || held.reason === 'covered' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
+      if (now - since < (held.reason === 'working' || (held.reason === 'covered' && w.status === 'busy') ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
       this.queueAlerted.set(w.uid, held.since);
       // Learnt, not told, on the first pass: restarting ah must not replay alerts.
       if (!this.primed) continue;
@@ -448,7 +448,7 @@ export class Push {
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
         title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${named(w)}`,
-        body: `${w.project} · ${settingUp(w) ? 'Its checkout is still being set up' : holdWords(held.reason)}`,
+        body: `${w.project} · ${settingUp(w) ? 'Its checkout is still being set up' : holdWords(held.reason, held.by)}`,
         tag: `${w.uid}:queue`,
         url: `/#${w.uid}`,
       });

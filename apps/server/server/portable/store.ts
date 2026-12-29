@@ -116,6 +116,12 @@ export class PortableStore {
     return join(this.dir, id, 'attachments');
   }
 
+  /** The file a document of the same source bytes was kept in, if one was. */
+  async kept(doc: PortableConversation): Promise<string | null> {
+    const path = this.docPath(doc.id, doc.source.sha256);
+    return (await stat(path).catch(() => null)) ? path : null;
+  }
+
   /**
    * Writes a document owner-only, atomically (a reader never sees half of one). A
    * document is named by the source bytes it was read from and never rewritten: the
@@ -123,8 +129,9 @@ export class PortableStore {
    * a migration under way).
    */
   async writeDoc(doc: PortableConversation): Promise<string> {
+    const there = await this.kept(doc);
+    if (there) return there;
     const path = this.docPath(doc.id, doc.source.sha256);
-    if (await stat(path).catch(() => null)) return path;
     await mkdir(join(this.dir, doc.id), { recursive: true, mode: 0o700 });
     const tmp = `${path}.${randomUUID().slice(0, 8)}.tmp`;
     await writeFile(tmp, JSON.stringify(doc), { mode: 0o600 });

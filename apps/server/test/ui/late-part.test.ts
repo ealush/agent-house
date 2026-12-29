@@ -218,6 +218,25 @@ test('tooltips whose code didn’t come the first time are there once it can: no
   await ctx.close();
 });
 
+test('what the Inbox fetches before you ask for it, cut off as ah goes and is back: the page isn’t loaded again for any of it', { skip, timeout: 60_000 }, async () => {
+  await host.use({ speech: null });
+  const parts = ['MarkdownView', 'AhMenuView', 'SearchResults', 'SpacePortal', 'TerminalSurface', 'GuiSurface', 'CommandPalette', 'Switcher', 'Settings'];
+  const loaded = await Promise.all(parts.map(async (part) => {
+    const { ctx, page } = await host.open(desktop, '', 'light');
+    let asked = 0;
+    await ctx.route(`**/assets/${part}-*.js`, (route) => (asked++, route.abort('connectionfailed')));
+    page.once('framenavigated', () => (asked = 0));
+    await page.reload({ waitUntil: 'commit' });
+    let loads = 0;
+    page.on('framenavigated', () => loads++);
+    await until(() => asked > 0, 20_000, `${part} was asked for`);
+    await page.waitForTimeout(2500);
+    await ctx.close();
+    return loads ? part : '';
+  }));
+  assert.deepEqual(loaded.filter(Boolean), []);
+});
+
 test('New note before the notes’ code is here: the Notes page at once, and the note in it as it comes; gone elsewhere since, none is made', { skip, timeout: 90_000 }, async () => {
   await host.use({ speech: null });
   const made = async () => ((await http(host.ah, 'GET', '/api/notes?since=0')).json().notes as unknown[]).length;

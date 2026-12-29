@@ -188,7 +188,7 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
   demand) and Memory (each file, opened, edited or deleted); **Remove Space…** with what it
   does and doesn't touch, said before it does it.
 - **Space Portal** (web and native iOS/iPad/Mac): selecting a Space in the Inbox enters
-  that Space's workspace portal: **Sessions** (with its Chief(s) of Staff strip, active Chief
+  that Space's workspace portal: **Sessions** (its Chiefs of Staff over them, each in a card with its active
   Wakes pills with pause/resume, and *Start Chief of Staff*, which starts the Chief in the
   Space's own folder, with unidirectional `Chief > worker` control), **Notes** (filtered
   to this Space and its projects; *New note* files automatically under the Space, can hand
@@ -225,6 +225,14 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
     wherever each is listed. The line under its row in the Inbox ("6 workers · 2 working"), its card
     on the Space's page and the bar over its conversation say the same number. The line opens to all
     of them; one that's working, asks or has a queue keeps its own row above as well.
+  - **A Chief stands once on its Space's page**: over the lists, in a card that is its row in the Inbox (mark, name,
+    *Chief*, state, time, its last words) with everything a row does, then its message box, then the line that
+    counts its workers and opens them in the same card, open or shut as you left it, here or in the Inbox. Under all,
+    what wakes it and, on an older host, *Adopt N*. No Chiefs heading, and no second row in the lists. The box never
+    moves for what comes or opens: that stands under it, and the row over it is always as high. Two Chiefs have a card each,
+    in the lists' order. A filter leaves the card and picks from its workers; without workers there's no line.
+    The app has a crown where the web says *Chief*, leaves *what wakes it* to Jobs, and shows the workers a filter
+    picks in the filtered list, not on the card.
   - **Both clients** keep the Space's sessions first, right under the search: a **Sessions ·
     Notes** switch (each with its count) is all that stands between them, so a Space's notes
     are a tap away instead of after every session (the app's whole Inbox has the same switch

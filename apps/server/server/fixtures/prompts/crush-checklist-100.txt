@@ -1,0 +1,40 @@
+
+   Charm™ CRUSH ╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱╱  master ~/.../c/a/studio • 0% • ctrl+d open
+
+ │ Sort the list please
+
+   The list is sorted. You could go on with:
+
+   1. Add a test for it
+   2. Write the notes
+   3. Open a pull request
+
+   ◇ orbit-1 via local in 0s • 10:00 ────────────────────────────────────────────────────────────
+
+ │ Show me the CHECKLIST
+
+   Done so far:
+
+   [✓] Sorted the list
+   [ ] Wrote the notes
+
+   ◇ orbit-1 via local in 0s • 10:00 ────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+
+   > Ready for instructions
+ :::
+ :::
+
+  ▼ NORMAL   tab focus chat • shift+tab mode • / or ctrl+p commands • ctrl+l models …
+

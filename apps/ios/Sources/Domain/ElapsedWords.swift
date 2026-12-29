@@ -9,6 +9,9 @@ enum ElapsedWords {
         Date(timeIntervalSince1970: epoch / (epoch > 1e11 ? 1000 : 1))
     }
 
+    /// How long a turn has been running, in a list: no seconds to run there, and never "now".
+    static func working(since seconds: Double, now: Double) -> String { short(since: min(seconds, now - 60), now: now) }
+
     static func short(since seconds: Double, now: Double) -> String {
         let delta = now - seconds
         guard delta >= 60 else { return "now" }

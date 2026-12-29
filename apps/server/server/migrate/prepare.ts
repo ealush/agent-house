@@ -10,7 +10,9 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, rmdir, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { pastHalfMade } from '../halfMade.ts';
 import { pathInUse } from '../checkouts/git.ts';
+import { noteSetupDue } from '../copied.ts';
 import { repositoryOf, slugify, worktreeRoot } from '../git.ts';
 import { branchesTaken } from './branchNames.ts';
 import { hasWork, type Manifest } from './manifest.ts';
@@ -88,8 +90,10 @@ async function batchSsh(cwd: string): Promise<string> {
   return `${own} -o BatchMode=yes`;
 }
 const allow = PROTOCOLS.flatMap((p) => ['-c', `protocol.${p}.allow=always`]);
-const git = async (cwd: string, args: string[], timeout = GIT_MS, env: Record<string, string> = {}) =>
-  run('git', ['-c', 'protocol.allow=never', ...allow, ...args], { cwd, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: await batchSsh(cwd), ...env }, maxBuffer: 4 * 1024 * 1024 }).then((r) => r.stdout.trim());
+const git = async (cwd: string, args: string[], timeout = GIT_MS, env: Record<string, string> = {}, undone?: () => Promise<boolean>) => {
+  const ssh = await batchSsh(cwd);
+  return pastHalfMade(cwd, args, () => run('git', ['-c', 'protocol.allow=never', ...allow, ...args], { cwd, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: ssh, ...env }, maxBuffer: 4 * 1024 * 1024 }), undone).then((r) => r.stdout.trim());
+};
 
 /** Where `path` is once its links are followed: its deepest folder that's there, as it really is, and the rest of it. */
 export async function real(path: string): Promise<string> {
@@ -236,10 +240,13 @@ async function addWorktree(repo: string, w: WorktreePlan, made: Made, note: Note
   }
   await mkdir(dirname(w.path), { recursive: true });
   // Git writes a lock's reason before anything else of a worktree: marked from the first moment.
-  await git(repo, ['worktree', 'add', '--quiet', '--lock', '--reason', marked(made), '--', w.path, w.branch]);
+  // Again only while there's nothing of it: with a checkout there, the project's hook has run.
+  await git(repo, ['worktree', 'add', '--quiet', '--lock', '--reason', marked(made), '--', w.path, w.branch], GIT_MS, {}, async () => !existsSync(w.path) && !(await ownTree(made)));
   const own = await ownTree(made);
   if (!own) throw new Error(`git made ${w.path}, and it can't be found again`);
   await writeFile(join(own, MARK_FILE), marked(made));
+  // This machine's own setup of the project, once the session's work is in place and it starts here.
+  await noteSetupDue(w.path);
   await git(repo, ['worktree', 'unlock', '--', w.path]);
 }
 

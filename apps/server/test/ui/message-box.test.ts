@@ -90,7 +90,7 @@ async function open(options: BrowserContextOptions, uid: string, theme: 'light' 
 /** At rest: nothing in it moves, and no press holds it down. (Chromium draws a tapped button pressed for about 150 ms, 3 % smaller.) */
 const still = async (l: Locator) => {
   await until(() => l.evaluate((el) => !el.matches(':active') && !el.querySelector(':active')), 3000, 'let go');
-  await l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))).then(() => {}));
+  await l.evaluate((el) => Promise.all((el.closest('.opens') ?? el).getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))).then(() => {}));
 };
 /** Words in it that don't fit where they stand. */
 const cut = (l: Locator) => l.evaluate((el) => [...el.querySelectorAll('span')].filter((s) => s.scrollWidth > s.clientWidth).map((s) => `${s.textContent}: ${s.clientWidth} of ${s.scrollWidth}`));
@@ -158,7 +158,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
       const until = performance.now() + 3000;
       while (!(menu = document.querySelector<HTMLElement>('[role=menu]:has([role=menuitem])')) && performance.now() < until) await new Promise(requestAnimationFrame);
       if (!menu) return null;
-      const coming = menu.getAnimations().filter((a) => a.playState === 'running').length;
+      const coming = (menu.closest('.opens') ?? menu).getAnimations().filter((a) => a.playState === 'running').length;
       const rows = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
       return { coming, rows: rows.length, missed: rows.filter((row) => { const r = row.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[role=menuitem]') !== row; }).map((row) => row.innerText) };
     });
@@ -268,7 +268,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
             await press(when);
             await press(now ? menu.getByRole('menuitemradio', { name: /^Stop and send now/ }) : after);
           }
-          await still(box.locator('.send-btn'));
+          for (const b of [settings, when, box.locator('.send-btn')]) await still(b);
           const [form, ...line] = await Promise.all([box, box.locator('.composer-add'), settings, when, box.getByRole('button', { name: 'Dictate' }), box.locator('.send-btn')].map(at));
           const fits = line.every((r, i) => r.width >= 44 && r.height >= 44 && r.y === line[0].y && (!i || r.x >= line[i - 1].x + line[i - 1].width) && r.x + r.width <= form.x + form.width);
           assert.ok(fits, `${width}${now ? ', now' : ''}: one line, each a finger wide: ${JSON.stringify({ form, line })}`);

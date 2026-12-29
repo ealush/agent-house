@@ -57,6 +57,11 @@ struct ResumeResult: Codable, Equatable, Sendable {
     let id: String
     let uid: String
     let resumed: Bool
+    /// Its shell wasn't free for the agent's line (something half typed): the session went on in a new window, and this is
+    /// the old one, a terminal of its own now.
+    let left: String?
+    /// What to say of it: nothing where it went on in its own window.
+    var said: String? { left == nil ? nil : "Resumed in a new window. Your old terminal is still open beside it." }
 }
 
 struct NewSessionRequest: Encodable, Equatable, Sendable {
@@ -80,8 +85,8 @@ struct NewSessionRequest: Encodable, Equatable, Sendable {
     var supervision: SupervisionDTO? = nil
     /// The joined machine to start on (`multiHostExecution`); nil: the host itself.
     var placement: Placement? = nil
-    /// Names this start, with a `placement`: asked again with the same one, the host answers with
-    /// the first result and never starts a second session (`LaunchAttempt`).
+    /// Names this start: asked again with the same one, the host answers with the first result and
+    /// never starts a second session (`LaunchAttempt`). An older one doesn't read it without a `placement`.
     var requestId: String? = nil
 
     struct Placement: Encodable, Equatable, Sendable { let hostId: String }
@@ -175,6 +180,8 @@ struct Changes: Codable, Equatable, Sendable {
     struct File: Codable, Equatable, Sendable, Hashable {
         let code: String
         let path: String
+        /// ah copied it in from the project's main checkout, and the agent staged it: named, its contents never here.
+        var copied: Bool? = nil
     }
     let root: String
     let branch: String
@@ -466,6 +473,8 @@ struct DirStatus: Codable, Equatable, Sendable {
     let root: String
     let git: Bool?
     let hasHead: Bool?
+    /// Whether a session starts in a checkout of its own there unless it's told otherwise (`checkouts.autoIsolate`); nil from an older host.
+    var isolates: Bool? = nil
 }
 
 struct HarnessInfo: Codable, Equatable, Sendable, Identifiable {
@@ -749,6 +758,11 @@ struct ActivityRegistration: Codable, Equatable, Sendable {
 }
 
 struct SummaryResult: Codable, Equatable, Sendable { let summary: String }
+struct SummaryUsed: Codable, Equatable, Sendable {
+    /// "No summary", among them.
+    static let none = "none"
+    let used: [String]
+}
 struct ModelsResult: Codable, Equatable, Sendable { let models: [String] }
 struct SwitchModeResult: Codable, Equatable, Sendable { let switched: Bool }
 struct RelaunchResult: Codable, Equatable, Sendable { let uid: String; let id: String }

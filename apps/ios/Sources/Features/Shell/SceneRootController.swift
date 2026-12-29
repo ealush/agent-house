@@ -1445,7 +1445,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
     }
 
     /// The theme its page is in, for the bar over it.
-    private var shownTheme: Theme { theme.theme(scene.app.preferences.appearance).inRoom(of: session.project) }
+    private var shownTheme: Theme { theme.theme(scene.app.preferences.appearance) }
 
     /// What it's doing, in its status color (working, needs you, done) as on its row, then
     /// where: the word was the same grey as the folder after it.

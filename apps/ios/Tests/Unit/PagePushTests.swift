@@ -44,7 +44,7 @@ private struct Shell {
 
     init() throws {
         let origin = "https://box.example.ts.net"
-        let database = try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let database = try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString))
         let vault = CredentialVault(store: MemorySecretStore())
         try AccountRepository(database: database).save(Account(origin: origin, hostname: "box", deviceId: "d", label: "phone", enrolledAt: 0, lastUsedAt: 0))
         try vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4_000_000_000_000, idleHours: 720), origin: origin)
@@ -69,7 +69,12 @@ private struct Shell {
         for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(50)) }
         try #require(done(), what)
     }
-    func still() async throws { try await Task.sleep(for: .milliseconds(900)) }
+    /// Time alone says little when the machine stood still for all of it: then nothing has been drawn yet, and iOS 26
+    /// puts a page pushed over one that wasn't drawn in place without moving it. So a few turns of the run loop too.
+    func still() async throws {
+        try await Task.sleep(for: .milliseconds(900))
+        for _ in 0..<3 { try await Task.sleep(for: .milliseconds(50)) }
+    }
 }
 
 private let stack = ReviewRoute(stack: "s1"), pull = ReviewRoute(stack: "s1", pr: 7)

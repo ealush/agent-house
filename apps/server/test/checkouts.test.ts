@@ -218,7 +218,12 @@ test('an agent started in a folder of the project starts in that folder of its o
     // Its checkout cleaned up: resumed, the whole of it is back where it was, and the session in its folder.
     assert.equal((await http(ah, 'POST', `/api/sessions/${out.uid}/terminate`)).status, 200);
     await until(async () => !(await windowOf(out.uid)), 10000, 'ended');
-    const removed = await http(ah, 'DELETE', `/api/checkouts/${out.checkoutId}`);
+    // Its window is gone a moment before its shell and agent are; till they are, their folder isn't removed.
+    let removed = await http(ah, 'DELETE', `/api/checkouts/${out.checkoutId}`);
+    await until(async () => {
+      if (removed.status === 409 && removed.json().code === 'checkout_busy') removed = await http(ah, 'DELETE', `/api/checkouts/${out.checkoutId}`);
+      return removed.status !== 409;
+    }, 10000, 'its shell and agent gone');
     assert.equal(removed.status, 200, removed.body);
     assert.equal(existsSync(out.worktree), false);
     const resumed = await http(ah, 'POST', `/api/sessions/${out.uid}/resume`);

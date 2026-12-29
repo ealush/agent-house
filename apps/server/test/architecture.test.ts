@@ -164,6 +164,7 @@ const CORE = [
   'review/owners.ts',
   'review/view.ts',
   'usage/prices.ts',
+  'usage/windows.ts',
   'usage/settings.ts',
 ];
 

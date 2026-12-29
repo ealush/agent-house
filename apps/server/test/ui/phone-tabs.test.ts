@@ -71,9 +71,9 @@ const settled = (page: Page) => page.waitForFunction(() => !document.getAnimatio
 const title = (page: Page) => page.locator('.main h1.page-title').first();
 const current = (page: Page) => page.locator('.tabdock [aria-current=page]').evaluate((el) => el.getAttribute('aria-label') || (el as HTMLElement).innerText);
 
-test("phone: the tabs are Inbox, Review and More, with Search apart; the Inbox keeps no field of its own", { skip, timeout: 60_000 }, async () => {
+test("phone: the tabs are Inbox, Briefing, Review and More, with Search apart; the Inbox keeps no field of its own", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await phone();
-  assert.deepEqual(await page.locator('.tabbar > button').allInnerTexts(), ['Inbox', 'Review', 'More']);
+  assert.deepEqual(await page.locator('.tabbar > button').allInnerTexts(), ['Inbox', 'Briefing', 'Review', 'More']);
   await page.locator('.tabdock').getByRole('button', { name: 'Search', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Search sessions and conversations').count(), 0, "the Inbox's own field is Search's tab now");
   await shot(page, 'tabs-phone.png');

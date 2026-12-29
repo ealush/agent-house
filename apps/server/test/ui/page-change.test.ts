@@ -56,11 +56,14 @@ async function open(options: BrowserContextOptions) {
   page.setDefaultTimeout(15_000);
   await page.addInitScript(() => {
     localStorage.setItem('ah.inbox.quiet', 'open');
-    const w = window as unknown as { changes: number; clicks: string[]; hold?: number };
+    const w = window as unknown as { changes: number; clicks: string[]; left: string[]; hold?: number };
     w.changes = 0;
+    w.left = [];
     w.clicks = [];
     const start = document.startViewTransition?.bind(document);
-    if (start) document.startViewTransition = ((cb: () => void) => (w.changes++, start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb))) as typeof document.startViewTransition;
+    // The browser calls back once it has its picture of the page you leave: what stood there then.
+    const pictured = (cb: () => void) => () => (w.left.push(document.querySelector('.session-body') ? 'session' : 'list'), cb());
+    if (start) document.startViewTransition = ((go: () => void, cb = pictured(go)) => (w.changes++, start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb))) as typeof document.startViewTransition;
     // What a click reached: heard on its way down, as the page it was on may be gone by the way up.
     document.addEventListener('click', (e) => (e.target as Element).closest('.main') && w.clicks.push((e.target as Element).className.toString()), true);
   });
@@ -298,4 +301,18 @@ test("a control still there under the finger is pressed again; what came in its 
     assert.deepEqual(await heard(shown, 'is covered'), ['next'], `is covered, shown: ${shown}`);
   }
   await page.close();
+});
+
+for (const [phone, how] of [[true, "the page's own Back"], [true, "the browser's Back"], [false, "the browser's Back"]] as const) test(`${phone ? 'phone' : 'computer'}: by ${how} it's the session that leaves, not a second list`, { skip, timeout: 60_000 }, async () => {
+  const { page, ctx } = await open(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1280, height: 800 } });
+  await page.locator('.main a.row', { hasText: 'alpha' }).click();
+  await page.locator('.session-body').waitFor();
+  await settled(page);
+  if (how === "the browser's Back") await page.evaluate(() => history.back());
+  else await page.locator('.main [data-back]').tap();
+  await page.locator('.main .mission-inbox').waitFor();
+  await settled(page);
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { left: string[] }).left), ['list', 'session']);
+  assert.equal((await seen(page)).changes, 2);
+  await ctx.close();
 });

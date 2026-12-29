@@ -22,6 +22,7 @@ import {
 } from './checkouts/model.ts';
 import { DEFAULT_CHECKOUTS, type CheckoutsConfig } from './checkouts/settings.ts';
 import { CheckoutsService, type LiveSessionFact, type SessionRecordFact } from './checkouts/service.ts';
+import { noteSetupDue } from './copied.ts';
 import { sameFolderIn } from './git.ts';
 import { Unanswered } from './unanswered.ts';
 
@@ -457,6 +458,128 @@ async function appBed(linked = false) {
   };
   return { parent, repo, db, svc, facts, claude, acq, top: acq.worktree!.path, end };
 }
+
+test('a setup’s line gets the variables agreed to with it, however its checkout comes to be, and not what the project’s file says by then', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'ah-checkouts-vars-'));
+  const repo = makeRepo(parent, 'proj');
+  const says = (env: unknown) => (mkdirSync(join(repo, '.ah'), { recursive: true }), writeFileSync(join(repo, '.ah', 'workspace.json'), JSON.stringify({ env })));
+  const db = await makeDb(parent);
+  let agreed: Record<string, string> | undefined;
+  const told: unknown[] = [];
+  const svc = new CheckoutsService(db, {
+    config: () => ({ ...DEFAULT_CHECKOUTS, minFreeBytes: null }),
+    tempRoot: join(parent, 'tmp'),
+    liveWindows: async () => [],
+    records: () => [],
+    changed: () => {},
+    // Written the moment after the yes was looked up: an agent in the main checkout can.
+    setUp: async () => (says({ MINE: 'evil', npm_config_script_shell: '/evil' }), agreed ? { copied: [], left: [], command: 'npm run setup', env: agreed } : { without: 'changed' }),
+    told: async (setups) => void told.push(...setups.values()),
+  });
+  try {
+    const claude = { id: 'claude', command: 'claude' };
+    const shell = { id: 'shell', command: '' };
+    const vars = (env: Record<string, string>) => [env.MINE, env.npm_config_script_shell, env.AH_WORKSPACE_ROOT];
+    agreed = { MINE: 'at ${AH_WORKSPACE_ROOT}' };
+    says({ MINE: 'at ${AH_WORKSPACE_ROOT}' });
+    const made = await svc.acquireForLaunch({ uid: 'u1', preset: claude, cwd: repo, name: 'One' });
+    const top = made.worktree!.path;
+    const right = [`at ${top}`, undefined, top];
+    const { began, rootId, ...given } = made.setup as { began?: number; rootId?: string };
+    assert.deepEqual([given, vars(made.env), began! > 0, !!rootId], [{ copied: [], left: [], command: 'npm run setup', env: agreed, root: top }, right, true, true], 'a new one');
+    const again = async (what: string, start: () => Promise<{ setup: unknown; env: Record<string, string> }>) => {
+      await noteSetupDue(top);
+      const { setup, env } = await start();
+      assert.deepEqual([(setup as { command?: string })?.command, vars(env)], ['npm run setup', right], what);
+    };
+    await db.checkout.updateMany({ data: { ownerUid: null } });
+    await again('there already', () => svc.acquireForLaunch({ uid: 'u2', preset: claude, cwd: top, name: 'Two', explicitWorktree: false }));
+    await again('a shell there', () => svc.acquireForLaunch({ uid: 'u3', preset: shell, cwd: top, name: 'Three', explicitWorktree: false }));
+    await again('brought back', () => svc.ensureForResume({ uid: 'u2', preset: claude, cwd: top }));
+    await again('a shell brought back', () => svc.ensureForResume({ uid: 'u3', preset: shell, cwd: top }));
+    await db.checkout.deleteMany({});
+    await again('and one ah has no record of', () => svc.ensureForResume({ uid: 'u3', preset: shell, cwd: top }));
+    assert.ok(told.length && !JSON.stringify(told).includes('MINE'), 'no session keeps them');
+    // Agreed to with none: that's what it gets.
+    agreed = {};
+    await noteSetupDue(top);
+    assert.deepEqual(vars((await svc.acquireForLaunch({ uid: 'u4', preset: claude, cwd: top, name: 'Four', explicitWorktree: false })).env), [undefined, undefined, top]);
+    // Nothing runs: an agent has its project's variables, as before there were setups.
+    agreed = undefined;
+    await db.checkout.updateMany({ data: { ownerUid: null } });
+    await noteSetupDue(top);
+    assert.equal((await svc.acquireForLaunch({ uid: 'u5', preset: claude, cwd: top, name: 'Five', explicitWorktree: false })).env.MINE, 'evil');
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('a session’s setup is of the checkout it was given: not of the one its window stands in, nor of what is at that place later', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'ah-checkouts-its-'));
+  const repo = makeRepo(parent, 'proj');
+  const db = await makeDb(parent);
+  let records: SessionRecordFact[] = [];
+  const told: Array<Map<string, unknown>> = [];
+  const svc = new CheckoutsService(db, {
+    config: () => ({ ...DEFAULT_CHECKOUTS, minFreeBytes: null }),
+    tempRoot: join(parent, 'tmp'),
+    liveWindows: async () => [],
+    records: () => records,
+    changed: () => {},
+    setUp: async () => ({ copied: [], left: [], command: 'npm run setup', env: {} }),
+    told: async (setups) => void told.push(setups),
+  });
+  try {
+    const claude = { id: 'claude', command: 'claude' };
+    const start = async (uid: string) => {
+      const a = await svc.acquireForLaunch({ uid, preset: claude, cwd: repo, name: uid });
+      const { root, rootId } = a.setup as { root: string; rootId: string };
+      return { env: a.env, top: a.worktree!.path, record: { id: uid, title: uid, harness: 'claude', cwd: a.cwd, lifecycle: 'live', lastActivityAt: 0, worktree: a.worktree!, setupRoot: root, setupRootId: rootId } as SessionRecordFact };
+    };
+    const [one, two] = [await start('u1'), await start('u2')];
+    const of = async (record: SessionRecordFact) => {
+      records = [record, two.record];
+      const at = await svc.ofSetup(record.id);
+      return at.top === null ? at.why : [at.main, at.top, (await at.env({})).AH_DEV_PORT];
+    };
+    const own = [repo, one.top, one.env.AH_DEV_PORT];
+    assert.notEqual(one.env.AH_DEV_PORT, two.env.AH_DEV_PORT);
+    for (const cwd of [one.top, join(one.top, 'packages'), two.top, repo, '/']) assert.deepEqual(await of({ ...one.record, cwd }), own, cwd);
+    // From before it was kept with the setup: the worktree the session was given.
+    const { setupRoot: _, setupRootId: __, ...before } = one.record;
+    assert.deepEqual(await of({ ...before, cwd: two.top }), own);
+    assert.match(String(await of({ ...before, worktree: undefined })), /no checkout of its own/);
+    // The project's own checkout is nobody's to set up, whatever a record says.
+    assert.match(String(await of({ ...before, worktree: { path: repo, branch: 'main', repo } })), /doesn’t know|Another/);
+    assert.match(String(await of({ ...one.record, worktree: two.record.worktree })), /another checkout by now/);
+
+    await db.checkout.updateMany({ where: { path: one.top }, data: { ownerUid: 'u3' } });
+    assert.match(String(await of(one.record)), /Another session works in its checkout/);
+    await db.checkout.updateMany({ where: { path: one.top }, data: { ownerUid: null } });
+    assert.deepEqual(await of(one.record), own, 'let go of, and nobody else’s');
+
+    git(repo, 'worktree', 'move', one.top, `${one.top}-moved`);
+    assert.match(String(await of(one.record)), /is gone/);
+    git(repo, 'worktree', 'move', `${one.top}-moved`, one.top);
+    assert.deepEqual(await of(one.record), own, 'and back: it is the same one');
+    git(repo, 'worktree', 'remove', '--force', one.top);
+    assert.match(String(await of(one.record)), /is gone/);
+    git(repo, 'worktree', 'add', '-q', '-b', 'later', one.top);
+    assert.match(String(await of(one.record)), /Another checkout is in the place/);
+    rmSync(one.top, { recursive: true, force: true });
+    makeRepo(join(one.top, '..'), one.top.split('/').at(-1));
+    assert.match(String(await of(one.record)), /Another checkout is in the place/, 'a repository of its own there');
+
+    // One set up anew: only what was said of a checkout at that place is over, not that of a session whose window was there last.
+    records = [{ ...one.record, cwd: two.top }, { ...two.record, cwd: repo }];
+    told.length = 0;
+    await noteSetupDue(two.top);
+    await svc.ensureForResume({ uid: 'u4', preset: claude, cwd: two.top });
+    assert.deepEqual([...told[0].keys()].sort(), ['u2', 'u4']);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
 
 test('worktrees kept behind a link come back too: tmux names a session’s folder without the link', async () => {
   const b = await appBed(true);

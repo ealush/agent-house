@@ -249,7 +249,8 @@ test('session actions fire from the composer, pane focus waits for the caret to 
 });
 
 test('which-key lists only mounted commands answering the held modifiers', async () => {
-  const { chordsFor, registerCommand } = await import('../web/shortcuts.ts');
+  const { registerCommand } = await import('../web/shortcuts.ts');
+  const { chordsFor } = await import('../web/whichKeys.ts');
   const off = [registerCommand('reply', () => {}), registerCommand('split-right', () => {})];
   try {
     const ctrlAlt = chordsFor({ ctrl: true, alt: true, shift: false, meta: false }, false);

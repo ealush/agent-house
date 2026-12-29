@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, firefox, webkit, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { bare } from './bare.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -263,6 +264,12 @@ test('a draft with quotes: the same after a reload, on another device, from the 
     assert.equal(await said(page), whole, where);
   };
   await field(page).focus();
+  // What reads quotes loads once the page is idle, on a slow computer after the first words: a draft saved before it is
+  // here goes without naming its quote (the rows on that part arriving late). So one is drawn first, and let go of.
+  await quote(page, uid, B);
+  await cards(page).first().waitFor({ timeout: 15_000 });
+  await press(page, 'Control+a');
+  await press(page, 'Backspace');
   const kept = page.waitForRequest((r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && r.postDataJSON()?.text === whole, { timeout: 15_000 });
   await both(page, uid);
   assert.deepEqual((await kept).postDataJSON().parts, [{ kind: 'quote', body: A }], 'an older box still draws the first as a card');
@@ -280,7 +287,10 @@ test('a draft with quotes: the same after a reload, on another device, from the 
   await page.getByRole('button', { name: /^(Send|Queue)/ }).first().click();
   assert.equal(await sent, whole);
   await page.locator('.queue-fold').click();
-  await page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first().click();
+  // The list may be open before the host has the message: its buttons come then, and take no press in their first moment.
+  const change = page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first();
+  await bare(change);
+  await change.click();
   await same('from the queue');
   // Sent before, called back with the arrow.
   await field(page).focus();
@@ -426,6 +436,42 @@ test('a quote before that part is there: in the text at once, what you type goes
   assert.deepEqual(got, [1, 4, 12, 13, 17, null].flatMap((n) => [`${n}: at once`, whole, ...(n === null ? [whole] : [])]));
   await ctx.close();
 });
+
+for (const when of ['before', 'after'] as const)
+  test(`that part arriving ${when} the words are saved: ${when === 'before' ? 'one save goes, with the quote' : 'nothing goes again, which could bring back a draft sent or cleared elsewhere'}`, { skip, timeout: 60_000 }, async () => {
+    const uid = await session(`eridanus ${when}`);
+    for (const previous of browser.contexts()) await previous.close();
+    const ctx = await browser.newContext(narrow);
+    await ctx.addInitScript((longer) => {
+      localStorage.setItem('ah.view', 'gui');
+      // The wait before a save (700 ms, useDraftSync.ts), long enough here for that part to come within it on any computer.
+      const set = window.setTimeout;
+      if (longer) window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => set(f, ms === 700 ? 5_000 : ms, ...rest)) as typeof window.setTimeout;
+    }, when === 'before');
+    const page = await ctx.newPage();
+    let go = () => {};
+    const held = new Promise<void>((resolve) => (go = resolve));
+    await page.route(/\/assets\/quotes-[^/]*\.js$/, async (route) => (await held, route.continue()));
+    const saves: unknown[] = [];
+    page.on('request', (r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && saves.push(r.postDataJSON().text === whole ? (r.postDataJSON().parts ?? 'none') : r.postDataJSON().text));
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+    await field(page).focus();
+    await both(page, uid);
+    const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft;
+    if (when === 'after') await until(async () => (await draft())?.text === whole, 10_000, 'the words on the host, without waiting for that part');
+    go();
+    await until(async () => (await cards(page).count()) === 2, 10_000, 'both cards');
+    if (when === 'before') {
+      assert.deepEqual(saves, [], 'not saved yet');
+      await until(async () => (await draft())?.text === whole, 10_000, 'the draft on the host');
+    }
+    await page.waitForTimeout(2_000);
+    assert.deepEqual(saves, [when === 'before' ? [{ kind: 'quote', body: A }] : 'none']);
+    assert.equal((await draft()).text, whole);
+    assert.equal(await said(page), whole, 'what you wrote stays in the box');
+    await ctx.close();
+  });
 
 test('that part arriving under an input method: its words go on, and the card comes once they are in', { skip, timeout: 60_000 }, async () => {
   let go = () => {};

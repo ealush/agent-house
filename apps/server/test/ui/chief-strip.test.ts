@@ -9,6 +9,7 @@ import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
+import { filterSays } from './filterMenu.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -150,20 +151,25 @@ test("a Chief's workers are counted once: its row in the Inbox, its Space's page
     await page.goto('https://ah.test/');
     const line = page.locator('.team-disclosure');
     await line.waitFor();
-    assert.equal((await line.innerText()).trim(), '6 workers · 2 working', `${width}: all six, two at work above`);
-    // Opened, it has as many as it says, and those with a place of their own keep it.
+    const words = '6 workers · 2 working · 1 finished · 1 held up';
+    assert.equal((await line.innerText()).trim(), words, `${width}: all six, and what they do`);
+    // Opened, they stand under it, as many as it says; one that needs you has its card as well.
     await line.click();
+    await page.locator('.team-rows').waitFor();
+    assert.equal((await line.innerText()).trim(), '6 workers', 'and their rows say what they do');
     assert.deepEqual((await page.locator('.team-rows .name').allInnerTexts()).map((x) => x.trim()), all.map((w) => w.title));
     assert.deepEqual(await page.evaluate(() => { const keys = [...document.querySelectorAll<HTMLElement>('.inbox-lists [data-flip]')].map((e) => e.dataset.flip); return keys.filter((k, i) => keys.indexOf(k) !== i); }), [], 'one place each, for what moves');
-    await line.click();
-    assert.match(await page.locator('.section-label', { hasText: 'Working' }).innerText(), /^Working\s*2$/);
+    assert.deepEqual(await filterSays(page), ['All', 'Working 2', 'Finished 2', 'Held up 1']);
     // Its Space's page.
     await page.locator('button.title-pick').click();
     await page.getByRole('menuitemradio', { name: /^Launch/ }).click();
-    const card = page.locator('.space-chief-card');
-    await card.locator('.sub', { hasText: '6 workers' }).waitFor();
-    assert.equal(await card.locator('.worker-chip').count(), 6);
-    assert.equal((await line.innerText()).trim(), '6 workers · 2 working', `${width}: the same in its Space`);
+    const card = page.locator('.space-chiefs');
+    await card.locator('.team-disclosure', { hasText: '6 workers' }).waitFor();
+    assert.equal(await card.locator('.team-rows a.row').count(), 6);
+    assert.equal(await line.count(), 1, `${width}: and the Chief stands there once`);
+    assert.equal((await line.innerText()).trim(), '6 workers', `${width}: open in its Space too`);
+    await line.click();
+    assert.equal((await line.innerText()).trim(), words, `${width}: and the same words`);
     // Its own bar.
     if (width > 500) {
       await page.goto(`https://ah.test/#${chief.uid}`);

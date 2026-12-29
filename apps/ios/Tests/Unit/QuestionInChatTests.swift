@@ -61,7 +61,7 @@ private struct Conversation {
         hub.start()
         session = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
         scene = SceneModel(sceneID: "asked", app: AppModel(services: AppServices(
-            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
             vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: host, device: device, allowLoopback: true
         )))
         let place = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first

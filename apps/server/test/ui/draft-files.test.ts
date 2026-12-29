@@ -40,8 +40,8 @@ console.log('READY');
 setInterval(() => {}, 1 << 30);
 `,
   );
-  const dist = join(scratch, 'dist');
-  execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
@@ -202,4 +202,82 @@ test("the host's draft never lands in a box you're in: tapped into, typing, or s
   assert.equal(await box3.inputValue(), 'Cancelled:', 'typed over the selection, not after a draft that landed under it');
   assert.deepEqual(errors, []);
   await desk.context().close();
+});
+
+test('a file the host refuses takes its name out of what you wrote, and your caret stays at its letter', { skip, timeout: 60_000 }, async () => {
+  const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+  await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'x', client: 'another-device' } });
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  let refuse: Array<() => void> = [];
+  await page.route(/\/api\/uploads?(\?|$|\/)/, async (r) => {
+    if (r.request().method() !== 'POST' && r.request().method() !== 'PUT') return r.continue();
+    if (!/video/.test(decodeURIComponent(r.request().url()) + JSON.stringify(r.request().headers()))) return r.continue();
+    await new Promise<void>((f) => refuse.push(f));
+    await r.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ error: 'That file is over 4 GB, the most this host takes', code: 'upload_too_large' }) });
+  });
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  const attach = (scope: ReturnType<typeof page.locator>, ...names: string[]) => scope.locator('input[type=file]').first().setInputFiles(names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('x') })));
+  const value = () => box.inputValue();
+  const caret = () => box.evaluate((el: HTMLTextAreaElement) => [document.activeElement === el, el.selectionStart, el.selectionEnd]);
+  const go = async () => (await until(() => refuse.length > 0, 5000, 'the upload'), refuse.splice(0).forEach((f) => f()));
+
+  await box.waitFor({ timeout: 20_000 });
+  await box.fill('see ');
+  await attach(page.locator('.composer'), 'video.mp4', 'notes.txt');
+  await until(async () => /video\.mp4 @notes\.txt/.test(await value()), 5000, 'both names');
+  await page.keyboard.type('and tell');
+  await page.keyboard.press('ArrowLeft');
+  await go();
+  await until(async () => !/video/.test(await value()), 5000, 'the refused one’s name gone');
+  assert.equal(await value(), 'see @notes.txt and tell');
+  assert.deepEqual(await caret(), [true, 22, 22], 'before the last letter, as you left it');
+  await page.keyboard.type('XY');
+  assert.equal(await value(), 'see @notes.txt and telXYl');
+
+  // The same name written by hand is yours, before it and after.
+  await box.fill('Compare @video.mp4 in the repo with this one: ');
+  await attach(page.locator('.composer'), 'video.mp4');
+  await until(async () => /one: @video\S* $/.test(await value()), 5000, 'its name');
+  await page.keyboard.type('or @video.mp4');
+  await go();
+  await until(async () => (await value()) === 'Compare @video.mp4 in the repo with this one: or @video.mp4', 5000, 'the refused one’s name gone, and only that');
+  await box.fill('');
+  await attach(page.locator('.composer'), 'video.mp4');
+  await until(async () => /video/.test(await value()), 5000, 'its name');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('Unlike @video.mp4 in the repo: ');
+  await go();
+  await until(async () => (await value()).trim() === 'Unlike @video.mp4 in the repo:', 5000, 'the one ah put in gone, not yours');
+  await box.fill('see @notes.txt');
+
+  // Left meanwhile: its words are right when you come back.
+  await attach(page.locator('.composer'), 'video.mp4');
+  await until(async () => /video/.test(await value()), 5000, 'its name');
+  await page.getByRole('link', { name: /^Inbox/ }).or(page.getByRole('button', { name: /^Inbox/ })).first().click();
+  await box.waitFor({ state: 'detached' });
+  await go();
+  await page.getByText(/Couldn.t attach video\.mp4/).first().waitFor();
+  await page.goBack();
+  await box.waitFor();
+  assert.doesNotMatch(await value(), /video/);
+  assert.match(await value(), /notes\.txt/);
+
+  // New session's first message, the same.
+  await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+  const first = page.getByRole('textbox', { name: 'Message', exact: true }).last();
+  await first.waitFor();
+  await first.fill('look at ');
+  await page.locator('input[type=file]').last().setInputFiles([{ name: 'video.mp4', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await until(async () => /video/.test(await first.inputValue()), 5000, 'its name');
+  await page.keyboard.type('please');
+  await go();
+  await until(async () => !/video/.test(await first.inputValue()), 5000, 'gone there too');
+  assert.equal(await first.inputValue(), 'look at please');
+  await first.fill('Compare @video.mp4 with this one: ');
+  await page.locator('input[type=file]').last().setInputFiles([{ name: 'video.mp4', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await until(async () => /one: @video/.test(await first.inputValue()), 5000, 'its name');
+  await go();
+  await until(async () => (await first.inputValue()).trim() === 'Compare @video.mp4 with this one:', 5000, 'your own name stays there too');
+  await page.context().close();
 });

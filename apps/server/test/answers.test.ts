@@ -37,6 +37,8 @@ const CARDS = ':is(.ask-banner, .approval, .card-needs)';
 const ANSWERS = ':is(.ask-banner, .approval, .card-needs, .widget-choices, .closing-ask)';
 /** Those of an agent's reply, which stand on the conversation. */
 const SAID = ':is(.widget-choices, .closing-ask)';
+/** Their fills in a theme: a light page has its own. */
+const answers = (mode: string) => ({ ...rule(ANSWERS), ...(mode === 'light' ? rule(`:root[data-theme='light'] ${ANSWERS}`) : {}) });
 const own = (mode: 'dark' | 'light') => {
   const block = (sel: string) => Object.fromEntries([...tokens.slice(tokens.indexOf(`${sel} {`), tokens.indexOf('\n}', tokens.indexOf(`${sel} {`))).matchAll(/(--[\w-]+): (#[\da-f]{6});/gi)].map((m) => [m[1], m[2]]));
   return { ...block(':root'), ...(mode === 'light' ? block(":root[data-theme='light']") : {}) };
@@ -45,21 +47,21 @@ const looks = [
   { id: 'dark', mode: 'dark', vars: own('dark') },
   { id: 'light', mode: 'light', vars: own('light') },
   ...palettes.map((p) => ({ id: p.id, mode: p.mode, vars: { ...own(p.mode as 'dark' | 'light'), ...omarchyVars(p) } as Record<string, string> })),
-].map((l) => ({ id: l.id, own: l.vars, vars: { ...l.vars, ...rule(CARDS), ...rule(ANSWERS), } as Record<string, string> }));
+].map((l) => ({ id: l.id, mode: l.mode, own: l.vars, vars: { ...l.vars, ...rule(CARDS), ...answers(l.mode) } as Record<string, string> }));
 /** Where answers stand, with a theme's own tones there: on a request's card, and in a reply on a wide page and on a phone, whose conversation has another ground (styles.css .main). */
-const stand = looks.flatMap(({ id, own }): Array<{ id: string; fill: number; vars: Record<string, string> }> => {
+const stand = looks.flatMap(({ id, mode, own }): Array<{ id: string; mode: string; fill: number; vars: Record<string, string> }> => {
   const vars = { ...own, ...readingTones(own) };
   return [
-    { id: `${id}, on a card`, fill: 1.15, vars: { ...vars, ...rule(CARDS), ...rule(ANSWERS) } },
-    { id: `${id}, in a reply`, fill: 1.14, vars: { ...vars, '--canvas': vars['--surface'], ...rule(ANSWERS), ...rule(SAID) } },
-    { id: `${id}, in a phone's reply`, fill: 1.14, vars: { ...vars, '--canvas': vars['--reading'], '--read-edge': vars['--phone-edge'], ...rule(ANSWERS), ...rule(SAID) } },
+    { id: `${id}, on a card`, mode, fill: 1.15, vars: { ...vars, ...rule(CARDS), ...answers(mode) } },
+    { id: `${id}, in a reply`, mode, fill: 1.14, vars: { ...vars, '--canvas': vars['--surface'], ...answers(mode), ...rule(SAID) } },
+    { id: `${id}, in a phone's reply`, mode, fill: 1.14, vars: { ...vars, '--canvas': vars['--reading'], '--read-edge': vars['--phone-edge'], ...answers(mode), ...rule(SAID) } },
   ];
 });
 
-test('an answer is filled, a step off what it stands on in every palette, and has an edge of 3:1 there or more, and more with more contrast', () => {
+test('an answer has an edge of 3:1 or more on what it stands on in every palette, and more with more contrast; in the dark it is filled a step off it, on a light page it has its color, not the grey of what is switched off', () => {
   assert.equal(looks.length, 17);
   const more = /--answer-edge: ([^;]+);/.exec(styles.slice(styles.indexOf(`  :root ${ANSWERS} {`)))![1];
-  for (const { id, fill, vars } of stand) {
+  for (const { id, mode, fill, vars } of stand) {
     const under = colour('--answer-on', vars);
     const edge = contrast(colour('--answer-edge', vars), under);
     assert.ok(edge >= 3, `${id}: its edge is ${edge.toFixed(2)}:1`);
@@ -68,7 +70,8 @@ test('an answer is filled, a step off what it stands on in every palette, and ha
     // Pointed at and pressed, each is a step further from where it rests.
     const [rest, hover, press] = ['--answer-ground', '--answer-hover', '--answer-press'].map((n) => colour(n, vars));
     const filled = contrast(rest, under);
-    assert.ok(filled >= fill, `${id}: its fill is ${filled.toFixed(2)}:1`);
+    if (mode === 'light') assert.equal(rest, under, id);
+    else assert.ok(filled >= fill, `${id}: its fill is ${filled.toFixed(2)}:1`);
     assert.ok(contrast(press, rest) > contrast(hover, rest) && contrast(hover, rest) > 1.05, `${id}: hover ${contrast(hover, rest).toFixed(2)}, press ${contrast(press, rest).toFixed(2)}`);
   }
 });
@@ -80,6 +83,18 @@ test("an answer's words, and what says more under them, read at 4.5:1 on its gro
         const here = contrast(colour(name, vars), colour(ground, vars));
         assert.ok(here >= least, `${id}: ${name} on ${ground} is ${here.toFixed(2)}:1`);
       }
+});
+
+test("a press's light is the color an answer has while it's held down: over that or any fill of its own it goes no further, so its words read on it as they do then", () => {
+  const light = /\.closing-answer\)::after \{[^}]*background: ([^;]+);/.exec(styles)![1];
+  assert.equal(light, 'radial-gradient(closest-side, var(--press-light, var(--answer-press)), transparent) no-repeat');
+  assert.equal(rule(':is(.btn.primary, .ask-option.lead)::after')['--press-light'], 'var(--accent-press)');
+  // The chosen one under a reply is filled with its words' color.
+  const chosen = rule(".closing-answer[aria-pressed='true']::after");
+  for (const { id, vars } of stand.filter(({ id }) => id.endsWith('reply'))) {
+    const here = contrast(colour('--canvas', vars), colour('--press-light', { ...vars, ...chosen }));
+    assert.ok(here >= 4, `${id}: ${here.toFixed(2)}:1`);
+  }
 });
 
 test('the filled answer has an edge of 3:1 on its card in every palette, its own color where the fill has that, and its words read on it, at rest, pointed at and pressed', () => {

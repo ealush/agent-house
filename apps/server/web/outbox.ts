@@ -206,9 +206,10 @@ export function useOutbox(uid: string): Outgoing[] {
 
 /**
  * Where a message's words were when it was sent (SES-10, the app's send flight): its bubble flies
- * from there to its place in the conversation. Kept a moment; the conversation takes it once.
+ * from there to its place in the conversation, or its words to the line of what waits (QueueRoom.tsx).
+ * Kept a moment; the one it goes to takes it once.
  */
-export const flights = new Map<string, { left: number; bottom: number; at: number }>();
+export const flights = new Map<string, { left: number; top: number; bottom: number; at: number }>();
 
 /**
  * The way an agent's transcript may have what was typed: re-wrapped, and without characters nobody

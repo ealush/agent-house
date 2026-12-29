@@ -4,28 +4,10 @@
 
 import type { GateRead } from '../agentgate.ts';
 import { quoteArg } from '../launch.ts';
+import { drawn, nameOf, UNSEEN, type Drawn } from './drawn.ts';
+import { settable } from './model.ts';
 
-/** A line as it's drawn: what can be read as it is, and in its place what can't be seen, by name. */
-export type Drawn = Array<{ text: string } | { mark: string }>;
-
-/** What nobody sees in a line: control characters, line breaks, and what hides or turns the text around it. */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
-/** And what looks like a space and isn't one: a shell takes it for part of a word. */
-const ODD_SPACE = /(?! )\p{Zs}/u;
-const NAMED: Record<string, string> = { '\0': 'NUL', '\t': 'TAB', '\n': 'LF', '\r': 'CR', '\x1b': 'ESC', '\x7f': 'DEL', '\b': 'BS', '\x07': 'BEL' };
-const nameOf = (c: string) => NAMED[c] ?? `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
-
-/** All of `line`, however long: nothing is cut, and nothing in it is out of sight. */
-export function drawn(line: string): Drawn {
-  const out: Drawn = [];
-  for (const c of line) {
-    const last = out.at(-1);
-    if (UNSEEN.test(c) || ODD_SPACE.test(c)) out.push({ mark: nameOf(c) });
-    else if (last && 'text' in last) last.text += c;
-    else out.push({ text: c });
-  }
-  return out;
-}
+export { drawn, type Drawn };
 
 /** The longest line that's typed: more belongs in a script of the project's. */
 export const LINE_MAX = 2000;
@@ -52,6 +34,29 @@ export function proposedIn(json: string): string | null {
   }
 }
 
+/** Variables as they stand in a project's file, `${AH_…}` in them too, by name. */
+export type Vars = Array<[name: string, value: string]>;
+/**
+ * What a project's `.ah/workspace.json` sets in the shell of its new checkouts, and so for the setup's line. That can have it
+ * run another program with not a word of the line changed (npm_config_script_shell, MAKEFLAGS), so a yes is to both.
+ */
+export function varsIn(json: string): Vars {
+  try {
+    const env = (JSON.parse(json) as { env?: unknown } | null)?.env;
+    if (!env || typeof env !== 'object' || Array.isArray(env)) return [];
+    return Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string' && settable(e[0])).sort(([a], [b]) => (a < b ? -1 : 1));
+  } catch {
+    return [];
+  }
+}
+export const sameVars = (a: Vars, b: Vars): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** What a yes was to: the line, and the variables it runs with. */
+export type Agreed = { command: string; env: Record<string, string> };
+const byName = (env: Record<string, string>): Vars => Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1));
+/** Whether that's the very same yes still. `now`: null once there's none. */
+export const sameYes = (a: Agreed, now: Agreed | null): boolean => !!now && a.command === now.command && sameVars(byName(a.env), byName(now.env));
+
 const INSTALLS: Array<[lockfiles: string[], line: string]> = [
   [['pnpm-lock.yaml'], 'pnpm install'],
   [['package-lock.json', 'npm-shrinkwrap.json'], 'npm ci'],
@@ -72,17 +77,19 @@ export function suggested(names: Iterable<string>): { command: string; from: str
 }
 const JS = new Set(['pnpm install', 'npm ci', 'yarn install', 'bun install']);
 
-/** What a person answered for a project. No command and no files: they want none. `proposal`: what the project proposed then, as they saw it. */
-export type Answered = { command: string | null; files: string[]; secrets: string[]; proposal: string | null; at: number; by: string | null };
+/** What a person answered for a project. No command and no files: they want none. `proposal` and `vars`: what the project proposed and set then, as they saw it; `vars` null for an answer from before those were shown. */
+export type Answered = { command: string | null; files: string[]; secrets: string[]; proposal: string | null; vars: Vars | null; at: number; by: string | null };
 
 /**
  * Where a project stands. `ask`: nobody has answered. `changed`: it proposes something else than what was
- * answered. Neither runs anything, not even what was agreed to before. A proposal taken back asks nothing.
+ * answered, or sets other variables for the line agreed to, one of your own too. Neither runs anything, not even what was
+ * agreed to before. A proposal taken back asks nothing; a variable does, as the line runs without it then.
  */
 export type SetupState = 'ask' | 'changed' | 'set' | 'none';
-export function stateOf(answered: Answered | null, proposal: string | null): SetupState {
+export function stateOf(answered: Answered | null, proposal: string | null, vars: Vars): SetupState {
   if (!answered) return 'ask';
   if (proposal !== null && proposal !== answered.proposal) return 'changed';
+  if (answered.command !== null && !sameVars(vars, answered.vars ?? [])) return 'changed';
   return answered.command !== null || answered.files.length ? 'set' : 'none';
 }
 
@@ -117,7 +124,7 @@ const RAN = '[ ! -d "$1" ] || : >"$1/ran"';
  *
  * Then it says the line, and a shell of its own reads that as it was shown: "!" is no earlier command, a quote left open is
  * an error and doesn't wait for what's typed next, `exit` leaves only that shell. What the line exports, and a folder it
- * goes to, end with it. Another one around that writes how it ended in `ended`, also after Ctrl-C. In `cwd` it waits for
+ * goes to, end with it. Another one around that writes how it ended in `ended`, also after Ctrl-C, and ends its last line. In `cwd` it waits for
  * `next` (`agentLine`), if an `agent` is to start, and runs that: nothing more is typed. A shell ah doesn't know has `sh`
  * do all this. With a `uid`, all of it is for that session's own window alone: a person may enter the line too, and elsewhere
  * the agent would start where ah doesn't see it. Pure.
@@ -134,7 +141,7 @@ export function setupFiles(shell: string, line: string, { note, dir, root, cwd, 
       `command rm ${quoteArg(note)}`,
       `printf '%s\\n' ${quoteArg(line)}`,
       // Where that can't be written it's no word of the setup's.
-      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); { echo $? >${at}/ended; } 2>/dev/null; true )`,
+      `( trap : INT; (trap - INT; eval ${quoteArg(line)}); { echo $? >${at}/ended; } 2>/dev/null; echo )`,
       `${cd} ${quoteArg(cwd)}`,
       ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `. ${at}/next`] : []),
     ].join(' && ') + `; ${end}\n`;
@@ -146,7 +153,7 @@ export function setupFiles(shell: string, line: string, { note, dir, root, cwd, 
       `builtin cd ${inFish(root)}`,
       `command rm ${inFish(note)}`,
       `printf '%s\\n' ${inFish(line)}`,
-      `command sh -c 'trap : INT; fish -c "$1"; { echo $? >"$2"; } 2>/dev/null; true' sh ${inFish(line)} ${at}/ended`,
+      `command sh -c 'trap : INT; fish -c "$1"; { echo $? >"$2"; } 2>/dev/null; echo' sh ${inFish(line)} ${at}/ended`,
       `builtin cd ${inFish(cwd)}`,
       ...(agent ? [`command sh -c '${WAIT}' sh ${at}`, `source ${at}/next`] : []),
     ].join(' && ') +
@@ -187,23 +194,49 @@ export function setupGate(kept: unknown, since: number): GateRead | null {
   return held.enter ? { gate: { kind: 'setup', code: held.enter }, text: `${held.text}\n\n${held.enter}` } : { gate: { kind: 'setup' }, text: held.text };
 }
 
-/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one, or what one that's running waits for you to do. */
-export type RowSetup = { state: 'running' | 'done' | 'failed' | 'unknown' | 'without'; at: number | null; command: string | null; exit: number | null; why: string | null; left: Array<{ path: string; why: string }> };
+/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one, or what one that's running waits for you to do. `again`: since when its command runs once more, in the session's terminal; its agent has started, and goes on. */
+export type RowSetup = { state: 'running' | 'done' | 'failed' | 'unknown' | 'without'; at: number | null; command: string | null; exit: number | null; why: string | null; left: Array<{ path: string; why: string }>; again: number | null };
 
 /** `kept`: the session's `ah.setup`; `since`: when its command was started, while it runs. Pure. */
 export function rowSetup(kept: unknown, since: number): RowSetup | null {
   // By its window alone, too: nothing may be typed there meanwhile.
   if (!since && (!kept || typeof kept !== 'object')) return null;
-  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; ended?: number; held?: Held; left?: RowSetup['left'] };
-  const said = { command: k.command ?? null, exit: k.exit ?? null, why: null, left: k.left ?? [] };
+  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; began?: number; ended?: number; held?: Held; left?: RowSetup['left'] };
+  const said = { command: k.command ?? null, exit: k.exit ?? null, why: null, left: k.left ?? [], again: null };
   if (since) return { ...said, state: 'running', at: since, exit: null, why: k.held ? [k.held.text, k.held.enter].filter(Boolean).join(' ') : null };
   if (k.without) return { ...said, state: 'without', at: null, why: k.without };
   if (!k.command) return { ...said, state: 'done', at: null };
-  return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? null };
+  return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? k.began ?? null };
+}
+
+/** Which checkout a session's setup was for (`kept`: its `ah.setup`), as the checkouts ask for it. Pure. */
+export function setupIn(kept: unknown): { setupRoot?: string; setupRootId?: string | null } {
+  const k = (kept && typeof kept === 'object' ? kept : {}) as { root?: unknown; rootId?: unknown };
+  return typeof k.root === 'string' ? { setupRoot: k.root, setupRootId: typeof k.rootId === 'string' ? k.rootId : null } : {};
+}
+
+/** What such a session does, in ah's own words: where others say the last line on their screen, this one has what its setup printed. Undefined: that went well. Pure. */
+export function setupDetail(setup: RowSetup | null): string | undefined {
+  if (setup?.state === 'running') return 'Setting up the checkout';
+  if (setup?.state === 'failed') return `The setup of its checkout ${setup.exit === 130 ? 'was stopped' : 'failed'}`;
+  return setup?.state === 'unknown' ? 'The setup of its checkout may be unfinished' : undefined;
 }
 
 /** Its setup runs in its window: its agent isn't started, and whatever is typed there goes to the setup. */
 export const settingUp = (w: { setup?: RowSetup | null }): boolean => w.setup?.state === 'running';
+
+/** Above what's kept of a setup's words, in bytes as they're kept. */
+const SAID_MAX = 12_000;
+
+/** The end of what a setup printed, as much as is kept: whole lines, but for one longer than that. `cut`: there was more. Pure. */
+export function saidTail(printed: string): { text: string; cut: boolean } {
+  let text = printed.trimEnd();
+  const size = () => Buffer.byteLength(JSON.stringify(text));
+  if (size() <= SAID_MAX) return { text, cut: false };
+  while (size() > SAID_MAX) text = [...text].slice(Math.ceil(text.length / 10)).join('');
+  const line = text.indexOf('\n');
+  return { text: line < 0 ? text : text.slice(line + 1), cut: true };
+}
 
 /** What the agent is told of a setup that failed. Its line is the owner's and ran in its own terminal. */
 export const setupFailedWords = (command: string, exit: number): string =>

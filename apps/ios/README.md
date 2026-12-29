@@ -31,7 +31,7 @@ brew install xcodegen
 
 The Mac app ships outside the App Store, as a Developer ID-signed, notarized DMG on GitHub Releases (none published yet): [docs/native/MAC-RELEASE.md](docs/native/MAC-RELEASE.md).
 
-To run it on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put in your own team and bundle ID. The default build has no push entitlement. For notifications from your host, use a paid team, add the Push Notifications capability and entitlement, and [give your host the key](../../docs/apps.md#use-your-own-apple-key).
+To run it on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put in your own team and bundle ID. It needs a paid team: a free one can't sign Push Notifications or Time Sensitive Notifications. With a free one, take both out of `Config/AgentHubNative.entitlements`, and the app alerts you only while it runs. For notifications from your host, [give it your key](../../docs/apps.md#use-your-own-apple-key).
 
 ## On Linux, or anywhere with Swift 6
 

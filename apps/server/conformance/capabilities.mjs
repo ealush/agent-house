@@ -402,12 +402,17 @@ async function cross() {
     const out = texts(await feed(a), 'assistant').slice(-1)[0] ?? '';
     log({ event: 'mail', a, b, out: out.slice(0, 300) });
     const inbox = (await api('GET', `/api/fleet/mailbox?uid=${b}`)).json?.messages ?? [];
-    const got = inbox.some((m) => (m.body ?? '').includes(t));
+    const got = inbox.find((m) => m.fromUid === a && (m.body ?? '').includes(t));
     if (!got && /refus|denied|not allowed|cannot|403/i.test(out)) return `refused by policy: ${out.slice(0, 120)}`;
     if (!got) throw new Error(`no mail for B: ${out.slice(0, 200)}`);
-    // --wake puts a note in B's conversation; B reads its inbox and answers.
-    await until(async () => texts(await feed(b), 'user').some((x) => x.includes('ah mail')), 120_000, 'B woken');
-    return 'delivered, B woken';
+    // --wake types the mail into B's conversation, as A's: that mail, by its id, whatever words stand around it.
+    const woken = async () => (await feed(b)).filter((e) => e.role === 'user' && e.from?.kind === 'mail' && e.from.session === a && e.from.mail === got.id).length;
+    await until(woken, 120_000, 'B woken: the mail in its conversation');
+    // B answers it, in its own words or by a mail back.
+    const back = async () => ((await api('GET', `/api/fleet/mailbox?uid=${a}`)).json?.messages ?? []).some((m) => m.fromUid === b && (m.body ?? '').includes(t));
+    await answering(b, async (w) => idle(w) && ((await said(b, t)) || (await back())), 180_000);
+    if ((await woken()) !== 1) throw new Error(`B got the mail ${await woken()} times`);
+    return 'delivered, B woken once and answered';
   });
   for (const u of [a, b]) await close(u).catch(() => {});
 }

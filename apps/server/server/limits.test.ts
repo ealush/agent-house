@@ -60,7 +60,12 @@ async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: 
     const until = engine.limitedUntil(window(notice));
     return until === null ? null : Math.round((until - now()) / 36) / 100;
   };
-  return { did, engine, lines, path, tick, held, limit: (screen: string) => window(screen).limit, state: () => engine.view(`${agent}:c1`)?.state };
+  /** What its row says of its limit. */
+  const mark = async (screen: string) => {
+    const w = window(screen);
+    return w.limit && !(await engine.answeredAfter('u1', w.limit, seen!.at)) ? w.limit : null;
+  };
+  return { did, engine, lines, path, tick, held, mark, limit: (screen: string) => window(screen).limit, state: () => engine.view(`${agent}:c1`)?.state };
 }
 
 test('held until the reset its agent names, also after a message it refused, and not once it has answered', async (t) => {
@@ -134,6 +139,123 @@ test('ah started again after the reset doesn’t take today’s 3pm for tomorrow
       }
       go(24 - 4.1);
     }
+});
+
+// Screens and lines as Claude Code 2.1.358 and Codex 0.180.0 wrote them, refused by a stand-in for their provider and answered by it
+// after: both leave the notice where it stood.
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const REAL = {
+  claude: {
+    label: 'Weekly limit · resets 3pm',
+    notice: `  ⎿  You've hit your weekly limit · resets 3pm (${ZONE})\n∷ Usage limit reached · set to continue automatically at 3pm`,
+    refused: () => claude('assistant', `You've hit your weekly limit · resets 3pm (${ZONE})`, true),
+    asked: () => claude('user', 'Go on'),
+    answer: () => claude('assistant', 'Answer 2.'),
+    broken: () => claude('assistant', 'API Error: Connection error.', true),
+    screen: (...rows: string[]) => ['❯ LIMIT please', ...rows, '─'.repeat(80), '❯ ', '─'.repeat(80), '  ⏵⏵ auto mode on (shift+tab to cycle)'].join('\n'),
+    more: ['❯ Go on', '● Answer 2.', '✻ Brewed for 0s'],
+  },
+  codex: {
+    label: 'Usage limit · resets 3:00 PM',
+    notice: '■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://\nchatgpt.com/settings/usage to purchase more credits or try again at 3:00 PM.',
+    refused: () => failed('You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:00 PM.'),
+    asked: () => codex('user', 'Go on'),
+    answer: () => codex('assistant', 'Answer 3.'),
+    broken: () => failed('stream disconnected before completion', 'other'),
+    screen: (...rows: string[]) => ['› LIMIT please', ...rows, '─'.repeat(80), '› Ask Codex to do anything', '─'.repeat(80), '  gpt-6 default · ~/orbit · Say hello'].join('\n'),
+    more: ['› Go on', '• Answer 3.', '  Worked for <1s • 12:05'],
+  },
+};
+for (const [agent, a] of Object.entries(REAL)) {
+  test(`${agent}: its row says nothing of a limit once it has answered past it, and says so till then and after a new one`, async (t) => {
+    const later = clock(t, new Date(2026, 11, 29, 12).toISOString());
+    const s = await bed({ agent, lines: [a.asked(), a.answer()] });
+    later(0.01);
+    s.lines.push(a.asked(), a.refused());
+    const [stopped, after] = [a.screen(a.notice), a.screen(a.notice, ...a.more)];
+    assert.equal(await s.mark(stopped), a.label, 'an answer from before it ends nothing');
+    later(0.1);
+    s.lines.push(a.asked());
+    assert.equal(await s.mark(stopped), a.label, 'nor does a message to it');
+    s.lines.push(a.broken());
+    assert.equal(await s.mark(stopped), a.label, 'nor an error of another kind');
+    s.lines.push(a.asked(), a.refused());
+    assert.equal(await s.mark(stopped), a.label, 'nor one more refusal');
+    later(0.1);
+    s.lines.push(a.asked(), a.answer());
+    assert.equal(await s.mark(after), null, 'its answer does, the notice still there');
+    s.lines.push(a.asked(), a.broken());
+    assert.equal(await s.mark(after), null, 'an error of another kind doesn’t bring it back');
+    // ah starts again: it sees the notice for the first time, after that answer.
+    later(0.1);
+    const again = await bed({ agent, lines: s.lines, path: s.path });
+    assert.equal(await again.mark(after), null, 'answered before ah was there');
+    s.lines.push(a.asked(), a.refused());
+    assert.equal(await s.mark(a.screen(a.notice, ...a.more, a.notice)), a.label, 'refused again in the same words');
+    assert.equal(await again.mark(a.screen(a.notice, ...a.more, a.notice)), a.label);
+  });
+}
+
+// A turn cut off after the refusal and the session resumed, as those two wrote it: Claude Code answers in its model's place, Codex
+// leaves a note to it. Neither is an answer.
+const stamp = () => new Date().toISOString();
+const CUT = {
+  claude: () => [JSON.stringify({ type: 'assistant', timestamp: stamp(), isSidechain: false, message: { model: '<synthetic>', role: 'assistant', stop_reason: 'stop_sequence', stop_sequence: '', type: 'message', content: [{ type: 'text', text: 'No response requested.' }] } })],
+  codex: () => [codex('user', '<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>'), JSON.stringify({ timestamp: stamp(), type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted' } })],
+};
+for (const agent of ['claude', 'codex'] as const) {
+  const a = REAL[agent];
+  const cutOff = async (t: TestContext) => {
+    const later = clock(t, new Date(2026, 11, 29, 12).toISOString());
+    const s = await bed({ agent, lines: [a.asked(), a.answer()] });
+    const screen = a.screen(a.notice);
+    await s.tick(null, 'busy');
+    s.lines.push(a.asked(), a.refused());
+    await s.tick(screen);
+    later(0.1);
+    s.lines.push(a.asked(), ...CUT[agent]());
+    return { s, screen };
+  };
+  test(`${agent}: a turn cut off and resumed is no answer: its row keeps the limit`, async (t) => {
+    const { s, screen } = await cutOff(t);
+    assert.equal(await s.mark(screen), a.label);
+    s.lines.push(a.asked(), a.answer());
+    assert.equal(await s.mark(a.screen(a.notice, ...a.more)), null, 'its model’s own is');
+  });
+  test(`${agent}: a turn cut off and resumed is no answer: its queue stays held`, async (t) => {
+    const { s, screen } = await cutOff(t);
+    const before = s.held(screen);
+    assert.ok(before && before > 2.8, `held till three: ${before}`);
+    await s.tick(screen);
+    assert.equal(s.held(screen), before);
+    await s.tick(screen);
+    assert.equal(s.held(screen), before, 'look after look');
+    s.lines.push(a.asked(), a.answer());
+    await s.tick(a.screen(a.notice, ...a.more));
+    assert.equal(s.held(a.screen(a.notice, ...a.more)), null, 'its model’s own ends it');
+  });
+}
+
+test('without its own refusal in its conversation, only an answer after ah saw the notice ends it; one that quotes a notice doesn’t', async (t) => {
+  const later = clock(t, new Date(2026, 11, 29, 12).toISOString());
+  const a = REAL.claude;
+  const s = await bed({ lines: [a.asked(), a.answer()] });
+  assert.equal(await s.mark(a.screen(a.notice)), a.label);
+  later(0.1);
+  assert.equal(await s.mark(a.screen(a.notice)), a.label);
+  s.lines.push(a.asked(), a.answer());
+  assert.equal(await s.mark(a.screen(a.notice, ...a.more)), null);
+  // A conversation that's a database.
+  const entry = (role: string, type = 'text') => ({ role, at: Date.now(), parts: [{ type, text: 'x' }] }) as unknown as Entry;
+  const entries = [entry('assistant')];
+  const d = await bed({ agent: 'opencode', entries });
+  later(0.1);
+  assert.equal(await d.mark(a.screen(a.notice)), a.label);
+  later(0.1);
+  entries.push(entry('user'), entry('assistant', 'notice'));
+  assert.equal(await d.mark(a.screen(a.notice)), a.label, 'an error there');
+  entries.push(entry('user'), entry('assistant'));
+  assert.equal(await d.mark(a.screen(a.notice)), null);
 });
 
 test('and before the reset, holds on', async (t) => {

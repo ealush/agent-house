@@ -1,0 +1,375 @@
+{
+ "about": "Send to…: whose summary it starts with and what it writes in the box (docs/spec/02-sessions.md, SES-18). The page and the app are tested against this one list.",
+ "how": [
+  "`lines`: the message's first line, from the session's title and its uid; uid null: whoever gets it doesn't know that session, so its name stands there without a link. White space and control characters are one space, marks that turn the text's direction are left out, \" is ', and over 80 characters (code points) it's cut to 79 and an ellipsis.",
+  "`aims`: another target, another first line. `was`: the line put in before (\"\": none); one you took out or changed doesn't come back.",
+  "`messages`: another summary. `was` and `now`: the summary put in before and the one that came (\"\": none), `latest` the session's latest reply, `line` its first line. null: the summary was changed by hand, and stays.",
+  "`first`: what it starts with. `used`: the last used first, `none` for \"No summary\". `next`: the one asked, once, when `failed` (what it started with) fails.",
+  "`fell`: what it says then."
+ ],
+ "lines": [
+  {
+   "title": "Fix the login",
+   "uid": "ab12cd34",
+   "line": "From #ab12cd34"
+  },
+  {
+   "title": "Fix the login",
+   "uid": null,
+   "line": "From \"Fix the login\""
+  },
+  {
+   "title": "  Fix\nthe\tlogin\r\n",
+   "uid": null,
+   "line": "From \"Fix the login\""
+  },
+  {
+   "title": "Say \"hello\" back",
+   "uid": null,
+   "line": "From \"Say 'hello' back\""
+  },
+  {
+   "title": "Fix\u001b[31m the\u0000login",
+   "uid": null,
+   "line": "From \"Fix [31m the login\""
+  },
+  {
+   "title": "a‮gnp.exe‬ b",
+   "uid": null,
+   "line": "From \"agnp.exe b\""
+  },
+  {
+   "title": "תיקון הכניסה",
+   "uid": null,
+   "line": "From \"תיקון הכניסה\""
+  },
+  {
+   "title": "Rework the way the sidebar keeps its place while sessions come and go on every machine of the House",
+   "uid": null,
+   "line": "From \"Rework the way the sidebar keeps its place while sessions come and go on every…\""
+  },
+  {
+   "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "uid": null,
+   "line": "From \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+  },
+  {
+   "title": "🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀",
+   "uid": null,
+   "line": "From \"🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀…\""
+  },
+  {
+   "title": " \n",
+   "uid": "ab12cd34",
+   "line": "From #ab12cd34"
+  },
+  {
+   "title": "",
+   "uid": null,
+   "line": ""
+  }
+ ],
+ "aims": [
+  {
+   "name": "another machine doesn't know it",
+   "text": "L1\n\nSession summary:\nS",
+   "was": "L1",
+   "now": "L2",
+   "gives": "L2\n\nSession summary:\nS"
+  },
+  {
+   "name": "a shell gets no such line",
+   "text": "L1\n\nnpm test",
+   "was": "L1",
+   "now": "",
+   "gives": "npm test"
+  },
+  {
+   "name": "and from a shell to an agent it comes",
+   "text": "npm test",
+   "was": "",
+   "now": "L1",
+   "gives": "L1\n\nnpm test"
+  },
+  {
+   "name": "nothing but the line",
+   "text": "L1",
+   "was": "L1",
+   "now": "L2",
+   "gives": "L2"
+  },
+  {
+   "name": "an empty message gets the line alone",
+   "text": "",
+   "was": "",
+   "now": "L1",
+   "gives": "L1"
+  },
+  {
+   "name": "taken out, it stays out",
+   "text": "Session summary:\nS",
+   "was": "L1",
+   "now": "L2",
+   "gives": "Session summary:\nS"
+  },
+  {
+   "name": "changed by hand, it's yours",
+   "text": "L1, please\n\nS",
+   "was": "L1",
+   "now": "L2",
+   "gives": "L1, please\n\nS"
+  },
+  {
+   "name": "the same target",
+   "text": "L1\nmine",
+   "was": "L1",
+   "now": "L1",
+   "gives": "L1\nmine"
+  }
+ ],
+ "messages": [
+  {
+   "name": "the first",
+   "text": "L",
+   "line": "L",
+   "was": "",
+   "now": "S",
+   "latest": "R",
+   "gives": "L\n\nSession summary:\nS\n\nLatest reply:\nR"
+  },
+  {
+   "name": "no summary, no reply",
+   "text": "L",
+   "line": "L",
+   "was": "",
+   "now": "",
+   "latest": "",
+   "gives": "L"
+  },
+  {
+   "name": "no summary",
+   "text": "L",
+   "line": "L",
+   "was": "",
+   "now": "",
+   "latest": "R",
+   "gives": "L\n\nR"
+  },
+  {
+   "name": "another model's, nothing changed",
+   "text": "L\n\nSession summary:\nS\n\nLatest reply:\nR",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": "L\n\nSession summary:\nT\n\nLatest reply:\nR"
+  },
+  {
+   "name": "to no summary",
+   "text": "L\n\nSession summary:\nS\n\nLatest reply:\nR",
+   "line": "L",
+   "was": "S",
+   "now": "",
+   "latest": "R",
+   "gives": "L\n\nR"
+  },
+  {
+   "name": "from no summary",
+   "text": "L\n\nR",
+   "line": "L",
+   "was": "",
+   "now": "S",
+   "latest": "R",
+   "gives": "L\n\nSession summary:\nS\n\nLatest reply:\nR"
+  },
+  {
+   "name": "your words above and below stay",
+   "text": "L\n\nLook at the tests first.\n\nSession summary:\nS\n\nLatest reply:\nR\n\nThanks",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": "L\n\nLook at the tests first.\n\nSession summary:\nT\n\nLatest reply:\nR\n\nThanks"
+  },
+  {
+   "name": "the line taken out stays out",
+   "text": "Session summary:\nS\n\nLatest reply:\nR",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": "Session summary:\nT\n\nLatest reply:\nR"
+  },
+  {
+   "name": "the reply cut by hand stays cut",
+   "text": "L\n\nSession summary:\nS\n\nLatest reply:\nonly this",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": "L\n\nSession summary:\nT\n\nLatest reply:\nonly this"
+  },
+  {
+   "name": "the summary taken out, another comes in",
+   "text": "L\n\nmy own words",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": "L\n\nSession summary:\nT\n\nmy own words"
+  },
+  {
+   "name": "the summary changed by hand stays",
+   "text": "L\n\nSession summary:\nS, and more\n\nLatest reply:\nR",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": null
+  },
+  {
+   "name": "a short reply's words inside yours aren't it",
+   "text": "L\n\nI am done here",
+   "line": "L",
+   "was": "",
+   "now": "",
+   "latest": "done",
+   "gives": "L\n\nI am done here"
+  },
+  {
+   "name": "all of it cleared",
+   "text": "",
+   "line": "L",
+   "was": "S",
+   "now": "T",
+   "latest": "R",
+   "gives": "Session summary:\nT\n\nLatest reply:\nR"
+  },
+  {
+   "name": "signs a replacement would read stay as they are",
+   "text": "L\n\nSession summary:\nS",
+   "line": "L",
+   "was": "S",
+   "now": "$& costs $1",
+   "latest": "",
+   "gives": "L\n\nSession summary:\n$& costs $1"
+  }
+ ],
+ "subscriptions": [
+  {
+   "id": "a",
+   "name": "Claude",
+   "isDefault": false
+  },
+  {
+   "id": "b",
+   "name": "Gemini",
+   "isDefault": false
+  },
+  {
+   "id": "m",
+   "name": "muse",
+   "isDefault": true
+  }
+ ],
+ "first": [
+  {
+   "used": [],
+   "starts": "m"
+  },
+  {
+   "used": [
+    "a",
+    "m"
+   ],
+   "starts": "a"
+  },
+  {
+   "used": [
+    "none",
+    "a"
+   ],
+   "starts": "none"
+  },
+  {
+   "used": [
+    "gone",
+    "b",
+    "m"
+   ],
+   "starts": "b"
+  },
+  {
+   "used": [
+    "gone"
+   ],
+   "starts": "m"
+  }
+ ],
+ "next": [
+  {
+   "used": [
+    "m",
+    "a"
+   ],
+   "failed": "m",
+   "asks": "a"
+  },
+  {
+   "used": [
+    "m",
+    "none",
+    "gone",
+    "b",
+    "a"
+   ],
+   "failed": "m",
+   "asks": "b"
+  },
+  {
+   "used": [
+    "m"
+   ],
+   "failed": "m",
+   "asks": null
+  },
+  {
+   "used": [],
+   "failed": "m",
+   "asks": null
+  },
+  {
+   "used": [
+    "none"
+   ],
+   "failed": "m",
+   "asks": null
+  }
+ ],
+ "fell": [
+  {
+   "name": "muse",
+   "why": "chat provider: 402 no credits",
+   "other": "Claude",
+   "says": "muse couldn’t: no credits. Summary by Claude."
+  },
+  {
+   "name": "muse",
+   "why": "chat provider: 500",
+   "other": null,
+   "says": "muse couldn’t: 500."
+  },
+  {
+   "name": "muse",
+   "why": "chat provider timed out",
+   "other": "Claude",
+   "says": "muse couldn’t: timed out. Summary by Claude."
+  },
+  {
+   "name": "muse",
+   "why": "The requested model was not found. ",
+   "other": null,
+   "says": "muse couldn’t: The requested model was not found."
+  }
+ ]
+}

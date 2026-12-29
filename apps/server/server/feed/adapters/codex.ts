@@ -123,15 +123,18 @@ export function codexWaits(): (e: Entry) => Entry | null {
   };
 }
 
+/** A patch it couldn't make, or that was refused: it says so in these words, and gives no exit code (Codex 0.179). */
+const UNMADE = /^(?:apply_patch verification failed|patch rejected)\b/;
+
 /** Codex wraps shell output as JSON `{output, metadata: {exit_code}}`, or plain text. */
 function output(raw: unknown): { text: string; isError: boolean; data?: Record<string, unknown>; images: string[]; cell?: string } {
   if (Array.isArray(raw)) {
     const images = raw.filter((c) => c?.type === 'input_image').map((c) => (typeof c.image_url === 'string' && c.image_url.startsWith('data:image/') ? c.image_url : null)).filter(Boolean) as string[];
     const said = texts(raw, 'input_text');
     const head = said[0]?.match(SCRIPT);
-    if (!head) return { text: said.join('\n'), isError: false, images };
+    if (!head) return { text: said.join('\n'), isError: UNMADE.test(said[0] ?? ''), images };
     const each = [said[0].slice(head[0].length), ...said.slice(1)].filter(Boolean).map(printed);
-    return { text: each.map((r) => r.text).join('\n'), isError: head[1] === 'failed' || each.some((r) => r.failed), images, ...(head[2] ? { cell: head[2] } : {}) };
+    return { text: each.map((r) => r.text).join('\n'), isError: head[1] === 'failed' || each.some((r) => r.failed || UNMADE.test(r.text)), images, ...(head[2] ? { cell: head[2] } : {}) };
   }
   const text = typeof raw === 'string' ? raw : '';
   try {
@@ -142,7 +145,7 @@ function output(raw: unknown): { text: string; isError: boolean; data?: Record<s
     }
   } catch {}
   const exit = text.match(/^Exit code: (\d+)/m);
-  return { text, isError: !!exit && exit[1] !== '0', images: [] };
+  return { text, isError: (!!exit && exit[1] !== '0') || UNMADE.test(text), images: [] };
 }
 
 export function parseCodexLine(d: any, seq: number): Entry | null {
