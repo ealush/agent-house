@@ -97,7 +97,7 @@ import UIKit
             let window = UIWindow(windowScene: try scene)
             window.overrideUserInterfaceStyle = dark ? .dark : .light
             if how == "largest" { window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
-            let field = UITextField(frame: CGRect(x: -50, y: 100, width: 20, height: 20)), host = await PullCardPage.host(theme, how == "foot" ? .foot : how == "top" ? .top : .middle)
+            let field = UITextField(frame: CGRect(x: -50, y: 100, width: 20, height: 20)), host = await PullCardPage.host(theme, how == "foot" ? .foot : how == "top" ? .top : how == "keyboard" ? .low : .middle)
             window.rootViewController = host
             window.isHidden = false
             defer { window.isHidden = true }
@@ -123,9 +123,10 @@ import UIKit
             }
             if how == "top" { #expect(ground.arrowDirection == .up, "under the name") }
             if how == "foot" { #expect(ground.arrowDirection == .down, "over the name") }
-            // All of it is there, nothing left to scroll to, or it takes the room there is by the name (a phone, at the largest text).
+            // All of it is there, nothing left to scroll to, or it takes all the room there is over or under the name.
+            let safe = window.bounds.inset(by: window.safeAreaInsets), full = ground.arrowDirection == .down ? place.minY <= safe.minY + 20 : place.maxY >= safe.maxY - 20
             for list in all(UIScrollView.self, in: ground.superview ?? ground) where !(list is UITextView) {
-                #expect(list.contentSize.height <= list.bounds.height + 1 || place.height > window.bounds.height * 0.3, "\(how): cut off, \(list.contentSize) in \(list.bounds.size)")
+                #expect(list.contentSize.height <= list.bounds.height + 1 || full, "\(how): cut off, \(list.contentSize) in \(list.bounds.size), \(place) in \(safe)")
             }
             let palette = dark ? ThemePalette.dark : .light
             var shot = try Shot(window)
@@ -148,7 +149,8 @@ private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1)
 
 /// A made-up conversation that names pull requests.
 @MainActor enum PullCardPage {
-    enum Place { case top, middle, foot }
+    /// Low: as far down as a name still is with the keyboard up.
+    enum Place { case top, middle, low, foot }
 
     static func host(_ theme: Theme, _ place: Place) async -> UIViewController {
         let stands = PullStands()
@@ -167,14 +169,14 @@ private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1)
         files.stands = stands
         let reading = theme.forReading, said = (place == .top ? "" : "Two are ready to look at:\n\n") + "- **#3 Smaller pictures:** half the size and the same look, on the front page and in the search.\n- **#1 Gift cards** at checkout, paid in part or in full."
         let page = VStack(alignment: .leading, spacing: 20) {
-            if place == .foot { Spacer() }
+            if place == .foot || place == .low { Spacer() }
             if place != .top { UserBubble(text: "Which of these can go out today?").frame(maxWidth: .infinity, alignment: .trailing) }
             MarkdownView(said).said().environment(\.drawsPoints, true).environment(\.textMenu, TextMenu { _ in [] }).environment(\.selectsAcross, true)
             UserBubble(text: "And the emails, do they link to the new checkout?").frame(maxWidth: .infinity, alignment: .trailing)
             MarkdownView("Yes, since this morning. The old address still works for a week.").said()
-            if place != .foot { Spacer() }
+            if place == .top || place == .middle { Spacer() }
         }
-        return UIHostingController(rootView: page.frame(maxWidth: 720).padding(20).padding(.vertical, place == .top ? 0 : 40).frame(maxWidth: .infinity, maxHeight: .infinity)
+        return UIHostingController(rootView: page.frame(maxWidth: 720).padding(20).padding(.top, place == .top ? 0 : 40).padding(.bottom, place == .top ? 0 : place == .low ? 340 : 40).frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(reading.readingPage).environment(\.theme, reading).environment(\.hostFiles, files).font(.ah(.body)))
     }
 
