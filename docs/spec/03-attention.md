@@ -388,22 +388,22 @@ and no search button: the field is under it.
 ## ATT-9 · Briefing — web, behind `briefing` v1
 
 A late-loaded page after Inbox in the sidebar and phone tab bar. Inbox remains first.
-It shows one local calendar day of this host’s retained turn-start snapshots (CND-9),
-today first. Sessions and their turns are newest first, one plain group per session;
-the heading has the agent’s mark, title and project. Ended sessions say Ended. The
-newest five turns show initially; “12 more” opens the rest in place. Each line gives
-the capture time and the prompt excerpt on one line, cut only at its end. An empty
-prompt says “Prompt not recorded”.
+It shows one local calendar day of this host’s turns (CND-9), today first. Sessions
+and their turns are newest first, one plain group per session; the heading has the
+agent’s mark, title and project. Ended sessions say Ended. The newest five turns show
+initially; “12 more” opens the rest in place. Each line gives the time the turn began,
+what you said on one line (cut only at its end), and what changed from the next
+snapshot in that session (nothing for unchanged turns or the newest turn). Blank
+prompts are left out.
 
-Counts are explicitly changes captured **before** that start, since the preceding
-snapshot; the host does not store that turn’s result. A zero count says nothing.
-A line and its heading open the conversation, without claiming an exact message
-anchor: snapshots do not store transcript message IDs. A forgotten session’s retained
-rows have no link. The page says prompts keep up to 120 characters and that only
-retained snapshots appear: disabled or failed captures and pruned turns are absent.
+A line and its heading open the conversation (`#<uid>?view=gui` and `#<uid>`): the
+page jumps to a message only by transcript `seq`, which snapshots do not keep. A
+forgotten session’s retained rows have no link. Retention (7 days after a session
+ends, 50 turns a session by default) is mentioned only as one plain line when the
+day asked for lies before that window.
 
 Rows do not change or reorder while read. A day-only poll, every 30 seconds while
-visible, announces added snapshots with “3 new”; pressing it adopts the new record.
+visible, announces added turns with “3 new”; pressing it adopts the new record.
 “Yesterday” at the end reads the preceding calendar day, then “Previous day”; Today
 returns to today. No records: “Nothing yet today.”, with the day-before button.
 The one count of what needs you links to the whole Inbox; no request is repeated here.

@@ -19,11 +19,20 @@ let dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : '';
 let made = '';
 const date = new Date('2026-12-29T16:00:00Z');
 const from = Date.parse('2026-12-29T00:00:00Z') / 1000;
+const PROMPTS = [
+  'Show me the plan before you touch the router',
+  'Tighten the spacing on the narrow phone header and keep the back button at 44 px',
+  'Check the keyboard from the first line to the last',
+  'Add a regression test for the daylight saving boundary',
+  'Rename the index migration before pushing the branch',
+  'Trim the idle retry interval to thirty seconds',
+  'Drop the old fallback once every browser passes',
+];
 const record = (n: number, turns = 1) => ({
   uid: `atlas-${n}`, title: n % 2 ? `Orbit ${n}` : `Atlas ${n}`, agent: n % 2 ? 'claude' : 'codex', project: n % 2 ? 'Orbit' : 'Atlas', ended: n === 1, available: true,
   turns: Array.from({ length: turns }, (_, i) => ({ id: n * 100 + i + 1, turn: turns - i, createdAt: from + 14 * 3600 + 40 * 60 - i * 600,
-    promptExcerpt: i === 1 ? '' : i === 0 ? 'Show me the plan before you touch the router' : 'Check the keyboard from the first line to the last',
-    changesBefore: i === 0 ? { files: 3, insertions: 24, deletions: 6 } : null,
+    promptExcerpt: PROMPTS[(n + i) % PROMPTS.length],
+    changes: i === 1 ? { files: 3, insertions: 24, deletions: 6 } : i === 3 ? { files: 1, insertions: 12, deletions: 0 } : null,
   })),
 });
 type Recorded = ReturnType<typeof record>;
@@ -69,7 +78,7 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
     if (url.pathname === '/api/briefing') {
       asked.push(url.search);
       const empty = Number(url.searchParams.get('from')) < from;
-      return route.fulfill({ json: { from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), sessions: empty ? [] : current } });
+      return route.fulfill({ json: { from: Number(url.searchParams.get('from')), to: Number(url.searchParams.get('to')), retention: { days: 7, turns: 50 }, sessions: empty ? [] : current } });
     }
     const json = url.pathname.endsWith('/auth/status') ? fixture('auth-status') : url.pathname.endsWith('/state') ? state :
       url.pathname.endsWith('/capabilities') ? { ...fixture('capabilities'), features } : url.pathname.endsWith('/history') ? { items: [] } :
@@ -77,7 +86,7 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
     return route.fulfill({ json }).catch(() => {});
   });
   await page.goto(`https://ah.test/#${start === 'inbox' ? '' : start}`);
-  if (start === 'briefing') await page.locator('.briefing').waitFor();
+  if (start === 'briefing') await page.locator('.briefing-page').waitFor();
   if (start === 'briefing' && feature) await page.getByRole('button', { name: 'Yesterday', exact: true }).waitFor();
   return { page, asked, set: (s: Recorded[]) => { current = s; }, end: async () => { assert.deepEqual(errors, []); await context.close(); } };
 }
@@ -88,19 +97,21 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.equal(await page.getByRole('link', { name: '2 need you', exact: true }).getAttribute('href'), '#all');
     assert.equal(await page.locator('.briefing-session a').count(), 0);
     assert.equal(await page.locator('.briefing-turn').count(), 1);
-    assert.doesNotMatch(await page.locator('.briefing').innerText(), /A question stays in the Inbox/);
+    assert.doesNotMatch(await page.locator('.briefing-page').innerText(), /A question stays in the Inbox/);
     await end();
   });
 
-  test('newest five, disclosure, before-start counts, unknown prompts and ended sessions stay honest; arrows and Enter open the conversation', async () => {
-    const { page, end } = await at(engine, { sessions: [record(1, 7), record(0)] });
+  test('newest five, disclosure, turn changes without before-start, blank prompts left out, ended sessions; arrows and Enter open the conversation', async () => {
+    const withBlank = record(1, 7);
+    withBlank.turns.splice(2, 0, { id: 9999, turn: 99, createdAt: from + 14 * 3600 + 25 * 60, promptExcerpt: '   ', changes: null });
+    const { page, end } = await at(engine, { sessions: [withBlank, record(0)] });
     const group = page.getByRole('region', { name: 'Orbit 1' });
     assert.equal(await group.locator('.briefing-turn').count(), 5);
     assert.match(await group.innerText(), /Ended/);
-    assert.match(await group.innerText(), /Prompt not recorded/);
-    assert.equal(await group.locator('.briefing-changes').count(), 1);
-    assert.match(await group.locator('.briefing-changes').innerText(), /3 files, \+24 −6 before start/);
-    assert.doesNotMatch(await group.innerText(), /0 files/);
+    assert.doesNotMatch(await page.locator('.briefing-page').innerText(), /before start|Prompt not recorded|No words|0 files/i);
+    assert.equal(await group.locator('.briefing-turn').first().locator('.briefing-changes').count(), 0, 'newest turn shows no count');
+    assert.equal(await group.locator('.briefing-turn').nth(1).locator('.briefing-changes').innerText(), '3 files, +24 −6');
+    assert.equal(await group.locator('.briefing-turn').nth(3).locator('.briefing-changes').innerText(), '1 file, +12');
     await group.getByRole('button', { name: '2 more' }).click();
     assert.equal(await group.locator('.briefing-turn').count(), 7);
     const links = group.locator('a');
@@ -112,8 +123,9 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     await end();
   });
 
-  test('the day stands still; later turns wait behind a new line, then Yesterday reads only the preceding calendar day', async () => {
+  test('the day stands still; later turns wait behind a new line, Yesterday reads the preceding day, and retention shows only before the window', async () => {
     const { page, asked, set, end } = await at(engine);
+    assert.equal(await page.locator('.briefing-note').count(), 0, 'no retention note on today');
     set([record(1), record(0, 7)]);
     await page.clock.fastForward(30_001);
     await page.getByRole('button', { name: '1 new', exact: true }).waitFor();
@@ -122,9 +134,16 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.deepEqual(await page.locator('.briefing-session').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Orbit 1', 'Atlas 0']);
     await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
     await page.getByText('Nothing recorded this day.', { exact: true }).waitFor();
+    assert.equal(await page.locator('.briefing-note').count(), 0, 'no retention note within 7 days');
     const params = new URLSearchParams(asked.at(-1));
     assert.equal(Number(params.get('from')), from - 86400);
     assert.equal(Number(params.get('to')), from);
+    // Step back past the 7-day retention window: one plain line appears.
+    for (let step = 0; step < 7; step++) {
+      await page.getByRole('button', { name: 'Previous day', exact: true }).click();
+      await page.waitForFunction((want) => !document.querySelector('.briefing-page .hint')?.textContent?.includes('Reading') && document.querySelectorAll('.briefing-note').length === want, step === 6 ? 1 : 0);
+    }
+    assert.match(await page.locator('.briefing-note').innerText(), /7 days.*50 turns/);
     await end();
   });
 
@@ -139,9 +158,17 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
   });
 
   if (engine[0] === 'Chromium') for (const width of [393, 1440]) for (const theme of ['light', 'dark']) for (const count of [0, 1, 12]) test(`picture: ${width}, ${theme}, ${count} sessions`, async () => {
-    const { page, end } = await at(engine, { width, theme, sessions: Array.from({ length: count }, (_, n) => record(n, n === 0 ? 7 : 1)) });
+    const { page, end } = await at(engine, { width, theme, sessions: Array.from({ length: count }, (_, n) => record(n, n === 0 ? 7 : n === 1 ? 3 : 2)) });
     assert.equal(await page.locator('.briefing-session').count(), count);
     if (!count) await page.getByText('Nothing yet today.', { exact: true }).waitFor();
+    else {
+      // Heading subtitle must stay visible (not collapsed in narrow column flex) and its mark aligns with the turn rows.
+      const subBox = await page.locator('.briefing-session .list-row-sub').first().boundingBox();
+      assert.ok(subBox && subBox.height >= 12, `session subtitle collapsed at ${width}px`);
+      const leadBox = await page.locator('.briefing-session .list-row-lead').first().boundingBox();
+      const timeBox = await page.locator('.briefing-session .briefing-turn time').first().boundingBox();
+      assert.ok(leadBox && timeBox && Math.abs(leadBox.x - timeBox.x) <= 2, `session mark misaligned with turn time at ${width}px: ${leadBox?.x} vs ${timeBox?.x}`);
+    }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     const nav = page.locator(width < 500 ? '.tabbar' : '.side-nav');
     assert.deepEqual((await nav.locator(':scope > button').allTextContents()).slice(0, 2).map((s) => s.trim()), ['Inbox', 'Briefing']);
@@ -149,7 +176,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     await page.evaluate(() => document.fonts.ready);
     if (process.env.AH_BRIEFING_SHOTS) {
       mkdirSync(process.env.AH_BRIEFING_SHOTS, { recursive: true });
-      await page.screenshot({ path: join(process.env.AH_BRIEFING_SHOTS, `${width}-${theme}-${count}.png`), fullPage: true });
+      await page.screenshot({ path: join(process.env.AH_BRIEFING_SHOTS, `${width}-${theme}-${count}.png`) });
     }
     await end();
   });
