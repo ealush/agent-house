@@ -79,6 +79,9 @@ async function claimRoom(dir: string, claim: Claim, more: number, limits: Upload
     for (const c of claims) coming += c.bytes;
     const room = limits.maxTotalBytes - held - coming;
     if (room < least) {
+      // Uploads that ended while this one counted may be gone again by now, or have been seen as well: then it counts anew, without them.
+      const over = claims.reduce((sum, c) => (c.over === null ? sum : sum + c.bytes), 0);
+      if (over && room + over >= least) return await claimRoom(dir, claim, more, limits, least);
       const others = coming - claim.bytes;
       throw new UploadError(507, 'upload_quota', `ah's upload folder holds ${gb(held)} of its ${gb(limits.maxTotalBytes)}${others > 0 ? `, and ${gb(others)} more are being uploaded` : ''}; clear it in Settings → System, or raise "uploads.maxTotalBytes".`);
     }
