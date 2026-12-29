@@ -296,8 +296,9 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
   });
 
   test(`${on}: what a choice of model does is late: there's nothing to choose till it's here, then a choice is done on the spot, once`, T, async () => {
-    const uid = await session(`Model ${on}`);
     for (const from of on === 'phone' ? ['the settings'] : ['the settings', 'the palette']) {
+      // One each: the first one's draft, from the host, would come as the second fills its box, and stand before what's filled in.
+      const uid = await session(`Model ${on} ${from}`);
       const { ctx, page, box, words, press, whole } = await without('launchChange', 503, options, uid, 0);
       const posts: unknown[] = [];
       await ctx.route(`**/api/sessions/${uid}/switch`, (route) => (posts.push(route.request().postDataJSON()), route.fulfill({ json: { outcome: 'delivered' } })));
