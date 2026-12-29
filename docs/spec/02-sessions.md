@@ -194,7 +194,7 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   transcript …) lies over its box, also between turns; `unread`: neither its box nor such a view is
   known on its screen, which holds a message for a minute in all, and Send Now not at all; `covered`
   with `by`: a program lies over any agent, an editor opened from it (Ctrl+G) or a pager, and what's typed
-  would go into that: "Close nvim in its terminal, then it goes", for as long as it's open, Send Now included; `box`:
+  would go into that: "Close nvim in its terminal, then it goes", for as long as it's open, Send Now included, and an answer in words to a question is refused; `box`:
   unsent text in the box when a message is due
   mid-turn) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. A first message sent while its

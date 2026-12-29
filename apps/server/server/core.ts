@@ -2067,6 +2067,8 @@ export class Core {
           // Nothing reached it: the question is still unanswered.
           if (answering && enter && typedNothing) this.answers.release(w.uid, w.askId ?? null);
           if (err instanceof t.BoxHeld) throw new CoreError(409, err.message);
+          // Your answer goes in now or not at all: later it would be a message to whatever runs by then.
+          if (answering && owner && err instanceof BoxCovered) throw new CoreError(409, `${err.message}; your answer wasn’t sent`);
           // Its agent exited meanwhile, or asks something now: queued like one sent after it had (below).
           if (!(err instanceof AgentExited || err instanceof t.PromptUp)) throw err;
           exited = true;
@@ -2783,11 +2785,13 @@ export class Core {
    * `by`: another program has its terminal, an editor opened from it; whatever that shows, what's typed would go into it.
    */
   private async asksFirst(w: WindowView): Promise<MessageBlock | { by: string }> {
-    if (!w.agent || w.status === 'waiting') return null;
-    const block = await this.screenAsks(w, w.agent);
+    if (!w.agent) return null;
+    // What it asks is what the words answer.
+    const waiting = w.status === 'waiting';
+    const block = waiting ? null : await this.screenAsks(w, w.agent);
     // Claude Code's box in sight, it's in front itself; no other agent's is known well enough to say so.
     const preset = this.preset(w.agent);
-    if (block === null && preset.feed === 'claude' && preset.midTurnInput) return null;
+    if (!waiting && block === null && preset.feed === 'claude' && preset.midTurnInput) return null;
     const by = await this.programOver(w);
     return by === null ? block : { by };
   }
