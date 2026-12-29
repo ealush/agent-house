@@ -1005,3 +1005,27 @@ you say `all`. Restores and dismissals are in the audit log.
 - **Native:** state `interruptions` and history's `interrupted`; the incident's alert
   (route `interrupted`); the Live Activity's `interrupted` end.
 
+
+
+## CND-9 Briefing (`briefing` v1)
+
+`GET /api/briefing?from=<epoch seconds>&to=<epoch seconds>` reads only this host’s
+retained `kind=turn` snapshots within `[from,to)`. Both bounds are required, integral
+and nonnegative; `to` must be later and no more than 90,000 seconds after `from`.
+The web client supplies its selected local day’s midnights, so daylight saving days
+work too. Invalid bounds are `400 invalid_range`, before any database read.
+
+The response is `{ from, to, sessions }`. Groups are in newest-turn order, ties by
+snapshot id descending. Each has `uid`, `title`, `agent` (nullable), `project`,
+`ended`, `available` (the registry record still exists) and newest-first `turns`.
+Each turn has `id`, `turn`, `createdAt`, `promptExcerpt` and `changesBefore`:
+`{ files, insertions, deletions }` for a positive captured count, otherwise null.
+These counts describe the interval before this capture, never work attributed to
+this turn. Safety snapshots are excluded. Orphaned snapshots retain a group named
+“Session no longer kept” with `available=false`.
+
+The query seeks `Snapshot(kind,createdAt,id)` for that day and joins `Session` by
+its primary key. It reads only display columns and uses no full-text tables,
+transcript files, git or live-state tick. `scripts/briefing-cost.mjs` makes a
+throwaway database larger than 1 GiB, with 1,001,000 snapshots and real FTS content,
+and measures the service’s first query plus 100 warm queries over 1,000 day rows.

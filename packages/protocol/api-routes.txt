@@ -27,6 +27,7 @@ POST   ^\/api\/auth\/password$
 GET    ^\/api\/state$
 GET    ^\/api\/capabilities$
 GET    ^\/api\/events$
+GET    ^\/api\/briefing$
 GET    ^\/api\/projects$
 GET    ^\/api\/dir$
 POST   ^\/api\/windows$

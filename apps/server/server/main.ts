@@ -1,3 +1,4 @@
+import { Briefing } from './briefing.ts';
 // ah's HTTP/WebSocket front door.
 //
 // Invariants, in the order a request meets them:
@@ -1257,6 +1258,7 @@ houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
+  briefing: new Briefing(getDb()),
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.

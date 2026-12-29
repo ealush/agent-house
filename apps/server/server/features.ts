@@ -11,6 +11,8 @@
 
 /** Feature name → contract version. Each feature module adds itself when it ships. */
 export const FEATURES: Record<string, number> = {
+  /** GET /api/briefing?from=&to=: retained turn starts on this host, end exclusive (at most 25 hours). Changes are before each start, never attributed to that turn. */
+  briefing: 1,
   /** Per-session companion shells: /api/sessions/:uid/terminal, windows' terminal status. 2: GET …/terminal/text, POST's `run: false`. */
   attachedTerminal: 2,
   /** GET /api/capabilities and these versions. */

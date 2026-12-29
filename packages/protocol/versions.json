@@ -5,9 +5,10 @@
     "answerOnce": 2,
     "askUser": 2,
     "attachedTerminal": 2,
+    "briefing": 1,
     "capabilities": 1,
-    "checkoutSetup": 3,
     "checkouts": 1,
+    "checkoutSetup": 3,
     "concurrentCreate": 1,
     "cwdGone": 1,
     "draftOver": 1,
@@ -59,6 +60,7 @@
     "spaceChief": 1,
     "spaces": 4,
     "subagents": 1,
+    "summaryUsed": 1,
     "supervision": 1,
     "trustList": 1,
     "trustOnce": 1,
@@ -67,7 +69,6 @@
     "unsent": 2,
     "uploads": 2,
     "usage": 2,
-    "voice": 3,
-    "summaryUsed": 1
+    "voice": 3
   }
 }

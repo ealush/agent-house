@@ -1722,6 +1722,7 @@
   },
   "features": {
     "attachedTerminal": 2,
+    "briefing": 1,
     "capabilities": 1,
     "uploads": 2,
     "concurrentCreate": 1,
