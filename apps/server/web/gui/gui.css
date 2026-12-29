@@ -2785,8 +2785,8 @@
   }
 }
 
-/* Flown from the box (GuiSurface, SES-10): the flight is its arrival, not a rise as well. */
-.gui .msg.user.pending.flown {
+/* Flown from the box (GuiSurface, SES-10): the flight is its arrival, not a rise as well. And there as the conversation opened: it arrives no more. */
+.gui .msg.user.pending:is(.flown, .stood) {
   animation: none;
 }
 

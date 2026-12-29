@@ -1723,6 +1723,52 @@ test('a queue that loads late hardly moves the conversation, and not at all once
   await ctx.close();
 });
 
+/** Each of your messages on its way in: where it ends and how clear it is, on every frame from its first. */
+const watchPending = () => {
+  const w = window as unknown as { __pending: Array<{ text: string; y: number; clear: number }> };
+  w.__pending = [];
+  const look = () => {
+    for (const el of document.querySelectorAll<HTMLElement>('.gui-feed > .msg.user.pending')) w.__pending.push({ text: el.querySelector('.bubble')!.textContent!, y: Math.round(new DOMMatrix(getComputedStyle(el).transform).f * 10) / 10, clear: Number(getComputedStyle(el).opacity) });
+    requestAnimationFrame(look);
+  };
+  look();
+};
+test('a message on its way in as you open its conversation stands still, like all that was there; one that comes while you look rises in', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('On its way');
+  const words = 'SLOW 40000 UNWRITTEN';
+  await say(uid, words);
+  await until(async () => (await windowOf(uid))?.delivering?.text === words, 10_000, 'typed in, not in the conversation yet');
+  const ctx = await browser.newContext({ ...phone, reducedMotion: 'no-preference' });
+  const page = await ctx.newPage();
+  await page.addInitScript(watchPending);
+  const seen = async () => {
+    await page.locator('.msg.user.pending').waitFor();
+    await page.waitForTimeout(400);
+    return page.evaluate(() => (window as unknown as { __pending: Array<{ text: string; y: number; clear: number }> }).__pending);
+  };
+  const still = (all: Awaited<ReturnType<typeof seen>>, when: string) => assert.deepEqual([...new Set(all.map((f) => `${f.y} ${f.clear}`))], ['0 1'], when);
+  await page.goto(`http://localhost:${ah.port}/#${uid}?view=gui`);
+  still(await seen(), 'opened');
+  await page.reload();
+  still(await seen(), 'loaded again');
+  // Left and come back to: this page knows it by now.
+  await page.evaluate(() => { location.hash = '#settings/appearance'; });
+  await page.locator('.msg.user.pending').waitFor({ state: 'detached' });
+  await page.evaluate(() => { (window as unknown as { __pending: unknown[] }).__pending = []; });
+  await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, uid);
+  still(await seen(), 'opened once more');
+
+  const other = await session('Looked at');
+  await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, other);
+  await page.locator('.msg.agent').first().waitFor();
+  await page.locator('.msg.user.pending').waitFor({ state: 'detached' });
+  await page.evaluate(() => { (window as unknown as { __pending: unknown[] }).__pending = []; });
+  await say(other, words);
+  const rises = await seen();
+  assert.ok(rises[0].y > 3 && rises[0].clear < 0.7 && rises.at(-1)!.y === 0 && rises.at(-1)!.clear === 1, `from below, as before: ${JSON.stringify(rises.slice(0, 4))}`);
+  await ctx.close();
+});
+
 test('phone: a queued message has two lines for its words, its button beside them for a finger; a short one is no taller than that; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Queue rows');
   await say(uid, 'SLOW 60000');
