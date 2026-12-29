@@ -690,10 +690,12 @@ export class Registry {
    * Resolves once session `id` as it is now is in the database (its queue included);
    * rejects when that write failed. For a caller that must not say something is kept
    * before it is (a hand-off that answers "queued"). flush() itself never waits.
+   * `anew`: written again though nothing changed, to know that it can be.
    */
-  async written(id: string): Promise<void> {
+  async written(id: string, anew = false): Promise<void> {
     const r0 = this.records.get(id);
     if (!r0) throw new Error('no such session');
+    if (anew) this.saved.delete(id);
     // A row an earlier write failed to keep is written again now, not at the next change.
     if (this.saved.get(id) !== JSON.stringify(toRow(r0))) this.dirty = true;
     this.flush();

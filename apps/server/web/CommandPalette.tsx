@@ -5,8 +5,8 @@ import { chose } from './askGuard.ts';
 import { DETAILS } from './commandDetails.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
-import { COMMANDS, chordFromEvent, commandActive, commandDetail, formatChord, hintChord, isMac, isOverridden, modLabel, haveCommandDetails, loadOverrides, matchShortcut, resetAllOverrides, resetOverride, setShortcutCapture, returnKey, type Chord, type CommandId, type Overrides } from './shortcuts.ts';
-import { bindingError, setOverride, whenLabel } from './shortcutEditing.ts';
+import { COMMANDS, chordFromEvent, commandActive, commandDetail, formatChord, hintChord, isMac, modLabel, haveCommandDetails, loadOverrides, matchShortcut, setShortcutCapture, returnKey, type Chord, type CommandId, type Overrides } from './shortcuts.ts';
+import { bindingError, isOverridden, resetAllOverrides, resetOverride, setOverride, whenLabel } from './shortcutEditing.ts';
 // What the palette offers of Settings comes with it (App.tsx registers it).
 export { settingsNodes } from './settingsNodes.ts';
 import { Keycaps, useShortcutRevision } from './shortcuts.tsx';
@@ -17,6 +17,8 @@ import { AgentLogo } from './logos.tsx';
 import { Loading } from './loadingStates.tsx';
 // Go to lists the notes (App's provider): they come with the palette, if they aren't here yet.
 import './useNotes.ts';
+// And what its rows of models, efforts and permissions do.
+import './launchChange.ts';
 
 /** One icon per catalog action. The type fails the build when a command has none. */
 const BASE_ICONS = {
@@ -208,6 +210,7 @@ export function ShortcutsPanel({ focusSearch = false }: { focusSearch?: boolean 
       <div className="keymap-bar">
         <label className="field keymap-search">
           <input
+            data-ahead
             autoFocus={focusSearch}
             value={query}
             placeholder="Search commands and keys"
@@ -535,6 +538,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
         ))}
       </nav>}
       <input
+        data-ahead
         ref={input}
         value={query}
         placeholder={here && stack.length > 1 ? `Search ${here.label}…` : 'Search commands…'}

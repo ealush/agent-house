@@ -16,6 +16,7 @@ enum AppProtocol {
         // BEGIN requires (check-app.mjs --write)
         "answerOnce": 2,
         "attachedTerminal": 2,
+        "checkoutSetup": 2,
         "checkouts": 1,
         "draftParts": 1,
         "fleet": 1,
@@ -52,7 +53,7 @@ enum AppProtocol {
         "supervision": 1,
         "trustOnce": 1,
         "unsent": 1,
-        "usage": 1,
+        "usage": 2,
         "voice": 2,
         // END requires
     ]
@@ -61,12 +62,14 @@ enum AppProtocol {
     /// called behind. By hand; `check-app.mjs` holds each to a gate, and keeps it out of `requires`.
     static let optional: [String: Int] = [
         // BEGIN optional
-        // Alerts through the relay: it joins `requires` once a build has the relay's keys.
+        // Alerts through the relay: it joins `requires` once they're on for everyone. Till then no host is behind for them.
         "pushRelay": 1,
         // A host can have it turned off (`AH_MOVE_WORK=0`), which no update changes.
         "moveWork": 1,
         // How a question ended: without it the app asks for each (`GET /api/jobs/runs/:id`).
         "askUser": 2,
+        // What Send To used last: without it each device keeps its own.
+        "summaryUsed": 1,
         // END optional
     ]
 
@@ -84,6 +87,7 @@ enum AppProtocol {
     static let names: [String: String] = [
         "answerOnce": "refusing an answer meant for an earlier request",
         "attachedTerminal": "a terminal beside each session",
+        "checkoutSetup": "setting up agents’ new working copies",
         "checkouts": "separate working copies for agents",
         "draftParts": "quotes kept in a draft",
         "fleet": "agents’ shared tasks and mail",

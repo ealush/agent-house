@@ -21,6 +21,7 @@ import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { menuEntries, openLevel } from './menus.ts';
 import { stood } from './stood.ts';
+import { filterSays } from './filterMenu.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -91,7 +92,7 @@ after(async () => {
 /** A page that records every script error and console error, to be asserted empty. */
 async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; errors: string[] }> {
   const page = await ctx.newPage();
-  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  // Every session's row, the old ones too (closed by default beside a sidebar: inbox-attention.test.ts).
   await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -107,13 +108,12 @@ test('desktop: the inbox boots clean and reads status one way', { skip, timeout:
   const { page, errors } = await open(ctx);
   const busy = page.locator('.rows .row', { hasText: 'zz-busy' });
   await busy.waitFor();
-  await page.locator('.section-label', { hasText: 'Working' }).waitFor();
   // One mark: the ring and its time, "working" for a screen reader; no pill beside it.
   assert.equal(await busy.locator('.status-mark .dot.busy').count(), 1);
   assert.match((await busy.locator('.status-mark').textContent()) ?? '', /^working/);
   assert.equal(await busy.locator('.pill').count(), 0);
-  // The count is its section's, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
-  await page.locator('.section-label', { hasText: /^Working\s*1$/ }).waitFor();
+  // The count is in the filter, not a sentence under the title: one, once zz-idle's new shell has printed its prompt.
+  for (const end = Date.now() + 15_000; !(await filterSays(page)).includes('Working 1'); ) assert.ok(Date.now() < end, 'one works');
   assert.equal(await page.locator('.page-head .tagline').count(), 0);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -143,7 +143,7 @@ test("desktop: a row's age moves on with the clock, though nothing about its ses
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await page.clock.install();
-  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
+  // Every session's row, the old ones too (closed by default beside a sidebar: inbox-attention.test.ts).
   await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const when = page.locator('.rows .row', { hasText: 'zz-idle' }).first().locator('.when');
@@ -312,8 +312,8 @@ test('phone: a finger slides along the tab bar to pick a tab, and off it to pick
     await page.waitForFunction(() => !document.getAnimations().some((a) => String((a.effect as KeyframeEffect | null)?.pseudoElement).startsWith('::view-transition')));
   };
 
-  // Three tabs: the Inbox, Review, and More (what has no tab); Search sits apart (phone-tabs.test.ts).
-  assert.deepEqual(await bar.locator(':scope > button').allInnerTexts(), ['Inbox', 'Review', 'More']);
+  // Four tabs: the Inbox, Briefing, Review, and More (what has no tab); Search sits apart (phone-tabs.test.ts).
+  assert.deepEqual(await bar.locator(':scope > button').allInnerTexts(), ['Inbox', 'Briefing', 'Review', 'More']);
   await tab('Review').tap();
   await landed('Review');
 
@@ -348,17 +348,17 @@ test('phone: the Inbox groups by project, as the Sessions tab did, and its old l
   await page.locator('.title-pick').tap();
   const groups = page.getByRole('group', { name: 'Group by' }).getByRole('menuitemradio');
   // One host: nothing to group by host.
-  assert.deepEqual(await groups.allInnerTexts(), ['Status', 'Space']);
+  assert.deepEqual(await groups.allInnerTexts(), ['None', 'Space']);
   await groups.filter({ hasText: 'Space' }).tap();
-  // The status sections give way to the sidebar's blocks; the rows are all still there.
-  await page.locator('.section-label', { hasText: 'Working' }).waitFor({ state: 'detached' });
+  // The one list gives way to the sidebar's blocks; the rows are all still there.
+  await page.locator('.section-label', { hasText: 'Sessions' }).waitFor({ state: 'detached' });
   await page.locator('.rows .row', { hasText: 'zz-idle' }).first().waitFor();
   await page.locator('.rows .row', { hasText: 'zz-busy' }).first().waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('Needs you leads the Inbox in every grouping, and its sessions are not repeated in the blocks', { skip, timeout: 90_000 }, async () => {
+test('Needs you leads the Inbox in every grouping, and its sessions keep their places in the blocks', { skip, timeout: 90_000 }, async () => {
   ah.tmux('new-window', '-t', 'it', '-n', 'zz-ask', 'claude');
   try {
     for (const opts of [{ ...devices['iPhone 15 Pro'] }, { viewport: { width: 1440, height: 900 } }]) {
@@ -368,12 +368,12 @@ test('Needs you leads the Inbox in every grouping, and its sessions are not repe
       await page.waitForFunction(() => !document.documentElement.dataset.vt);
       await page.locator('.title-pick').click();
       await page.getByRole('group', { name: 'Group by' }).getByRole('menuitemradio', { name: 'Space' }).click();
-      await page.locator('.section-label', { hasText: 'Working' }).waitFor({ state: 'detached' });
-      // The card stays on top, first; the blocks under it have every other session, not this one.
+      await page.locator('.section-label', { hasText: 'Sessions' }).waitFor({ state: 'detached' });
+      // The card stays on top, first; the blocks under it have every session, this one too: a request and its answer move no row.
       assert.match(await page.locator('.section-label').first().innerText(), /needs you/i);
       await page.locator('.card-needs', { hasText: 'zz-ask' }).waitFor();
       await page.locator('.rows .row', { hasText: 'zz-idle' }).first().waitFor();
-      assert.equal(await page.locator('.rows .row', { hasText: 'zz-ask' }).count(), 0);
+      assert.equal(await page.locator('.rows .row', { hasText: 'zz-ask' }).count(), 1);
       assert.deepEqual(errors, []);
       await ctx.close();
     }
@@ -402,7 +402,7 @@ test('phone: an old link to History opens the Inbox searching, which lists every
   await page.getByText('No matches.').waitFor();
   assert.equal(await page.getByText('Nothing said matches.').count(), 0, 'one "No matches", not one per section');
   await page.getByRole('button', { name: 'Cancel' }).tap();
-  await page.locator('.section-label', { hasText: 'Working' }).waitFor();
+  await page.locator('.filter-btn').waitFor();
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -717,16 +717,16 @@ test('desktop: the arrows step through a segmented control and pick, as on a Mac
   const picked = (want: string) => until(async () => (await group.evaluate((g) => g.querySelector('[aria-checked="true"]')?.textContent?.trim())) === want && want, 3000, `${want} picked`);
   const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
   await page.keyboard.press('ArrowRight');
-  await picked('Your latest message');
-  assert.equal(await focused(), 'Your latest message');
+  await picked('Latest message');
+  assert.equal(await focused(), 'Latest message');
   await page.keyboard.press('End');
   assert.equal(await focused(), 'As arranged');
   await picked('As arranged');
   await page.keyboard.press('Home');
-  await picked('Latest message');
+  await picked('Your latest message');
   // A single row: ↓ steps forward, as a radio group's arrows do.
   await page.keyboard.press('ArrowDown');
-  await picked('Your latest message');
+  await picked('Latest message');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

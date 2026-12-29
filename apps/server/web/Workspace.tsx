@@ -6,7 +6,7 @@ import { noteTitle } from './notes.ts';
 import { useNotes } from './useNotes.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './endedPage.ts';
-import { useSavedGroups } from './groupOrder.ts';
+import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
 import { closeLeaf, fits, isNoteKey, isPick, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
 import { dockLeaf, moveLeafTo } from './layoutDrag.ts';
@@ -81,7 +81,7 @@ export function Workspace(props: Props) {
   const [onScreen, setOnScreen] = useState<ScreenBox | null>(null);
 
   const savedGroups = useSavedGroups(props.multiHost);
-  const orderedWindows = sidebarOrder(windows, props.multiHost, savedGroups);
+  const orderedWindows = sidebarOrder(windows, props.multiHost, savedGroups, useSessionSort(), useSessionOrder());
   const byKey = new Map(windows.map((w) => [w.key, w]));
   const panes = paneLeaves(layout);
   // Asked for ahead of the panes' own streams: five of them hold every connection a browser gives one

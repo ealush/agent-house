@@ -257,7 +257,7 @@ export async function receive(body: Readable, dirInput: string, rawName: string,
   const lim = typeof limits === 'number' ? { ...DEFAULT_UPLOAD_LIMITS, maxBytes: limits, minFreeBytes: 0 } : limits;
   const declared = declaredLength(body as never);
   try {
-    await admit(dir, declared, lim, null);
+    await admit(dir, declared, lim);
     const out = await streamToFile(body, (n) => join(dir, n ? `${stem} (${n})${ext}` : name), lim, { declared });
     return out.path;
   } catch (err) {

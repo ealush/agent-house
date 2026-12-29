@@ -59,10 +59,12 @@ export function agyUserStep(idx: number, text: string, at: number): AgyStep {
 
 /**
  * Its reply (PLANNER_RESPONSE, DONE). With `thinking`, what it thought first; status 8
- * (GENERATING) with no text yet is the reply as agy writes it before a word of it is out.
+ * (GENERATING) with no text yet is the reply as agy writes it before a word of it is out. With
+ * `command`, it runs that line next (its result: agyAskedCommandStep).
  */
-export function agyReplyStep(idx: number, text: string, at: number, { thinking = '', status = 3 } = {}): AgyStep {
-  const reply = [...(text ? [...bytes(1, text), ...bytes(8, text)] : []), ...(thinking ? bytes(3, thinking) : [])];
+export function agyReplyStep(idx: number, text: string, at: number, { thinking = '', status = 3, command = null as { id: string; line: string } | null } = {}): AgyStep {
+  const call = command ? bytes(7, [...bytes(1, command.id), ...bytes(2, 'run_command'), ...bytes(3, JSON.stringify({ CommandLine: command.line }))]) : [];
+  const reply = [...(text ? [...bytes(1, text), ...bytes(8, text)] : []), ...(thinking ? bytes(3, thinking) : []), ...call];
   return { idx, type: 15, status, payload: b64([...int(1, 15), ...int(4, status), ...bytes(5, stamp(1, at)), ...bytes(20, reply)]) };
 }
 

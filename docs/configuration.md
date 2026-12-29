@@ -149,7 +149,7 @@ The other computer must also let this one in:
 `apns` is for people who [build and sign the app themselves](apps.md#use-your-own-apple-key).
 
 `pushRelay` is the `https://` address of [a relay](../apps/relay/README.md) that alerts the App Store app
-while it's closed. No relay runs yet, and the app can't use one yet, so leave it out.
+while it's closed. The developer's relay hasn't been opened for use yet, so leave it out.
 
 ## Presets
 

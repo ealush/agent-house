@@ -135,6 +135,21 @@ export const questionOf = (text: string): string | null => {
 };
 
 /**
+ * Attributes that stand whole in a (possibly clipped) `<ah-message …` opening tag, unescaped.
+ * Never returns a half-read attribute; null if `text` does not start with `<ah-message`.
+ */
+export function readEnvelopeStart(text: string): Record<string, string> | null {
+  const m = /^<ah-message(?=\s|>|$)/.exec(text);
+  if (!m) return null;
+  const rest = text.slice(m[0].length);
+  const end = rest.indexOf('>');
+  const head = end >= 0 ? rest.slice(0, end) : rest;
+  const attrs: Record<string, string> = {};
+  for (const a of head.matchAll(/\s+([a-z-]+)="([^"]*)"/g)) attrs[a[1]] = unescape(a[2]);
+  return attrs;
+}
+
+/**
  * A message ah wrapped, as the conversation has it back: who it's from and its body. Null for
  * anything else, a tag without this host's signature included: that one is yours, as typed.
  */

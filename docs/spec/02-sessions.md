@@ -35,17 +35,19 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    choices, which close once you've made one: **Model** (live catalog, or an exact custom id),
    **Effort**, **Permissions** (Skip permissions in red), **Space** and **Supervision**; only the
    ones this agent and host have. **Worktree** (own or shared, SES-14; in a repository) and
-   **Conversation** (new, or the last one in the folder) change where they stand. The last capsule
+   **Conversation** (new, or the last one in the folder) change where they stand. With a worktree of its own,
+   **Setup** says what that gets before the agent starts ([CHK-7](18-checkouts.md)) and opens its page. The last capsule
    holds the rare ones: Name, tmux session, additional CLI arguments (quoted, never concatenated
    into a shell string). One you changed has its value heavier. What the host still has to say when the page
    opens moves nothing on the web: its Spaces and a repository known already are drawn at once, and until the host
    says whether an unknown folder is one, Worktree's room is held. Under them, in words: who already
-   writes in a shared checkout, and what the chosen permissions mean. Last, for an agent that asks at
+   writes in a shared checkout, and what the chosen permissions mean. For an agent that asks at
    its start whether to trust the folder, the checkbox **Trust the folder automatically**: on, ah
    says yes to that question for you in a project you've trusted before, and in a new one leaves it
    to you, once (below); off, the question is always yours, and it stays off for that
    agent on this device. An agent that never asks, and a shell, have no such checkbox; on another
-   machine, that machine's agent counts.
+   machine, that machine's agent counts. Last, once the project is trusted and until you've answered:
+   the setup it proposes, that this has changed, or what an agent here would lack without one, with a link to its page.
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
@@ -133,7 +135,9 @@ Paste and Enter are one serialized operation per session, across every caller
 taken as a newline mid-paste, a redraw, tmux's scrollback), so every message
 typed into an agent whose conversation ah reads (any with a chat view) is
 watched until that conversation shows it from the user; the next one waits
-behind it. One the agent settles without gets one more Enter; still not seen,
+behind it. One the agent settles without gets one more Enter where the agent can
+take it. If Claude Code's box has disappeared, no Enter goes to the screen that
+replaced it. If the message is still missing,
 it is shown as **not confirmed** (first in the queue, `unsent: true`, for a client
 that asks with `?unsent=1`), folded tray or not: "This may have arrived. Check the
 conversation before sending it again." (said once: in the app's tray on the line above,
@@ -185,16 +189,35 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   the conversation, goes in right after it, still ahead of those that wait.) It's over as soon as the agent answers
   something, whatever the notice on its screen still says. In doubt nothing is held (CND-5).
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
-  `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
-  takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
-  a screen over that box) and since when its oldest was queued;
+  `starting`, `agent-gone`, `confirming`, `terminal`: something on its screen, no
+  request ah knows, asks you first or may; `covered`: a view of Claude Code's own (/usage, its
+  transcript …) lies over its box, also between turns; `unread`: neither its box nor such a view is
+  known on its screen, which holds a message for a minute in all, and Send Now not at all; also said where
+  ah can't tell whether a program lies over the agent, and there Send Now is refused once (409) and goes when pressed again; `covered`
+  with `by`: a program lies over any agent, an editor opened from it (Ctrl+G) or a pager, and what's typed
+  would go into that: "Close nvim in its terminal, then it goes", for as long as it's open, Send Now included, and an answer in words to a question is refused; `box`:
+  unsent text in the box when a message is due
+  mid-turn; `unsaved`: that it leaves the queue can't be saved, the disk being full or another program holding
+  `ah.db`, and typed all the same it would go in again after a restart: it waits, first in line, until it can, and
+  Send Now is refused (503) without stopping the turn) and since when its oldest was queued;
   the tray's line says it, with how long once that's a minute. A first message sent while its
   agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
   as the agent draws itself; the ways to start stay away while it waits. Held past
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
   never when a question or screen already alerted "needs you", never for a usage limit
   (the wait counts from its reset), and behind a
-  running turn or a covered box only after six times as long.
+  running turn, or a box covered during one, only after six times as long.
+- Claude Code can report idle with a view of its own open over its box. Even Send Now leaves
+  the message queued until the box returns. No message is marked unconfirmed
+  just for waiting there.
+- Never types into a list. Before anything is typed, any agent's screen is looked at, hooks
+  or none: one that ah knows for a list holds the message (`terminal`), and so does one that
+  may be (rows to pick from under a cursor, numbers, letters or marks, or a yes or no) with no
+  box to write in to be seen. It goes in once that's gone. Send now is refused at a list
+  (`answer_first`); where ah can't tell, yours goes in.
+- After a try that typed nothing there's none until the screen has changed (numbers, clocks
+  and spinners apart); where tmux itself failed, one every 30 s. A session reads as working
+  only once nothing stands in the way of typing.
 - Past `queue.maxWait`, for an agent that takes a message into its running turn
   (preset `midTurnInput`: Claude Code, at its next tool call), the oldest goes in
   then, and the other sessions' messages behind it with it, as often as that
@@ -290,9 +313,11 @@ Optimistic. Renames the tmux window; the title then wins over the agent's own.
 
 ## SES-13 · Pin and order — shipped
 
-- **Pin to top** (session menu, palette): pinned sessions lead their group.
-- **Drag to reorder** within a sidebar group; sparse order keys persist on the
-  host, so every device sees the same order. Groups themselves reorder per
+- **Pin to top** (session menu, palette): pinned sessions lead every list, then
+  the Chiefs with their workers, then the rest ([ATT-2](03-attention.md)).
+- **Drag to reorder** what's pinned and the Chiefs, always; the rest where the
+  order is "As arranged" (Settings → Appearance). Sparse order keys persist on
+  the host, so every device sees the same order. Groups themselves reorder per
   device.
 - Open: keyboard reordering.
 
@@ -335,13 +360,31 @@ Session menu row of agent marks, phone action sheet with names, palette.
 
 ## SES-18 · Send to… — shipped
 
-Hand something from this session to another one (or a new one): the last
-reply, or a summary written by a chat subscription. Prefers an agent in the
+Hand something from this session to another one (or a new one): which session
+it's from, a summary written by a chat subscription, the last reply. Prefers an agent in the
 same project, then any agent, then New session; never preselects a shell.
 On the web that choice is made once, as it opens, and is then yours: sessions
 that work, move or end never change it. If the one chosen ends, or its host
 can't be reached, the dialog says so and Send waits for another choice; a note
 handed to a session does the same. ⌃⌥T, session menu, palette.
+
+- **Summary by** starts with what you used last, "No summary" too, on every device: the session's
+  host keeps it (`GET /api/summarize/used`, `summaryUsed`; an older host doesn't, and each device
+  keeps its own). A model counts as used once a summary came from it to a person signed in; one that
+  fails never does, nor does one a session asked for. If the one it starts with fails, the next one
+  you've used is asked, once, and it says so ("muse couldn't: no credits. Summary by Claude.");
+  a model you never used isn't: it would get the conversation without your having picked it. One you
+  pick yourself says why it failed, and the last reply stands there. The active subscription (SET-6)
+  is what it starts with only while nothing was used, and nothing here changes it.
+- **The first line** is `From #<uid>` (17-spaces' session mention): the chat draws a link with the session's name, and
+  the host tells the agent how to print that conversation (`ah conversation`), on a joined machine too:
+  the hub names the session with the message. A session of another Agent House, whose ah doesn't know
+  it, gets `From "<title>"`; a shell gets no such line, since it would run it. The title is one line, its
+  double quotes single, cut at 80 characters.
+- What you write in it stays: the line taken out stays out, and another summary takes the place of the
+  one before it and of nothing else. Changed by hand, a summary is yours and stays; none is asked for.
+
+Both clients work this out by one list of cases, `packages/protocol/send-to-cases.json`.
 
 ## SES-19 · Terminate — shipped
 

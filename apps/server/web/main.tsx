@@ -6,7 +6,6 @@ import { Toasts } from './toast.tsx';
 import { authStatus, type AuthStatus } from './authStatus.ts';
 import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
-import { installClientLog } from './clientLog.ts';
 import { confirmKey } from './confirm.ts';
 import { installEdges } from './edges.ts';
 import { installHardwareKeyboard } from './hardwareKeyboard.ts';
@@ -15,15 +14,13 @@ import { installPointer } from './pointer.ts';
 import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
-import { fetchingAhead, lazyRetry, untilHere } from './hostReach.ts';
+import { fetchingAhead, lazyRetry, quietly, untilHere } from './hostReach.ts';
 import { loadNewBuild } from './newBuild.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 import { installTabStops } from './rove.ts';
 import { KEYBOARD } from './motion.ts';
 
-// This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
-installClientLog();
 initTheme();
 // The screen's side edges swipe ah's way, never the browser's Back on top of it (edges.ts).
 installEdges();
@@ -130,31 +127,39 @@ function Gate() {
   return <App onLock={check} />;
 }
 
-// The state stream and the sign-in check set off together: the app mounts on the check, and
-// finds its first state already on the way (or here).
-openStateEarly();
-
 // The markdown renderer (notes, files, chats): not on the first screen, fetched once it's up,
 // so opening one doesn't wait.
-whenIdle(() => void loadMarkdown().catch(() => {}));
+whenIdle(() => void quietly(loadMarkdown).catch(() => {}));
 // The page kept for a launch without the host (public/sw.js), once the first screen is up.
 whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
-whenIdle(() => void loadMenus().catch(() => {}));
+whenIdle(() => void quietly(loadMenus).catch(() => {}));
 // Every segmented control and toggle slides under a finger, as on iOS.
 whenIdle(() => untilHere(() => import('./slide.ts').then((m) => m.installSlide(SLIDERS))));
 // A control's title shows to the keyboard too.
 whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installTooltips())));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
-whenIdle(() => void loadCommandViews().catch(() => {}));
+whenIdle(() => void quietly(loadCommandViews).catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).
 if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
-  whenIdle(() => void import('./keyboardRide.ts').then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
+  whenIdle(() => void quietly(() => import('./keyboardRide.ts')).then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
 
-createRoot(document.getElementById('root')!).render(
-  <Boundary>
-    <AskHost />
-    <Gate />
-    <Toasts />
-  </Boundary>,
-);
+function start() {
+  // The state stream and the sign-in check set off together: the app mounts on the check, and
+  // finds its first state already on the way (or here).
+  openStateEarly();
+  createRoot(document.getElementById('root')!).render(
+    <Boundary>
+      <AskHost />
+      <Gate />
+      <Toasts />
+    </Boundary>,
+  );
+}
+// With this device's developer log on (Settings → System), it's there first, so it sees every request.
+let logged = false;
+try {
+  logged = localStorage.getItem('ah.clientLog') === '1';
+} catch {}
+if (logged) void import('./clientLog.ts').then((m) => m.installClientLog()).catch(() => {}).then(start);
+else start();

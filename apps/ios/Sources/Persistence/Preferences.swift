@@ -61,7 +61,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         }
     }
 
-    /// The Inbox by status (what needs you, what's working, the rest), or in the session
+    /// The Inbox in one list (what needs you, the pinned, the Chiefs, the rest), or in the session
     /// list's own blocks (per project, or per host with more than one), as Sessions was.
     enum InboxGrouping: String, Codable, Sendable, CaseIterable {
         case status, project
@@ -80,7 +80,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     }
 
     /// What orders the rows inside a block, or the one list (Settings → Sessions; the web's
-    /// `SessionOrder`): when each last had a message (the default), when you last wrote to it,
+    /// `SessionOrder`): when you last wrote to it (the default), when each last had a message,
     /// or the order you dragged them into (never-arranged ones in opening order).
     enum SessionOrder: String, Codable, Sendable, CaseIterable {
         case message, yours, manual
@@ -125,6 +125,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     /// What other devices call this one; nil uses the model name.
     var deviceName: String? = nil
     var stepsHidden = false
+    /// What Send To's summaries came from, the last used first, by host: for hosts that don't keep it (`summaryUsed`).
+    var summaryUsed: [String: [String]] = [:]
     /// Transcripts show the conversation only: the agent's steps and thinking are out of the
     /// way until asked for (a session's working line, or Show Steps).
     var focusMode = false
@@ -133,7 +135,13 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var terminalFontSize: Double = TerminalTextSize.standard
     var inboxGrouping: InboxGrouping = .status
     var sessionSort: SessionSort = .project
-    var sessionOrder: SessionOrder = .message
+    var sessionOrder: SessionOrder = .yours
+    /// The Chiefs whose workers you've opened, by their sessions' keys; closed until you do.
+    var openTeams: [String] = []
+    /// The same in the sidebar, which one opened on the page beside it doesn't push about.
+    var sidebarTeams: [String] = []
+    /// The Inbox's older sessions, shown under their line.
+    var olderOpen = false
     var pictureLook: PictureLook = .stack
     /// The queue above the box folded to its one line (what's next), on this device.
     var queueFolded = false
@@ -145,6 +153,8 @@ struct DevicePreferences: Codable, Equatable, Sendable {
     var notifications = Notifications()
     /// Agents chosen recently in New session, newest first.
     var recentAgents: [String] = []
+    /// What you put away of how a session's setup went (`SessionSetupDTO.name`), the newest last.
+    var setupsHidden: [String] = []
     /// With a trackpad or mouse, hovering over a pane focuses it.
     var focusFollowsPointer = true
     /// Which key sends from a message box with a keyboard attached: Return (the other makes a
@@ -229,9 +239,9 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing }
+    private enum CodingKeys: String, CodingKey { case appearance, deviceName, stepsHidden, setupsHidden, focusMode, keyBar, terminalFontSize, inboxGrouping, notifications, recentAgents, focusFollowsPointer, sendKey, appTextSize, recentPalette, launchMemory, lastPlace, lastFolderApp, groupOrder, collapsedGroups, sessionSort, sessionOrder = "restOrder", openTeams, sidebarTeams, olderOpen, queueFolded, wordsAsYouSpeak, readAloud, pictureLook, macMenuBarItem, macGlobalHotkey, macSpotlightIndexing, summaryUsed }
 
-    private enum LegacyKeys: String, CodingKey { case keyBarVisible }
+    private enum LegacyKeys: String, CodingKey { case keyBarVisible, sessionOrder }
 
     /// Fields added later decode with their defaults, so older rows keep working.
     init(from decoder: any Decoder) throws {
@@ -240,6 +250,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         appearance = (try? c.decode(Appearance.self, forKey: .appearance)) ?? .system
         deviceName = try? c.decodeIfPresent(String.self, forKey: .deviceName)
         stepsHidden = (try? c.decode(Bool.self, forKey: .stepsHidden)) ?? false
+        summaryUsed = (try? c.decode([String: [String]].self, forKey: .summaryUsed)) ?? [:]
         focusMode = (try? c.decode(Bool.self, forKey: .focusMode)) ?? false
         // Older rows stored a switch: on meant "when it helps", off meant never.
         keyBar = (try? c.decode(KeyBarMode.self, forKey: .keyBar)) ?? ((try? legacy.decode(Bool.self, forKey: .keyBarVisible)) == false ? .off : .auto)
@@ -247,6 +258,7 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         inboxGrouping = (try? c.decode(InboxGrouping.self, forKey: .inboxGrouping)) ?? .status
         notifications = (try? c.decode(Notifications.self, forKey: .notifications)) ?? Notifications()
         recentAgents = (try? c.decode([String].self, forKey: .recentAgents)) ?? []
+        setupsHidden = (try? c.decode([String].self, forKey: .setupsHidden)) ?? []
         focusFollowsPointer = (try? c.decode(Bool.self, forKey: .focusFollowsPointer)) ?? true
         sendKey = (try? c.decode(SendKey.self, forKey: .sendKey)) ?? .return
         appTextSize = min(Self.appTextSizes.upperBound, max(Self.appTextSizes.lowerBound, (try? c.decode(Int.self, forKey: .appTextSize)) ?? 0))
@@ -257,7 +269,12 @@ struct DevicePreferences: Codable, Equatable, Sendable {
         groupOrder = (try? c.decode(GroupOrder.self, forKey: .groupOrder)) ?? GroupOrder()
         collapsedGroups = (try? c.decode([String].self, forKey: .collapsedGroups)) ?? []
         sessionSort = (try? c.decode(SessionSort.self, forKey: .sessionSort)) ?? .project
-        sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? .message
+        // The first name's "latest message" was the default, written down as if chosen: whoever has it goes to
+        // the order no agent's message moves. Chosen from here on, it stays.
+        sessionOrder = (try? c.decode(SessionOrder.self, forKey: .sessionOrder)) ?? ((try? legacy.decode(SessionOrder.self, forKey: .sessionOrder)) == .manual ? .manual : .yours)
+        openTeams = (try? c.decode([String].self, forKey: .openTeams)) ?? []
+        sidebarTeams = (try? c.decode([String].self, forKey: .sidebarTeams)) ?? []
+        olderOpen = (try? c.decode(Bool.self, forKey: .olderOpen)) ?? false
         queueFolded = (try? c.decode(Bool.self, forKey: .queueFolded)) ?? false
         wordsAsYouSpeak = (try? c.decode(Bool.self, forKey: .wordsAsYouSpeak)) ?? true
         readAloud = (try? c.decode(ReadAloud.self, forKey: .readAloud)) ?? ReadAloud()
@@ -285,6 +302,11 @@ struct DevicePreferences: Codable, Equatable, Sendable {
 
     mutating func notePalette(_ key: String) {
         recentPalette = Array(([key] + recentPalette.filter { $0 != key }).prefix(12))
+    }
+
+    /// Out of sight until that session's setup goes wrong anew.
+    mutating func hideSetup(_ name: String) {
+        setupsHidden = Array((setupsHidden.filter { $0 != name } + [name]).suffix(100))
     }
 
     mutating func noteAgent(_ id: String) {

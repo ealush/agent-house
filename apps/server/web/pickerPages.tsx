@@ -7,6 +7,8 @@ import { effectiveModel, effortsFor } from './presets.ts';
 import { type Pick, effortName } from './ModelPicker.tsx';
 import { focusFirst } from './rove.ts';
 import type { Launch } from './useLaunch.ts';
+// What a choice does comes with the choices.
+import './launchChange.ts';
 
 const EFFORT_HINT: Record<string, string> = {
   none: 'No extra reasoning',

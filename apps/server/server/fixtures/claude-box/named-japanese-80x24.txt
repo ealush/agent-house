@@ -1,0 +1,19 @@
+❯ Sort
+
+● ● Hello there. The list is sorted.
+
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Sautéed for 0s
+
+❯ /rename 請求書のページを直す 🧾🧾
+  ⎿  Session renamed to: 請求書のページを直す 🧾🧾
+  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and re…
+──────────────────────────────────────────────────── 請求書のページを直す 🧾🧾 ─
+❯
+────────────────────────────────────────────────────────────────────────────────
+  1. main  2. review
+  ⏵⏵ auto mode on (shift+tab to cycle)

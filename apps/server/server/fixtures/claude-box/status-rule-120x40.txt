@@ -1,0 +1,30 @@
+❯ Sort
+
+● ● Hello there. The list is sorted.
+
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Brewed for 0s
+
+
+
+
+
+
+
+
+
+
+
+
+
+                  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ────────────────────────
+  main  42%
+  ⏵⏵ auto mode on (shift+tab to cycle)

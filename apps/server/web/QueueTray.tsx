@@ -3,6 +3,7 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useR
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, removeQueued, showError, takeQueued } from './ask.tsx';
 import { Icon } from './icons.tsx';
+import { AfterABeat } from './loadingStates.tsx';
 import { removeOutgoing, useOutbox, type Outgoing } from './outbox.ts';
 import { pendingQueue, misplaced, uploadWords } from './outboxQueue.ts';
 import { uploadSummary } from './uploads.ts';
@@ -14,6 +15,7 @@ import { heldBy, heldLine } from './queueHeld.ts';
 import { calm, DUR, EASE } from './motion.ts';
 import { yours } from './stay.ts';
 import { bring, cameWith } from './askGuard.ts';
+import { useStill } from './still.ts';
 import { onlyOnce } from './ModelPicker.tsx';
 import { handedOn, QueueLine, QueueRoom, roomStood, UnsentNote, waitStill, type Listed } from './QueueRoom.tsx';
 import { onPressOutside } from './closingPress.ts';
@@ -37,10 +39,10 @@ export type QueueTrayHandle = {
 /** `before`: the message it came out from in front of, to go back before (none for the last). */
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `undoes`: the host puts a removed message back (its `undoDelete` 2). */
-/** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
+/** `heldReason`, `heldSince`, `heldOver`: why the queue isn't going in now, since when, and the program that covers its agent (its window's `queueHeld`). */
 /** `asks`: a request is open over it, whose answers its coming, growing or going would move. */
 /** `works`: a turn is on, which sending one now would stop. */
-type Props = { held: { open: boolean; set: (open: boolean) => void }; works: boolean; asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
+type Props = { held: { open: boolean; set: (open: boolean) => void }; works: boolean; asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; heldOver?: string; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
 
 /** Between two rows (styles.css .queue-rows). */
 const GAP = 4;
@@ -48,11 +50,17 @@ const GAP = 4;
 /** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
 const OPENING_MS = 300;
 
+/** What's in `list`, in the order of `mine`: those not sent first, as ever, and what's new at the end. */
+const inOrderOf = (mine: QueueItem[], list: QueueItem[]): QueueItem[] => {
+  const place = (q: QueueItem) => (q.unsent ? -1 : ((i) => (i < 0 ? mine.length : i))(mine.findIndex((m) => m.id === q.id && !m.unsent)));
+  return [...list].sort((a, b) => place(a) - place(b));
+};
+
 /** Each session's queue as it was when you left it, while this page is open: there at once when you come back. */
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ held, works, asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, on, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ held, works, asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, heldOver, canResume, undoes, on, onChange }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -85,6 +93,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   dragging.current = !!drag;
 
   const revision = useRef(0);
+  /** Moves the host hasn't answered: a list read meanwhile may say the order from before. It says who is there; the order stays yours, or the rows would go back under a key or a finger. */
+  const moving = useRef(0);
   const listedNow = useRef(listed);
   listedNow.current = listed;
   const waitingNow = useRef(waitingThere);
@@ -96,9 +106,10 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const request = ++revision.current;
     const started = Date.now();
     try {
-      const list = await client.queueAndUnsent(uid);
+      let list = await client.queueAndUnsent(uid);
       // Move both copies together. An old poll or a drag cannot retire an optimistic row.
       if (!live.current || revision.current !== request || dragging.current) return;
+      if (moving.current) list = inOrderOf(listedNow.current, list);
       // One that has left the queue before the session list says so stays till it does: the conversation has its words from then on.
       const here = list.filter((q) => !q.unsent).length;
       const leaving = listedNow.current.filter((q) => !q.unsent && !takenOut.current.has(q.id) && !list.some((x) => x.id === q.id)).slice(0, Math.max(0, waitingNow.current - here));
@@ -177,7 +188,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const next = [...items];
     next.splice(to, 0, ...next.splice(from, 1));
     setItems(next);
-    void act(() => client.moveQueued(uid, id, to), 'reorder the queue');
+    moving.current++;
+    void act(() => client.moveQueued(uid, id, to).finally(() => moving.current--), 'reorder the queue');
   };
   const own = items.filter((q) => !q.from).length;
   const canMove = own > 1;
@@ -207,6 +219,9 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   // Open over your words, till you press beside it, Escape, or go on writing. With nothing left it's closed for the next one.
   const open = held.open && !slot && count > 0;
   const root = useRef<HTMLDivElement>(null);
+  /** One comes, or goes, and the others move: a press on its way to one isn't for the one that slid there. */
+  const listOf = useRef<HTMLUListElement>(null);
+  useStill(listOf);
   const line = useRef<HTMLButtonElement>(null);
   // Removed, its row takes the keyboard with it. The notice's Undo has it then (ask.tsx), and put back, its row again; else
   // the row in its place, the one before, or the line: not the top of the page.
@@ -275,11 +290,11 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
     if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
     if (!queued) return null;
-    return <QueueRoom ref={room} uid={uid} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince}>{retry}</QueueRoom>;
+    return <QueueRoom ref={room} uid={uid} queued={waitingThere} unsent={notSent} heldReason={heldReason} heldSince={heldSince} heldOver={heldOver}>{retry}</QueueRoom>;
   }
   const next = items.find((q) => !sending.current.has(q.id));
   const first = pendingRows[0];
-  const why = heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null;
+  const why = heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince, by: heldOver } : null;
   const other = heldBy(heldReason);
   // Something else than the turn, or a turn that takes long: that. Else how they go in, and what a press does.
   const says = sending.current.size ? 'Sending…' : other || (why && Date.now() / 1000 - why.since >= 60) ? heldLine(why) : `${count > 1 ? 'One after each turn. Press one' : 'After this turn. Press it'} to change it`;
@@ -336,6 +351,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             <button
               type="button"
               className="queue-grip hit"
+              data-harmless
               title="Drag to reorder (or ↑/↓)"
               aria-label={`Move “${q.text.slice(0, 40)}”, position ${i + 1} of ${items.length}`}
               onPointerDown={(e) => {
@@ -361,10 +377,10 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
                 e.preventDefault();
                 e.stopPropagation();
                 const to = Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowUp' ? -1 : 1)));
-                move(q.id, to);
-                // Keep the keyboard on the row it is carrying.
-                const list = e.currentTarget.closest('ul');
-                requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>('.queue-row:not(.unsent, .pending)')[to]?.querySelector<HTMLElement>('.queue-grip')?.focus());
+                // Keep the keyboard on the row it is carrying: now, as a frame later it may have gone on to that row's other buttons.
+                const grip = e.currentTarget;
+                flushSync(() => move(q.id, to));
+                grip.focus();
               }}
             >
               <span className="queue-number">{i + 1}</span>
@@ -402,7 +418,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
       ))}
     </>
   );
-  if (slot) return createPortal(<ul className="queue-rows" aria-label="Queued messages">{maybes}{rows}</ul>, slot);
+  if (slot) return createPortal(<ul ref={listOf} className="queue-rows" aria-label="Queued messages">{maybes}{rows}</ul>, slot);
   return (
     <div ref={root} className="queue-tray" onKeyDown={onlyOnce} style={keeps === null ? undefined : { height: keeps }} data-behind={Math.min(count - 1, 2)}>
       {maybes.length > 0 && <ul className="queue-maybes" aria-label="May not have arrived">{maybes}</ul>}
@@ -411,13 +427,14 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           <QueueLine
             open={open}
             added={!!added}
+            mine={(added ?? (next ? undefined : first))?.id}
             next={added ? uploadSummary(added.text) : next ? (next.from ? fromLine(next.from) : uploadSummary(next.text)) : first && uploadSummary(first.text)}
             behind={count - 1}
-            line={open ? says : sending.current.size ? 'Sending…' : added?.upload !== undefined ? comes(added) : !items.length && first && !first.queueId ? comes(first) : other ? heldLine(why) : ''}
+            line={open ? says : sending.current.size ? 'Sending…' : added?.upload !== undefined ? comes(added) : !items.length && first && !first.queueId ? <AfterABeat ms={600}>{comes(first)}</AfterABeat> : other ? heldLine(why) : ''}
           />
         </button>
       )}
-      {open && <ul className="popover up queue-rows" aria-label="Queued messages">{rows}</ul>}
+      {open && <div className="popover opens up"><ul ref={listOf} className="queue-rows" aria-label="Queued messages">{rows}</ul></div>}
     </div>
   );
 }));

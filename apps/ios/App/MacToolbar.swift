@@ -167,7 +167,7 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         case ID.show:
             item.toolTip = "Choose What the Inbox Shows"
             // Filled while it narrows the Inbox: what's missing is on purpose.
-            set(item, symbol: scene.shownInboxProject == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+            set(item, symbol: scene.shownInboxProject == nil && (scene.inboxShowsNotes || scene.inboxPage.pick == nil) ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
             menu(id, showMenu(scene))
         case ID.space:
             if let hub = scene.hub, let project = scene.shownInboxProject { menu(id, spaceMenu(scene, hub, project)) }
@@ -264,8 +264,9 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         func list(_ title: String, _ symbol: String, notes: Bool) -> UIAction {
             UIAction(title: title, image: UIImage(systemName: symbol), state: scene.inboxShowsNotes == notes ? .on : .off) { [weak scene] _ in scene?.inboxShowsNotes = notes }
         }
-        var parts: [UIMenu] = [
-            section("", [list("Sessions", "rectangle.stack", notes: false), list("Notes", "note.text", notes: true)], single: true),
+        var parts: [UIMenu] = [section("", [list("Sessions", "rectangle.stack", notes: false), list("Notes", "note.text", notes: true)], single: true)]
+        if !scene.inboxShowsNotes, let filter = filterMenu(scene, hub) { parts.append(filter) }
+        parts += [
             section("", [choice("Everywhere", "tray.full", nil)]),
         ]
         if !menu.spaces.isEmpty { parts.append(section("Spaces", menu.spaces.map { choice(name($0), "square.stack.3d.up", $0) })) }
@@ -277,6 +278,20 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         }
         parts.append(section("Group By", [group("Status", .status), group(hub.multiHost ? "Host" : "Space", .project)], single: true))
         return UIMenu(children: parts)
+    }
+
+    /// The page's filter (`FilterButton` on the other devices): by how the sessions stand.
+    private func filterMenu(_ scene: SceneModel, _ hub: HubStore) -> UIMenu? {
+        let page = scene.inboxPage
+        let now = { [weak scene] in scene.map { hub.inbox(narrow: false, project: $0.shownInboxProject, order: $0.app.preferences.sessionOrder, older: page.older) } }
+        guard let sections = now(), !sections.everyone.isEmpty else { return nil }
+        let picked = page.pick?.standing
+        func show(_ title: String, _ standing: Standing?, none: Bool = false) -> UIAction {
+            UIAction(title: title, attributes: none && picked != standing ? .disabled : [], state: picked == standing ? .on : .off) { _ in
+                if let sections = now() { page.choose(standing, of: sections) }
+            }
+        }
+        return section("Filter Sessions", [show("All", nil)] + sections.counts.map { show("\($0.standing.title) \($0.count)", $0.standing, none: $0.count == 0) }, single: true)
     }
 
     /// What narrows the search: each filter a step further, what it's set to under its name. What's
@@ -593,6 +608,12 @@ private struct MacBarTitle: View {
                         .font(.ah(.caption)).foregroundStyle(theme.muted)
                 }
                 .truncationMode(.middle)
+            } else if scene.route == .inbox, let filter = scene.inboxFilter {
+                // The name gives way, never the filter's word.
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(scene.shownInboxProject?.title ?? "Inbox").font(.ah(.title3).weight(.bold)).foregroundStyle(theme.text)
+                    Text(" · \(filter.title)").font(.ah(.title3).weight(.medium)).foregroundStyle(theme.text2).fixedSize()
+                }
             } else {
                 (Text(scene.windowTitle).foregroundStyle(theme.text) + Text(".").foregroundStyle(theme.brand))
                     .font(.ah(.title3).weight(.bold))

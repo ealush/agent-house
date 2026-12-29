@@ -40,7 +40,7 @@ private actor SlowHost: HTTPTransport {
 func aNewSessionBegunWhileAnotherStartsHasABoxOfItsOwn() async throws {
     let host = SlowHost()
     let scene = SceneModel(sceneID: "new", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: host,
         device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )))

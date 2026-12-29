@@ -33,9 +33,22 @@ test('no rule has a transform beside a scale, translate or rotate: the build kee
 
 test("a name of the sheets' own that isn't handed down, and has no value, is read with one in its place", () => {
   const all = SHEETS.map((f) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n');
-  const names = [...all.matchAll(/@property (--[\w-]+) \{([^}]*)\}/g)].filter(([, , is]) => /inherits: false/.test(is) && !/initial-value/.test(is)).map(([, name]) => name);
   // @property holds for the whole page: another use of the same name loses what its parent says, and its rule with it.
-  const bad = names.flatMap((name) => [...all.matchAll(new RegExp(`[^;{}]*var\\(${name}\\)[^;}]*`, 'g'))].map(([line]) => line.trim()));
-  assert.ok(names.length, 'there is one');
-  assert.deepEqual(bad, [], 'Give the new one a name nothing else has');
+  const read = (css: string) => {
+    const names = [...css.matchAll(/@property (--[\w-]+) \{([^}]*)\}/g)].filter(([, , is]) => /inherits: false/.test(is) && !/initial-value/.test(is)).map(([, name]) => name);
+    return names.flatMap((name) => [...css.matchAll(new RegExp(`[^;{}]*var\\(${name}\\)[^;}]*`, 'g'))].map(([line]) => line.trim()));
+  };
+  assert.deepEqual(read("@property --edge { syntax: '*'; inherits: false; } a { color: var(--edge); } b { color: var(--edge, red); }"), ['color: var(--edge)'], 'one would be found');
+  assert.deepEqual(read(all), [], 'Give the new one a name nothing else has');
+});
+
+test('a name every page has is read without another in its place: that one could never come', () => {
+  const css = ['web/tokens.css', ...SHEETS].map((f) => [f, readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))] as const);
+  // What :root says whatever the theme, the screen or the settings are: outside any @media.
+  const always = new Set(css.flatMap(([, s]) => [...s.matchAll(/^:root(?:,\s*[^{]*)? \{([^{}]*)\}/gm)].flatMap(([, is]) => [...is.matchAll(/(--[\w-]+):/g)].map(([, name]) => name))));
+  // From before this row, and right as they are: the name says it, what stands beside it is only never used.
+  const OLD = ['--accent-hover', '--accent-strong', '--brand', '--danger', '--done', '--glass-press', '--line', '--queue-muted', '--safe-bottom', '--safe-pad', '--safe-top', '--text-2', '--vh'];
+  const bad = css.flatMap(([f, s]) => [...s.matchAll(/var\((--[\w-]+)\s*,/g)].filter(([, name]) => always.has(name) && !OLD.includes(name)).map((m) => `${f}:${s.slice(0, m.index).split('\n').length}  ${m[1]}`));
+  assert.ok(always.size > 100, `${always.size} names`);
+  assert.deepEqual(bad, [], "Give what's your own a name nothing else has");
 });

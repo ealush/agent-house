@@ -1,3 +1,4 @@
+import { mayAnswer } from './askGuard.ts';
 import { HAND_MS } from './openNeeds.ts';
 import { lastPress } from './pointer.ts';
 
@@ -43,14 +44,16 @@ export function handStays(need: string): () => boolean {
 
 /** The second press of two comes down this near the first. */
 const AGAIN_PX = 24;
-/** The answered card has gone, and an impatient hand presses once more: for that long nothing that came up there takes it, no line and no row. (An open card says so itself: still.ts.) */
+/** The answered card has gone, and an impatient hand presses once more: for that long nothing that came up there takes it, no line and no row. (An open card says so itself: still.ts.)
+ *  A key only until a pause, as everywhere: then it's a new press, for the row that has the keyboard. */
 export function holdAgain(): void {
   const at = pressed;
+  const went = performance.now();
   const ends = new AbortController();
   const no = (e: Event) => (e.preventDefault(), e.stopPropagation());
   const on = { capture: true, signal: ends.signal };
   if (at?.x !== undefined) addEventListener('click', (e) => e.detail && Math.hypot(e.clientX - at.x!, e.clientY - at.y!) < AGAIN_PX && !cardOf(e) && no(e), on);
   // Any other key, or a press, is a new thought.
-  else for (const type of ['keydown', 'pointerdown'] as const) addEventListener(type, (e) => ('key' in e && ['Enter', ' '].includes(e.key) ? no(e) : ends.abort()), on);
+  else for (const type of ['keydown', 'pointerdown'] as const) addEventListener(type, (e) => ('key' in e && ['Enter', ' '].includes(e.key) ? !mayAnswer(went) && no(e) : ends.abort()), on);
   setTimeout(() => ends.abort(), HAND_MS);
 }

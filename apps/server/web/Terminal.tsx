@@ -45,6 +45,8 @@ type Props = {
   /** Lets the on-screen key bar rewrite typed input (sticky Ctrl/Alt). */
   transformInput?: (data: string) => string;
   onGone: () => void;
+  /** Its rows are of another height (`row`), its box as it was. */
+  onRowHeight?: () => void;
 };
 
 type Conn = 'connecting' | 'open' | 'retrying' | 'gone';
@@ -55,6 +57,7 @@ type Handlers = {
   transform?: (data: string) => string;
   gone: () => void;
   conn: (c: Conn) => void;
+  height?: () => void;
 };
 
 /**
@@ -98,7 +101,7 @@ const placeOf = (wsUrl: Props['wsUrl'], windowId: string) => wsUrl(windowId, 0, 
 function park(l: Live) {
   const at = placeOf(l.on.wsUrl, l.windowId);
   l.el.remove();
-  l.on = { ...l.on, transform: undefined, gone: () => {}, conn: (c) => void (l.conn = c) };
+  l.on = { ...l.on, transform: undefined, height: undefined, gone: () => {}, conn: (c) => void (l.conn = c) };
   const old = parked.get(at);
   if (old && old !== l) old.dispose();
   parked.delete(at);
@@ -178,6 +181,19 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   };
   t.onWriteParsed(raise);
   t.onResize(raise);
+  // Its own letters came late, or two fingers made them larger: the box is as it was, and what keeps rows free over a card has to
+  // hear of it. All its rows together are then of another height, or there are more or fewer of them.
+  let high = row();
+  const heights = () => {
+    const now = row();
+    if (!now || now === high) return;
+    high = now;
+    raise();
+    live.on.height?.();
+  };
+  t.onResize(heights);
+  const tall = new ResizeObserver(heights);
+  tall.observe(t.element!.querySelector('.xterm-screen')!);
   /** The rows here first; what's left is the host's, to scroll its history by. */
   const drag = (rows: number) => {
     const rest = look.drag(rows);
@@ -451,6 +467,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     }
     ws = null;
     ro.disconnect();
+    tall.disconnect();
     stopTheme();
     stopTouch();
     stopSelectionCopy();
@@ -460,12 +477,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   return live;
 }
 
-export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ windowId, hidden, wsUrl, transformInput, onGone }, ref) {
+export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ windowId, hidden, wsUrl, transformInput, onGone, onRowHeight }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<Live | null>(null);
   const covered = useRef(0);
   const [conn, setConn] = useState<Conn>('connecting');
-  const handlers: Handlers = { wsUrl, transform: transformInput, gone: onGone, conn: setConn };
+  const handlers: Handlers = { wsUrl, transform: transformInput, gone: onGone, conn: setConn, height: onRowHeight };
   if (live.current) live.current.on = handlers;
 
   // "Attaching…" only when it is slow: a local attach takes a few frames, and a pill that

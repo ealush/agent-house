@@ -30,7 +30,7 @@ private final class OpenHost: HTTPTransport, @unchecked Sendable {
 @MainActor
 private func newWindow() throws -> SceneModel {
     SceneModel(sceneID: "pairing", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: OpenHost(), device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )))

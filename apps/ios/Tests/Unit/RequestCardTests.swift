@@ -152,11 +152,11 @@ func withLittleRoomTheCommandsLineAndTheYesAreDrawnWhole(terminal: Double) async
         window.isHidden = false
         defer { window.isHidden = true }
         /// Down beside the words, how far each outline is from the card's ground: a line that's dimmed can lie
-        /// a pixel over, so each is taken as a whole. The last five: two for each answer, and the card's foot.
+        /// a pixel over, so each is taken as a whole, in the screen's own pixels: a point's row can miss half of one. The last five: two for each answer, and the card's foot.
         func outlines() throws -> [Int] {
             // The card's own ground, as it's drawn over its first words.
             let card = try #require(column(of: window, x: 300, from: 74, to: 76).first)
-            return try Array(column(of: window, x: 300, from: 80, to: 510).map { apart($0, card) }.split { $0 <= 6 }.map { $0.max() ?? 0 }.suffix(5))
+            return try Array(column(of: window, x: 300, from: 80, to: 510, scale: window.traitCollection.displayScale).map { apart($0, card) }.split { $0 <= 6 }.map { $0.max() ?? 0 }.suffix(5))
         }
         try await Task.sleep(for: .milliseconds(500))
         let before = try outlines()
@@ -267,10 +267,10 @@ private struct Pixels {
     return pixels
 }
 
-/// The colors down one point-wide column of what the window shows.
-@MainActor private func column(of window: UIWindow, x: CGFloat, from top: CGFloat, to foot: CGFloat) throws -> [[Int]] {
+/// The colors down one point-wide column of what the window shows: a row for each point, or for each of `scale` pixels in it.
+@MainActor private func column(of window: UIWindow, x: CGFloat, from top: CGFloat, to foot: CGFloat, scale: CGFloat = 1) throws -> [[Int]] {
     let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
+    format.scale = scale
     format.preferredRange = .standard
     let size = CGSize(width: 1, height: (foot - top).rounded(.down)), x = x.rounded(.down), top = top.rounded(.up)
     let image = try #require(UIGraphicsImageRenderer(size: size, format: format).image { _ in
@@ -280,6 +280,6 @@ private struct Pixels {
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try #require(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    return stride(from: 0, to: pixels.count, by: 4).map { i in (0..<3).map { Int(pixels[i + $0]) } }
+    return stride(from: 0, to: pixels.count, by: image.width * 4).map { i in (0..<3).map { Int(pixels[i + $0]) } }
 }
 #endif

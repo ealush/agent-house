@@ -39,9 +39,9 @@ them for new code.
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
 
 A project's color reads at 4.5 to 1 or more on every ground a row of the Inbox has and on the page, in both of these and in every palette
-(held by its test). What's worked out from a palette, so that words and the projects' names read on it, comes on the web with a
-session's room (`rooms.ts`), loaded once one is worn and kept on the device: the next visit opens in the colors this one had. Until it's
-here a palette has its own colors, and a session no project's.
+(held by its test). What's worked out from a palette, so that words and the projects' names read on it, comes on the web in a
+part of its own (`fittedTones.ts`), loaded once one is worn and kept on the device: the next visit opens in the colors this one had. Until it's
+here a palette has its own colors.
 In the web's Inbox the group that needs you stands on a request's own tone (`--ask`, on a wide page with a thin line round it) and the others on a card's, and the greys and
 the colored words (at work, limited, a draft) on each are toned for it: words 4.5 to 1, an answer's line 3 to 1, in every theme.
 
@@ -87,16 +87,9 @@ ground, pink cursor) use the same values.
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
   surface too.
-- **Rooms** (web, `rooms.ts`; the app's come later): a session's page, header and conversation, has a little of its project's color,
-  one of seven by its name: 11% of it over the ground in dark and 3% in light, and your own bubbles up to 30% and 12%, as far as your words read there at 7:1 (or as they did).
-  A bubble then takes the project's own hue at the same lightness, as much of it for all seven (0.046 in oklch in dark,
-  0.026 in light): mixed alone, an orange or a yellow over ah's blue ground turns gray. The ground stays the plain mix, beside the sidebar's.
-  So you see where you are before you read a word. A session in no project (Home is none) stands on the plain ground, and so do the
-  Inbox, sheets and Review. From one session to another only the values that differ change, once, before the new conversation is measured:
-  each has all that's in it styled anew. Code, warnings and the agents' marks keep theirs; the
-  message box and cards are the same steps off the ground as anywhere, by the rules below, so words read there as they do without it, and a quote's
-  card in the box is of the ground itself. A palette in which the
-  color of what works or waits for its limit would fall under 4.5:1 for it gets less, down to none (`test/rooms.test.ts`: every palette, all seven colors).
+- **One look for every conversation**, on the web, iPhone, iPad and Mac: the theme's own ground and one color for your messages, whatever the
+  project, in every theme, dark and light. A project's color is for its small name in lists, nowhere else (`projectColor.ts`; the app
+  holds the same rule, `ProjectColor`, and paints nothing with it yet).
 - **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
@@ -110,22 +103,13 @@ ground, pink cursor) use the same values.
   words are the theme's own grey, moved toward the text's colour only as far as 4.5:1 needs on the background and on the
   surface alike, and in your bubble, a card, a request and an opened step for each of them (`greyTone`): in most palettes
   that grey is a comment's, too faint for a time or a label. What an empty message box says reads at 4.5:1 on that box,
-  the caret in it or not (`--read-box-hint`); so do the Mac's, measured on the box's glass, and its search field's. In a room
-  the small buttons beside a session's name (Review) are a step off its ground, in its color. On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
+  the caret in it or not (`--read-box-hint`); so do the Mac's, measured on the box's glass, and its search field's. On the web a green and a red (`--done`, `--danger`) are the theme's own, darker in
   a light theme and lighter in a dark one only as far as 4.5:1 needs on the background, the surface and a request, so the hue
   stays; words on a tint of the same colour have a tone of their own for it (`-tinted`). A
   terminal keeps its theme's. No gutters round rounded panels. Raised
   surfaces are for decisions, inputs and what floats.
-- **In the app a session stands in its project's room**, on iPhone, iPad and Mac: the ground of its page, under the bars too, has 11 % of its
-  project's color in a dark theme and 3 % in a light one, and your own messages up to 30 % and 12 %; less where words, or the
-  colors of what works and what waits, would read worse: your own words keep 7:1 on your message wherever they have it
-  without a room. Your message keeps its lightness and takes the project's hue, as much of it for all seven, so a warm color doesn't
-  turn grey on a blue ground (`ProjectColor.inHue`). The color is one of seven, by the project's name alone, the same on
-  the web ([`room-cases.json`](../../packages/protocol/room-cases.json)). Greys, links and signs are worked out anew for that
-  ground. The box you write in and a request's card have as much of it as the ground, and in dark stand off it as raised does, less where
-  words there would read worse (Everforest); a quote in the box is a step off the box,
-  lighter in dark. Code, the terminal and the agents' marks have none of it, and a session in no project (the home folder is
-  none) keeps the theme's own ground, as the list and a panel beside it do. In a split each session has its own. It's there from the first frame and never moves or fades (`ThemePalette.inRoom`).
+- **In the app** the greys in your message, a table's headings among them, read at 4.5:1 on it. A quote in the box you write
+  in is a step off the box, lighter in dark.
 - **Two levels on a page**: the page, and what asks you something or takes your words. A
   request is raised on a card of its own (DS-11); a field has its border. All else is
   on the page itself: a finding, a claim, a job and a pull request are rows between
@@ -154,6 +138,11 @@ ground, pink cursor) use the same values.
   loses the choices that lie over it.
 - **The page fades out under a pull request's buttons** on iPhone and iPad (the system's soft scroll
   edge), so no line of it reads between them.
+- **A small card that points at something stands apart from what's behind it** (the app: a pull request's, `FloatTones`), in
+  every theme: in dark its tone is 1.3:1 or more off the page, a raised thing and your message; in light it's the theme's lightest.
+  One line goes round it and its arrow, 1.6:1 or more off any of those (3 with Increase Contrast), with a wide soft shadow
+  under it. Its words read at 4.5:1 on it, its button's line at 3:1. A Mac draws the shape, line and shadow of a popover itself: there
+  the card has the dark tone, or in light the raised one, since the lightest is the page's own.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`
   dialogs); one scrim.
 - Reduce Transparency / Increase Contrast: glass turns solid.
@@ -170,8 +159,24 @@ go by what they're for: `--ease-fade` (a color changing in place), `--ease-settl
 dies down), `--ease-breathe` (back and forth). A transition names what it changes, never `all`. Views
 arrive from where they are (down/up the sidebar, iOS push/pop, workspaces
 sideways); one gliding selection per list (Glide); rows FLIP between sections;
-menus grow from their button; sheets rise; toasts rise and sink. Reduced
-motion leaves only a 1 ms scrim fade.
+what opens grows out of its button; sheets rise; toasts rise and sink. Reduced
+motion leaves a 1 ms scrim fade, and what opens fades in, in 120 ms.
+
+**What opens is one shape** (`.opens` in `styles.css`): it grows out of what you pressed, a menu, a popover, what
+stands on the message box, a pull request's card, the reactions. Its ground goes from the button's size to its own on one spring
+(`--spring-open`: response 0.30, damping 0.78, at rest after about 340 ms), 2 % past its place and back, with its corners round all
+the way. What's in it is uncovered by that edge and stands still: no scale, no slide, no cross-fade. Its lines take a key and a
+press from the first moment, uncovered or not, and what's under it takes none. On the message box there is never a gap.
+Only opening moves. What closes is gone at once, even while it's still growing.
+
+**An answer never moves under a press.** It lights up instead, from where the pointer came down (its middle for a key), in
+400 ms, under its words and inside its edge, which keeps its 3:1. The light is the fill an answer has while it's held down and goes
+no further than that, so its words read on it as they do then (4:1 or more for that moment). A finger's comes once it has
+rested there for 80 ms or is lifted, and goes out if it scrolls. A press that gives no answer (the second of two, a key held
+down) lights none. Every other button gives a little: 97 %, and springs back.
+
+**A menu's current line** is a shade off the menu, for the pointer and for a key alike; no ring stands round the menu. With Increase
+Contrast, and in the system's own colors, a key's has an edge of 2 px in the text's color too.
 
 **What arrives late moves nothing.** On the web a part still being read has its room from the first
 paint, so what stands under it is where it stays: the height it had last on this device (`useRoom`
@@ -373,11 +378,13 @@ chips and the composer (`ComposerView`); `/rtl` in the demo agent draws them all
 iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowView` and
 `StatusMark` (`apps/ios/Sources/Platform/Style.swift`):
 
-- **One mark a row, at its end.** Needs you: the filled pink label. Working: a small turning
-  cyan ring and how long. Finished and not yet seen: a green dot and a bolder name. Stopped on a
-  limit: the word on its tint. Idle: no mark. **What the heading over a row says, its mark doesn't**: under Working a row has
-  its time alone, in grey, and under Finished no dot (`StatusWord.isSaid`); a row that differs from its group keeps its mark,
-  and VoiceOver says every row's. The ring becomes the dot in
+- **One mark a row, at its end, and never a place.** How a session stands moves no row and changes no row's height. Needs you:
+  the words, in pink, first on the row's second line, where its question would be: its card over the list asks that (a search,
+  which has no card, says the question and has the words at the row's end, as the sidebar does). Working: a small turning cyan
+  ring and how long, in minutes: no list has running seconds. Finished and not yet seen: a green dot and a bolder name.
+  Stopped on a limit: the limit's own words, once, in the limit's color. Idle: no mark. **What the heading over a row says, its
+  mark doesn't**: with the count of the working ones pressed, their rows have their time alone, in grey, and the finished ones
+  no dot (`StatusWord.isSaid`); one that differs keeps its mark, and VoiceOver says every row's. The ring becomes the dot in
   140 ms where it stood; Reduce Motion fades it.
 - **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
   only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
@@ -427,9 +434,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
-- **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
-  every palette), 14 under the pointer, 18 pressed, its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
-  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
+- **Every answer looks like a button**, by a fill and an edge. On the web the fill in dark is 10% of the text's color over the card (1.15:1 or more in
+  every palette), 14 under the pointer, 18 pressed; in light it's the card's own ground, so the edge alone draws it, 5 under the pointer and 12 pressed; its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more in dark, none in light).
   The filled one has an edge of its own color, a step further off the card where the fill alone stands nearer than 3:1 (`--ask-lead-edge`: ah's own dark), and
   the one that's in the box its own. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
   Held down, by a finger, a mouse or a key, only its fill gets stronger: it never moves, shrinks or fades. In the app each has an edge of at least 3:1 against the card in every palette,
@@ -468,7 +475,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   keyboard's cursor until an arrow puts it there, and each request starts without one.
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
-  answers at once. (Keys: half a second, and never one that was down before.) In the app the moment starts when
+  answers at once. (Keys: half a second, and never one that was down before.) In the app one that comes in over a list while
+  you look at it takes no finger or click for 0.75 s, as long as the list's rows take none: its Yes comes where a row was, and
+  the finger was going for that. Keys and VoiceOver answer it as any other. In the app the moment starts when
   the card is on screen, and a finger, a click or a key counts from when it came down, however late a busy app
   hears of it. **The button itself asks**, as it's pressed and before anything is felt, shown or sent
   (`AnswerDoor`): what lies over the answers can be passed by, as the system looks once for what's under a
@@ -539,24 +548,38 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
   row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
-- **A Chief and its workers are one card**: the Chief, right under it a 44 pt line ("7 workers · 1
-  working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
-  at work come first, then those with news, then the ones at rest. The line counts and opens to all of
-  them, as the Space's page and the Chief's own bar count them; one with a row of its own (it needs you, is
-  held up or pinned, or works while its Chief rests) keeps it. One whose machine can't be reached is counted,
-  not as working. Closed, the line has the green dot while a
-  worker with no row of its own has news. A worker's second line leaves out the
-  Space and project its Chief's row says.
+- **No row goes through another** (the app's sidebar, one close line each): when the order changes, the rows are at their new
+  places at once. Sliding there, one was read through the names it passed, and one was seen to stay on another's place for
+  minutes. A moment after what moves the rows (their order, workers or a project opened or folded, a banner, turning the iPad), and as
+  the app comes back, a row that stays anywhere but in its place is put there; one on its way is left to arrive.
+- **A Chief and its workers are one card, their own**: the Chief, right under it a 44 pt line ("19 workers · 5
+  working · 2 finished"; in the sidebar, where no card leads there, "19 workers · 1 needs you" in their place while one of them waits), and opened, all of its workers in the order they were opened, 60 pt each, moved in to the Chief's
+  words with a smaller mark. They're closed until you open them, and stay as you leave them on this device. Opened, the line
+  says only how many: the rows say the rest. A Chief has its card without workers too, so none splits off as
+  its first one starts; the sessions between two such cards share one, 8 pt from each. One you pinned
+  stands with the pinned ones. A worker's second line leaves out the Space and project its Chief's row says; elsewhere it says
+  "Under" and its Chief's name.
+- **The filter** (`FilterButton`) is one round button at the end of the title's line, right of Sessions and Notes: 32 pt to the eye, as
+  the switch, 44 to a finger, on the floating buttons' glass. Its menu has All, Working 1, Finished 0 and Held up 1, with a check at the
+  chosen one; one with none can't be chosen. In the list it takes no room. While one is chosen the button is filled as the switch's chosen half is (on a
+  light page that's white already, darker), with a line that's 3:1 on the page in every theme (`FilterTones`), never pink, which is for what needs you; and the list begins with
+  "Working 1" and **Show All** at its end (`FilterHeading`). What needs you is never filtered. One that was shown stays until you
+  leave or choose another, whatever it does next; the heading counts those that do it now and says the others, "Working 1 · 2 changed", and "Nothing working" stands only over an empty list (`FilteredWords`).
+  Scrolled so far that neither the button nor the heading is in sight, the bar's small title says it, "Orbit · Working" (`FilteredTitle`): the name shortens, never the filter's word. It's back at All when the page is opened anew, the app comes back from the background, or another Space is shown.
+  On Notes the button goes and its place stays, so the switch doesn't move. A long name gives way to both; at the largest text sizes they stand under it.
+  The Mac's page has no such line: the four are in the window bar's menu of what the Inbox shows, whose icon is filled then too, and the window's title says "Orbit · Working".
+- **What's pinned has no heading**: it stands first, and each row has a small pin at the end of its second line, under the
+  time, after "2 not confirmed" or "3 queued" where one stands there. On the Mac, whose rows have what stands at their end on one line, it's before the time.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
-- Finished shows its three newest, then "4 more". An agent's mark has no tile behind it.
+- An agent's mark has no tile behind it.
 - **One window** (iPad): the sidebar is the system's bar and list, on the ground, with the page
   on the surface beside it and one hairline between them; the page runs edge to edge beside it. No panel is framed
   inside another (split panes keep their frames: several are on screen). New Note, New Session and
   More are plain bar buttons. Rows are 44 pt, one line; the one that's open has a tint of ink and
   touch's row corner, so pink there still means "needs you".
 - **A name isn't cut for a label**: where "Needs you" and the whole name don't both fit in a
-  sidebar row, the label is a round "?" in the same pink, with the same words for VoiceOver.
+  sidebar row, a round "?" stands for it in the same pink, with the same words for VoiceOver.
 - **A session on another machine** says which, quietly, where the time stands. One whose machine
   can't be reached is dimmed and says "Offline" in place of what it's doing.
 - **One of each**: with the sidebar out, New Session and Search are its own. Without it, the page
@@ -664,8 +687,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   message at least 1.22:1 off that ground in dark and 1.13 in light, where the lists' ground is the
   natural bubble; code and chips 1.10, on a message or a card with a ground of its own too; another session's card 1.06 and its dashed line; a request's
   card 1.22 in dark, and in light a line round it (DS-11). The palette's own tone where it's far enough, a step further
-  where it isn't. Words on your message are 7:1 or more. An iPad and a Mac take the palette's own
-  raised and sunken tones.
+  where it isn't. What you wrote is in the theme's own ink (5:1 or more on your message), its quieter words (a quote's)
+  are at 7:1 or more, its greys at 4.5, in a table and a block of code there too. An iPad and a Mac take the palette's own
+  raised and sunken tones, but for your message: there it's the phone's, words and all. In the three light themes whose
+  surface is darker than their background (Catppuccin Latte, Gruvbox Light, Solarized Light) it's measured on that surface
+  instead: the raised tone, or a step further. Tables and blocks of code in it keep the sunken tone where that's 1.10 off it;
+  `code` among its words is 1.10 off it, no more.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your
   message, another session's, a request's card, a list, a box or a card on a review's page, and a table on any of them. It's the theme's accent wherever that does; where it
   doesn't, the accent moved toward the theme's text only as far as it takes, in whole percent (Gruvbox Light on a

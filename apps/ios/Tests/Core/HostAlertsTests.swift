@@ -161,12 +161,41 @@ private struct Device {
 
 @MainActor
 @Test func aBuildWithoutTheRelaysKeysAsksNoHostAboutIt() async throws {
-    // What the app is built with today.
-    #expect(PushTicket.RelayKey.builtIn.isEmpty)
-    let phone = Device(host: FakeHost(.relay), keys: PushTicket.RelayKey.builtIn)
+    // As the Mac app is.
+    let phone = Device(host: FakeHost(.relay), keys: [])
     #expect(await phone.register().relay == nil)
     #expect(phone.host.asked() == ["PUT /api/push/apns"])
     #expect(try phone.signIns.all().isEmpty)
+}
+
+#if !targetEnvironment(macCatalyst)
+@Test func theAppHasTheRelaysTwoKeysAndCanSealToEach() throws {
+    let keys = PushTicket.RelayKey.builtIn
+    #expect(keys.map(\.kid) == ["k1", "k2"], "the one in use first")
+    #expect(Set(keys.map(\.publicKey)).count == 2)
+    for key in keys {
+        #expect(throws: Never.self) { try P256.KeyAgreement.PublicKey(x963Representation: key.publicKey) }
+        let ticket = try PushTicket.seal(token: token, environment: "production", sender: "sender-1", to: key, at: start)
+        #expect(ticket.hasPrefix("t1.\(key.kid)."))
+    }
+}
+#endif
+
+/// With the relay's keys in the app and a relay on the host, still nothing goes to it: not before this
+/// device's own switch, which nothing turns on, for somebody new or for one who has been notified all along.
+@MainActor
+@Test func nothingIsSealedOrTurnedOnBeforeTheSwitch() async throws {
+    let new = DevicePreferences.Notifications()
+    #expect(!new.enabled && !new.whileClosed)
+    var notified = new
+    notified.enabled = true
+    for preferences in [new, notified] {
+        let phone = Device(host: FakeHost(.relay), keys: PushTicket.RelayKey.builtIn)
+        _ = await phone.register(preferences)
+        #expect(phone.host.puts.isEmpty && !phone.host.relayIsOn)
+        #expect(!phone.host.asked().contains("PUT /api/push/relay"))
+        #expect(try phone.signIns.all().isEmpty)
+    }
 }
 
 @MainActor
@@ -373,7 +402,7 @@ private func profile(_ entitlements: String) -> Data {
     #expect(RelayOffer(there, keys: keys, environment: "sandbox") == .developmentBuild)
     #expect(RelayOffer(none, keys: keys, environment: "production") == .none, "no relay, or an Apple key of its own")
     #expect(RelayOffer(nil, keys: keys, environment: "production") == .none)
-    #expect(RelayOffer(there, environment: "production") == .none, "a build without keys, as today's")
+    #expect(RelayOffer(there, keys: [], environment: "production") == .none, "a build without keys, as the Mac app")
 }
 
 @MainActor

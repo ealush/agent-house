@@ -107,7 +107,12 @@ function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: numb
   const d = read(line);
   if (!d) return null;
   if (errorIn(adapter, d) !== null) return 'error';
-  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? 'asked' : null;
+  if (adapter === 'claude') {
+    if (d.isMeta || d.isApiErrorMessage || d.isSidechain) return null;
+    // Claude Code writes some in its model's place: "No response requested." after a turn cut off and resumed.
+    if (d.type === 'assistant') return d.message?.model === '<synthetic>' ? null : 'answer';
+    return d.type === 'user' ? 'asked' : null;
+  }
   if (adapter === 'codex') {
     const of = d.type === 'response_item' ? d.payload : null;
     if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? 'asked' : null;
@@ -140,6 +145,25 @@ export function quotedIn(adapter: string, lines: string[], entry?: (line: unknow
 export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: 'answer' | 'error' | 'asked' | null; went: boolean } {
   const said = lines.flatMap((line) => lineOf(adapter, line, entry) ?? []);
   return { answered: said.findLast((is) => is !== 'asked') === 'answer', last: said.at(-1) ?? null, went: said.includes('answer') };
+}
+
+/** What a conversation says of its agent's usage limit: the notice it was refused with last, and when its model said or did something since (epoch seconds, 0 when the line doesn't say). */
+export type LimitStanding = { refused: string | null; answered: number | null };
+
+/** How these lines, which follow those behind `was`, leave it. A message to it changes nothing, nor an error that's no usage limit. */
+export function limitStanding(adapter: string, lines: string[], was: LimitStanding, entry?: (line: unknown, seq: number) => Entry | null): LimitStanding {
+  let now = was;
+  for (const line of lines) {
+    const is = lineOf(adapter, line, entry);
+    if (is !== 'answer' && is !== 'error') continue;
+    const at = Date.parse(read(line)?.timestamp) / 1000 || 0;
+    if (is === 'answer') now = { ...now, answered: at };
+    else {
+      const f = classify(errorIn(adapter, read(line))!, at || undefined, adapter);
+      if (f.reason === 'rate_limit' && (f.notice || f.resetsAt)) now = { refused: f.notice ?? null, answered: null };
+    }
+  }
+  return now;
 }
 
 /**

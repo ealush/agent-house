@@ -7,7 +7,8 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { butCopied } from '../copied.ts';
-import { addWorktree, mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { addWorktree, mainRepo, toplevel, unanswered, worktreeRoot } from '../git.ts';
+import { pastHalfMade } from '../halfMade.ts';
 import { beingMade } from '../making.ts';
 import { lsof, lsofNames } from '../procs.ts';
 import type { IntegrationStatus } from './model.ts';
@@ -16,16 +17,18 @@ const exec = promisify(execFile);
 const gitEnv = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await exec('git', ['-C', cwd, ...args], {
+  const { stdout } = await pastHalfMade(cwd, args, () => exec('git', ['-C', cwd, ...args], {
     maxBuffer: 16 * 1024 * 1024,
     timeout: 20_000,
     env: gitEnv(),
-  });
+  }));
   return stdout;
 }
 
 export type RepoIdentity = {
   isGit: boolean;
+  /** git didn't answer: whether it's a repository, or whether that has a commit, isn't known. */
+  unread?: boolean;
   repoRoot: string | null;
   checkoutRoot: string | null;
   isWorktree: boolean;
@@ -61,16 +64,18 @@ export async function repoIdentity(dir: string): Promise<RepoIdentity> {
   let checkoutRoot: string;
   try {
     [repoRoot, checkoutRoot] = await Promise.all([mainRepo(dir), toplevel(dir)]);
-  } catch {
-    return { isGit: false, repoRoot: null, checkoutRoot: null, isWorktree: false, hasHead: false, headSha: '', branch: null, trunkBranch: 'main' };
+  } catch (err) {
+    return { isGit: false, unread: unanswered(err), repoRoot: null, checkoutRoot: null, isWorktree: false, hasHead: false, headSha: '', branch: null, trunkBranch: 'main' };
   }
+  let unread = false;
   const [headSha, branch, trunkBranch] = await Promise.all([
-    git(checkoutRoot, 'rev-parse', '--verify', '-q', 'HEAD').then((s) => s.trim()).catch(() => ''),
+    git(checkoutRoot, 'rev-parse', '--verify', '-q', 'HEAD').then((s) => s.trim()).catch((err) => ((unread = unanswered(err)), '')),
     git(checkoutRoot, 'branch', '--show-current').then((s) => s.trim() || null).catch(() => null),
     detectTrunk(repoRoot),
   ]);
   return {
     isGit: true,
+    unread,
     repoRoot: resolve(repoRoot),
     checkoutRoot: resolve(checkoutRoot),
     isWorktree: resolve(repoRoot) !== resolve(checkoutRoot),
@@ -324,14 +329,18 @@ export function recreateWorktree(repoRoot: string, targetPath: string, branch: s
 
 async function remake(repoRoot: string, targetPath: string, branch: string | null, fallbackSha: string): Promise<Remade> {
   if (existsSync(targetPath)) return { path: targetPath, branch, recreated: false };
+  // No answer isn't "gone": that would have the session go on somewhere else.
+  const has = (...args: string[]) => git(repoRoot, ...args).then(() => true, (err) => {
+    if (unanswered(err)) throw err;
+    return false;
+  });
   // A session goes on in it: one the project's hook failed on is still all of the checkout.
-  if (branch && (await hasBranch(repoRoot, branch))) {
+  if (branch && (await has('show-ref', '--verify', '--quiet', `refs/heads/${branch}`))) {
     await addWorktree(repoRoot, targetPath, { at: branch, keepWhole: true });
     return { path: targetPath, branch, recreated: true };
   }
   if (fallbackSha && /^[0-9a-f]{7,40}$/.test(fallbackSha)) {
-    const hasCommit = await git(repoRoot, 'cat-file', '-e', `${fallbackSha}^{commit}`).then(() => true).catch(() => false);
-    if (hasCommit) {
+    if (await has('cat-file', '-e', `${fallbackSha}^{commit}`)) {
       if (branch) {
         await addWorktree(repoRoot, targetPath, { newBranch: branch, at: fallbackSha, keepWhole: true });
         return { path: targetPath, branch, recreated: true };

@@ -78,7 +78,7 @@ export function transition(fn: () => void, heading?: Heading | null) {
 export const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 /** An iPhone sheet's curve: what slides in and out from an edge (a sheet, a pushed view, a row's actions). */
 export const EASE_SHEET = 'cubic-bezier(0.32, 0.72, 0, 1)';
-export const DUR = { quick: 120, fade: 150, move: 200, tile: 240 } as const;
+export const DUR = { quick: 120, fade: 150, move: 200, tile: 240, smooth: 300 } as const;
 /** What takes you somewhere on a computer, there and back (tokens.css --dur-go, held to it by motion.test.ts). */
 export const GO_MS = 90;
 export const COMPUTER = '(pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: no-preference)';
@@ -106,8 +106,8 @@ export type Spring = { duration: number; bounce?: number; velocity?: number };
 /**
  * The app's springs (Style.swift's `.snappy`, `.smooth`, `.spring`), as tokens.css has them
  * (--spring-*, --dur-spring-*). snappy is the default: state changes, settles after a drag;
- * smooth: a quiet change with no overshoot; bouncy: arrivals; press: a control let go
- * (AhPressStyle: response 0.25, damping 0.6).
+ * smooth: a quiet change with no overshoot, a row and the highlight behind it; bouncy: arrivals; press: a
+ * control let go (AhPressStyle: response 0.25, damping 0.6). What opens has its own, in tokens.css (--spring-open).
  */
 export const SPRINGS = {
   snappy: { duration: 0.25, bounce: 0.15 },
@@ -145,6 +145,9 @@ export function spring(s: Spring): { easing: string; duration: number } {
   const points = Array.from({ length: steps + 1 }, (_, i) => (i === steps ? 1 : Math.round(at((i / steps) * (duration / 1000)) * 1e4) / 1e4));
   return { easing: `linear(${points.join(', ')})`, duration };
 }
+
+/** Whether a press on an answer gives none, so that it doesn't light up either: ClosingAsk.tsx tells pressLight.ts. Both come after the page. */
+export const late: { spent?: (e: MouseEvent, key?: boolean) => boolean } = {};
 
 // What animateTo is playing on each element, so the next call starts where this one is.
 const playing = new WeakMap<Element, Animation>();

@@ -3,7 +3,8 @@ import SwiftUI
 extension View {
     /// Takes a finger or a click only where it has stood for a moment, with nothing over it (`AnswerStanding`):
     /// a request that comes in over the card, a banner, a queue that empties under it put another answer where
-    /// the finger was going. Goes on the button, not on its label. Keys and VoiceOver press as ever.
+    /// the finger was going. On a card that has just come in over a list, not before the list's rows do (`RowMoves`).
+    /// Goes on the button, not on its label. Keys and VoiceOver press as ever.
     func takesSteadyTaps() -> some View { overlay { SteadyGround().accessibilityHidden(true) } }
 
     /// Lies over a page, takes its own touches and may go away by itself: an answer it uncovers takes none for a moment.
@@ -14,7 +15,9 @@ extension View {
 /// lets it through else.
 private struct SteadyGround: UIViewRepresentable {
     func makeUIView(context: Context) -> SteadyGroundView { SteadyGroundView() }
-    func updateUIView(_ view: SteadyGroundView, context: Context) {}
+    func updateUIView(_ view: SteadyGroundView, context: Context) {
+        (view.moves, view.card) = (context.environment.rowMoves, context.environment.overList)
+    }
 }
 
 private struct Cover: UIViewRepresentable {
@@ -31,6 +34,10 @@ final class SteadyGroundView: UIView {
         #endif
         return AnswerStanding.usual
     }()
+
+    /// The card it's on where that stands over a list, and what knows when that card came.
+    var moves: RowMoves?
+    var card: String?
 
     private var standing = AnswerStanding(moment: SteadyGroundView.moment)
     /// How far the finger has scrolled what the answer is in, and where each scroll view was at the last look.
@@ -105,7 +112,9 @@ final class SteadyGroundView: UIView {
         let now = CACurrentMediaTime()
         // News to the finger too: this look has seen it set off, so the watch wouldn't, and nobody saw it arrive.
         if look(at: now) { AnswerWatch.shared.follow(at: now) }
-        return standing.takes(convert(point, to: window), at: event?.came ?? now) ? nil : self
+        let came = event?.came ?? now
+        if let card, moves?.answers(card, came: came) == false { return self }
+        return standing.takes(convert(point, to: window), at: came) ? nil : self
     }
 }
 

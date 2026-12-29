@@ -173,6 +173,7 @@ export function NewSpaceDialog({ client, project, windows, onClose, onOpen }: { 
         <label className="field">
           <span>Name</span>
           <input
+            data-ahead
             value={name}
             onChange={(e) => {
               setName(e.target.value);

@@ -18,7 +18,7 @@ private struct NoHost: HTTPTransport {
 func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) async throws {
     let device = DeviceDescriptor(name: "phone", client: "c")
     let scene = SceneModel(sceneID: "box", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: device, allowLoopback: true
     )))
     let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: NoHost(), credentials: AccountCredentials(token: "t", onRejected: {}), device: device))
@@ -78,7 +78,7 @@ func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) as
 func aMessageBoxGivesWayToARequestAtTheLargestText(_ size: UIContentSizeCategory) async throws {
     let device = DeviceDescriptor(name: "phone", client: "c")
     let scene = SceneModel(sceneID: "box", app: AppModel(services: AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: device, allowLoopback: true
     )))
     let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: NoHost(), credentials: AccountCredentials(token: "t", onRejected: {}), device: device))

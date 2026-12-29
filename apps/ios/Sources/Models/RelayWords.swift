@@ -17,6 +17,11 @@ enum RelayOffer: Equatable, Sendable {
 enum RelayWords {
     static let developmentBuild = "This build is signed for development, so it can’t be alerted while it’s closed. The ones from the App Store and TestFlight can."
 
+    /// A host with neither an Apple key of its own nor a relay. No word of a key: one of theirs works only with an app they sign.
+    static func onlyWhileOpen(_ host: String) -> String {
+        "\(host) can’t alert this device while the app is closed. Agent House tells you itself while it’s running."
+    }
+
     /// What the relay sees, and what it doesn't.
     static func sees(_ host: String) -> String {
         "\(host) seals each alert for this device, and a relay passes it on to Apple. Neither can read it. The relay sees this device’s address at Apple, \(host)’s internet address, the time, and whether it’s an alert or a silent update."

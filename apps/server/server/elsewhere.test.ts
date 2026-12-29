@@ -189,6 +189,26 @@ test('a start the host never heard of is said to have failed, not to be out of r
   await h.registry.settled();
 });
 
+test('refused there as its git gave no answer, it’s asked for again under the same name: by its answer, or by its record when that was lost', async () => {
+  const h = await house();
+  const e = h.make();
+  const no = { error: 'Git didn’t answer for this folder just now.', code: 'git_unanswered' };
+  for (const [id, lost] of [['quiet-1', false], ['quiet-2', true]] as const) {
+    let asked = 0;
+    h.link.call = async (op, a) => {
+      if (op === 'receipt') return { status: 200, body: { state: 'failed', status: 503, result: no } };
+      if (++asked > 1) return { status: 201, body: { uid: a.uid, id: `@${asked}` } };
+      if (lost) throw new HostError(504, 'gone', 'host_lost');
+      return { status: 503, body: no };
+    };
+    await assert.rejects(h.start(e, id), { code: lost ? 'launch_uncertain' : 'git_unanswered' });
+    if (lost) await assert.rejects(h.start(e, id), { status: 503, code: 'git_unanswered', message: no.error }, 'what became of it, first');
+    const uid = (await h.start(e, id)).uid;
+    assert.deepEqual([(await h.start(e, id)).uid, asked, (await h.launches.get(id))!.state], [uid, 2, 'started']);
+  }
+  await h.registry.settled();
+});
+
 test('a session this ah never asked for is shown, and marked as none of its own', async () => {
   const h = await house();
   const e = h.make();
@@ -453,5 +473,24 @@ test('a session cut off there is announced once, by how long ago it was there, w
     assert.deepEqual(said, told ? [`${h.host.id}-i1`] : [], `clock ${ahead}s ahead, cut off ${ago}s ago, ${sends ? 'its clock sent' : 'an older host'}`);
     assert.equal(e.interruptions().length, 1, 'listed either way');
   }
+  await h.registry.settled();
+});
+
+test('a host that doesn’t answer a search in time isn’t called unreachable: it may be busy with another; one whose connection broke is', async (t) => {
+  const h = await house();
+  const e = h.make();
+  await e.inventory(h.host.id, says(win('far1', '@1', { harness: 'claude', harnessId: 'c1' })), () => true);
+  const said = async () => (await e.search({ q: 'walrus' }, null)).map((p) => p.error);
+  t.mock.timers.enable({ apis: ['Date'] });
+  const lost = () => Promise.reject(new HostError(504, 'far stopped answering; it may have done this', 'host_lost'));
+  h.link.call = async () => (t.mock.timers.tick(5000), lost());
+  assert.deepEqual(await said(), ['took too long to answer']);
+  // It gives up at the same time, and can say so first.
+  h.link.call = async () => (t.mock.timers.tick(4990), { status: 500, body: { error: 'internal error' } });
+  assert.deepEqual(await said(), ['took too long to answer']);
+  h.link.call = async () => (t.mock.timers.tick(1000), lost());
+  assert.deepEqual(await said(), ['unreachable']);
+  h.link.call = async () => ({ status: 501, body: {} });
+  assert.deepEqual(await said(), ['unsupported']);
   await h.registry.settled();
 });

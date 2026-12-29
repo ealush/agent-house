@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, deviceName, type DesktopStatus, type HooksStatus, type HostVersion, type HouseMachine, type LastUpdate, type LoggingStatus, type UpdateCheck } from './api.ts';
 import { clientLog, type Window } from './clientLog.ts';
 import { asJsonl, lastMinutes } from './clientLogBundle.ts';
-import { copyText } from './selection.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { askConfirm, showError } from './ask.tsx';
 import { restartServer } from './restartServer.ts';
 import { clearUploads, rebuildServer } from './settingsNodes.ts';
@@ -474,9 +474,7 @@ function DesktopCard() {
         <p className="hint">Add this to ~/.config/hypr/bindings.conf:</p>
         <div className="bind-line">
           <code className="mono" tabIndex={0} aria-label="The binding to add">{status.bind}</code>
-          <button className="btn small ghost" onClick={() => void copyText(status.bind)}>
-            Copy
-          </button>
+          <CopyButton text={status.bind} className="btn small ghost" />
         </div>
       </details>
     </div>
@@ -588,9 +586,7 @@ function DeveloperCard() {
       {status && (status.server || !!status.days.length) && (
         <div className="bind-line">
           <code className="mono" tabIndex={0} aria-label="The folder">{status.dir}</code>
-          <button className="btn small ghost" onClick={() => void copyText(status.dir)}>
-            Copy
-          </button>
+          <CopyButton text={status.dir} className="btn small ghost" />
         </div>
       )}
       {!!status?.days.length && (
@@ -642,9 +638,7 @@ function DeveloperCard() {
               <p className="hint">Sent. An agent on this host can read it at:</p>
               <div className="bind-line">
                 <code className="mono">{sent}</code>
-                <button className="btn small ghost" onClick={() => void copyText(sent)}>
-                  Copy
-                </button>
+                <CopyButton text={sent} className="btn small ghost" />
               </div>
             </>
           )}

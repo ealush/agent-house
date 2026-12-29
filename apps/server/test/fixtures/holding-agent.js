@@ -35,7 +35,6 @@ const state = (value) =>
 
 said('user', 'Start the fixture');
 said('assistant', [{ type: 'text', text: 'Ready.' }]);
-const rule = '─'.repeat(60);
 let log = ['READY'];
 let input = '';
 let held = [];
@@ -44,8 +43,14 @@ let pasting = false;
 let frame = 0;
 const draw = () => {
   const hint = held.length ? 'Press up to edit queued messages' : '';
-  const box = (input || hint).split('\n').map((l, i) => (i ? `  ${l}` : `❯ ${l}`));
-  const lines = [...log.slice(-8), working ? `${'|/-\\'[frame++ % 4]} working` : '', rule, ...box.slice(-8), rule, '  footer'];
+  // As Claude Code 2.1.358 draws it: from edge to edge, folded at the window's, and with no room for all of it its
+  // upper line says how many rows are over what shows.
+  const { columns: cols, rows: high } = process.stdout;
+  const rows = (input || hint).split('\n').flatMap((l) => l.match(new RegExp(`.{1,${cols - 3}}`, 'gu')) ?? ['']);
+  const box = rows.map((l, i) => (i ? `  ${l}` : `❯ ${l}`)).slice(-Math.max(3, high - 6));
+  const over = rows.length - box.length;
+  const rule = '─'.repeat(cols);
+  const lines = [...log.slice(-Math.max(1, Math.min(8, high - 5 - box.length))), working ? `${'|/-\\'[frame++ % 4]} working` : '', over ? `─── ↑ ${over} more `.padEnd(cols, '─') : rule, ...box, rule, '  footer'];
   process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}`);
 };
 let calls = 0;

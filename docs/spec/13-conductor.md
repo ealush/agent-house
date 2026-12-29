@@ -58,7 +58,7 @@ ones this page is about:
 | `supervision` | 1 | `PUT /api/sessions/:uid/supervision`, `GET /api/system/audit`, `X-AH-Session` actor attribution, strict unidirectional control (`CoS > session`: children cannot control parents/chiefs or siblings, only communicate up or broadcast to siblings), transitive spawn hierarchy inheritance, cycle prevention, fail-open alert muting, external approval guardrails, `WindowView.supervision`/`busySince`/`contentAt` |
 | `fleet` | 2 | `/api/fleet/mailbox/*` (durable cross-session async mailbox with `siblings` broadcast scope) and `/api/fleet/tasks/*` (durable fleet work ledger) |
 | `recovery` | 1 | windows' and history's `recovery`, `/api/recovery`, `/api/sessions/:uid/recovery` |
-| `usage` | 1 | `/api/usage`, `/api/usage/limits`, `/api/usage/export`, `/api/sessions/:uid/usage` |
+| `usage` | 2 | `/api/usage`, `/api/usage/limits`, `/api/usage/export`, `/api/sessions/:uid/usage` |
 | `activityPush` | 1 | `PUT /api/push/apns/activity`, `DELETE /api/push/apns/activity/:uid` |
 | `interruptions` | 2 | history's `interrupted` (v2: its `failed`), state `interruptions`, `/api/interruptions/*`, `POST /api/sessions/:uid/restore`; v2: brought back by themselves (CND-8) |
 
@@ -92,7 +92,7 @@ transcript, which stays the authoritative source and is never written. It holds 
 the transcript shows: messages in order with the source line each came from, turns
 (a turn starts at each message the person typed), tool calls and results (results
 kept head and tail, ~2 KB), models, the harness's own compaction summaries, images
-(copied owner-only beside the document, referenced by id), files the person attached
+(referenced by id; copied owner-only beside the document when a continuation or a move keeps it), files the person attached
 from ah's uploads, files the tools changed, the project (cwd, branch, head, remote
 without credentials), and `limitations`: what it couldn't carry, by code.
 
@@ -177,7 +177,7 @@ continued: {
 | Route | Body | Answer |
 |---|---|---|
 | `GET /api/portable/capabilities` | | `{ version, format, launchOptions: true, strategies, harnesses: [{ id, name, available, read, nativeResume, nativeFork, receive, notes }] }` |
-| `GET /api/portable/conversations/:ref` | | `{ conversation: PortableConversation, path }` (`?download=1`: the document as a file) |
+| `GET /api/portable/conversations/:ref` | | `{ conversation: PortableConversation, path }` (`?download=1`: the document as a file). Only reads: nothing is written, images are named without a file. `path` is the file that holds exactly this, if a continuation or a move kept one, else null |
 | `GET /api/portable/conversations/:ref/lineage` | | `{ root, nodes: [{ conversationId, harness, harnessName, harnessId, title, host, uids, current }], edges: [Link] }` |
 | `POST /api/portable/conversations/:ref/preview` | `{ to, intent?, worktree?, name?, budget?, model?, effort?, mode? }` | `Plan` (below); starts nothing |
 | `POST /api/portable/conversations/:ref/continue` | `{ to, intent?, worktree?, name?, budget?, model?, effort?, mode?, idempotencyKey? }` | 201 `{ operation: Link, existed: false }`, or 200 `{ …, existed: true }` |
@@ -470,7 +470,10 @@ settled with a reply (`until: finished`, default), or when observed (`until: del
 Which reply is its own is told by one thing, the place of its message in the conversation: the
 last the agent said after that message in the same turn, whenever it was written. The
 place is the line the session's queue saw the message land in, by its id; where no id is known, the
-one line with its words. Neither the time of an answer nor a session at rest says whose it is.
+one line with its words. A store that gives a place out again (Gemini's and opencode's: a message
+taken back leaves its own to the next one) must have the words there too. One that couldn't be read
+as the message was typed in isn't an empty one: only what its agent wrote since, by its own time,
+can be it. Neither the time of an answer nor a session at rest says whose it is.
 What has become of its turn is told by two things: how that turn stands in the conversation since its message, and whether
 the session's agent is still in its window. This table is the whole rule (`server/jobs/turn.ts`, a row of its test for each
 line). *At rest* is the session neither working nor waiting for you.
@@ -705,7 +708,18 @@ restored instead: its note, saying what happened and where it stopped, takes the
 the generic continuation. Those come back by themselves whether or not recovery is on
 (CND-8, `interruptions.autoRestore`, idle ones too); recovery's own attempt for one of
 them goes through the same restore, so it's brought back once. An agent that died in a live window is restarted there with its
-own resume command, only when the pane is at a shell prompt, and continued once it's up.
+own resume command, and continued once it's up.
+ah's Enter would run whatever stands half typed there, and no row says for certain that nothing does: some shells ask
+for the rest of a command with the prompt itself. So Resume and this restart enter nothing in the shell the agent left.
+Where the window looks free, that shell is replaced by a fresh one in the same window, with what a new window gets, and
+the line goes into that, entered once it's seen there alone; what stood on the screen goes up into the history. From the look until that Enter, no key gets into the window. A wrong
+"free" then costs a half typed line, and never runs one. A window looks free when, in all that stands below the last
+line ah typed there itself, its prompt (as it stood before ah's first line) stands once, at the cursor, and nothing else
+runs under its shell: a server or a job there would lose it. Anywhere else, after a command of yours there too, the
+session goes on in a new window, and the old one stays as it stands, a plain terminal; the restart does that once per
+session, then the session needs you, and says why. Where a program is in front, that can be the agent itself, over ssh
+or in a container: nothing is typed or opened (`window_not_free`), and it says so. An ah stopped in the middle of the
+replacement gives that window its shell back at its next start.
 **It never changes model, provider or permissions.** Attempts back off exponentially with
 jitter, capped (`maxBackoffSeconds`), and at most `maxActionsPerMinute` (3) go out across
 the host. A continuation that doesn't get the agent going within ten minutes counts as a
@@ -757,16 +771,21 @@ recovery: { state, reason, evidence, attempts, maxAttempts, nextAttemptAt, reset
 - **CLI:** `ah recovery` (what's being recovered), `ah recovery <target>` (its history),
   `--retry`, `--pause`, `--resume`, `--cancel`, `--auto on|off`.
 
-## CND-6 Usage, limits and cost (`usage` v1)
+## CND-6 Usage, limits and cost (`usage` v2)
 
-Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, incrementally.
+The host reads new transcript lines every minute (`server/usage/ingest.ts`, `service.ts`).
+`local.ts` and `windows.ts` handle plan reports. Opening or refreshing Usage also reads local plan reports. A window is identified by
+its harness and name, including its scope. Keep 0% readings. Omit expired windows and reports
+older than a day. The report time is when the agent learned the number. A refresh reads what is
+on disk without sending commands or requesting a new reading from a provider.
 
 **Where each number comes from**, said beside it:
 
 | Field | Source | Means |
 |---|---|---|
 | tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message); of its cache writes, those kept for an hour are told apart, as they cost more. Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
-| rate-limit windows | `provider_telemetry` | what Codex recorded the provider told it (`used_percent`, window length, reset) |
+| rate-limit windows | `provider_telemetry` | Codex's `token_count` windows (shared and named), Claude Code's cached `/usage` report (all models and scoped allowances) |
+| other plan windows | `omarchy` | current agent usage panel records when available, including Gemini (`agy`). A fresher Claude reading is used only for the same account. Stale reports are ignored |
 | cooldowns | `screen` / `transcript` | a limit notice or error line (from recovery, CND-5) with its reset |
 | `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's as of 2026-12-27, OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
 | `cost.billing` | your config | `api`, `subscription` or `unknown` per provider: a subscription doesn't bill per token |
@@ -774,7 +793,9 @@ Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, increment
 
 ah never calls a provider's private endpoints, and never makes a decision about money:
 the only use of limits is that **jobs wait** for an agent whose provider stated a limit
-(any session of that agent at a limit, or a reported window at 100%), until its reset.
+(any session of that agent at a limit, or a shared transcript window at 100%), until its reset.
+Model-specific windows and local plan reports are for display only. Usage flags a window at
+80% used and calls it reached at 100%.
 Nothing switches provider or model.
 
 **Bounded.** Daily rows per conversation and model (`usage.retentionDays`, 400); limit
@@ -984,3 +1005,45 @@ you say `all`. Restores and dismissals are in the audit log.
 - **Native:** state `interruptions` and history's `interrupted`; the incident's alert
   (route `interrupted`); the Live Activity's `interrupted` end.
 
+
+
+## CND-9 Briefing (`briefing` v1)
+
+`GET /api/briefing?from=<epoch seconds>&to=<epoch seconds>` reads only this host’s
+retained `kind=turn` snapshots within `[from,to)`. Both bounds are required, integral
+and nonnegative; `to` must be later and no more than 90,000 seconds after `from`.
+The web client supplies its selected local day’s midnights, so daylight saving days
+work too. Invalid bounds are `400 invalid_range`, before any database read.
+
+The response is `{ from, to, retention: { days, turns }, sessions }`. Groups are in
+newest-turn order, ties by snapshot id descending. Each has `uid`, `title`, `agent`
+(nullable), `project`, `ended`, `available` (the registry record still exists) and
+newest-first `turns`. Each turn has `id`, `turn`, `createdAt`, `promptExcerpt` and `changes`:
+`{ files, insertions, deletions }` describing the folder’s change until the
+session’s next snapshot (taken from the immediately following snapshot in the
+same session), or null when nothing changed, no later snapshot exists yet (the
+newest turn), the next capture is more than 24 hours later, the session is
+forgotten (no known `Session.cwd`), or another session sharing that `Session.cwd`
+(and not ended before the turn began) captured a snapshot anywhere from 24 hours
+before the turn through the next capture. Where sessions share a folder, counts
+are therefore omitted rather than misattributed. Blank prompts and
+`<ah-message kind="event">` turns are omitted from the list, though their
+snapshots still supply the preceding turn’s diff. Only `<ah-message … kind="…">`
+with a known kind (`event`, `message`, `mail`, `answer`) counts as ah’s tag, and
+only `<pasted_content id="…">` counts as a paste wrapper; words before a known ah
+tag stay and the tag after them goes (so a person quoting a whole ah tag loses the
+words from the tag on). Other known `<ah-message>` turns read as “Message from
+&lt;title&gt;” (or “Message from another session” if the title was clipped) or
+“Your answer” for `kind="answer"`. Cut half-tags are trimmed only at the
+120-character boundary. Sessions whose every turn falls away are omitted. Safety
+snapshots are not listed as turns. Orphaned snapshots retain a group named
+“Session no longer kept” with `available=false`.
+
+The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
+primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus
+primary key, and checks overlapping sessions via `Session(cwd,uid)` (reading
+`endedAt`) and covering index `Snapshot(uid,createdAt)`. It reads only display
+columns and uses no full-text tables, transcript files, git or live-state tick.
+`scripts/briefing-cost.mjs` makes a throwaway database larger than 1 GiB, with
+1,001,500 snapshots and real FTS content, and measures the service’s first query
+plus 100 warm queries over 1,000 day rows.

@@ -137,7 +137,8 @@ struct ComposerView: View {
                                       withAnimation(reduceMotion ? nil : QueueTrayView.motion) { scene.app.preferences.queueFolded.toggle() }
                                   }
                               },
-                              showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil)
+                              showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil,
+                              tell: { session.notify($0) })
             }
             if !composer.failures.isEmpty || !composer.aside.isEmpty {
                 VStack(spacing: 8) {
@@ -384,6 +385,7 @@ struct ComposerView: View {
     /// Send (Queue, Run): a tap, or words said into an empty box once they're in. A short
     /// message flies up into the conversation as it goes, while the agent is free to take it.
     private func send() {
+        guard !session.settles else { return }
         let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortText = !trimmed.isEmpty && trimmed.count <= 240 && trimmed.filter({ $0 == "\n" }).count <= 3
         let flies = !reduceMotion && !session.working && !session.isShell && composer.attachments.isEmpty && composer.snippets.isEmpty && shortText
@@ -1424,6 +1426,8 @@ struct ComposerTextField: UIViewRepresentable {
     /// Changed for each ask for the keyboard, for a box that's asked directly (New session's);
     /// nil: it answers the scene's focus requests for its target.
     var keyboardAsk: Int? = nil
+    /// Whom the empty box says it messages; nil: its agent.
+    var whom: String? = nil
     /// Told as it takes the keyboard and lets it go.
     var typing: (Bool) -> Void = { _ in }
     /// A quote in it was tapped: to edit.
@@ -1489,9 +1493,9 @@ struct ComposerTextField: UIViewRepresentable {
         switch role {
         case .session(let session):
             // On a Mac the question stands right above the box: no word about when this is sent.
-            if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(session.launch.preset?.name ?? "the agent")" }
+            if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(whom ?? session.launch.preset?.name ?? "the agent")" }
             let settings = ComposerFloat.hasTray(session) ? [session.launch.modelLabel, session.launch.effort.map(LaunchState.effortName)].compactMap { $0 } : []
-            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: session.hasEnded, onItsWay: session.onItsWay, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
+            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: whom ?? session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: session.hasEnded, onItsWay: session.onItsWay, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
         case .newSession(let draft, _):
             if role.isShell { return "First command" }
             let agent = draft.preset?.name ?? "the agent"
@@ -2756,6 +2760,8 @@ struct QueueTrayView: View {
     var toggleFold: () -> Void = {}
     /// The whole queue in the session's Queue panel, to read and arrange it there.
     var showInPanel: (() -> Void)?
+    /// Words for the session's notices.
+    var tell: (String) -> Void = { _ in }
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The list's own height, the line's and the "more" row's, as laid out: the list's scroll view
@@ -2887,7 +2893,7 @@ struct QueueTrayView: View {
                                     // Its agent exited (agent_gone): start it again; what's queued goes in once it's back.
                                     if queue.offersResume {
                                         Spacer(minLength: 8)
-                                        Button("Resume") { Task { await queue.resumeAgent() } }
+                                        Button("Resume") { Task { if let said = await queue.resumeAgent() { tell(said) } } }
                                             .font(.ah(.caption).weight(.semibold))
                                             .accessibilityHint("Starts its agent again on this conversation; what's queued goes in once it's back")
                                     }
@@ -2949,6 +2955,8 @@ struct QueueTrayView: View {
         }
     }
 
+    /// What a row's buttons show. Each takes steady taps only: the rows stand on the message box, so one that joins
+    /// or leaves the queue moves the others, and a finger on its way to Remove met the next message's.
     private func queueGlyph(_ symbol: String) -> some View {
         Image(systemName: symbol).frame(width: 34, height: 34).contentShape(Rectangle())
     }
@@ -3004,9 +3012,11 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt") }
                             .accessibilityLabel("Send Now")
                             .accessibilityHint("Stops the current turn and sends it now")
+                            .takesSteadyTaps()
                     }
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Remove")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3051,11 +3061,14 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("paperplane") }
                             .accessibilityLabel("Send Again")
                             .accessibilityHint("Types it in again and sends it")
+                            .takesSteadyTaps()
                     }
                     Button { Task { await queue.edit(item, into: composer) } } label: { queueGlyph("pencil") }
                         .accessibilityLabel("Edit")
+                        .takesSteadyTaps()
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Let Go")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3094,11 +3107,14 @@ struct QueueTrayView: View {
                         Button { Haptics.threshold(); Task { await queue.steer(item) } } label: { queueGlyph("bolt.fill") }
                             .accessibilityLabel("Send Now")
                             .accessibilityHint("Stops the current turn and sends this now")
+                            .takesSteadyTaps()
                     }
                     Button { Task { await queue.edit(item, into: composer) } } label: { queueGlyph("pencil") }
                         .accessibilityLabel("Edit")
+                        .takesSteadyTaps()
                     Button(role: .destructive) { Task { await queue.cancel(item) } } label: { queueGlyph("xmark") }
                         .accessibilityLabel("Remove")
+                        .takesSteadyTaps()
                 }
                 .buttonStyle(.ahPress)
                 .font(.ah(.callout))
@@ -3244,8 +3260,8 @@ struct AttachPickers: ViewModifier {
                     }
                     continue
                 }
-                // Named for what it is (a HEIC stays a HEIC), so the agent reads it right.
-                let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+                // Named for what it is; the box makes a HEIC a JPEG, which an agent can read.
+                let ext = Self.photoExtension(item.supportedContentTypes)
                 Task {
                     await composer.attach(name: "photo.\(ext)", image: true) {
                         guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileNoSuchFile) }
@@ -3277,6 +3293,13 @@ struct AttachPickers: ViewModifier {
         }
     }
 
+    /// A picked photo's file extension: its HEIC's wherever that is in the list, else its first
+    /// picture's. A Live Photo comes with a bundle too, which is no picture.
+    static func photoExtension(_ types: [UTType]) -> String {
+        let type = types.first { $0.conforms(to: .heic) || $0.conforms(to: .heif) } ?? types.first { $0.conforms(to: .image) }
+        return type?.preferredFilenameExtension ?? "jpg"
+    }
+
     /// A picked item's file extension if it's a video (a Live Photo is a photo).
     private static func videoExtension(_ item: PhotosPickerItem) -> String? {
         let types = item.supportedContentTypes
@@ -3285,8 +3308,8 @@ struct AttachPickers: ViewModifier {
     }
 
     static func pasteImage(into composer: ComposerModel) {
-        guard let image = UIPasteboard.general.image, let data = image.pngData() else { return }
-        Task { await composer.attach(name: "paste.png", data: data, image: true, thumbnail: data) }
+        guard let first = UIPasteboard.general.itemProviders.first(where: { $0.canLoadObject(ofClass: UIImage.self) }) else { return }
+        AttachPaste.attach([first], to: composer)
     }
 }
 
@@ -3591,9 +3614,16 @@ enum AttachPaste {
                 continue
             }
             #endif
-            if types.contains(where: { $0.conforms(to: .image) }) {
+            if !composer.isShell, let photo = types.first(where: { $0.conforms(to: .heic) || $0.conforms(to: .heif) }) {
+                // A photo copied in Photos: its own file, which the box makes a JPEG. As a PNG it
+                // was many times the size.
+                provider.loadDataRepresentation(for: photo) { data, _ in
+                    guard let data else { return }
+                    Task { @MainActor in await composer.attach(name: "paste.heic", data: data, image: true) }
+                }
+            } else if types.contains(where: { $0.conforms(to: .image) }) {
                 // Loaded as it comes: a screenshot handed over from a Mac (Universal Clipboard)
-                // arrives a moment later, and a photo may be HEIC.
+                // arrives a moment later.
                 provider.loadObject(ofClass: UIImage.self) { object, _ in
                     guard let data = (object as? UIImage)?.pngData() else { return }
                     Task { @MainActor in await composer.attach(name: "paste.png", data: data, image: true, thumbnail: data) }

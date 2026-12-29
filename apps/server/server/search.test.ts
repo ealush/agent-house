@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { Prisma } from '../generated/prisma/client.ts';
 import { ensureMigrated, getDb } from './db.ts';
 import { parseClaude } from './discovery.ts';
+import type { Passages, SearchReader } from './searchReader.ts';
 import { SearchIndexer, buildFtsMatch, combineResponses, entryText, tokenizeQuery, type SearchHit, type TranscriptSource } from './search.ts';
 
 async function freshDb() {
@@ -660,27 +661,19 @@ test('excerpts are cut for the results that are shown, not for every match, and 
     const file = await writeTranscript(dir, `c${i}.jsonl`, Array.from({ length: 10 }, (_, k) => userLine(`walnut ${k} of ${i}`, `2026-10-01T10:${10 + i}:00Z`)));
     sources.push({ file, harness: 'claude', adapter: 'claude', harnessId: `c${i}`, ref: `claude:c${i}`, uid: null, title: `C${i}`, cwd: '/x' });
   }
-  const asked: string[] = [];
-  let gone: string | null = null;
-  const seen = new Proxy(db, {
-    get(target, name) {
-      const real = Reflect.get(target, name);
-      if (typeof real !== 'function') return real;
-      if (name !== '$queryRaw') return real.bind(target);
-      return async (q: TemplateStringsArray, ...values: unknown[]) => {
-        const text = q.join('?');
-        asked.push(text);
-        if (gone && /snippet\(/.test(text)) {
-          await target.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${gone}`;
-          gone = null;
-        }
-        return (real as Function).call(target, q, ...values);
-      };
-    },
-  });
-  const ix = new SearchIndexer(seen, async () => sources);
+  const ix = new SearchIndexer(db, async () => sources);
   await ix.refresh();
-  asked.length = 0;
+  await ix.search({ q: 'walnut' });
+  const reader = await (ix as unknown as { reads: Promise<SearchReader> }).reads;
+  const cut = reader.passages.bind(reader);
+  const asked: Passages[] = [];
+  let gone: string | null = null;
+  reader.passages = async (what, signal) => {
+    asked.push(what);
+    if (gone) await db.$executeRaw`DELETE FROM transcript_fts WHERE ref = ${gone}`;
+    gone = null;
+    return cut(what, signal);
+  };
   const page = await ix.search({ q: 'walnut', limit: 4 });
   assert.deepEqual([page.total, page.results.length], [12, 4]);
   for (const r of page.results) {
@@ -688,9 +681,7 @@ test('excerpts are cut for the results that are shown, not for every match, and 
     assert.equal(r.excerpts.length, 3);
     for (const e of r.excerpts) assert.equal(e.snippet, `\u0001walnut\u0002 ${e.seq! - 1} of ${r.title.slice(1)}`);
   }
-  const cutting = asked.filter((q) => /snippet\(/.test(q));
-  assert.equal(cutting.length, 12, 'three for each of the four shown');
-  assert.ok(cutting.every((q) => /rowid = /.test(q)), 'each for one row');
+  assert.deepEqual(asked.map((q) => new Set(q.rows).size), [12], 'three for each of the four shown, asked together');
 
   gone = page.results[2]!.ref;
   const less = await ix.search({ q: 'walnut', limit: 4 });

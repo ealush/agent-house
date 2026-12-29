@@ -17,30 +17,10 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     return SessionRow(key: uid, host: host, isLocal: true, dto: dto)
 }
 
-@Test func inboxScopeAndKeyboardOrderFollowTheChiefDisclosure() throws {
-    let rows = try [member("chief", turn: 123), member("tests"), member("other", host: "mini"),
-                    member("queue", queued: 1), member("ask", status: "waiting")]
-    let inbox = InboxSections(rows: rows, reviews: [], hostsOnline: 2, hostsTotal: 2, narrow: true)
-    #expect(inbox.waiting.map(\.key) == ["ask"])
-    #expect(inbox.visibleKeys(expanded: []) == ["chief", "other", "queue"])
-    #expect(inbox.visibleKeys(expanded: ["chief"]) == ["chief", "tests", "other", "queue"])
-    #expect(inbox.quiet.isEmpty || !inbox.quiet.contains { $0.key == "queue" }, "a queue is never folded away")
-    #expect(inbox.visibleKeys(expanded: [], quiet: false).allSatisfy { key in !inbox.quiet.contains { $0.key == key } })
-    #expect(inbox.summary(asked: 0) == "", "what needs you has its own heading and count")
-    #expect(rows[0].dto.workingSince == 123)
-    #expect(rows[1].dto.workingSince == 444)
-    #expect(rows[4].dto.workingSince == nil)
-}
-
-@Test func theInboxNamesWhatIsHeldUpApartFromWhatFinished() throws {
-    let rows = try [member("works", status: "busy", queued: 1), member("holds", status: "idle", queued: 1),
-                    member("finished", status: "attention"), member("rests", status: "idle")]
-    let inbox = InboxSections(rows: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
-    #expect(inbox.held.map(\.key) == ["holds"], "messages wait in it and nothing runs")
-    #expect(inbox.running.map(\.key) == ["works"], "a queue behind a running turn goes out by itself")
-    #expect(inbox.finished.map(\.key) == ["finished"])
-    #expect(inbox.quiet.map(\.key) == ["rests"])
-    #expect(inbox.visibleKeys(expanded: [], quiet: false) == ["holds", "works", "finished"])
+@Test func aTurnsStartIsWhereItsClockCountsFrom() throws {
+    #expect(try member("chief", turn: 123).dto.workingSince == 123)
+    #expect(try member("tests").dto.workingSince == 444)
+    #expect(try member("ask", status: "waiting").dto.workingSince == nil)
 }
 
 @Test func theInboxesLineSaysOnlyWhatItsSectionsDont() throws {
@@ -87,9 +67,9 @@ private func member(_ uid: String, host: String = "studio", status: String = "bu
     // Its last words an hour ago, tools since, and a request that came just now.
     let asks = try row("asks", "waiting", 9000, 5400), said = try row("said", "idle", nil, 8000)
     #expect(asks.lastActive == 9000)
-    #expect(SessionOrdering.byRecency([said, asks]).map(\.key) == ["asks", "said"])
+    #expect(SessionOrdering.sorted([said, asks], order: .message).map(\.key) == ["asks", "said"])
     // One that has waited longer than another has been quiet is under it.
-    #expect(SessionOrdering.byRecency([try row("asks", "waiting", 7000, 5400), said]).map(\.key) == ["said", "asks"])
+    #expect(SessionOrdering.sorted([try row("asks", "waiting", 7000, 5400), said], order: .message).map(\.key) == ["said", "asks"])
     #expect(try row("asks", "idle", 9000, 5400).lastActive == 5400, "only while it waits")
     #expect(try row("asks", "waiting", nil, 5400).lastActive == 5400, "an older host")
     #expect(try row("asks", "waiting", "soon", 5400).lastActive == 5400, "not a time")

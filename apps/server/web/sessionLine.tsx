@@ -12,6 +12,7 @@ import type { Win } from './api.ts';
 import { look, shortModel } from './agents.ts';
 import { CUT_LINE, gist, readAsk, inLine } from './askView.ts';
 import { machineName, machineNote } from './machines.ts';
+import { uploadSummary } from './uploads.ts';
 
 /** `status`: its status is in words beside the line, which says when its machine is away. */
 export type Where = { project?: boolean; host?: boolean; status?: boolean };
@@ -74,7 +75,7 @@ export function snippet(w: Win, open = false): ReactNode {
   if (!open && w.draft?.text.trim())
     return (
       <span key="draft">
-        <span className="draft-label">Draft:</span> {ending(w.draft.text)}
+        <span className="draft-label">Draft:</span> {ending(uploadSummary(w.draft.text))}
       </span>
     );
   if (w.limit && w.status !== 'busy') return w.limit;

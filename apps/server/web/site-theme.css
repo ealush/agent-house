@@ -844,9 +844,62 @@ a.card-title::after {
   grid-column: 2 / -1;
   grid-row: 2;
 }
-.inbox-clear {
-  margin: 0;
-  color: var(--muted);
+.mission-inbox .page-acts {
+  gap: var(--space-12);
+}
+/* With one more button beside it the title stays whole: where they don't fit, with large text, the buttons go under it. */
+.narrow .mission-inbox .page-head:has(.filter-btn) {
+  flex-wrap: wrap;
+}
+.narrow .mission-inbox .page-head:has(.filter-btn) > .grow {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.narrow .mission-inbox .page-head:has(.filter-btn) .tagline {
+  width: 0;
+  min-width: 100%;
+}
+.narrow .mission-inbox .page-head:has(.filter-btn) > .page-acts {
+  margin-inline-start: auto;
+}
+/* The filter: as high as the switch it stands beside, 44 px to a finger. On, it's lit as that switch's choice is (.seg), its icon a disc. */
+.app .filter-btn {
+  position: relative;
+}
+.app:not(.narrow) .page-head .filter-btn {
+  width: 40px;
+  height: 40px;
+}
+:is(.mission-inbox .page-acts, .space-portal-bar) > .menu-wrap {
+  display: flex;
+}
+.space-portal-bar > .menu-wrap {
+  align-self: stretch;
+}
+.app .space-portal-bar .filter-btn {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1;
+}
+.filter-btn::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+.filter-btn[data-on] {
+  /* 3:1 on the page in every theme. */
+  border-color: color-mix(in srgb, var(--text) 18%, var(--read-edge));
+  background: var(--raised);
+}
+:root[data-theme='light'] .filter-btn[data-on] {
+  background: var(--surface);
+}
+.filter-btn[data-on] > .icon {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--text);
+  color: var(--bg);
 }
 .quiet-toggle {
   display: flex;
@@ -862,9 +915,6 @@ a.card-title::after {
   font-size: var(--type-12);
   font-weight: 600;
 }
-.inbox-lists .quiet-toggle.finished-more {
-  margin-top: 0;
-}
 :where(:root:not([data-touch])) .quiet-toggle:hover {
   background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text);
@@ -878,10 +928,6 @@ a.card-title::after {
   column-gap: 8px;
   min-height: 48px;
   padding: 4px 10px;
-}
-.app:not(.narrow) .rows .session-entry-link:is(.quiet, .one) {
-  min-height: var(--row);
-  padding-block: 4px;
 }
 .session-entry-link .where {
   max-width: 16rem;
@@ -901,7 +947,7 @@ a.card-title::after {
 .app:not(.narrow) .session-entry-link .age {
   min-width: 2rem;
 }
-[data-touch] .app:not(.narrow) .rows .session-entry-link:not(.quiet, .one) {
+[data-touch] .app:not(.narrow) .rows .session-entry-link {
   min-height: 64px;
 }
 [data-touch] .need-line {
@@ -972,8 +1018,11 @@ a.card-title::after {
   align-items: center;
   gap: 6px;
   min-height: var(--hit);
+  max-width: calc(100% - 38px);
   margin-inline-start: 38px;
   padding-inline: 8px;
+  overflow: clip;
+  white-space: nowrap;
   color: var(--text-2);
   font-size: var(--type-13);
   font-weight: 500;
@@ -986,18 +1035,15 @@ a.card-title::after {
 .team-disclosure:active {
   background: var(--sunken);
 }
+/* Its workers stand in to its words. */
 .team-rows {
-  border-inline-start: 2px solid var(--line-2);
-  margin-inline-start: 12px;
-}
-.team-rows .session-entry-link {
-  padding-inline-start: 20px;
+  margin-inline-start: 40px;
 }
 .narrow .mission-inbox .page-head .tagline {
   font-size: var(--type-13);
   line-height: 1.4;
 }
-.narrow .mission-inbox .section-label:not(.first) {
+.narrow .mission-inbox :not(.section-row) > .section-label:not(.first) {
   margin-top: 24px;
 }
 /* Plain rows between hairlines, as the requests are: only the open one has a surface. */
@@ -1029,6 +1075,42 @@ a.card-title::after {
 }
 .narrow .team-disclosure {
   min-height: 44px;
+}
+/* A Chief's workers stand in to its name. */
+.side-row.of-team .side-session {
+  padding-inline-start: 34px;
+}
+.side-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: var(--control);
+  padding-inline: 24px 8px;
+  border: none;
+  border-radius: var(--corner-row);
+  background: none;
+  color: var(--muted);
+  font-size: var(--type-12);
+  text-align: start;
+}
+:where(:root:not([data-touch])) .side-more:hover,
+.side-more:focus-visible {
+  background: var(--raised);
+  color: var(--text);
+}
+/* One line, whatever its numbers: a second would push the rows under it down. */
+.side-more > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-more b {
+  font-weight: 600;
+  color: var(--accent);
+}
+[data-touch] .side-more {
+  height: 44px;
 }
 .side-session .working-time {
   font-size: var(--type-12);
@@ -1220,6 +1302,9 @@ a.card-title::after {
 .mission-inbox .rows .draft-label {
   color: var(--group-accent);
 }
+.mission-inbox .rows .held {
+  color: var(--group-limited);
+}
 .mission-inbox .requests .draft-label {
   color: var(--ask-link);
 }
@@ -1271,9 +1356,6 @@ a.card-title::after {
 .app .mission-inbox :is(.need-title, .card-title) {
   font-weight: 600;
 }
-.app .mission-inbox .rows .quiet .name {
-  color: var(--text-2);
-}
 .app .mission-inbox .stack .sub {
   font-size: var(--type-13);
   line-height: calc(20rem / 14);
@@ -1287,15 +1369,6 @@ a.card-title::after {
 .mission-inbox .sub .doing,
 .mission-inbox .sub .doing .mono {
   color: var(--text-2);
-}
-/* Under Finished the heading says so of its rows, a bold name that you haven't seen it. A screen reader has the word all the same.
-   Not of one that has begun something else and keeps its place while you choose from the lists: at work its mark has no title (states.tsx). */
-.mission-inbox .rows.finished > .session-entry > :not(.team-rows) .status-mark[title] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 .app .mission-inbox .session-entry-link .when {
   flex-direction: row;
@@ -1488,90 +1561,85 @@ a.card-title::after {
 }
 .inbox-lists.columns {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  grid-template: auto auto 1fr / minmax(0, 3fr) minmax(0, 2fr);
   gap: var(--space-24) 16px;
   align-items: start;
 }
-/* Under 1680 px, at the browser's own text size, the side holds the other two, one under the other. The height of what
-   needs you goes into the last row, so it moves neither. */
-@media not all and (min-width: 105em) {
-  .inbox-lists.columns {
-    grid-template: auto 1fr / minmax(0, 3fr) minmax(0, 2fr);
+.inbox-lists.columns > * {
+  grid-column: 2;
+}
+.inbox-lists.columns > .inbox-col:first-child {
+  grid-area: 1 / 1 / 4;
+}
+/* The empty room that keeps your answers in place (stay.ts) is under all of it: beside the cards it would make the page no longer. */
+.inbox-lists.columns[data-stay-last]::after {
+  grid-column: 1 / -1;
+  margin-top: calc(-1 * var(--space-24));
+}
+/* From 1680 px, at the browser's own text size, what's pinned and the Chiefs stand beside the rest; under it, or with none of them, the side
+   holds all of it, one under the other. The height of what needs you goes into the last row, so it moves neither. */
+@media (min-width: 105em) {
+  .inbox-lists.columns.three {
+    grid-template: auto auto / minmax(0, 4fr) repeat(2, minmax(0, 3fr));
   }
-  .inbox-lists.columns > .inbox-col {
-    grid-column: 2;
+  .inbox-lists.columns.three > .inbox-col {
+    grid-column: auto;
   }
-  .inbox-lists.columns > .inbox-col:first-child {
-    grid-area: 1 / 1 / 3;
+  .inbox-lists.columns.three > .section-row {
+    grid-column: 2 / -1;
   }
 }
 .inbox-lists.columns .inbox-col > .section-label:first-child {
   margin-top: 0;
 }
-/* What a session said has room to be read to its end: two lines, three in a column. What one is doing changes all the
-   time, so it always has the same height: one line, two in a column. */
-.app .mission-inbox .rows .unseen .sub,
+/* What's pinned has no heading: its first card is level with those beside it, under theirs. */
+.inbox-lists.columns .inbox-col > .rows:first-child {
+  margin-top: calc(var(--type-13) * 20 / 14 + var(--space-8));
+}
+/* What needs you and the lists under it are apart as groups are. */
+.inbox-lists:not(.columns) > .inbox-col:not(:empty) + :not(.section-row) {
+  margin-top: var(--space-24);
+}
+/* With large text Show all goes under it, whole as well. */
+.inbox-lists:not(.columns) > .section-row {
+  flex-wrap: wrap;
+}
+.section-label .count {
+  white-space: nowrap;
+}
+.section-label .count + .count {
+  margin-inline-start: calc(-1 * var(--space-4));
+}
+/* 44 px to a finger. */
+.inbox-lists > .section-row > .btn {
+  position: relative;
+  z-index: 1;
+}
+.inbox-lists > .section-row > .btn::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+/* The filter's heading takes that room: the cards under it stay level with those beside them. */
+.inbox-lists.columns > .section-row {
+  min-height: 0;
+  height: calc(var(--type-13) * 20 / 14);
+  margin: 0 0 calc(var(--space-8) - var(--space-24));
+}
+.inbox-lists.columns > .section-row ~ .inbox-col > .rows:first-child {
+  margin-top: 0;
+}
+/* A card for each Chief. */
+.inbox-col > .rows + .rows {
+  margin-top: 12px;
+}
+/* A row is always as high, whatever its session does or says: one line under its name, two in a column. */
 .inbox-lists.columns .rows .session-entry-link .sub {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  white-space: normal;
-}
-.inbox-lists.columns .rows .unseen .sub {
-  -webkit-line-clamp: 3;
-}
-.inbox-lists.columns .rows .sub.works {
   min-height: 2lh;
-}
-/* A column is narrow: the words have the room under the time as well. */
-.inbox-lists.columns .rows .session-entry-link {
-  align-items: start;
-}
-.inbox-lists.columns .rows .session-entry-link > .stack {
-  display: contents;
-}
-.inbox-lists.columns .rows .session-entry-link > .session-disc {
-  grid-row: 1 / 3;
-}
-.inbox-lists.columns .rows .session-entry-link .name {
-  grid-area: 1 / 2;
-  /* Two lines at most, as on a phone. */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   white-space: normal;
-  overflow-wrap: anywhere;
-}
-.inbox-lists.columns .rows .session-entry-link .sub {
-  grid-area: 2 / 2 / auto / -1;
-}
-.inbox-lists.columns .rows .session-entry-link .when {
-  grid-area: 1 / 3;
-  min-height: calc(20rem / 14);
-}
-/* Its queue and pull request stand beside what it says, as on a phone: the title has their room. */
-.inbox-lists.columns .rows .session-entry-link.signs {
-  grid-template-columns: 40px minmax(0, 1fr) auto auto;
-  > .when {
-    display: contents;
-  }
-  .name {
-    grid-column: 2 / 4;
-  }
-  > .when > :is(.age, .status-mark) {
-    grid-area: 1 / 4;
-    justify-self: end;
-    align-self: center;
-  }
-  .marks {
-    grid-area: 2 / 3 / auto / 5;
-    align-self: start;
-    justify-self: end;
-    height: calc(20rem / 14);
-  }
-  .sub {
-    grid-column: 2;
-  }
 }
 
 /* Answers of a word or two stand side by side, in the order they have in the terminal; is one longer, each has a line (answerShape.ts). */
@@ -1586,11 +1654,37 @@ a.card-title::after {
   padding-bottom: 12px;
 }
 
-/* A phone's row: its name with the time, and under them what it says with its marks. With no marks the words have the whole width. */
+/* A row on a phone, and in a column: its name with the time, and under them what it says with its marks. With no marks the words have the whole width. */
 .app .mission-inbox .when > .marks {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* On a wide list too its marks are under the time, which stands where it does whatever they are. */
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when {
+  align-self: stretch;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+}
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > .age {
+  grid-row: 1;
+  align-self: end;
+}
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > .marks {
+  grid-row: 2;
+  align-self: start;
+  justify-content: flex-end;
+}
+/* What's pinned says so by this alone: no heading does. */
+.pin-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--faint);
+}
+.side-text .pin-mark {
+  margin-inline-end: 5px;
+  vertical-align: -1px;
 }
 .app .mission-inbox .when > .marks:empty {
   display: none;
@@ -1605,32 +1699,39 @@ a.card-title::after {
   column-gap: 10px;
   padding-inline: 12px;
 }
-.app.narrow .mission-inbox .rows .session-entry-link > :is(.stack, .when) {
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link > :is(.stack, .when) {
   display: contents;
 }
-.app.narrow .mission-inbox .rows .session-entry-link > .session-disc {
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link > .session-disc {
   grid-row: 1 / 3;
 }
-.app.narrow .mission-inbox .rows .session-entry-link .name {
-  grid-area: 1 / 2;
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link .name {
+  /* The time's room is always the same: no name goes onto another line for what its session does. */
+  grid-area: 1 / 2 / auto / -1;
   align-self: end;
+  margin-inline-end: 60px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.app.narrow .mission-inbox .rows .session-entry-link .when > :not(.marks) {
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link .when > :not(.marks) {
   grid-area: 1 / 3;
   align-self: center;
   justify-self: end;
 }
-.app.narrow .mission-inbox .rows .session-entry-link .sub {
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link .sub {
   grid-area: 2 / 2;
   align-self: start;
 }
-.app.narrow .mission-inbox .rows .session-entry-link .marks {
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link .marks {
   grid-area: 2 / 3;
   align-self: start;
   justify-self: end;
   height: calc(20rem / 14);
 }
-.app.narrow .mission-inbox .rows .session-entry-link.bare .sub {
+:is(.app.narrow .mission-inbox, .inbox-lists.columns) .rows .session-entry-link.bare .sub {
   grid-column: 2 / -1;
   margin-inline-end: -6px;
 }
@@ -1647,6 +1748,7 @@ a.card-title::after {
   }
   .app.narrow .mission-inbox .rows .session-entry-link .name {
     grid-column: 2 / -1;
+    margin: 0;
     display: block;
   }
   .app.narrow .mission-inbox .rows .session-entry-link .sub {

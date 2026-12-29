@@ -20,3 +20,16 @@ export function modelName(id: string): string {
   if (gpt) return `GPT-${gpt[1]}${gpt[2].split('-').filter(Boolean).map((w) => ` ${w[0].toUpperCase()}${w.slice(1)}`).join('')}`;
   return id;
 }
+
+/** A shared Codex window keeps its familiar duration. Named windows
+ * distinguish allowances even when several reset on the same day. */
+export function windowName(harness: string, window: string, minutes: number | null): string {
+  if (harness !== 'codex' || !minutes) return window;
+  const [n, unit] = minutes % 1440 === 0 ? [minutes / 1440, 'day'] : minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];
+  const span = `${n} ${unit}${n === 1 ? '' : 's'}`;
+  return window === 'primary' || window === 'secondary' ? span : `${window.replace(/ (primary|secondary)$/, '')} · ${span}`;
+}
+
+export function limitWarning(used: number | null) {
+  return used === null || used < 80 ? '' : used >= 100 ? 'Limit reached' : 'Near limit';
+}

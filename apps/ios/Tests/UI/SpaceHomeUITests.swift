@@ -219,17 +219,18 @@ final class SpaceHomeUITests: XCTestCase {
         keep(app, "note-left")
     }
 
-    /// A Chief is quiet: over its Space's sessions, one line (its crown and name) and its box,
-    /// the session's own composer; nothing else says who's managed. Against a Space on the demo
+    /// A Chief is quiet: over its Space's sessions, once, its session's row, its box (the session's own
+    /// composer) and one line for its workers; nothing else says who's managed. Against a Space on the demo
     /// host with a Chief and workers: TEST_RUNNER_AH_CHIEF_SPACE='<the Space's name>'.
     func testAChiefIsQuiet() throws {
         guard let name = environment["AH_CHIEF_SPACE"], !name.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_AH_CHIEF_SPACE (a Space with a Chief on the demo host) and a demo host.")
         }
         let (app, _) = try openSpace(name)
-        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'space-chief-open-'")).firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 10), "the Chief's line over the sessions")
-        let chief = open.label.components(separatedBy: ", Chief of Staff").first ?? ""
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:' AND label CONTAINS 'Chief of Staff'")).firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the Chief's row over the sessions")
+        let chief = String(open.identifier.dropFirst("session:".count))
+        XCTAssertEqual(app.buttons.matching(identifier: open.identifier).count, 1, "once on the page")
         XCTAssertFalse(app.buttons["Open"].exists, "no Open button: the line opens it")
         XCTAssertFalse(app.staticTexts["Supervised"].exists, "no Supervised on its workers' rows")
         // The Chief owns the Space's sessions (features.spaceChief): nothing to adopt.
@@ -292,9 +293,9 @@ final class SpaceHomeUITests: XCTestCase {
         // A worker's header says nothing of who manages it.
         let worker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:' AND identifier != %@", "session:\(chief)")).firstMatch
         app.swipeDown()
-        // Workers that rest are folded into their Chief's card: its line opens it.
+        // Its workers stand under it once its line opens them.
         let team = app.buttons["team:\(chief)"].firstMatch
-        if !worker.exists, team.waitForExistence(timeout: 5) { team.tap() }
+        if team.waitForExistence(timeout: 5), !worker.exists, team.value as? String == "Collapsed" { team.tap() }
         XCTAssertTrue(worker.waitForExistence(timeout: 5), "a worker in the Space")
         worker.tap()
         // Open once the Inbox's title has gone: a worker may be an agent or a shell, and a shell
