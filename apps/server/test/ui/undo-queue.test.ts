@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Locator, type Page } from 'playwright-core';
 import { cleanup, http, until, sleep } from '../helpers.ts';
 import { launch, startBed, windows } from '../fake-agents.ts';
 import { asOlderHost } from './olderHost.ts';
@@ -84,6 +84,24 @@ const takenFirst = (page: Page) => page.route('**/api/sessions/*/queue/*', async
 });
 const TAKEN = 'It had already left the queue, so the agent may have it';
 
+/**
+ * Until it has stood in one place, with nothing over it, for as long as a pointer's press needs there (still.ts). Counted from then, not from when
+ * the list opened: the notice may lie over the rows as they come, and steps aside a moment later.
+ */
+const bare = (on: Locator) => on.evaluate((el, ms) => new Promise<void>((done, fail) => {
+  const began = performance.now();
+  let since = began, was = '';
+  const look = () => {
+    const now = performance.now(), r = el.getBoundingClientRect(), at = `${Math.round(r.x)} ${Math.round(r.y)}`;
+    if (at !== was || !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) since = now;
+    was = at;
+    if (now - since >= ms) done();
+    else if (now - began > 10_000) fail(new Error('something kept moving it, or lying over it'));
+    else requestAnimationFrame(look);
+  };
+  look();
+}), SETTLE_MS + 100);
+
 for (const [name, options] of [['desktop', WIDE], ['phone', devices['iPhone 13']]] as [string, BrowserContextOptions][]) {
   test(`${name}, what waits, in the box: taken out, back where it stood by Undo, and changing one takes only what still waits`, { skip, timeout: 60_000 }, async () => {
     const { page, close } = await open(options, 'gui');
@@ -118,14 +136,15 @@ for (const [name, options] of [['desktop', WIDE], ['phone', devices['iPhone 13']
     assert.deepEqual(await words(), THREE);
     assert.deepEqual(await queue(), was, 'the same message, its id and its place');
     await takenFirst(page);
-    // The rows have just moved: a pointer counts there once you can have seen it (still.ts).
-    await page.waitForTimeout(SETTLE_MS + 100);
-    await row.getByRole('button', { name: /^Change/ }).click();
+    const change = row.getByRole('button', { name: /^Change/ });
+    await bare(change);
+    await change.click();
     await toast(page).filter({ hasText: TAKEN }).waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '', 'not in the box too: it would go twice');
     await unfold();
-    await page.waitForTimeout(SETTLE_MS + 100);
-    await rows.filter({ hasText: THREE[2] }).getByRole('button', { name: 'Remove' }).click();
+    const remove = rows.filter({ hasText: THREE[2] }).getByRole('button', { name: 'Remove' });
+    await bare(remove);
+    await remove.click();
     await until(async () => (await rows.count()) === 1, 5_000, 'one left');
     assert.equal(await toast(page).getByRole('button', { name: 'Undo' }).count(), 0);
     await close();
