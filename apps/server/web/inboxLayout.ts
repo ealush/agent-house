@@ -7,7 +7,7 @@ import { stop } from './standing.ts';
 import { statusWord } from './status.ts';
 import { laidOut } from './stay.ts';
 
-/** What the line over the lists counts: at work, ended while nobody looked, or stopped by something other than you (a limit, a message that didn't go in). */
+/** What the filter counts: at work, ended while nobody looked, or stopped by something other than you (a limit, a message that didn't go in). */
 export type Doing = 'working' | 'finished' | 'held up';
 export function doing(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn' | 'queued' | 'unsent'>): Doing | null {
   if (w.status === 'waiting') return null;
@@ -125,7 +125,7 @@ export function useSteadyTaps(box: { current: HTMLElement | null }, cards: strin
   }, [box]);
   useLayoutEffect(() => {
     const el = box.current;
-    const first = el?.querySelector<HTMLElement>('.inbox-counts');
+    const first = el?.querySelector<HTMLElement>('.inbox-lists > .inbox-col ~ *');
     if (!el || !first) return void (was.current = undefined);
     const y = laidOut(first);
     const w = was.current;

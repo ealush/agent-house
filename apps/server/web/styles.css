@@ -16539,6 +16539,12 @@ button.note-went {
   justify-content: flex-end;
   gap: 8px;
 }
+.space-portal-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
 .space-portal-tabs {
   justify-self: start;
   max-width: 100%;
