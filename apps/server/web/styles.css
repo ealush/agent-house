@@ -16625,82 +16625,18 @@ button.note-went {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.space-chief-strip {
+.space-chiefs {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  align-items: start;
   gap: 10px;
 }
-.space-chief-title {
-  margin: 0 0 4px;
-  font-size: var(--type-14);
-  font-weight: 600;
-}
-.space-chief-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 10px;
-}
-.space-chief-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.space-chief-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.space-chief-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  padding: 0;
-}
-.space-chief-role {
-  color: var(--muted);
-  font-size: var(--type-12);
+.space-chiefs:empty {
+  display: none;
 }
 /* An idle one has no mark, so no gap for one; it's still said to a screen reader. */
-:is(.space-chief-main, .worker-chip) > .dot.idle {
+.worker-chip > .dot.idle {
   position: absolute;
-}
-.space-chief-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.space-chief-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.space-chief-name-row .name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.space-chief-info .sub {
-  font-size: var(--type-12);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.space-chief-workers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 2px;
 }
 .worker-chip {
   display: inline-flex;
@@ -16720,20 +16656,28 @@ button.note-went {
   border-color: var(--accent);
   background: var(--raised);
 }
-.worker-chip-repo {
-  color: var(--muted);
-  font-size: var(--type-11);
-}
+/* In a Chief's card, under its row: as far in as the row's words end on the other side. */
 .space-chief-quick {
-  padding-top: 0;
+  padding: 2px 10px 4px;
 }
 /* The Chief's box (ComposerBar chief): the session's box, its words up to 160 px as the app's. */
 .space-chief-quick .composer {
   margin: 0;
   width: auto;
+  /* As far from the card as it is from the page elsewhere. */
+  --box: color-mix(in srgb, var(--text) 7%, var(--group));
+  --box-focus: color-mix(in srgb, var(--text) 9%, var(--group));
+  --read-box-hint: color-mix(in srgb, var(--text) 72%, var(--group));
 }
 .composer.chief textarea {
   max-height: 160px;
+}
+/* As tall as the buttons beside it, so its one line is level with them. */
+@media (pointer: coarse) {
+  .composer.chief textarea {
+    min-height: 44px;
+    padding-block: 11px;
+  }
 }
 .space-input,
 .space-select {
@@ -17155,6 +17099,7 @@ select.space-select {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  padding: 4px 16px 6px;
 }
 .wake-pill {
   display: inline-flex;

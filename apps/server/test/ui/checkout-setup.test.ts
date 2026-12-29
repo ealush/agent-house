@@ -391,8 +391,10 @@ test('a yes is to what has been in sight: until then Save takes you there', { sk
       const now = await Promise.all(of.map((what) => what.evaluate((el) => { const [a, b] = [el.getBoundingClientRect(), el.closest('.setup-page')!.getBoundingClientRect()]; return [b.top - a.top, b.bottom - a.top, a.height] as const; })));
       now.forEach(([from, to], n) => parts[n].push([from, to]));
       tall = now.map((n) => n[2]);
-      if (/^Save/.test(await main.innerText())) break;
-      said.push(await main.innerText());
+      // Read once: its words may change between two looks, and "Save" would be said and pressed.
+      const says = await main.innerText();
+      if (/^Save/.test(says)) break;
+      said.push(says);
       await main.click(NOW);
     }
     for (const [n, its] of parts.entries()) {

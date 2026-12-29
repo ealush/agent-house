@@ -163,9 +163,10 @@ test("a Chief's workers are counted once: its row in the Inbox, its Space's page
     // Its Space's page.
     await page.locator('button.title-pick').click();
     await page.getByRole('menuitemradio', { name: /^Launch/ }).click();
-    const card = page.locator('.space-chief-card');
-    await card.locator('.sub', { hasText: '6 workers' }).waitFor();
-    assert.equal(await card.locator('.worker-chip').count(), 6);
+    const card = page.locator('.space-chiefs');
+    await card.locator('.team-disclosure', { hasText: '6 workers' }).waitFor();
+    assert.equal(await card.locator('.team-rows a.row').count(), 6);
+    assert.equal(await line.count(), 1, `${width}: and the Chief stands there once`);
     assert.equal((await line.innerText()).trim(), '6 workers', `${width}: open in its Space too`);
     await line.click();
     assert.equal((await line.innerText()).trim(), words, `${width}: and the same words`);
