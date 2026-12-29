@@ -203,7 +203,8 @@ test('buildLaunch injects harness-native Space context flags cleanly', () => {
   assert.ok(geminiPlan.args.includes(spaceContext.addDir));
 
   const grokPlan = buildLaunch(grok, { spaceContext });
-  assert.ok(grokPlan.args.includes('--add-dir'));
+  // Grok 1.0.116 starts no conversation with a folder beside its own.
+  assert.ok(!grokPlan.args.includes('--add-dir'));
   assert.ok(grokPlan.args.includes('--rules'));
   assert.ok(grokPlan.args.includes(spaceContext.pointer));
 
