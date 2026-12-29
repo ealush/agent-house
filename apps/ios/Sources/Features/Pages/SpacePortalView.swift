@@ -129,106 +129,146 @@ struct SpaceContextSheetHost: View {
     }
 }
 
-/// The Space's Chief(s) of Staff, over its sessions, once it has one: a line for each (its
-/// crown, its name, its workers) and its box, to say something to it from here. Small on purpose:
-/// a chief is one session among the Space's, and its workers and wakes are its own screen's and
-/// Jobs'. With none, nothing: a Space needn't have one, and starting one is the Space menu's (and
-/// New Session's).
-struct SpaceChiefStrip: View {
+/// A Space's Chiefs of Staff, over its lists: each once, on a card with its session's row, its box to say something to
+/// it from here, and its workers under that. What opens or changes stands under the box, so that never moves while
+/// you type. With none, nothing: a Space needn't have one, and starting one is the Space menu's (and New Session's).
+struct SpaceChiefCards: View {
     let scene: SceneModel
     let hub: HubStore
     let project: InboxProject
     let portal: SpacePortalModel
-    @Environment(\.theme.inRow) private var theme
+    /// The page's, as they stand under a finger.
+    let lists: InboxSections
+    /// Its workers are in the filtered list then.
+    let filtered: Bool
+    /// The keyboard's row, on a Mac.
+    var lit: String? = nil
+    /// The Chief whose box you write in, and the page as it stood when you began.
+    @State private var writing: (chief: String, since: InboxSections)?
     @Environment(\.inboxCards) private var cards
+    @Environment(\.rowMoves) private var moves
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
-    private var hostState: HubStateDTO? { hub.state(host: hostParam) }
-    private var space: SpaceDTO? { hub.spaces.space(project) }
-    private var spacePath: String? {
-        SpacePortalLogic.resolveSpacePath(project: project, space: space, rows: hub.rows, history: hub.history, home: hostState?.home)
-    }
-    private var chiefs: [SessionRow] {
-        SpacePortalLogic.chiefsInSpace(hub.rows, spaceName: project.name, spacePath: spacePath, host: project.host, home: hostState?.home)
-    }
     /// Sessions to adopt: none where the host's Chief owns its Space's sessions by itself.
     private var unmanaged: [SessionRow] {
-        guard hostState?.supports("spaceChief") != true else { return [] }
+        guard hub.state(host: hostParam)?.supports("spaceChief") != true else { return [] }
         return SpacePortalLogic.unmanagedInSpace(hub.rows, spaceName: project.name, host: project.host)
     }
 
+    /// The cards' rows, top to bottom.
+    static func lines(_ lists: InboxSections, filtered: Bool, adopts: Bool = false, scene: SceneModel) -> [InboxCardRow] {
+        InboxCardRow.rows(lists.leads, on: "leads", workers: filtered ? [:] : lists.workers, opened: Set(scene.app.preferences.openTeams), apart: scene.standsOnCards, boxed: true, adopts: adopts)
+    }
+
     var body: some View {
-        if hostState?.supports("supervision") == true, !chiefs.isEmpty {
+        let lists = lists.standing(writingTo: writing?.chief, since: writing?.since, closed: hub.hidden)
+        if !lists.leads.isEmpty {
+            let lines = Self.lines(lists, filtered: filtered, adopts: !unmanaged.isEmpty, scene: scene)
             Section {
                 InboxLead()
+                ForEach(lines) { line in
+                    switch line.part {
+                    case .session: session(line).moveDisabled(SessionOrdering.arranged(with: line.row.key, in: lists.leads, order: .yours).count < 2)
+                    case .box: box(line).moveDisabled(true)
+                    case .team(let workers, let open): team(line, workers, open).moveDisabled(true)
+                    case .worker: session(line).moveDisabled(true)
+                    case .adopt: adopt(under: line.row, line.place).moveDisabled(true)
+                    case .gap: CardGap().moveDisabled(true)
+                    }
+                }
+                .onMove { from, to in if let from = from.first { move(lines.map(\.id), from: from, to: to) } }
                 if let error = portal.error {
                     Banner(text: error, tone: .error).listRowInsets(EdgeInsets(top: 6, leading: cards ? 0 : 12, bottom: 6, trailing: cards ? 0 : 12))
                 }
-                ForEach(chiefs) { chief in
-                    chiefRow(chief)
-                }
             }
-            .cardSection()
+            .flatSection()
         }
     }
 
-    private func chiefRow(_ chief: SessionRow) -> some View {
-        let workers = SpacePortalLogic.workersOf(hub.rows, chiefUid: chief.uid, host: project.host)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Button {
-                    scene.open(chief.key)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "crown.fill")
-                            .font(.ah(.caption))
-                            .foregroundStyle(theme.accent)
-                        Text(chief.title)
-                            .font(.ah(.subheadline).weight(.semibold))
-                            .foregroundStyle(theme.text)
-                            .lineLimit(1)
-                        Text(["\(workers.count) \(workers.count == 1 ? "worker" : "workers")", chief.word.said].compactMap { $0 }.joined(separator: " · "))
-                            .font(.ah(.caption))
-                            .foregroundStyle(theme.muted)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right")
-                            .font(.ah(.caption2).weight(.semibold))
-                            .foregroundStyle(theme.faint)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(chief.title), Chief of Staff, \(workers.count) \(workers.count == 1 ? "worker" : "workers"), \(chief.word.rawValue)")
-                .accessibilityHint("Opens it")
-                .accessibilityIdentifier("space-chief-open-\(chief.uid)")
-                if !unmanaged.isEmpty {
-                    let busy = portal.adoptingChiefUid == chief.uid
-                    Button(busy ? "Adopting…" : "Adopt \(unmanaged.count)") {
-                        let api = hub.client(host: hostParam)
-                        let targets = unmanaged
-                        Task {
-                            let result = await portal.adoptAll(api: api, chiefUid: chief.uid, sessions: targets)
-                            if result.adopted > 0 { hub.refresh(host: hostParam) }
-                            if result.adopted > 0 && result.failed == 0 {
-                                scene.toast("Adopted \(result.adopted) \(result.adopted == 1 ? "session" : "sessions") under \(chief.title)")
-                            } else if result.adopted > 0 && result.failed > 0 {
-                                scene.toast("Adopted \(result.adopted) of \(targets.count); \(result.failed) failed", error: true)
-                            } else if result.failed > 0 {
-                                scene.toast("Could not adopt sessions", error: true)
-                            }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(portal.adoptingChiefUid != nil)
-                    .accessibilityIdentifier("space-adopt-\(chief.uid)")
+    /// The Chief's own row, or a worker's: whatever a session's row does in a list, it does here.
+    private func session(_ line: InboxCardRow) -> some View {
+        let row = line.row, chief = line.chief, elsewhere = chief == nil ? row.chief(among: hub.rows)?.title : nil
+        let open = { [moves] in if moves.takesTap { scene.openClicked(row.key) } }
+        #if targetEnvironment(macCatalyst)
+        return MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: project.name, lit: lit == row.key, from: scene.from(row), under: chief, elsewhere: elsewhere, crown: chief == nil, open: open)
+            .padding(.leading, chief == nil ? 0 : 32)
+            .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
+            .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
+            .sessionSwipes(row: row, scene: scene, hub: hub)
+            .modifier(MacSearchPlace())
+        #else
+        return SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: project.name, isOpen: chief == nil, openOn: scene.openElsewhere(row.key), leads: chief == nil, under: chief, elsewhere: elsewhere, crown: chief == nil, open: open)
+            .equatable()
+            .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
+            .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
+            .sessionSwipes(row: row, scene: scene, hub: hub)
+            .modifier(UnderNames(on: chief != nil))
+            .inboxRow(line.place)
+        #endif
+    }
+
+    private func team(_ line: InboxCardRow, _ workers: [SessionRow], _ open: Bool) -> some View {
+        let words = TeamLine(scene: scene, chief: line.row, workers: workers, open: open)
+        #if targetEnvironment(macCatalyst)
+        return words.padding(.leading, MacInboxRow.edge).padding(.trailing, MacSpace.l).modifier(MacSearchPlace())
+        #else
+        return words.modifier(UnderNames()).inboxRow(line.place)
+        #endif
+    }
+
+    private func writes(_ chief: String, _ on: Bool) {
+        if on { writing = (chief, lists) } else if writing?.chief == chief { writing = nil }
+    }
+
+    private func box(_ line: InboxCardRow) -> some View {
+        ChiefBox(chief: line.row, scene: scene) { writes(line.row.key, $0) }
+        .padding(.top, 8)
+        .padding(.bottom, line.place.joins ? 0 : 16)
+        #if targetEnvironment(macCatalyst)
+        .padding(.leading, MacInboxRow.edge)
+        .padding(.trailing, MacSpace.l)
+        .modifier(MacSearchPlace())
+        #else
+        .inboxRow(line.place)
+        #endif
+    }
+
+    private func adopt(under chief: SessionRow, _ place: CardPlace) -> some View {
+        Button(portal.adoptingChiefUid == chief.uid ? "Adopting…" : "Adopt \(unmanaged.count)") {
+            let api = hub.client(host: hostParam)
+            let targets = unmanaged
+            Task {
+                let result = await portal.adoptAll(api: api, chiefUid: chief.uid, sessions: targets)
+                if result.adopted > 0 { hub.refresh(host: hostParam) }
+                if result.adopted > 0 && result.failed == 0 {
+                    scene.toast("Adopted \(result.adopted) \(result.adopted == 1 ? "session" : "sessions") under \(chief.title)")
+                } else if result.adopted > 0 && result.failed > 0 {
+                    scene.toast("Adopted \(result.adopted) of \(targets.count); \(result.failed) failed", error: true)
+                } else if result.failed > 0 {
+                    scene.toast("Could not adopt sessions", error: true)
                 }
             }
-            ChiefBox(chief: chief, scene: scene)
         }
-        .padding(.vertical, 2)
-        .inboxRow(CardPlace(chiefs.firstIndex { $0.key == chief.key } ?? 0, of: chiefs.count, on: "chiefs"), air: 8)
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
+        .disabled(portal.adoptingChiefUid != nil)
+        .accessibilityIdentifier("space-adopt-\(chief.uid)")
+        .padding(.vertical, 12)
+        #if targetEnvironment(macCatalyst)
+        .padding(.leading, MacInboxRow.edge)
+        .modifier(MacSearchPlace())
+        #else
+        .inboxRow(place)
+        #endif
+    }
+
+    private func move(_ ids: [String], from: Int, to: Int) {
+        let orders = SessionOrdering.dropped(ids, from: from, to: to, in: lists.everyone, order: .yours)
+        Task {
+            let writes = orders.map { key, order in Task { @MainActor in try? await hub.client(forKey: key).order(SessionKey(key)?.uid ?? key, order) } }
+            for write in writes { _ = await write.value }
+            hub.refresh()
+        }
     }
 }
 
@@ -237,15 +277,17 @@ struct SpaceChiefStrip: View {
 private struct ChiefBox: View {
     let chief: SessionRow
     let scene: SceneModel
+    let writes: (Bool) -> Void
     @State private var session: SessionModel?
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = ComposerSize.box
 
     var body: some View {
         Group {
             if let session {
-                ChiefComposer(session: session, scene: scene, title: chief.title)
+                ChiefComposer(session: session, scene: scene, title: chief.title, writes: writes)
             } else {
-                // Something to hang the task on: an empty group is no view, and its task never ran.
-                Color.clear.frame(height: 0)
+                // Its room meanwhile: what's under it doesn't move as it comes.
+                Color.clear.frame(height: height)
             }
         }
         .accessibilityElement(children: .contain)

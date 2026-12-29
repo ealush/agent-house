@@ -421,6 +421,8 @@ struct StandingPick: Equatable, Sendable {
 /// stands (`SessionOrdering.placed`), also one that has a card.
 struct InboxSections: Equatable, Sendable {
     let waiting: [SessionRow]
+    /// A Space's page: its Chiefs, each a card with its box and its workers over the lists, and so in none of them.
+    private(set) var leads: [SessionRow]
     private(set) var pinned: [SessionRow]
     private(set) var chiefs: [SessionRow]
     /// The rows under each Chief, by its key (`SessionOrdering.Leads`), here or in another Space.
@@ -432,14 +434,17 @@ struct InboxSections: Equatable, Sendable {
     /// "1 of 2 hosts online." when some aren't: a phone has no sidebar to say it.
     private let hosts: String
 
-    /// `among`: every session, when `rows` are only a Space's. A Chief's workers are its own in any.
-    init(rows: [SessionRow], among all: [SessionRow]? = nil, order: DevicePreferences.SessionOrder = .yours, older fold: OlderFold = OlderFold(), reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
+    /// `among`: every session, when `rows` are only a Space's. A Chief's workers are its own in any. `leading`: on
+    /// a Space's page, the Chiefs whose charge it is; one can be in another Space itself.
+    init(rows: [SessionRow], among all: [SessionRow]? = nil, leading: [SessionRow]? = nil, order: DevicePreferences.SessionOrder = .yours, older fold: OlderFold = OlderFold(), reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
         waiting = rows.filter { $0.dto.status == .waiting && $0.dto.pinned } + rows.filter { $0.dto.status == .waiting && !$0.dto.pinned }
-        let placed = SessionOrdering.placed(rows, order: order)
-        pinned = placed.pinned
-        chiefs = placed.chiefs
+        let own = Set(rows.map(\.key))
+        let placed = SessionOrdering.placed(rows + (leading ?? []).filter { !own.contains($0.key) }, order: order)
+        leads = leading == nil ? [] : placed.pinned.filter(\.isChief) + placed.chiefs
+        pinned = leading == nil ? placed.pinned : placed.pinned.filter { !$0.isChief }
+        chiefs = leading == nil ? placed.chiefs : []
         if let all {
-            let here = Set((placed.pinned + placed.chiefs).map(\.key))
+            let here = Set((leads + pinned + chiefs).map(\.key))
             workers = SessionOrdering.teams(all).filter { here.contains($0.key) }
         } else {
             workers = placed.workers
@@ -462,7 +467,13 @@ struct InboxSections: Equatable, Sendable {
     /// Every session of the page once, top to bottom, folded or not.
     var everyone: [SessionRow] {
         var seen = Set<String>()
-        return ((pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest + older).filter { seen.insert($0.key).inserted }
+        return ((leads + pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest + older).filter { seen.insert($0.key).inserted }
+    }
+
+    /// Those the page's lists have: no card over them, nor a worker in one.
+    var listed: [SessionRow] {
+        let led = Set(leads.flatMap { [$0] + (workers[$0.key] ?? []) }.map(\.key))
+        return led.isEmpty ? everyone : everyone.filter { !led.contains($0.key) }
     }
 
     /// "Working 3", "Finished 1", "Held up": what the filter's menu says, always all three.
@@ -477,8 +488,12 @@ struct InboxSections: Equatable, Sendable {
         return "\(rows.count) older" + (open || working == 0 ? "" : " · \(working) working")
     }
 
-    /// The sessions the filter shows, in the page's order.
-    func rows(of pick: StandingPick) -> [SessionRow] { everyone.filter { pick.keys.contains($0.key) } }
+    /// The sessions the filter shows, in the page's order: a Chief's card stands over them whatever it does, its
+    /// workers are among them. The menu's numbers have the Chief too (the web's are the same).
+    func rows(of pick: StandingPick) -> [SessionRow] {
+        let cards = Set(leads.map(\.key))
+        return everyone.filter { pick.keys.contains($0.key) && !cards.contains($0.key) }
+    }
 
     /// The app icon's badge: sessions that need you.
     var badge: Int { waiting.count }
@@ -486,7 +501,7 @@ struct InboxSections: Equatable, Sendable {
     /// Which session stands where: what a row that comes, goes or moves changes (the page animates it,
     /// rather than cutting).
     var order: [String] {
-        (pinned + chiefs).flatMap { row in ["\(row.dto.pinned ? "p" : "c") \(row.key)"] + (workers[row.key] ?? []).map { "t \($0.key)" } } + rest.map { "r \($0.key)" } + older.map { "o \($0.key)" }
+        (leads + pinned + chiefs).flatMap { row in ["\(row.dto.pinned ? "p" : "c") \(row.key)"] + (workers[row.key] ?? []).map { "t \($0.key)" } } + rest.map { "r \($0.key)" } + older.map { "o \($0.key)" }
     }
 
     /// The rows as `held` had them, each with what it says now: one that came since waits, and one that went
@@ -497,11 +512,29 @@ struct InboxSections: Equatable, Sendable {
         let now = Dictionary(everyone.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         func asNow(_ rows: [SessionRow]) -> [SessionRow] { rows.filter { !closed.contains($0.key) }.map { now[$0.key] ?? $0 } }
         var drawn = self
+        drawn.leads = asNow(held.leads)
         drawn.pinned = asNow(held.pinned)
         drawn.chiefs = asNow(held.chiefs)
         drawn.workers = held.workers.mapValues(asNow).filter { !$0.value.isEmpty }
         drawn.rest = asNow(held.rest)
         drawn.older = asNow(held.older)
+        return drawn
+    }
+
+    /// While you write to the Chief `key` in its card's box: nothing comes, goes or moves over that box since `held`,
+    /// when you began. A Chief that came since stands under it, and all under it is as it is now.
+    func standing(writingTo key: String?, since held: InboxSections?, closed: Set<String> = []) -> InboxSections {
+        guard let held, let place = held.leads.firstIndex(where: { $0.key == key }), !SessionOrdering.isRearranged(everyone, from: held.everyone) else { return self }
+        let now = Dictionary(everyone.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        func asNow(_ rows: some Sequence<SessionRow>) -> [SessionRow] { rows.filter { !closed.contains($0.key) }.map { now[$0.key] ?? $0 } }
+        let over = held.leads[..<place].map(\.key), stand = asNow(held.leads[...place])
+        var drawn = self
+        for chief in over { drawn.workers[chief] = held.workers[chief].map { asNow($0) }.flatMap { $0.isEmpty ? nil : $0 } }
+        // Each once: one that has gone from a card over the box to one under it still stands on the first.
+        let there = Set(stand.map(\.key) + over.flatMap { drawn.workers[$0] ?? [] }.map(\.key))
+        drawn.leads = stand + leads.filter { !there.contains($0.key) }
+        for chief in drawn.leads.map(\.key) where !over.contains(chief) { drawn.workers[chief]?.removeAll { there.contains($0.key) } }
+        drawn.workers = drawn.workers.filter { !$0.value.isEmpty }
         return drawn
     }
 }

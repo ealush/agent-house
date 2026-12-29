@@ -877,7 +877,15 @@ final class HubStore {
     /// Narrowed to one project, the sections and their summary are that project's; the badge
     /// stays everyone's (it asks `inbox(narrow:)`).
     func inbox(narrow: Bool, project: InboxProject? = nil, order: DevicePreferences.SessionOrder = .yours, older: OlderFold = OlderFold()) -> InboxSections {
-        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, leading: project.flatMap { $0.isOutside ? nil : chiefs(of: $0) }, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+    }
+
+    /// The Chiefs of Staff whose charge this Space is.
+    func chiefs(of project: InboxProject) -> [SessionRow] {
+        guard rows.contains(where: \.isChief) else { return [] }
+        let home = state(host: project.host == hostname ? nil : project.host)?.home
+        let path = SpacePortalLogic.resolveSpacePath(project: project, space: spaces.space(project), rows: rows, history: history, home: home)
+        return SpacePortalLogic.chiefsInSpace(rows, spaceName: project.name, spacePath: path, host: project.host, home: home)
     }
 
     /// You started this session here: it's yours before you've written a word in it (`YourTimes`).

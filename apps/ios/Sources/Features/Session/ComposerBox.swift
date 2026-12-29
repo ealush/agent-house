@@ -151,6 +151,8 @@ struct ComposerBox<Action: View>: View {
     var maxTextHeight: CGFloat? = .infinity
     /// The + menu offers ↑'s Previous Message.
     var recall = false
+    /// Whom it says it messages, where no session round it does (a Chief's, on its Space's page).
+    var whom: String? = nil
     /// Opens the message in a larger editor once it's outgrown the box.
     var expand: (() -> Void)? = nil
     /// What the message goes out with, before the microphone (the Mac's: elsewhere it's over the box).
@@ -174,6 +176,8 @@ struct ComposerBox<Action: View>: View {
     /// Told where the words start, from the box's leading edge, and again when that changes: a line
     /// over the box stands over them.
     var wordsStart: ((CGFloat) -> Void)? = nil
+    /// Told when its text takes the keyboard, and when it lets it go.
+    var writes: ((Bool) -> Void)? = nil
     /// Send, or what's in its place (Queue, Run, Stop, Start): the role's, beside the microphone.
     @ViewBuilder var action: () -> Action
     @Environment(\.theme) private var theme
@@ -269,7 +273,8 @@ struct ComposerBox<Action: View>: View {
                 leadingRoom: leadingRoom,
                 trailingRoom: narrow ? expandRoom : sendSize.width > 0 ? sendSize.width + 4 : 0,
                 cornerHeight: ownLine || folded ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk,
-                typing: { typing = $0 }, openQuote: { editingQuote = $0 }
+                whom: whom,
+                typing: { typing = $0; writes?($0) }, openQuote: { editingQuote = $0 }
             )
                 .popover(item: $editingQuote, arrowEdge: .bottom) { quote in
                     SnippetEditorPopover(snippet: quote) { updated in

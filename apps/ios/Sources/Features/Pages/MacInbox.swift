@@ -39,6 +39,7 @@ struct MacInbox: View {
         let requests = requests(sections, waits)
         let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
         let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
+        let leads = SpaceChiefCards.lines(lists, filtered: page.pick != nil, scene: scene).filter(\.isSession).map(\.id)
         let order = groups.flatMap { lines($0).filter(\.isSession).map(\.id) }
         ScrollViewReader { proxy in
             List {
@@ -48,7 +49,7 @@ struct MacInbox: View {
                     HostBehindBanner(hub: hub).modifier(Plain())
                 }
                 if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
-                    SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, filtered: page.pick != nil, lit: keyRow)
                 }
                 needsYou(sections, drawn, live: live, cards: cards)
                 // With the sidebar hidden, nothing else says so.
@@ -106,7 +107,7 @@ struct MacInbox: View {
                     return .handled
                 }
                 let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
-                let keys = folded + order
+                let keys = leads + folded + order
                 switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
                 case .up, .down:
                     move(keys, by: key == .up ? -1 : 1, proxy)
@@ -125,7 +126,7 @@ struct MacInbox: View {
             #if DEBUG
             // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
-                move(folded + order, by: (note.object as? String) == "up" ? -1 : 1, proxy)
+                move(leads + folded + order, by: (note.object as? String) == "up" ? -1 : 1, proxy)
             }
             #endif
         }
@@ -287,7 +288,7 @@ struct MacInbox: View {
         if let pick = page.pick { return [Group(title: pick.standing.title, rows: lists.rows(of: pick), filter: pick.standing)] }
         if scene.app.preferences.inboxGrouping == .project {
             let project = scene.shownInboxProject
-            return scene.sidebarSections(of: lists.everyone.filter { project?.holds($0) ?? true }).map { Group(title: $0.id, rows: $0.families.sessions, workers: $0.families.workers) }.filter { !$0.rows.isEmpty }
+            return scene.sidebarSections(of: lists.listed.filter { project?.holds($0) ?? true }).map { Group(title: $0.id, rows: $0.families.sessions, workers: $0.families.workers) }.filter { !$0.rows.isEmpty }
         }
         return [Group(title: "Pinned", rows: lists.pinned, workers: lists.workers, headed: false), Group(title: "Chiefs", rows: lists.chiefs, workers: lists.workers), Group(title: "Sessions", rows: lists.rest),
                 Group(title: "Older", rows: lists.older, older: true)].filter { !$0.rows.isEmpty }
@@ -528,17 +529,22 @@ struct MacInboxRow: View {
     var heading: String? = nil
     /// What it asks, where no card over the list does.
     var question = false
+    /// On its Space's page: its crown is by its name.
+    var crown = false
     let open: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, under: under, elsewhere: elsewhere, question: question) {}
+        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, isOpen: crown, under: under, elsewhere: elsewhere, question: question) {}
         Button(action: open) {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
                     MacNamed(spacing: 6) {
-                        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                        HStack(spacing: 6) {
+                            Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                            if crown { Image(systemName: "crown.fill").font(.ah(.caption)).foregroundStyle(theme.accent) }
+                        }
                     } detail: {
                         Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }

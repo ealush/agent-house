@@ -9,6 +9,8 @@ struct ChiefComposer: View {
     let scene: SceneModel
     /// The chief's name, for what's said once it's sent.
     let title: String
+    /// Told when its box takes the keyboard, and when it lets it go.
+    let writes: (Bool) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = 44
@@ -27,7 +29,7 @@ struct ChiefComposer: View {
                 DictationCard(dictation: session.dictation, composer: composer)
                     .transition(.moves(.opacity))
             }
-            ComposerBox(composer: composer, role: .session(session), scene: scene, maxTextHeight: 160, recall: true) {
+            ComposerBox(composer: composer, role: .session(session), scene: scene, maxTextHeight: 160, recall: true, whom: title, writes: writes) {
                 // As in its session's box: Send takes its place in one step as dictation moves
                 // on, or it slid from where it sat in the box before the words came in.
                 ZStack { sendButton }
