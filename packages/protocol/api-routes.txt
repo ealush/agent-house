@@ -125,6 +125,8 @@ POST   ^\/api\/subscriptions\/models$
 DELETE ^\/api\/subscriptions\/([\w-]{1,40})$
 POST   ^\/api\/subscriptions\/default$
 POST   ^\/api\/summarize$
+GET    ^\/api\/summarize\/used$
+PUT    ^\/api\/summarize\/used$
 GET    ^\/api\/windows\/(@\d+)\/chat$
 PUT    ^\/api\/windows\/(@\d+)\/chat\/subscription$
 POST   ^\/api\/windows\/(@\d+)\/chat$

@@ -562,6 +562,10 @@ export function chatModels(rows: unknown[]): string[] {
 const DEFAULT_SETTING = 'sidechat.defaultId';
 /** Setting key prefix: the subscription picked in one conversation (side chat or Review thread). */
 const PICKED = 'chat.picked:';
+/** Setting key prefix: when a Send to… summary last came from that subscription, or "No summary" was picked (`NO_SUMMARY`). */
+const SUMMARIZED = 'summary.used:';
+/** "No summary", among the subscriptions Send to… used. */
+export const NO_SUMMARY = 'none';
 
 export class SideChatStore {
   private db: PrismaClient;
@@ -680,6 +684,7 @@ export class SideChatStore {
     } catch {
       throw new SideChatError(404, 'subscription not found');
     }
+    await this.db.setting.deleteMany({ where: { key: SUMMARIZED + id } });
     const def = await this.db.setting.findUnique({ where: { key: DEFAULT_SETTING } });
     if (def?.value === id) {
       const [next] = await this.db.subscription.findMany({ select: { id: true }, orderBy: { name: 'asc' }, take: 1 });
@@ -803,6 +808,27 @@ export class SideChatStore {
     await this.db.setting.upsert({ where: { key: PICKED + key }, create: { key: PICKED + key, value: id }, update: { value: id } });
   }
 
+  /** What wrote Send to…'s summaries, the last used first: subscriptions a summary came from, and `NO_SUMMARY`. */
+  async usedForSummaries(): Promise<string[]> {
+    const [rows, subs] = await Promise.all([
+      this.db.setting.findMany({ where: { key: { startsWith: SUMMARIZED } } }),
+      this.db.subscription.findMany({ select: { id: true } }),
+    ]);
+    return rows
+      .map((r) => ({ id: r.key.slice(SUMMARIZED.length), at: Number(r.value) }))
+      .filter((u) => u.id === NO_SUMMARY || subs.some((s) => s.id === u.id))
+      .sort((a, b) => b.at - a.at)
+      .map((u) => u.id);
+  }
+
+  /** You had a summary from `id`, asked for `at` then: a slow one doesn't come before what you picked meanwhile. */
+  async useForSummaries(id: string, at = Date.now()): Promise<void> {
+    const key = SUMMARIZED + id;
+    const before = await this.db.setting.findUnique({ where: { key } });
+    if (before && Number(before.value) >= at) return;
+    await this.db.setting.upsert({ where: { key }, create: { key, value: String(at) }, update: { value: String(at) } });
+  }
+
   /** The subscription to use: the one asked for, else the active one. */
   async subscription(subscriptionId?: string): Promise<Subscription> {
     const id = subscriptionId ?? (await this.defaultId());
@@ -832,7 +858,7 @@ export class SideChatStore {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new SideChatError(502, `chat provider: ${res.status} ${firstLine(body) || res.statusText}`.trim());
+      throw new SideChatError(502, `chat provider: ${res.status} ${providerMessage(body).slice(0, 300) || res.statusText}`.trim());
     }
     let data: { choices?: Array<{ message?: { content?: unknown; tool_calls?: Array<{ id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } }> } }> };
     try {

@@ -725,6 +725,7 @@ struct UserBubble: View {
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
                     .said()
                     .environment(\.quoteTapped, goesToQuoted)
+                    .environment(\.tapTaken, true)
                     .environment(\.theme, theme.inBubble)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
