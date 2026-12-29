@@ -380,6 +380,9 @@ place. Its own ah does it, by its own rules; the hub decides who may, and keeps 
   uploads on that machine, inside the folders its own config serves. A session's attachments go to
   the machine it runs on. An upload that's cut off leaves nothing. Only you: a session can't name
   another machine's files. Types are the hub's to decide: never a page on its origin.
+  With `fileArchives` 1 on both ends, `/api/fs/archive/plan` says a folder's source bytes
+  and file count; `/api/fs/archive` streams its zip through the same backpressured connection.
+  The target machine confines the walk to its own roots, leaving links out.
 - **The machine** (7): `?host=<id>` on usage, harnesses, worktrees and checkouts. Search finds what
   was said in the House's sessions there (nothing else that machine has), and says which machine
   couldn't be asked. History says what one there was forked from or continued, and its worktree.

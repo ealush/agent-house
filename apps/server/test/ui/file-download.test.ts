@@ -34,7 +34,7 @@ after(async () => {
 });
 
 for (const [engine, type, executablePath] of engines) {
-  test(`${engine}: visible Download, selection and preview; iPad share keeps its user gesture`, { skip: executablePath && existsSync(executablePath) ? false : `no ${engine}`, timeout: 90_000 }, async () => {
+  test(`${engine}: visible Download, selection, preview and folder size; iPad share keeps its user gesture`, { skip: executablePath && existsSync(executablePath) ? false : `no ${engine}`, timeout: 90_000 }, async () => {
     const browser = withoutWorker(await type.launch({ executablePath }));
     browsers.push(browser);
     const ctx = await browser.newContext({ viewport: { width: 1024, height: 900 }, hasTouch: true });
@@ -105,6 +105,17 @@ for (const [engine, type, executablePath] of engines) {
       await files.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-preview.png`) });
     }
     await files.locator('.fs-preview').getByRole('button', { name: 'Close', exact: true }).click();
+    await files.getByRole('button', { name: 'Download folder', exact: true }).click();
+    const folder = page.getByRole('dialog', { name: 'Download folder', exact: true });
+    await folder.getByText('2 files · 5.0 GB before zip', { exact: true }).waitFor();
+    assert.equal(new URL((await folder.getByRole('link', { name: 'Download zip', exact: true }).getAttribute('href'))!).searchParams.get('revision'), 'default');
+    await folder.getByRole('checkbox', { name: 'Include .git and node_modules' }).check();
+    await folder.getByText('4 files · 5.0 GB before zip', { exact: true }).waitFor();
+    const zip = new URL((await folder.getByRole('link', { name: 'Download zip', exact: true }).getAttribute('href'))!);
+    assert.equal(zip.pathname, '/api/fs/archive');
+    assert.equal(zip.searchParams.get('includeDependencies'), '1');
+    assert.equal(zip.searchParams.get('revision'), 'included');
+    if (process.env.AH_DOWNLOAD_SHOTS) await folder.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-folder.png`) });
     await ctx.close();
 
     // Home-screen iPad: the one Download button prepares, then a fresh tap opens the sheet.

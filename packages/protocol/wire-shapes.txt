@@ -31,6 +31,7 @@ GET /api/capabilities.features.cwdGone: number
 GET /api/capabilities.features.draftOver: number
 GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
+GET /api/capabilities.features.fileArchives: number
 GET /api/capabilities.features.fleet: number
 GET /api/capabilities.features.folderFiles: number
 GET /api/capabilities.features.hostPresets: number
@@ -142,6 +143,7 @@ GET /api/hello.features.cwdGone: number
 GET /api/hello.features.draftOver: number
 GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
+GET /api/hello.features.fileArchives: number
 GET /api/hello.features.fleet: number
 GET /api/hello.features.folderFiles: number
 GET /api/hello.features.hostPresets: number
@@ -295,6 +297,7 @@ GET /api/state.features.cwdGone: number
 GET /api/state.features.draftOver: number
 GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
+GET /api/state.features.fileArchives: number
 GET /api/state.features.fleet: number
 GET /api/state.features.folderFiles: number
 GET /api/state.features.hostPresets: number
@@ -740,6 +743,7 @@ House GET /api/state.features.cwdGone: number
 House GET /api/state.features.draftOver: number
 House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
+House GET /api/state.features.fileArchives: number
 House GET /api/state.features.fleet: number
 House GET /api/state.features.folderFiles: number
 House GET /api/state.features.hostPresets: number
@@ -1191,6 +1195,7 @@ SSE /api/events state.features.cwdGone: number
 SSE /api/events state.features.draftOver: number
 SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
+SSE /api/events state.features.fileArchives: number
 SSE /api/events state.features.fleet: number
 SSE /api/events state.features.folderFiles: number
 SSE /api/events state.features.hostPresets: number

@@ -427,6 +427,7 @@ export function SpacePortal({
           }}
           onOpenChief={activeChief ? () => onOpen(activeChief) : undefined}
           media={(effectiveHostState.features?.media ?? 0) >= 1}
+          archives={(effectiveHostState.features?.fileArchives ?? 0) >= 1}
         />
         </SpaceToolSheet>
       )}
@@ -602,6 +603,7 @@ function SpaceFilesPane({
   onSelectChief,
   onOpenChief,
   media,
+  archives,
 }: {
   spaceName: string;
   absPath: string;
@@ -616,6 +618,7 @@ function SpaceFilesPane({
   onOpenChief?: () => void;
   /** The host streams media: video and sound play in the preview. */
   media: boolean;
+  archives: boolean;
 }) {
   const [rootPath, setRootPath] = useState(absPath);
   const [keyBump, setKeyBump] = useState(0);
@@ -703,6 +706,7 @@ function SpaceFilesPane({
       <FilesPanel
         key={`${rootPath}:${keyBump}`}
         fs={client.fs}
+        archives={archives}
         start={rootPath}
         cwd={absPath}
         agent={chief?.agent ?? 'claude'}

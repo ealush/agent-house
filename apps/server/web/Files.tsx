@@ -8,6 +8,7 @@ import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
 import { FileDownload, FilesDownload, downloadFiles } from './FileDownload.tsx';
 import { PathName } from './PathName.tsx';
+import { FolderDownload } from './FolderDownload.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
 // down to this device, push files up into any folder, and hand a path to the
@@ -27,6 +28,7 @@ type Props = {
    * each its button's words and what it says to a screen reader about this file.
    */
   rowActions?: (path: string, name: string) => Array<{ label: string; aria: string; run: () => void }>;
+  archives?: boolean;
 };
 
 const MENTION_AGENTS = new Set(['claude', 'codex', 'gemini', 'opencode']);
@@ -45,7 +47,7 @@ export function relativeTo(cwd: string, path: string): string {
   return path.startsWith(cwd + '/') ? path.slice(cwd.length + 1) : path;
 }
 
-export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowActions }: Props) {
+export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowActions, archives = false }: Props) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [path, setPath] = useState(start);
   const [hidden, setHidden] = useState(false);
@@ -57,6 +59,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
   const [rootList, setRootList] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [folderDownload, setFolderDownload] = useState<string | null>(null);
   const crumbsRef = useRef<HTMLElement>(null);
 
   const load = (p = path) => {
@@ -202,6 +205,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
           <FilesDownload files={chosen} filled disabled={!chosen.length} />
           <button className="btn ghost small" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Cancel</button>
         </> : <button className="btn ghost small" aria-pressed={selecting} onClick={() => setSelecting(true)}>Select files</button>}
+        {archives && listing && !selecting && <button className=\"btn ghost small\" onClick={() => setFolderDownload(listing.path)}>Download folder</button>}
       </div>
 
       <div className="fs-list">
@@ -242,6 +246,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
                 {e.type === 'file' && (
                   <FileDownload url={fs.url(abs, true)} name={e.name} ariaLabel={`Download ${e.name}`} />
                 )}
+                {archives && e.type === 'dir' && <button className="btn ghost small fs-download" aria-label={`Download ${e.name} as zip`} onClick={() => setFolderDownload(abs)}>Download zip</button>}
               </li>
             );
           })}
@@ -272,6 +277,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       </div>
 
       {dragging && <div className="drop-hint">Drop to upload into {crumbs.at(-1) ?? '/'}</div>}
+      {folderDownload && <FolderDownload url={fs.url(folderDownload)} onClose={() => setFolderDownload(null)} />}
 
       {preview && (
         <div className="fs-preview" onClick={() => setPreview(null)}>

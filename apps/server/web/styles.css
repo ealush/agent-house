@@ -4760,6 +4760,8 @@ a.btn {
   .fs-row > .btn.fs-insert { display: none; }
   .fs-row .fs-size { display: none; }
 }
+.folder-download-body { padding: 20px; }
+.folder-download-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .fs-foot {
   flex-wrap: wrap;

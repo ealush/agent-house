@@ -659,6 +659,11 @@ Only from a home screen on iPhone or iPad, Download prepares up to 50 MB for a s
 that opens the system sheet (Save to Files on iPad); everywhere else, and for larger files,
 Download uses the browser's download manager. A preview keeps the file's name large with its
 folder small under it, cut first; the name is said once.
+With `fileArchives` 1, Download zip first shows the folder's file count and source size, with
+an explicit choice to include `.git` and `node_modules` (left out by default). Links and special
+files are never followed. The ZIP64 streams with backpressure, even above 4 GB. A changed file
+ends the transfer incomplete; check the size and download again. The plan's revision binds the
+download to what was shown (409 if it changed). Each joined machine uses its own file roots.
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 
