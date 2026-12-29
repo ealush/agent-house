@@ -89,6 +89,7 @@ struct FilterHeading: View {
     let showAll: () -> Void
     @Environment(\.theme) private var theme
     @Environment(\.inboxCards) private var cards
+    @Environment(\.rowMoves) private var moves
 
     var body: some View {
         #if targetEnvironment(macCatalyst)
@@ -130,10 +131,7 @@ struct FilterHeading: View {
     }
 
     private var button: some View {
-        Button {
-            Haptics.selection()
-            showAll()
-        } label: {
+        Button { press(moves) } label: {
             Text("Show All").font(size.weight(.medium)).foregroundStyle(theme.text2)
                 .fixedSize()
                 .contentShape(Rectangle().inset(by: MacCheck.on ? -6 : -14))
@@ -141,6 +139,13 @@ struct FilterHeading: View {
         .buttonStyle(.plain)
         .accessibilityHint("Shows every session")
         .accessibilityIdentifier("inbox-show-all")
+    }
+
+    /// Not by a finger that was going for a row, when something that came in over the list has just moved this under it.
+    func press(_ moves: RowMoves?) {
+        guard moves.takesTap else { return }
+        Haptics.selection()
+        showAll()
     }
 }
 

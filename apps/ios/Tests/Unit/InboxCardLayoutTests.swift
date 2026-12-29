@@ -114,6 +114,29 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
     try await drawn(5)
     #expect(theSwitch.selectedSegmentIndex == 0)
 }
+/// A request that comes in over the list moves "Show All" to where a row was: the finger that was going for the row doesn't
+/// take the filter off.
+@MainActor @Test func showAllTakesNoPressThatWasMeantForARow() {
+    var pressed = 0
+    let heading = FilterHeading(standing: .working, shown: []) { pressed += 1 }, moves = RowMoves()
+    func press() {
+        let now = ProcessInfo.processInfo.systemUptime
+        moves.down(came: now, now: now)
+        moves.up(now: now)
+        heading.press(moves)
+    }
+    moves.stands([])
+    press()
+    #expect(pressed == 1, "nothing came")
+    moves.stands(["a"])
+    press()
+    #expect(pressed == 1, "it has only just come here")
+    moves.stands(["b", "a"], now: ProcessInfo.processInfo.systemUptime - RowMoves.rest)
+    press()
+    #expect(pressed == 2, "it has stood here")
+    heading.press(nil)
+    #expect(pressed == 3, "on no list that moves")
+}
 /// The filter's menu may be open as a session starts or ends: it isn't made anew under the finger, and the next time it
 /// opens it has the new counts.
 @MainActor @Test(.enabled(if: !MacCheck.on)) func theFiltersMenuStaysAsItIsWhileTheCountsChange() async throws {

@@ -465,7 +465,7 @@ struct InboxSections: Equatable, Sendable {
         return ((pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest + older).filter { seen.insert($0.key).inserted }
     }
 
-    /// "Working 3", "Finished 1", "Held up": what the chips over the lists say, always all three.
+    /// "Working 3", "Finished 1", "Held up": what the filter's menu says, always all three.
     var counts: [StandingCount] {
         let all = everyone.compactMap(Standing.init)
         return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }
