@@ -1070,6 +1070,8 @@ test('the program an agent handed its terminal to, by name; never the agent itse
   assert.equal(await over([10, 1, 'agy'], [12, 10, 'less notes.md', late]), 'less', 'started in its shell\'s place');
   assert.equal(await over([10, 1, 'agy'], [12, 10, 'bash -i', late]), 'bash', 'a shell opened from it');
   assert.equal(await over([10, 1, 'agy'], [12, 10, '-«»', late]), 'a program');
+  // Opened as soon as the agent is there: no launcher is an editor or a pager. A Mac says 0 for one opened 0.9 s after.
+  for (const [run, by] of [['vim -u NONE x.md', 'vim'], ['/usr/bin/vim.basic x.md', 'vim.basic'], ['vi x.md', 'vi'], ['emacs-nox x.md', 'emacs-nox'], ['/bin/sh -c less', null]] as const) assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, run, { at: by ? 0 : 1 }]), by, run);
   // In front itself.
   assert.equal(await over(shell, [11, 10, 'claude']), null);
   assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, 'node server.js', { ...late, tty: false }], [13, 11, 'python hook.py', { ...late, fg: false }]), null, 'its servers and tools');

@@ -112,7 +112,9 @@ agent (an editor it opened with Ctrl+G, a pager) is told from the processes, not
 (`programOver`): a child in the agent's own foreground group whose input and output are the
 terminal, which tmux still names as the agent. If the box disappears after
 a paste, confirmation still checks the
-conversation and leaves any uncertain delivery for the user to resolve.
+conversation and leaves any uncertain delivery for the user to resolve. An editor or a pager known by name is
+over the agent however soon it's opened; another program only when it began more than 3 s after it, since a launcher runs the
+agent itself that way (a Mac tells starts in whole seconds, so up to 4 s there).
 
 Locks (all in-process, per session): the **input lock** (`Core.withInput`) serializes
 everything typed into a session; snapshots have their own (`TurnSnapshots.exclusive`).

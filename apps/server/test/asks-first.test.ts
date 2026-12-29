@@ -197,8 +197,8 @@ test('an editor opened over the agent (Ctrl+G): messages wait as long as it is o
     const shows = () => ah.tmux('capture-pane', '-p', '-t', s.id);
     const notes = () => (existsSync(join(s.cwd, 'notes.txt')) ? readFileSync(join(s.cwd, 'notes.txt'), 'utf8') : '');
     await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
-    // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
-    await sleep(3500);
+    // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START; a Mac counts whole seconds). An editor known by name never is.
+    if (by === 'tee') await sleep(4500);
     ah.tmux('send-keys', '-t', s.id, 'C-g');
     await until(() => (by === 'tee' ? !shows().includes('? for shortcuts') : shows().includes('notes.txt')), 10_000, `${what}: open`);
     const before = shows();
@@ -229,7 +229,7 @@ test('an answer in words to a question that waits: not a letter goes into an edi
   const answer = (text: string, more = {}) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text, ...more } });
   await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
   // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
-  await sleep(3500);
+  await sleep(4500);
   const set = (name: string, value: string) => ['set-option', '-w', '-t', s.id, name, value];
   ah.tmux(...set('@ah-state', 'waiting'), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000))), ';', ...set('@ah-ask', JSON.stringify({ kind: 'question', text: 'What shall the list be called?' })));
   const w = await until(async () => { const v = await view(s.uid); return v?.status === 'waiting' && v; }, 15_000, 'it waits');

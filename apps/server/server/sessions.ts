@@ -519,6 +519,8 @@ function detectAgent(w: Pick<RawWindow, 'panePid'>, procs: Awaited<ReturnType<ty
 
 /** How soon (s) after the agent a program under it is still part of its start: what its launcher runs. */
 const WITH_ITS_START = 3;
+/** Editors and pagers are nobody's launcher: one is over the agent however soon it's opened (a Mac tells starts in whole seconds, so 3.9 s can read as 3). */
+const OVER_IT = /^(?:n?vim?|n?vim[.-][\w.-]+|view|r?nano|pico|emacs(?:client)?(?:[.-][\w.-]+)?|helix|hx|micro|kak|joe|jed|mcedit|less|more|most|man)$/;
 
 /**
  * The program an agent has handed its terminal to, by name, and null while the agent itself is in front: the editor it opens
@@ -539,7 +541,9 @@ export async function programOver(panePid: number, presets: Preset[], tree = pro
   if (!there.size) return null;
   const at = seconds(await began(agent.pid));
   for (const p of under.reverse()) {
-    if (!there.has(p.pid) || !(seconds(await began(p.pid)) - at > WITH_ITS_START)) continue;
+    if (!there.has(p.pid)) continue;
+    const after = seconds(await began(p.pid)) - at;
+    if (!(OVER_IT.test(processNames(p.argv).at(-1) ?? '') ? after >= 0 : after > WITH_ITS_START)) continue;
     return (processNames(p.argv).at(-1) ?? '').replace(/^-|[^\w.+-]/g, '').slice(0, 30) || 'a program';
   }
   return null;
