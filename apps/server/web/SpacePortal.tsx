@@ -1,11 +1,10 @@
 import { ComposerBar } from './Composer.tsx';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon, type IconName } from './icons.tsx';
-import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
 import { handoffText } from './NoteActions.tsx';
 import { focusWhenThere } from './keepKeyboard.ts';
@@ -39,14 +38,16 @@ import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import { buildSpaceChiefBrief, checkWords, doneButFailed, expandSpacePath, notesInSpace, taskClosed, tasksInOrder, unmanagedInSpace } from './spacePortal.ts';
-import { chiefsInSpace, workersOf } from './spaceWins.ts';
-import { statusWord } from './status.ts';
+import { canonicalProjectPath } from './inboxProject.ts';
+import { chiefsInSpace } from './spaceWins.ts';
+import { laidOut, yourDoing } from './stay.ts';
+import type { ChiefBox } from './Inbox.tsx';
+import type { useStanding } from './inboxLayout.ts';
 import { useNotes } from './useNotes.ts';
 import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, mayHaveStarted, onMachine, type LastPlace } from './newPlace.ts';
-import { StatusDot } from './states.tsx';
 import { EmptyState, Loading } from './loadingStates.tsx';
 import { ReadFailed } from './review/ReadFailed.tsx';
 
@@ -139,7 +140,6 @@ type Props = {
   onOpenKey: (key: string) => void;
   /** Asked now, it says later whether you're still where you are (App.tsx). */
   fromHere?: () => () => boolean;
-  onNewSession: () => void;
   /** A session started from one of its notes (the note its first message). */
   onNoteSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
   /** A note on the Notes page: a phone opens one there, a step Back returns from. */
@@ -148,9 +148,13 @@ type Props = {
   tool: SpaceTool | null;
   onTool: (tool: SpaceTool | null) => void;
   refresh: (host?: string) => Promise<State | null>;
-  /** Overview session cards & rows rendered by Inbox. */
   /** Which of its sessions are shown: the Inbox's own button, beside the switch. */
   filter: React.ReactNode;
+  /** Its Chiefs, each in a card: the Inbox's own row and workers (Inbox.tsx SessionRow), with this in it. */
+  chiefCards: (box: ChiefBox) => React.ReactNode;
+  /** What keeps the Inbox's lists still while you choose from them. */
+  holds: ReturnType<typeof useStanding>['on'];
+  /** Overview session cards & rows rendered by Inbox. */
   children: React.ReactNode;
 };
 
@@ -182,10 +186,11 @@ export function spaceAbilities({ space, spaceName, host, home, windows, allWindo
  * They used to fill the top of its page, before a single session. A desktop's drops from the
  * button; a phone's is an action sheet, as its other menus are.
  */
-export function SpaceMenu({ spaceName, path, abilities, narrow, onTool, onSettings }: { spaceName: string; path: string | null; abilities: ReturnType<typeof spaceAbilities>; narrow: boolean; onTool: (tool: SpaceTool) => void; onSettings?: () => void }) {
+export function SpaceMenu({ spaceName, space, abilities, narrow, onTool, onSettings }: { spaceName: string; space: SpaceView | null; abilities: ReturnType<typeof spaceAbilities>; narrow: boolean; onTool: (tool: SpaceTool) => void; onSettings?: () => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const a = abilities;
+  const path = space?.path ? canonicalProjectPath(space.path) : null;
   const item = (label: string, icon: IconName, run: () => void): MenuAction => ({ id: label, label, onAction: run, end: <Icon name={icon} size={15} /> });
   const tools = [
     a.filesRoot && item('Files', 'files', () => onTool('files')),
@@ -231,16 +236,18 @@ export function SpacePortal({
   onOpen,
   onOpenKey,
   fromHere,
-  onNewSession,
   onNoteSession,
   onOpenNote,
   tool,
   onTool,
   refresh,
   filter,
+  chiefCards,
+  holds,
   children,
 }: Props) {
   const effectiveHostState = hostState ?? state;
+  useBoxStands();
   const tabKey = `${host}\n${spaceName}`;
   const shown = useRef<string | null>(tabKey);
   useEffect(() => {
@@ -368,23 +375,15 @@ export function SpacePortal({
       {tab === 'overview' && (
         <>
           {/* A Chief the Space has, over its sessions; with none, nothing (a Space needn't have one). */}
-          {supportsSupervision && chiefs.length > 0 && (
-            <section className="space-chief-strip" aria-label="Chief of Staff">
-              <div className="space-chief-grid">
-                {chiefs.map((c) => (
-                  <SpaceChiefCard
-                    key={c.key}
-                    chief={c}
-                    workers={workersOf(allWindows, c.uid, host)}
-                    unmanagedCount={unmanaged.length}
-                    client={client}
-                    onOpen={onOpen}
-                    onAdoptAll={() => void adoptAll(c)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
+          <section className="space-chiefs" aria-label="Chief of Staff" {...besideBox(holds)}>
+            {chiefCards((c) => [
+              // The session's own box (the app's ChiefComposer): chips, long pastes, @ files, files, the mic, the draft kept.
+              <div className="space-chief-quick" key="box">
+                <ComposerBar client={client} target={c.uid} agent={c.agent} w={c} chief onSent={(r) => toast(r.outcome === 'queued' ? `Queued for ${c.title || c.name}` : `Sent to ${c.title || c.name}`)} />
+              </div>,
+              <ChiefWakes key="wakes" chief={c} client={client} unmanaged={unmanaged.length} onAdoptAll={() => void adoptAll(c)} />,
+            ])}
+          </section>
           {children}
         </>
       )}
@@ -506,23 +505,29 @@ function SpaceToolSheet({ title, onClose, children }: { title: string; onClose: 
   );
 }
 
-/** Chief of Staff command card: live status, clickable worker roster, Adopt on an older host, and quick directive input. */
-function SpaceChiefCard({
-  chief,
-  workers,
-  unmanagedCount,
-  client,
-  onOpen,
-  onAdoptAll,
-}: {
-  chief: Win;
-  workers: Win[];
-  unmanagedCount: number;
-  client: HostApi;
-  onOpen: (w: Win) => void;
-  onAdoptAll: () => void;
-}) {
-  const { color } = look(chief.agent);
+/** The lists hold still while you choose from them (useStanding), a Chief's workers with them. Writing in its box holds nothing: that isn't choosing. */
+const besideBox = (holds: Props['holds']): Props['holds'] =>
+  Object.fromEntries(Object.entries(holds).map(([on, hold]) => [on, (e: React.PointerEvent) => void ((e.target as Element).closest('.space-chief-quick') || (hold as (e: React.PointerEvent) => void)(e))])) as unknown as Props['holds'];
+
+/**
+ * The Chief's box you write in stands still on the screen, whatever comes over it (another card's worker) or under it. Else the
+ * page holds the request you may be reading under the card (stay.ts), and a worker that joins takes your box up with it.
+ */
+function useBoxStands() {
+  const was = useRef<{ box: Element; y: number }>(undefined);
+  useLayoutEffect(() => {
+    const box = document.activeElement?.closest<HTMLElement>('.space-chief-quick');
+    const page = box?.closest('.mission-inbox');
+    if (!box || !page) return void (was.current = undefined);
+    yourDoing(true);
+    const y = laidOut(box) + page.scrollTop;
+    if (was.current?.box === box) page.scrollTop += y - was.current.y;
+    was.current = { box, y };
+  });
+}
+
+/** What wakes a Chief, and Adopt on an older host: last in its card, so coming late it moves nothing in it. */
+function ChiefWakes({ chief, client, unmanaged, onAdoptAll }: { chief: Win; client: HostApi; unmanaged: number; onAdoptAll: () => void }) {
   const [wakes, setWakes] = useState<Job[]>([]);
   const [togglingWake, setTogglingWake] = useState<string | null>(null);
 
@@ -556,68 +561,30 @@ function SpaceChiefCard({
     }
   }
 
+  if (!wakes.length && !unmanaged) return null;
   return (
-    <div className="space-chief-card">
-      <div className="space-chief-top">
-        <button className="space-chief-main" onClick={() => onOpen(chief)}>
-          <span className="chip sm" style={{ '--agent': color } as React.CSSProperties}>
-            <AgentLogo id={chief.agent} size={14} />
-          </span>
-          <StatusDot w={chief} />
-          <span className="space-chief-info">
-            <span className="space-chief-name-row">
-              <span className="name">{chief.title || chief.name}</span>
-              <span className="space-chief-role">Chief</span>
-            </span>
-            <span className="sub">
-              {/* Idle says nothing, and its own Space is the page it's on. */}
-              {statusWord(chief) !== 'idle' && `${statusWord(chief)} · `}
-              {workers.length === 1 ? '1 worker' : `${workers.length} workers`}
-              {!chief.supervision?.space && ' · Fleet-wide'}
-            </span>
-          </span>
-        </button>
-        {unmanagedCount > 0 && (
-          <button className="btn ghost small" onClick={onAdoptAll} title="Assign unmanaged sessions in this Space to this Chief">
-            Adopt {unmanagedCount}
+    <div className="space-chief-wakes" role="group" aria-label="What wakes it">
+      {wakes.map((j) => {
+        const paused = j.state === 'paused';
+        const label = j.trigger.kind === 'session' ? `on ${j.trigger.on}` : j.name;
+        return (
+          <button
+            key={j.id}
+            type="button"
+            className={`wake-pill ${paused ? 'paused' : ''}`}
+            disabled={togglingWake === j.id}
+            onClick={() => void toggleWake(j)}
+            title={`${j.name} (${j.state}) — click to ${paused ? 'resume' : 'pause'}`}
+          >
+            {paused ? `Paused: wakes ${label}` : `Wakes ${label}`}
           </button>
-        )}
-      </div>
-      {workers.length > 0 && (
-        <div className="space-chief-workers" aria-label="Supervised workers">
-          {workers.map((w) => (
-            <button key={w.key} type="button" className="worker-chip" onClick={() => onOpen(w)} title={`Open worker ${w.title || w.name}`}>
-              <StatusDot w={w} />
-              <span>{w.title || w.name}</span>
-              {w.space && w.space !== w.project && <span className="worker-chip-repo">{w.project}</span>}
-            </button>
-          ))}
-        </div>
+        );
+      })}
+      {unmanaged > 0 && (
+        <button type="button" className="btn ghost small" onClick={onAdoptAll} title="Assign unmanaged sessions in this Space to this Chief">
+          Adopt {unmanaged}
+        </button>
       )}
-      {wakes.length > 0 && (
-        <div className="space-chief-wakes" aria-label="Event wakes">
-          {wakes.map((j) => {
-            const paused = j.state === 'paused';
-            const label = j.trigger.kind === 'session' ? `on ${j.trigger.on}` : j.name;
-            return (
-              <button
-                key={j.id}
-                type="button"
-                className={`wake-pill ${paused ? 'paused' : ''}`}
-                disabled={togglingWake === j.id}
-                onClick={() => void toggleWake(j)}
-                title={`${j.name} (${j.state}) — click to ${paused ? 'resume' : 'pause'}`}
-              >
-                {paused ? `Paused: wakes ${label}` : `Wakes ${label}`}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {/* The session's own box (the app's ChiefComposer): chips, long pastes, @ files, files, the mic, the draft kept. */}
-      <div className="space-chief-quick">
-        <ComposerBar client={client} target={chief.uid} agent={chief.agent} w={chief} chief onSent={(r) => toast(r.outcome === 'queued' ? `Queued for ${chief.title || chief.name}` : `Sent to ${chief.title || chief.name}`)} />
-      </div>
     </div>
   );
 }

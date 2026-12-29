@@ -1664,17 +1664,17 @@ a.card-title::after {
   gap: 8px;
 }
 /* On a wide list too its marks are under the time, which stands where it does whatever they are. */
-.app:not(.narrow) .inbox-lists:not(.columns) .rows .session-entry-link > .when {
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when {
   align-self: stretch;
   display: grid;
   grid-template-rows: 1fr 1fr;
   gap: 2px;
 }
-.app:not(.narrow) .inbox-lists:not(.columns) .rows .session-entry-link > .when > .age {
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > .age {
   grid-row: 1;
   align-self: end;
 }
-.app:not(.narrow) .inbox-lists:not(.columns) .rows .session-entry-link > .when > .marks {
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > .marks {
   grid-row: 2;
   align-self: start;
   justify-content: flex-end;

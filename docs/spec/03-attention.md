@@ -117,7 +117,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   workers are. The rest has the one you wrote to last on top, and at its end those you never wrote to, which agents started, by when
   they were opened: one an agent starts moves nothing over it (SET-2 has two other orders). One you start on this device is yours before you've said a word. Who stands where, the first that fits: pinned
   by you, a worker too, and a pinned Chief brings its workers along; a Chief, with or without workers; a worker whose Chief is in this
-  list; else the rest, where a worker says whose it is. One that needs you has its card on top wherever its row is, folded away too. When you last wrote to one only ever goes up: a host that starts again
+  list; else the rest, where a worker says whose it is. One that needs you has its card on top wherever its row is, folded away too. On a Space's page its Chiefs stand over the lists, each with its message box ([17](17-spaces.md)), and in none of them. When you last wrote to one only ever goes up: a host that starts again
   hasn't read it yet, and moves nothing.
 - **A session that needs you keeps its row** and has its card besides: a request and its answer each move nothing but the card. The row
   has the pink ring and says "Needs you" where its last words were; what it asks stands on the card only.
