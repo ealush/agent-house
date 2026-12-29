@@ -141,10 +141,12 @@ export function buildFtsMatch(raw: string): string | null {
 /**
  * Bump when entryText changes what it produces: every transcript is indexed
  * again once, so old rows don't keep the old text (2: calls as words, not JSON; 3: what ah typed
- * for a session or for itself isn't said by you; 4: a prompt typed again ahead of an urgent
- * one is indexed once, as the feed shows it).
+ * for a session or for itself isn't said by you).
+ * A prompt typed again ahead of an urgent one is indexed once from now on (ResendTracker
+ * below), with no bump: what is already indexed stays as it is, rather than every host
+ * reindexing every conversation (a search table can pass 1 GB) for a few words found twice.
  */
-const TEXT_VERSION = 4;
+const TEXT_VERSION = 3;
 
 /** Who said it, for `role:`: "user" is what you typed yourself, never what ah typed for another (server/envelope.ts). */
 const roleOf = (e: Entry) => (e.from ? 'system' : e.role);
