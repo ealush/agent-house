@@ -136,10 +136,19 @@ import UIKit
             Attachment.record(try #require(shot.image.pngData()), named: "card-\(how)-\(dark ? "dark" : "light").png")
             guard how == "switch" else { continue }
             window.overrideUserInterfaceStyle = dark ? .light : .dark
-            try await Task.sleep(for: .milliseconds(400))
-            shot = try Shot(window)
-            let other = FloatTones(dark ? .light : .dark)
-            #expect(apart(shot.color(place.minX + 5, place.midY), Self.parts(other.ground)) <= 3 && apart(shot.color(place.minX + 0.25, place.midY), Self.parts(other.line)) <= 6, "switched while it's open")
+            let other = FloatTones(dark ? .light : .dark), from = Date()
+            var switched = false, said: [String] = []
+            // What it showed on the way is said if it never comes.
+            while !switched, Date().timeIntervalSince(from) < 5 {
+                try await Task.sleep(for: .milliseconds(400))
+                shot = try Shot(window)
+                let tone = shot.color(place.minX + 5, place.midY), line = shot.color(place.minX + 0.25, place.midY), now = ground.convert(ground.bounds, to: window)
+                switched = apart(tone, Self.parts(other.ground)) <= 3 && apart(line, Self.parts(other.line)) <= 6
+                let styles = [window.traitCollection, host.traitCollection, ground.traitCollection].map { $0.userInterfaceStyle == .dark ? "dark" : "light" }.joined(separator: ", ")
+                said.append("\(Int(Date().timeIntervalSince(from) * 1000)) ms: tone \(tone), line \(line); window, page, card \(styles); \(ground.window == nil ? "gone" : "at \(now)")")
+            }
+            Attachment.record(try #require(shot.image.pngData()), named: "card-switched-to-\(dark ? "light" : "dark").png")
+            #expect(switched, "switched while it's open: not \(Self.parts(other.ground)) and \(Self.parts(other.line)) at \(place)\n\(said.joined(separator: "\n"))")
         }
     }
 }
