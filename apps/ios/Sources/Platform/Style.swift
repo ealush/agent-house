@@ -75,7 +75,11 @@ private final class HexColors: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let tones = floats[palette] { return tones }
+        #if targetEnvironment(macCatalyst)
+        let tones = FloatTones(palette, systemFrame: true)
+        #else
         let tones = FloatTones(palette)
+        #endif
         floats[palette] = tones
         return tones
     }

@@ -25,5 +25,12 @@ import Testing
         }
         #expect(ThemePalette.contrast(tones.text, tones.ground) >= 4.5 && ThemePalette.contrast(tones.muted, tones.ground) >= 4.5, "\(name): its words")
         #expect(ThemePalette.contrast(tones.edge, tones.ground) >= 3, "\(name): its button's line")
+
+        // A Mac draws the edge itself: the card is never the page's own tone there, and what's on it reads too.
+        let mac = FloatTones(palette, systemFrame: true)
+        #expect(mac.ground == (palette.isDark ? tones.ground : palette.raised), "\(name): a Mac's")
+        #expect(ThemePalette.contrast(mac.ground, palette.reading) > 1.05, "\(name): a Mac's, off the page")
+        #expect(ThemePalette.contrast(mac.text, mac.ground) >= 4.5 && ThemePalette.contrast(mac.muted, mac.ground) >= 4.5, "\(name): its words on a Mac")
+        #expect(ThemePalette.contrast(mac.edge, mac.ground) >= 3, "\(name): its button's line on a Mac")
     }
 }

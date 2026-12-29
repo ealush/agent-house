@@ -23,7 +23,9 @@ struct FloatTones: Hashable, Sendable {
         return [palette.background, palette.surface, palette.raised, tones.raised, tones.bubble, tones.wide.bubble]
     }
 
-    init(_ palette: ThemePalette) {
+    /// `systemFrame`: a Mac draws the card's edge itself, with no line of ours. In light the lightest tone would be the page's own there:
+    /// it keeps the raised one.
+    init(_ palette: ThemePalette, systemFrame: Bool = false) {
         let dark = palette.isDark, far = dark ? "#ffffff" : "#000000", behind = Self.behind(palette)
         let light = { (color: String) in ThemePalette.luminance(color) }
         // Off the nearest of them: the lightest in dark, the darkest in light, whose other side the line is on.
@@ -31,7 +33,7 @@ struct FloatTones: Hashable, Sendable {
         let step = { (start: String, off: String, least: Double) in
             (0...250).lazy.map { ThemePalette.mix(start, far, Double($0) / 250) }.first { ThemePalette.contrast($0, off) >= least } ?? far
         }
-        let lies = dark ? step(near, near, Self.lift) : [palette.background, palette.surface, palette.raised].max { light($0) < light($1) } ?? palette.surface
+        let lies = dark ? step(near, near, Self.lift) : systemFrame ? palette.raised : [palette.background, palette.surface, palette.raised].max { light($0) < light($1) } ?? palette.surface
         ground = lies
         line = step(dark ? lies : near, near, Self.lines.usual)
         strongLine = step(dark ? lies : near, near, Self.lines.strong)
