@@ -15,8 +15,14 @@ export const FEATURES: Record<string, number> = {
   attachedTerminal: 2,
   /** GET /api/capabilities and these versions. */
   capabilities: 1,
-  /** /api/upload and /api/fs/upload stream to disk, with explicit limits and `code` on refusal. */
-  uploads: 2,
+  /**
+   * /api/upload and /api/fs/upload stream to disk, with explicit limits and `code` on refusal.
+   * 3: POST /api/system/uploads/clear deletes only what nothing still needs: files a waiting message, a draft, a job, a note,
+   * the prompt history and the like name stay, and so does everything from the last day. It answers `kept` (how many are
+   * left) and, when words still to run or be sent are about the whole folder, `held` `{ kind: job|message|draft|move|copy, title }`:
+   * whose they are (the job's name, the session's), and then nothing more went. A client says so before it asks.
+   */
+  uploads: 3,
   /** POST /api/windows is safe under concurrent requests for the same tmux session. */
   concurrentCreate: 1,
   /** /api/portable: portable documents, preview/continue in another agent, lineage, operations (server/portable). */

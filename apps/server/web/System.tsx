@@ -13,7 +13,7 @@ import { RoomWait, useRoom } from './loadingStates.tsx';
 // Settings → System: host-level actions. A restart bounces the daemon while
 // tmux and the sessions keep running; this page reconnects on its own.
 // Rebuild and restart also deletes dist and builds the UI from this checkout first.
-export function SystemPanel() {
+export function SystemPanel({ features }: { features?: Record<string, number> }) {
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'restart' | 'rebuild' | null>(null);
   const [uploadsNote, setUploadsNote] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function SystemPanel() {
   async function clear() {
     setBusy(true);
     setUploadsNote(null);
-    const note = await clearUploads();
+    const note = await clearUploads(features);
     if (note) setUploadsNote(note);
     setBusy(false);
   }
