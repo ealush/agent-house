@@ -90,12 +90,12 @@ struct InboxView: View {
             AhSection {
                 group(lists.rows(of: pick), on: "picked", inbox: lists, space: space, heading: pick.standing.title, teams: false)
             } header: {
-                FilterHeading(standing: pick.standing, shown: lists.rows(of: pick)) { filter(nil) }
+                FilterHeading(standing: pick.standing, shown: lists.counted(of: pick)) { filter(nil) }
                     .modifier(InSight(from: barEnd, to: listEnd) { headingSeen = $0 })
             }
             .flatSection()
         } else if scene.app.preferences.inboxGrouping == .project {
-            SessionBlocks(scene: scene, hub: hub, sections: scene.sidebarSections(of: lists.everyone.filter { project?.holds($0) ?? true }), needs: needs, notes: [])
+            SessionBlocks(scene: scene, hub: hub, sections: scene.sidebarSections(of: lists.listed.filter { project?.holds($0) ?? true }), needs: needs, notes: [])
         } else {
             // They stand first, and each has its pin.
             if !lists.pinned.isEmpty { section("Pinned", lists.pinned, on: "pinned", inbox: lists, space: space, headed: false) }
@@ -150,6 +150,8 @@ struct InboxView: View {
             case .worker(let chief): sessionLink(item.row, space: space, under: chief).modifier(UnderNames()).inboxRow(item.place)
             case .team(let workers, let open): TeamLine(scene: scene, chief: item.row, workers: workers, open: open).modifier(UnderNames()).inboxRow(item.place)
             case .gap: CardGap()
+            // A Space's Chiefs alone have one (`SpaceChiefCards`).
+            case .box, .adopt: EmptyView()
             }
         }
     }
@@ -180,8 +182,8 @@ struct InboxView: View {
     var body: some View {
         let project = scene.shownInboxProject
         let inbox = hub.inbox(narrow: scene.narrow, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
-        // As they stand under a finger.
-        let drawn = inbox.standing(as: page.still.held, closed: hub.hidden)
+        // As they stand under a finger, and over a box you write in.
+        let drawn = page.drawn(inbox, on: project, closed: hub.hidden)
         let rows = project.map { p in hub.rows.filter { p.holds($0) } } ?? hub.rows
         let notes = project.map { p in hub.notes(scene.notes.summaries, in: p) } ?? scene.notes.summaries
         // "Not in a Space" is a filter, not a Space: no portal of its own.
@@ -272,7 +274,7 @@ struct InboxView: View {
                     }
                 } else {
                 if let space {
-                    SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: drawn, page: page, filtered: page.pick != nil)
                 }
                 if !needs.isEmpty {
                     NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, standing: standing)
@@ -335,6 +337,7 @@ struct InboxView: View {
         .modifier(SettlesOnOpening(page: page, hub: hub, project: project, inBackground: scene.inBackground))
         .standsStill(page.still, drawn: drawn, over: needs.map(\.id) + (notices == nil ? [] : ["notices"]))
         .modifier(AsksAgain(scene: scene, model: search, on: searching))
+        .modifier(KeepsBoxInSight(page: page, end: listEnd, proxy: proxy))
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
         #endif
@@ -1047,6 +1050,7 @@ struct SessionRowView: View, Equatable {
             && lhs.elsewhere == rhs.elsewhere
             && lhs.heading == rhs.heading
             && lhs.question == rhs.question
+            && lhs.crown == rhs.crown
             && lhs.under?.title == rhs.under?.title
             && lhs.under?.spaceName == rhs.under?.spaceName
             && lhs.under?.dto.project == rhs.under?.dto.project
@@ -1074,6 +1078,8 @@ struct SessionRowView: View, Equatable {
     var heading: String? = nil
     /// What it asks, in its second line: where no card over the list does (a search).
     var question = false
+    /// On its Space's page, over its box: its crown is by its name, and nothing it does changes its height.
+    var crown = false
     let open: () -> Void
     @Environment(\.theme) private var theme
     /// Increased when the row is selected in a focused list (filled with the accent).
@@ -1144,14 +1150,19 @@ struct SessionRowView: View, Equatable {
                 if dense { AgentMark(agent: row.dto.agent) } else { AgentMark(agent: row.dto.agent, size: pageMark) }
                 VStack(alignment: .leading, spacing: 4) {
                     titleLine(onAccent: onAccent)
-                    if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2) }
-                    if let openOn { OpenElsewhere(device: openOn) }
+                    if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2, reservesSpace: crown) }
+                    if let openOn, !crown { OpenElsewhere(device: openOn) }
                     // An idle row's mark is nothing to see: its time starts where the words do.
                     HStack(spacing: 8) {
                         mark(onAccent).padding(.leading, row.word == .idle && !row.unavailable ? -7 : 0)
                         if !dense, row.dto.pinned { PinMark(color: onAccent ? .white.opacity(0.8) : nil) }
+                        if crown {
+                            QueueCount(count: row.dto.queued, onAccent: onAccent)
+                            if let openOn { OpenElsewhere(device: openOn, words: false) }
+                        }
                     }
-                    QueueCount(count: row.dto.queued, onAccent: onAccent)
+                    .modifier(MarksRoom(on: crown, alignment: .center))
+                    if !crown { QueueCount(count: row.dto.queued, onAccent: onAccent) }
                 }
                 Spacer(minLength: 0)
             }
@@ -1193,6 +1204,7 @@ struct SessionRowView: View, Equatable {
                         } else { QueueCount(count: row.dto.queued, onAccent: onAccent) }
                         if row.dto.pinned { PinMark(color: onAccent ? .white.opacity(0.8) : nil) }
                     }
+                    .modifier(MarksRoom(on: crown, alignment: .firstTextBaseline))
                 }
             }
             .padding(.top, leads ? 8 : 0)
@@ -1224,7 +1236,9 @@ struct SessionRowView: View, Equatable {
             Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             // The one session that reaches down to others, by its name. Its workers are
             // sessions like any other.
-            if row.isChief, heading != "Chiefs" {
+            if crown {
+                Image(systemName: "crown.fill").font(.ah(.caption)).foregroundStyle(theme.accent).accessibilityHidden(true)
+            } else if row.isChief, heading != "Chiefs" {
                 Text("Chief")
                     .font(.ah(.caption).weight(.semibold))
                     .foregroundStyle(onAccent ? .white : theme.text2)
@@ -1326,6 +1340,35 @@ struct SessionRowView: View, Equatable {
         if detail.isEmpty { return Text("") }
         guard !onAccent, lead != nil, let said = said(theme) else { return Text(AskParts.keepingPaths(detail)) }
         return Text(AskParts.keepingPaths(place.isEmpty ? "" : place.joined(separator: " · ") + " · ")) + said
+    }
+}
+
+/// A line as tall as with every mark a session can have on it, whichever it has now: at larger text some are taller
+/// than its words. For the row over a Chief's box.
+private struct MarksRoom: ViewModifier {
+    let on: Bool
+    let alignment: VerticalAlignment
+
+    func body(content: Content) -> some View {
+        if on {
+            ZStack(alignment: Alignment(horizontal: .leading, vertical: alignment)) {
+                HStack(alignment: alignment, spacing: 0) {
+                    StatusMark(word: .done)
+                    WorkingTime(since: 0, brief: true)
+                    OpenElsewhere(device: "iPhone")
+                    OpenElsewhere(device: "iPhone", words: false)
+                    OpenElsewhere(device: "laptop", words: false)
+                    QueueCount(count: 1)
+                    PinMark()
+                }
+                .fixedSize()
+                .frame(width: 0, alignment: .leading)
+                .hidden()
+                content
+            }
+        } else {
+            content
+        }
     }
 }
 

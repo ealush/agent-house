@@ -1426,6 +1426,8 @@ struct ComposerTextField: UIViewRepresentable {
     /// Changed for each ask for the keyboard, for a box that's asked directly (New session's);
     /// nil: it answers the scene's focus requests for its target.
     var keyboardAsk: Int? = nil
+    /// Whom the empty box says it messages; nil: its agent.
+    var whom: String? = nil
     /// Told as it takes the keyboard and lets it go.
     var typing: (Bool) -> Void = { _ in }
     /// A quote in it was tapped: to edit.
@@ -1491,9 +1493,9 @@ struct ComposerTextField: UIViewRepresentable {
         switch role {
         case .session(let session):
             // On a Mac the question stands right above the box: no word about when this is sent.
-            if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(session.launch.preset?.name ?? "the agent")" }
+            if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(whom ?? session.launch.preset?.name ?? "the agent")" }
             let settings = ComposerFloat.hasTray(session) ? [session.launch.modelLabel, session.launch.effort.map(LaunchState.effortName)].compactMap { $0 } : []
-            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: session.hasEnded, onItsWay: session.onItsWay, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
+            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: whom ?? session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: session.hasEnded, onItsWay: session.onItsWay, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
         case .newSession(let draft, _):
             if role.isShell { return "First command" }
             let agent = draft.preset?.name ?? "the agent"

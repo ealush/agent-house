@@ -56,6 +56,34 @@ private func session(_ uid: String, worker: Bool = true) throws -> SessionRow {
     #expect(try #require(drawn.first) > 100, "the words aren't cut at the largest sizes")
 }
 
+/// Its box is under it: whatever a Chief does or says, at any text size and in the narrowest window, that stays where it is.
+@MainActor @Test(.enabled(if: !MacCheck.on), arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility5], [CGFloat(288), 338])
+func nothingAChiefDoesMovesTheBoxUnderIt(size: DynamicTypeSize, width: CGFloat) throws {
+    func height(_ more: [String: Any], openOn: String? = nil) throws -> CGFloat {
+        var object: [String: Any] = [
+            "id": "%c", "uid": "c", "name": "c", "title": "Release chief", "agent": "claude", "statusSource": "hook", "project": "orbit", "projectPath": "/p/orbit",
+            "status": "idle", "command": "node", "activity": Date.now.timeIntervalSince1970 - 200, "supervision": ["role": "chief"],
+        ]
+        object.merge(more) { $1 }
+        let row = SessionRow(key: "c", host: "studio", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
+        let view = SessionRowView(row: row, multiHost: false, isOpen: true, openOn: openOn, leads: true, crown: true) {}
+        return UIHostingController(rootView: view.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: width, height: 4000)).height
+    }
+    let long = "Everything the workers did is in, but for the one that waits for the review of the migration, which I look at next."
+    let rest = try height([:])
+    let states: [(String, [String: Any], String?)] = [
+        ("says much", ["detail": long], nil), ("works", ["status": "busy", "detail": long, "workingSince": Date.now.timeIntervalSince1970 - 4000], nil),
+        ("asks", ["status": "waiting"], nil), ("done", ["status": "attention", "detail": "Done."], nil), ("limit", ["limit": "Session limit · resets at 14:00"], nil),
+        ("queued", ["queued": 3, "status": "busy"], nil), ("pinned", ["pinned": true], nil), ("not confirmed", ["unsent": 2], nil), ("open elsewhere", [:], "iPad"),
+        ("a draft", ["draft": ["text": long, "at": 1_000]], nil),
+    ]
+    for (name, more, openOn) in states {
+        let now = try height(more, openOn: openOn)
+        #expect(now == rest, "\(name), \(size), \(width)")
+    }
+    if size == .large { #expect(rest == InboxView.chiefRow, "as tall as a Chief's row in any list") }
+}
+
 /// At the largest sizes the time stands under the words: an idle row's began 7 points further in, after a mark that isn't drawn.
 @MainActor @Test(.enabled(if: !MacCheck.on)) func anIdleRowsTimeStartsWhereItsWordsDo() throws {
     // The same two letters on both lines, so their edges can be compared.

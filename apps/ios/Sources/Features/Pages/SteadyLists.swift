@@ -227,7 +227,12 @@ struct SettlesOnOpening: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear { here = true }
-            .onDisappear { here = false }
+            .onDisappear {
+                here = false
+                page.endWriting()
+            }
+            .onChange(of: project) { page.endWriting() }
+            .onChange(of: hub.hidden) { page.close(hub.hidden) }
             .task(id: Look(project: project, looked: here && !inBackground)) {
                 guard here, !inBackground else { return page.still.letGo() }
                 page.open(rows)

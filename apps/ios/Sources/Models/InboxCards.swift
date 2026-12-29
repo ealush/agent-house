@@ -44,8 +44,12 @@ struct CardPlace: Equatable, Sendable {
 struct InboxCardRow: Identifiable, Equatable, Sendable {
     enum Part: Equatable, Sendable {
         case session
+        /// The box to say something to a Chief, right under it.
+        case box
         case team([SessionRow], open: Bool)
         case worker(under: SessionRow)
+        /// Last on a Chief's card: the sessions beside it that it could take on.
+        case adopt
         case gap
     }
 
@@ -57,6 +61,8 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     var id: String {
         switch part {
         case .team: "team:\(row.key)"
+        case .box: "box:\(row.key)"
+        case .adopt: "adopt:\(row.key)"
         case .gap: "gap:\(row.key)"
         case .session, .worker: row.key
         }
@@ -74,8 +80,9 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     /// themselves once it's `opened`. Else only `open`, the session on screen, is seen of them. `apart`: a Chief
     /// has a card of its own, with workers or without (it would split off as its first one starts), and those
     /// between two such share one. `after`: how many rows of
-    /// another kind end the group (`after(_:of:rows:on:)`).
-    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], opened: Set<String> = [], open: String? = nil, apart: Bool = false, after: Int = 0) -> [InboxCardRow] {
+    /// another kind end the group (`after(_:of:rows:on:)`). `boxed`: each has its box under it,
+    /// and `adopts`, the button last.
+    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], opened: Set<String> = [], open: String? = nil, apart: Bool = false, boxed: Bool = false, adopts: Bool = false, after: Int = 0) -> [InboxCardRow] {
         typealias Line = (row: SessionRow, part: Part, line: CardPlace.Line, joins: Bool)
         var cards: [(name: CardName, lines: [Line])] = [], part = 0
         for session in sessions {
@@ -86,12 +93,14 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
             } else if cards.last?.name != CardName(group: group, part: part) {
                 cards.append((CardName(group: group, part: part), []))
             }
-            var lines: [Line] = [(session, .session, .words, !team.isEmpty)]
+            var lines: [Line] = [(session, .session, .words, boxed || !team.isEmpty)]
+            if boxed { lines.append((session, .box, .none, adopts || !team.isEmpty)) }
             if !team.isEmpty {
                 let all = opened.contains(session.key)
                 lines.append((session, .team(team, open: all), .none, false))
                 lines += team.filter { all || $0.key == open }.map { ($0, .worker(under: session), .worker, false) }
             }
+            if adopts { lines.append((session, .adopt, .none, false)) }
             cards[cards.count - 1].lines += lines
         }
         let shares = after > 0 && cards.last?.name.group == group
