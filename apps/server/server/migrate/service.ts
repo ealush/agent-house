@@ -200,6 +200,8 @@ export class MigrationService {
     return [...rows.map((r) => r.manifestJson), ...[...this.offers.values()].flatMap((paths) => [...paths.values()])];
   }
 
+  currentUploadContent(): unknown[] { return [...this.offers.values()].flatMap((paths) => [...paths.values()]); }
+
   // ---------- source side
 
   private peerOr(name: string): Peer {

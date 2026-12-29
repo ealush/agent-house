@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { streamToFile, DEFAULT_UPLOAD_LIMITS } from './uploads.ts';
+import { ReadGate } from './readGate.ts';
 import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType, sendFile } from './files.ts';
 
 // Tests browse under the system temp dir; nothing else is a root.
@@ -117,6 +118,27 @@ test('Clear spares a receiving upload and its handover to the composer', async (
   await receiving;
   assert.equal(await readFile(target, 'utf8'), 'firstlast');
   assert.equal(await clearUploadDir(uploads), 0, 'the path just returned to the composer is still needed');
+});
+
+test('a write during the reference scan or still under way prevents deletion, even when the old scan found no reference', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-race-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const file = join(uploads, 'new-job.png');
+  await writeFile(file, 'still needed');
+  const gate = new ReadGate();
+  for (const complete of [false, true]) {
+    let end!: () => void;
+    const removed = await clearUploadDir(uploads, async () => {
+      const revision = gate.writeStamp();
+      end = await gate.toWrite();
+      if (complete) end();
+      return { revision, content: [] };
+    }, () => [], (held) => gate.unchangedSince(held.revision!));
+    assert.equal(removed, 0);
+    end();
+    assert.equal(await readFile(file, 'utf8'), 'still needed');
+  }
+  assert.equal(await clearUploadDir(uploads, async () => ({ revision: gate.writeStamp(), content: [] }), () => [], (held) => gate.unchangedSince(held.revision!)), 1, 'a quiet scan can clear a file with no remaining reference');
 });
 
 test('uploads never overwrite and strip path tricks from names', async () => {

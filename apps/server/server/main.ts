@@ -129,6 +129,7 @@ import { localWindows } from './usage/local.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
 import { discover, forgetTranscript } from './discovery.ts';
+import { gateOf } from './readGate.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -1277,8 +1278,12 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
-  pendingUploads: async () => ({ content: [...await scheduler.uploadContent(), ...await migrations.uploadContent(), ...await mailbox.uploadContent()], all: await portable.usesUploads() }),
-  currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent()],
+  pendingUploads: async () => {
+    const revision = gateOf(defaultDbPath()).writeStamp();
+    return { revision, content: [...await scheduler.uploadContent(), ...await migrations.uploadContent(), ...await mailbox.uploadContent()], all: await portable.usesUploads() };
+  },
+  currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent(), ...migrations.currentUploadContent()],
+  uploadProtectionValid: (protection) => protection.revision !== undefined && gateOf(defaultDbPath()).unchangedSince(protection.revision),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,

@@ -1,6 +1,6 @@
 // References may be ordinary prose, a draft's chips, or durable JSON from a pending operation.
 // Match conservatively: a false positive keeps an extra file; a false negative loses someone's input.
-export type UploadProtection = { content: unknown[]; all?: boolean };
+export type UploadProtection = { content: unknown[]; all?: boolean; revision?: number };
 
 export function uploadTexts(content: unknown[]): string[] {
   const out: string[] = [];

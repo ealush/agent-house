@@ -56,7 +56,7 @@ export async function clearUploads(): Promise<string | null> {
     return null;
   try {
     const { removed, kept } = await api.clearUploads();
-    if (kept) return `Cleared ${removed} ${removed === 1 ? 'file' : 'files'}. Kept ${kept} ${kept === 1 ? 'entry' : 'entries'} still needed or being uploaded.`;
+    if (kept) return `Cleared ${removed} ${removed === 1 ? 'file' : 'files'}. Kept ${kept} ${kept === 1 ? 'entry' : 'entries'} still in use or awaiting a safe check.`;
     return removed === 0 ? 'Uploads folder is already empty.' : removed === 1 ? 'Cleared 1 file from the uploads folder.' : `Cleared ${removed} files from the uploads folder.`;
   } catch (e) {
     showError(e, "Couldn't clear the uploads folder");

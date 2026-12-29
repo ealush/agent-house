@@ -18,6 +18,9 @@ export class ReadGate {
   private waiting = 0;
   /** How many writes there were. */
   private writes = 0;
+  /** A reference scan names this point. Any write begun or completed beside it makes deletion wait for another Clear. */
+  writeStamp(): number { return this.writes; }
+  unchangedSince(stamp: number): boolean { return this.writes === stamp && this.writing === 0 && this.waiting === 0; }
   private changed: Array<() => void> = [];
 
   private change(): Promise<void> {

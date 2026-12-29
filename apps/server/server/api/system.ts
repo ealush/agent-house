@@ -61,6 +61,7 @@ export type SystemRouteDeps = {
   pendingUploads: () => Promise<UploadProtection>;
   /** Drafts and deliveries as they stand at the instant a file would be removed. */
   currentUploadContent: () => unknown[];
+  uploadProtectionValid: (protection: UploadProtection) => boolean;
   /** ah's state directory and database: an update's record and the copy of the database it takes. */
   stateDir: string;
   dbPath: string;
@@ -203,7 +204,7 @@ export function updater({ root, dist, stateDir, dbPath, listening }: Pick<System
   };
 }
 
-export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, pendingUploads, currentUploadContent, updater, houseUpdate }: SystemRouteDeps): Route[] {
+export function systemRoutes({ audit, auth, config, core, harnesses, root, dist, uploadDir, pendingUploads, currentUploadContent, uploadProtectionValid, updater, houseUpdate }: SystemRouteDeps): Route[] {
   return [
     route('GET', /^\/api\/system\/audit$/, ({ res, url }) => {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 100));
@@ -344,7 +345,7 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
     }),
     route('POST', /^\/api\/system\/uploads\/clear$/, async ({ req, res }) => {
       try {
-        const removed = await clearUploadDir(uploadDir, pendingUploads, currentUploadContent);
+        const removed = await clearUploadDir(uploadDir, pendingUploads, currentUploadContent, uploadProtectionValid);
         const kept = (await readdir(uploadDir)).length;
         audit(req, 'system.uploads.clear', { removed, kept });
         return send(res, 200, { ok: true, removed, kept });

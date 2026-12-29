@@ -299,7 +299,7 @@ const UPLOADS_SUFFIX = `${sep}ah${sep}uploads`;
  * The directory stays. A path that is not that directory is refused, including
  * a symlink that points somewhere else.
  */
-export async function clearUploadDir(dir: string, pending: () => Promise<UploadProtection> = async () => ({ content: [] }), current: () => unknown[] = () => []): Promise<number> {
+export async function clearUploadDir(dir: string, pending: () => Promise<UploadProtection> = async () => ({ content: [] }), current: () => unknown[] = () => [], unchanged: (protection: UploadProtection) => boolean = () => true): Promise<number> {
   let real: string;
   try {
     real = await realpath(dir);
@@ -324,7 +324,7 @@ export async function clearUploadDir(dir: string, pending: () => Promise<UploadP
       if (!home.startsWith('..') && !home.startsWith(sep)) aliases.push(`~/${home}`);
     }
     // No await from this live view to the unlink: queue/draft changes cannot slip between them.
-    if (held.all || uploadInUse(path) || uploadMentioned(aliases, uploadTexts([...held.content, ...current()]))) return false;
+    if (held.all || !unchanged(held) || uploadInUse(path) || uploadMentioned(aliases, uploadTexts([...held.content, ...current()]))) return false;
     const parent = realpathSync(dirname(path));
     if (parent !== real && !parent.startsWith(real + sep)) throw new FsError(403, 'upload directory changed while clearing');
     let info;
