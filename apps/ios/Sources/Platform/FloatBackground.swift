@@ -21,7 +21,7 @@ final class FloatBackground: UIPopoverBackgroundView {
         overrideUserInterfaceStyle = theme.interfaceStyle
         layer.addSublayer(shape)
         shape.lineWidth = 1
-        // The system lays a wide one round every popover: this one is close, and half as strong.
+        // The system lays a wide one round a popover with a ground of its own: this one is close, and half as strong.
         layer.shadowOpacity = 0.5
         layer.shadowRadius = 14
         layer.shadowOffset = CGSize(width: 0, height: 6)
