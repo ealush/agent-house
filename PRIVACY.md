@@ -24,7 +24,7 @@ Nothing, unless you turn on the relay below: no personal data, analytics, locati
 
 **Alerts while the App Store app is closed** can only be sent with the developer's Apple key. For them the developer runs a relay on Cloudflare, which passes an alert from your computer to Apple. It isn't in use yet. It's used only if the owner of the computer sets it there, and you then turn on "Alerts while the app is closed" on your device.
 
-- **What it sees, while it passes an alert on:** your device's address at Apple (its push token), your computer's internet address, the time, and whether it's an alert or a silent update.
+- **What it sees, while it passes an alert on:** your device's address at Apple (its push token), your computer's internet address, a random key that stands for your sign-in and is the same each time, the time, and whether it's an alert or a silent update.
 - **What it can't see:** what the alert says, and the names of your computer and sessions. Your computer seals those for your device. Apple can't read them either.
 - **What it keeps:** nothing. Cloudflare counts requests for about a minute, by keyed hashes of the two addresses, to stop abuse, and handles the traffic under its own policy.
 
