@@ -1327,7 +1327,7 @@ const offers = new Map<string, string>();
 async function artifactToHub(req: IncomingMessage, res: ServerResponse, url: URL, uid: string): Promise<true> {
   const declared = declaredLength(req);
   await mkdir(UPLOAD_DIR, { recursive: true, mode: 0o700 });
-  await admit(UPLOAD_DIR, declared, config.uploads, UPLOAD_DIR);
+  await admit(UPLOAD_DIR, declared, config.uploads);
   const offer = randomUUID();
   const { path } = await streamToFile(req, join(UPLOAD_DIR, `offer-${offer}`), config.uploads, { declared, quotaDir: UPLOAD_DIR });
   offers.set(offer, path);

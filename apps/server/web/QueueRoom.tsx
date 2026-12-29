@@ -43,6 +43,7 @@ type Props = {
   unsent: number;
   heldReason?: string;
   heldSince?: number;
+  heldOver?: string;
   /** The words you've just sent, one of the `queued` (`added`: behind others): they stand here until the messages do. */
   sent?: string;
   added?: boolean;
@@ -54,7 +55,7 @@ type Props = {
  * The queue's place while its messages are read: its line, as high as it will be however many wait, and an empty row
  * for each that may not have arrived. The conversation over it hardly moves when they come, or not at all.
  */
-export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, sent, added, children }: Props) {
+export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, heldOver, sent, added, children }: Props) {
   useLayoutEffect(() => {
     if (stands.uid !== uid) stands = { uid, since: performance.now() };
     // Taken away for the messages, or by another page: the next one stands anew.
@@ -71,7 +72,7 @@ export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, sen
       ))}
       {children ? <div className="queue-fold">{children}</div> : queued > 0 && (
         <div className="queue-fold" aria-hidden="true">
-          <QueueLine next={sent && uploadSummary(sent)} added={added} behind={queued - 1} line={heldBy(heldReason) ? heldLine({ reason: heldReason!, since: heldSince ?? Infinity }) : ''} />
+          <QueueLine next={sent && uploadSummary(sent)} added={added} behind={queued - 1} line={heldBy(heldReason) ? heldLine({ reason: heldReason!, since: heldSince ?? Infinity, by: heldOver }) : ''} />
         </div>
       )}
     </div>
@@ -90,7 +91,7 @@ export const waitStill = (mine: Outgoing[], { items, at }: Listed) => mine.filte
  * In the queue's place while its own part is still on its way. It reads the list itself: so what you've just sent counts once,
  * by its id, whichever the page hears of first, the host's answer or the session list, and whatever else comes or goes with it.
  */
-export function QueueStandIn({ client, mine, ...room }: Pick<Props, 'uid' | 'queued' | 'unsent' | 'heldReason' | 'heldSince'> & { client: HostApi; mine: Outgoing[] }) {
+export function QueueStandIn({ client, mine, ...room }: Pick<Props, 'uid' | 'queued' | 'unsent' | 'heldReason' | 'heldSince' | 'heldOver'> & { client: HostApi; mine: Outgoing[] }) {
   const { uid, queued, unsent } = room;
   const [list, setList] = useState<Listed | null>(null);
   const known = mine.map((o) => o.queueId).join();

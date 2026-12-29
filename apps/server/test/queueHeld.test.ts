@@ -18,6 +18,7 @@ test('the tray says what its queue waits for, and for how long once that’s a m
   assert.equal(heldLine({ reason: 'agent-gone', since: now - 7200 }, now), 'Waited 2 h · Its agent isn’t running: resume it to send');
   assert.equal(heldLine({ reason: 'box', since: now - 10_800 }, now), 'Waited 3 h · Sent once the text in its terminal’s box is sent or cleared');
   assert.equal(heldLine({ reason: 'covered', since: now - 700 }, now), 'Waited 11 min · Close what’s open in its terminal (Esc), then it goes');
+  assert.equal(heldLine({ reason: 'covered', since: now, by: 'nvim' }, now), 'Close nvim in its terminal, then it goes');
   assert.equal(heldLine({ reason: 'unread', since: now - 20 }, now), 'ah can’t read its terminal yet: sent within a minute');
   assert.equal(heldLine({ reason: 'terminal', since: now - 700 }, now), 'Waited 11 min · Its terminal may be asking something: look there');
   assert.equal(heldLine({ reason: 'limit', since: now - 7200 }, now), 'Waited 2 h · Sent once its usage limit resets');

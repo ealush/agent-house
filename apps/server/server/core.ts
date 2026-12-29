@@ -19,7 +19,7 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { mayAsk, messageBlock, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -332,7 +332,11 @@ const AgentExited = t.ShellBehind;
 /** Nothing typed: the agent reports idle but there's nowhere to type a message. */
 const BOX_COVERED = "the agent's message box isn't visible in its terminal";
 class BoxCovered extends t.PromptUp {
-  override message = BOX_COVERED;
+  /** `by`: a program that lies over the agent. */
+  constructor(by?: string) {
+    super();
+    this.message = by ? `${by} is open in its terminal, over the agent` : BOX_COVERED;
+  }
 }
 /** How long (s) a new agent session may take to come up before it's typed into regardless (sessions.ts promptUp). */
 const SLOW_START = 120;
@@ -615,7 +619,7 @@ export class Core {
       notSent: (uid) => void this.sentAt.delete(uid),
       asksFirst: async (w) => {
         const block = await this.asksFirst(w);
-        if (!block || block === 'covered' || block === 'unread') return block;
+        if (!block || block === 'covered' || block === 'unread' || typeof block === 'object') return block;
         // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
         return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
       },
@@ -2063,6 +2067,8 @@ export class Core {
           // Nothing reached it: the question is still unanswered.
           if (answering && enter && typedNothing) this.answers.release(w.uid, w.askId ?? null);
           if (err instanceof t.BoxHeld) throw new CoreError(409, err.message);
+          // Your answer goes in now or not at all: later it would be a message to whatever runs by then.
+          if (answering && owner && err instanceof BoxCovered) throw new CoreError(409, `${err.message}; your answer wasn’t sent`);
           // Its agent exited meanwhile, or asks something now: queued like one sent after it had (below).
           if (!(err instanceof AgentExited || err instanceof t.PromptUp)) throw err;
           exited = true;
@@ -2766,6 +2772,7 @@ export class Core {
     // Caught half drawn, or a screen ah doesn't know, waited for by now (queue.ts UNREAD_SECONDS): that one is typed into.
     if (asks === 'unread') asks = await sleep(300).then(() => this.asksFirst(w));
     if (asks === 'covered') throw new BoxCovered();
+    if (asks && typeof asks === 'object') throw new BoxCovered(asks.by);
     if (asks === 'list' || (asks === 'maybe' && !anyway)) throw new t.PromptUp();
     if (w.agent) await this.clearLeft(w);
   }
@@ -2775,11 +2782,28 @@ export class Core {
    * answer it. Any agent's: Codex's hook never says that it asks (codexTurn.ts); Claude Code draws a request 6 s before
    * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
    * no hook. `maybe`: it can't be told from its prompt. `covered`, `unread`: no message box is seen (messageBlock).
+   * `by`: another program has its terminal, an editor opened from it; whatever that shows, what's typed would go into it.
    */
-  private async asksFirst(w: WindowView): Promise<ReturnType<typeof messageBlock>> {
-    if (!w.agent || w.status === 'waiting') return null;
+  private async asksFirst(w: WindowView): Promise<MessageBlock | { by: string }> {
+    if (!w.agent) return null;
+    // What it asks is what the words answer.
+    const waiting = w.status === 'waiting';
+    const block = waiting ? null : await this.screenAsks(w, w.agent);
+    // Claude Code's box in sight, it's in front itself; no other agent's is known well enough to say so.
     const preset = this.preset(w.agent);
-    if (!hookOnlyEnds(w.agent)) return messageBlock(await t.captureScreen(w.id).catch(() => ({ text: '', width: 0 })), preset);
+    if (!waiting && block === null && preset.feed === 'claude' && preset.midTurnInput) return null;
+    const by = await this.programOver(w);
+    return by === null ? block : { by };
+  }
+
+  /** The program that has its agent's terminal (sessions.ts programOver); null too where that can't be told. */
+  private programOver(w: WindowView): Promise<string | null> {
+    return t.panePid(w.id).then((pid) => programOver(pid, this.config.presets)).catch(() => null);
+  }
+
+  private async screenAsks(w: WindowView, agent: string): Promise<MessageBlock> {
+    const preset = this.preset(agent);
+    if (!hookOnlyEnds(agent)) return messageBlock(await t.captureScreen(w.id).catch(() => ({ text: '', width: 0 })), preset);
     const list = await promptUp(w.id, preset, { new: now() - (w.createdAt || 0) < SLOW_START, launched: this.launchLine.get(w.id) });
     return list ? 'list' : (await mayAsk(w.id)) ? 'maybe' : null;
   }
@@ -4073,9 +4097,10 @@ export class Core {
         return { outcome: 'queued', windowId: live.id, resumed: false, queued: this.queues.items(uid).length, queueId: itemId };
       }
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
-      // Nothing to stop, and it asks something: said now, before it reads as working.
-      const asks = stopping ? null : await this.asksFirst(live);
-      if (asks === 'covered') throw new CoreError(409, `${BOX_COVERED}; the message stays queued`);
+      // Nothing to stop, and it asks something: said now, before it reads as working. A program over it would take the stop key too.
+      const over = stopping && live.agent ? await this.programOver(live) : null;
+      const asks = over !== null ? { by: over } : stopping ? null : await this.asksFirst(live);
+      if (asks === 'covered' || (asks && typeof asks === 'object')) throw new CoreError(409, `${new BoxCovered(asks === 'covered' ? undefined : asks.by).message}; the message stays queued`);
       if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still in its box from the first time: taken out only once the box is visible.
       if (again === 'queued' && live.agent) await this.emptyOf(live, next.text);

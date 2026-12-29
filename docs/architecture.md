@@ -107,7 +107,10 @@ For a message to Claude Code, idle status alone is insufficient. Under the input
 `Core.asksFirst` looks at the screen before starting a delivery and again before typing.
 While a view lies open over the input box the message stays queued (`queueHeld.reason` is
 `covered`); a screen that shows neither the box nor such a view holds it for a minute in all
-(`unread`), so that none ah doesn't know can hold it for ever. If the box disappears after
+(`unread`), so that none ah doesn't know can hold it for ever. Another program in front of any
+agent (an editor it opened with Ctrl+G, a pager) is told from the processes, not from the screen
+(`programOver`): a child in the agent's own foreground group whose input and output are the
+terminal, which tmux still names as the agent. If the box disappears after
 a paste, confirmation still checks the
 conversation and leaves any uncertain delivery for the user to resolve.
 

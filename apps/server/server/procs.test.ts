@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathInUse, worksIn } from './checkouts/git.ts';
-import { afresh, descendants, dial, listeners, listenersOf, listeningSockets, lsof, lsofSockets, programWhole } from './procs.ts';
+import { afresh, descendants, dial, listeners, listenersOf, listeningSockets, lsof, lsofSockets, onTerminal, programWhole, terminalsIn } from './procs.ts';
 
 test('exec-replaced pane roots are included for agent detection', () => {
   const root = { pid: 10, ppid: 1, argv: ['python', '/p/hermes'] };
@@ -152,4 +152,17 @@ test("a program whose path has spaces is one program where ps joins its words; a
   assert.deepEqual(whole('/Users/me/Library/Application Support/Claude/code/claude --resume 1'), ['/Users/me/Library/Application Support/Claude/code/claude', '--resume', '1']);
   assert.deepEqual(whole('/Applications/My Great Tool/bin/codex'), ['/Applications/My Great Tool/bin/codex']);
   for (const line of ['/usr/bin/vim docs/claude', '/bin/bash /Users/me/bin/claude', 'claude --add-dir /x/y', '/gone/tool docs/claude', '-zsh']) assert.deepEqual(whole(line), line.split(' '), line);
+});
+
+test('who reads and writes a terminal itself: an editor, not a server on pipes, nor one with only its input there', async () => {
+  // As macOS says it: `lsof -a -p 71,72,73 -d 0,1 -Fpfn`.
+  assert.deepEqual([...terminalsIn('p71\nf0\nn/dev/ttys004\nf1\nn/dev/ttys004\np72\nf0\nn->0x5c1\nf1\nn->0x5c2\np73\nf0\nn/dev/ttys004\nf1\nn/dev/null\n')], [71]);
+  assert.deepEqual([...terminalsIn('')], []);
+  assert.deepEqual([...await onTerminal([])], []);
+  const piped = spawn('cat', { stdio: 'pipe' });
+  try {
+    assert.deepEqual([...await onTerminal([piped.pid!])], []);
+  } finally {
+    piped.kill();
+  }
 });

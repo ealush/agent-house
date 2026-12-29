@@ -1011,7 +1011,7 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 const holdClock = (t: TestContext) => t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
 
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
-async function midTurnSetup(opts: { age: number; block?: () => 'covered' | 'unread' | null; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
+async function midTurnSetup(opts: { age: number; block?: () => 'covered' | 'unread' | { by: string } | null; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
   let clears = 0;
   let presses = 0;
   const typed: string[] = [];
@@ -1041,7 +1041,7 @@ async function midTurnSetup(opts: { age: number; block?: () => 'covered' | 'unre
 
 test("mid-turn: a box ah can't read with nothing over it isn't said to be covered: the Esc that advises would stop the turn", async (t) => {
   holdClock(t);
-  let block: 'covered' | 'unread' | null = null;
+  let block: 'covered' | 'unread' | { by: string } | null = null;
   const { q, busy, typed } = await midTurnSetup({ age: 700, box: null, block: () => block });
   const w = busy();
   await q.deliverDue([w]);
@@ -1052,6 +1052,10 @@ test("mid-turn: a box ah can't read with nothing over it isn't said to be covere
   block = 'covered';
   await q.deliverDue([w]);
   assert.deepEqual([typed, w.queueHeld?.reason], [[], 'covered']);
+  block = { by: 'nvim' };
+  await q.deliverDue([w]);
+  assert.deepEqual([typed, w.queueHeld?.reason, w.queueHeld?.by], [[], 'covered', 'nvim']);
+  assert.equal(holdWords('covered', 'nvim'), 'Close nvim in its terminal, then it goes');
 });
 
 test("left in the box by an ah that stopped before its Enter: the next one presses it, once; not over text of yours", async (t) => {

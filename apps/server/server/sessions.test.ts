@@ -7,6 +7,7 @@ import { isQuestionDialog, takesEnter, folderGone, notUp, undrawn, requestGone, 
 import { agyQuota, noticeOn, noticeSince, resetTime, screenLimit } from './limitWords.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { DEFAULT_PRESETS, loadConfig } from './config.ts';
+import type { Proc } from './procs.ts';
 import { asksHowToResume, approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
 import { PART_NOTE, toldOf } from './permission.ts';
 import { guarded } from './supervision.ts';
@@ -257,6 +258,23 @@ test('a request is still seen: on every recorded screen that has one, under a bo
   const muse = ['> run it', 'Would you like to allow this network access?', '  network: api.acme.test:443 https', '  1. Yes, proceed (y)', "> 2. Yes, don't ask again this session (p)", '  4. No, and tell Muse Code what to do differently (esc)'];
   for (const [agent, screen] of [['gemini', agy], ['codex', codex], ['codex', codex.slice(0, 4)], ['codex', codex.slice(0, -1)], ['muse', muse]] as const) assert.equal(screenAsks([...screen], rules(agent)), true, `${agent}: ${screen.at(-1)}`);
   for (const lines of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal(screenAsks(lines, rules('gemini')), true);
+});
+
+test('a request only half drawn, wherever it stops, is no free box: Grok leaves its box up, and its keys come last', () => {
+  const read = (f: string) => readFileSync(new URL(`./fixtures/${f}.txt`, import.meta.url), 'utf8').trimEnd();
+  const box = (screen: string) => ownBoxUp(screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()));
+  for (const f of ['plan-approval', 'approval-plan', 'question', 'question-inline']) {
+    const whole = read(`grok/${f}`);
+    for (let end = 1; end <= whole.length; end++) assert.equal(box(whole.slice(0, end)), false, `${f}, to ${JSON.stringify(whole.slice(Math.max(0, end - 30), end))}`);
+  }
+  // Drawn row by row over the box as it was: from its "Waiting for plan approval" on.
+  const now = read('grok/plan-approval').split('\n');
+  const free = [...now.slice(0, -5).map(() => ' Said before.'), ...now.slice(-4, -2), now.at(-2)!.replace(' · plan approval ─', '─'.repeat(17)), '  Shift+Tab:mode'];
+  free.unshift(' Said before.');
+  assert.equal(free.length, now.length);
+  assert.equal(box(free.join('\n')), true, 'a box of its own before it');
+  const waits = now.findIndex((l) => l.includes('Waiting for plan approval'));
+  for (let row = waits + 1; row <= now.length; row++) assert.equal(box([...now.slice(0, row), ...free.slice(row)].join('\n')), false, `${row} rows of it`);
 });
 
 test('right before the keys go in, the box being back means the request has gone', () => {
@@ -1032,4 +1050,34 @@ test('Claude Code asks how to go on with an old conversation: known by its rows,
   assert.equal(asksHowToResume([rule, '  Switch model?', '  ❯ 1. Yes', '    2. No', foot]), false);
   const own = [rule, ' Ask · Session', '  How shall I go on?', '  ❯ 1. Resume from summary', '    2. Start over', '    3. Type something else', '  ↑/↓ to navigate · enter to select · esc to cancel'];
   assert.equal(isQuestionDialog(own), true);
+});
+
+test('the program an agent handed its terminal to, by name; never the agent itself, whatever it runs', async () => {
+  const { programOver } = await import('./sessions.ts');
+  /** `at`: seconds after the agent's start. `tty`: the terminal is its input and output. */
+  type P = [pid: number, ppid: number, command: string, o?: { at?: number; tty?: boolean; fg?: boolean }];
+  const over = (...list: P[]) => {
+    const tree = new Map<number, Proc[]>();
+    for (const [pid, ppid, command, o = {}] of list) tree.set(ppid, [...(tree.get(ppid) ?? []), { pid, ppid, argv: command.split(' '), fg: o.fg ?? true }]);
+    const of = (pid: number) => list.find((p) => p[0] === pid)![3] ?? {};
+    return programOver(10, DEFAULT_PRESETS, Promise.resolve(tree), async (pids) => new Set(pids.filter((p) => of(p).tty ?? true)), async (pid) => String(100_000 + (of(pid).at ?? 0) * 100));
+  };
+  const shell: P = [10, 1, 'zsh', { fg: false }];
+  const late = { at: 600 };
+  // As the real ones run it: the editor itself, one a script of yours runs, one a shell's line runs.
+  assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, 'nvim +1 /tmp/claude-prompt-1.md', late]), 'nvim');
+  assert.equal(await over(shell, [11, 10, '/usr/lib/openai-codex/bin/codex'], [12, 11, '/bin/bash /home/me/bin/my-edit x.md', late], [13, 12, 'vim x.md', late]), 'vim');
+  assert.equal(await over([10, 1, 'agy'], [12, 10, 'less notes.md', late]), 'less', 'started in its shell\'s place');
+  assert.equal(await over([10, 1, 'agy'], [12, 10, 'bash -i', late]), 'bash', 'a shell opened from it');
+  assert.equal(await over([10, 1, 'agy'], [12, 10, '-«»', late]), 'a program');
+  // In front itself.
+  assert.equal(await over(shell, [11, 10, 'claude']), null);
+  assert.equal(await over(shell, [11, 10, 'claude'], [12, 11, 'node server.js', { ...late, tty: false }], [13, 11, 'python hook.py', { ...late, fg: false }]), null, 'its servers and tools');
+  assert.equal(await over(shell, [11, 10, 'node /opt/bin/codex'], [12, 11, '/opt/vendor/codex', late]), null, 'the program under its launcher, started again by it');
+  assert.equal(await over(shell, [11, 10, 'codex'], [12, 11, '/opt/core/engine', { at: 1 }]), null, 'what its launcher runs, by another name');
+  assert.equal(await over(shell, [11, 10, 'codex'], [12, 11, '/opt/core/engine', { at: 1 }], [13, 12, 'nano x.md', late]), 'nano', 'and an editor over that');
+  // Put aside with Ctrl+Z: what's run from its shell since.
+  assert.equal(await over([10, 1, 'zsh', { fg: false }], [11, 10, 'claude', { fg: false }], [12, 10, 'vim notes.md', late]), 'vim');
+  assert.equal(await over([10, 1, 'zsh'], [11, 10, 'claude', { fg: false }]), null, 'its shell, which is told by itself');
+  assert.equal(await over([10, 1, 'zsh'], [12, 10, 'vim notes.md', late]), null, 'no agent there');
 });

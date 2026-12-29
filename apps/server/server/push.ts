@@ -448,7 +448,7 @@ export class Push {
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
         title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${named(w)}`,
-        body: `${w.project} · ${settingUp(w) ? 'Its checkout is still being set up' : holdWords(held.reason)}`,
+        body: `${w.project} · ${settingUp(w) ? 'Its checkout is still being set up' : holdWords(held.reason, held.by)}`,
         tag: `${w.uid}:queue`,
         url: `/#${w.uid}`,
       });

@@ -1,21 +1,25 @@
 // A search and what it must not hold up: it reads in a process of its own, lets go of the database for a
 // write, and stops when nobody waits for it. What it finds is in search.test.ts.
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { PrismaClient } from '../generated/prisma/client.ts';
 import { migrated } from '../test/migrated.ts';
 import { searchRoutes } from './api/search.ts';
 import { match } from './api/router.ts';
 import { disconnectAll, getDb } from './db.ts';
-import { gateOf } from './readGate.ts';
+import { gateOf, throughGate } from './readGate.ts';
 import { SearchIndexer } from './search.ts';
 import { SearchReader } from './searchReader.ts';
+import { sqliteAdapter } from './sqliteAdapter.ts';
 
 /** ah's own writes have work between them; without any, nothing else in this process would get to run. */
 const breath = () => new Promise((done) => setImmediate(done));
@@ -247,4 +251,96 @@ test('one that can’t read fails the search, not ah, and writes go on', async (
   locked.close();
   assert.deepEqual(await reader.matching(what), [], 'the same process goes on');
   await db.setting.create({ data: { key: 'k', value: 'v' } });
+});
+
+// ---------- beside a program that isn't ah's
+
+const others = new Set<ChildProcess>();
+after(() => others.forEach((o) => o.kill()));
+/** Another program that reads the database, or has it to itself, until it's let go. */
+async function hold(path: string, how: 'read' | 'write'): Promise<() => Promise<void>> {
+  const other = spawn(process.execPath, ['--no-warnings', fileURLToPath(new URL('../test/fixtures/db-holder.js', import.meta.url)), path, how], { stdio: ['pipe', 'pipe', 'inherit'] });
+  others.add(other);
+  await once(other.stdout, 'data');
+  return async () => {
+    const gone = once(other, 'exit');
+    other.stdin.write('go\n');
+    await gone;
+  };
+}
+/** ah's connection as db.ts makes it, but for how long it waits for a file another program holds. */
+const impatient = (path: string, ms: number) => new PrismaClient({ adapter: throughGate(sqliteAdapter(path, ms), gateOf(path)) });
+const TIDE = { table: 'transcript_fts' as const, where: 'transcript_fts MATCH ?', values: ['"tide"*'] };
+const put = (db: Pick<PrismaClient, 'setting'>, key: string) => db.setting.create({ data: { key, value: 'v' } });
+const soon = <T>(what: Promise<T>, ms = 3000) => Promise.race([what, sleep(ms, 'still waiting' as const, { ref: false })]);
+
+test('a write that never began, or a COMMIT refused for good, leaves the way free for searches', { timeout: 60_000 }, async () => {
+  const { path } = await bed();
+  const db = impatient(path, 300);
+  const reader = new SearchReader(path);
+  try {
+    // Nobody else may write: a transaction can't begin, nor a statement by itself.
+    let free = await hold(path, 'write');
+    for (const write of [() => db.$transaction([put(db, 'a')]), () => db.$transaction(async (tx) => put(tx, 'b')), () => put(db, 'c')]) await assert.rejects(write());
+    await free();
+    assert.equal((await soon(reader.matching(TIDE))).length, 120, 'after a BEGIN that failed');
+    // Others may read, none can commit.
+    free = await hold(path, 'read');
+    for (const write of [() => db.$transaction([put(db, 'd')]), () => db.$transaction(async (tx) => put(tx, 'e')), () => put(db, 'f')]) await assert.rejects(write());
+    assert.equal((await soon(reader.matching(TIDE))).length, 120, 'beside the one that reads, after a COMMIT that failed');
+    await free();
+    await db.$transaction([put(db, 'g')]);
+    assert.deepEqual((await db.setting.findMany()).map((s) => s.key), ['g']);
+  } finally {
+    await db.$disconnect();
+    reader.close();
+  }
+});
+
+test('a COMMIT that waits for another program: a search asked meanwhile waits for it, one given up goes, and then all go on', { timeout: 60_000 }, async () => {
+  const { path, db } = await bed();
+  const reader = new SearchReader(path);
+  assert.equal((await reader.matching(TIDE)).length, 120);
+  const free = await hold(path, 'read');
+  const saved = db.$transaction([put(db, 'k'), db.$executeRaw`INSERT INTO transcript_fts (text, ref, seq, at) VALUES ('tide at last', 'claude:late', 1, 1)`]);
+  let beats = 0;
+  const beat = setInterval(() => beats++, 20);
+  await sleep(300);
+  const asker = new AbortController();
+  const given = reader.matching(TIDE, asker.signal);
+  const asked = reader.matching(TIDE);
+  assert.equal(await soon(Promise.race([saved, given, asked]), 2000), 'still waiting');
+  asker.abort();
+  await assert.rejects(given, { name: 'AbortError' });
+  assert.equal(await soon(asked, 500), 'still waiting');
+  clearInterval(beat);
+  assert.ok(beats > 40, `ah goes on meanwhile: ${beats}`);
+  await free();
+  await saved;
+  const found = await soon(asked);
+  assert.notEqual(found, 'still waiting');
+  assert.ok((found as Awaited<typeof asked>).some((m) => m.ref === 'claude:late'), 'it reads what was saved before it');
+  await soon(put(db, 'l'));
+  assert.equal(await db.setting.count(), 2);
+  reader.close();
+});
+
+test('another program takes the file while a search is under way: held for a moment, the search finds the same; for long, it says so, and the next one works', { timeout: 60_000 }, async () => {
+  const { path } = await bed();
+  // Slow at every row, and it lets go often.
+  const slow = { ...TIDE, where: 'transcript_fts MATCH ? AND length(hex(zeroblob(200000 + seq))) > 0' };
+  const reader = new SearchReader(path, { leastMs: 20, mostMs: 20 });
+  const same = JSON.stringify(await reader.matching(slow));
+  for (const ms of [500, 6000]) {
+    let over = false;
+    const found = reader.matching(slow).then((m) => JSON.stringify(m), (err: Error) => err.message).finally(() => (over = true));
+    const free = await hold(path, 'write');
+    assert.equal(over, false, 'it is under way');
+    await sleep(ms);
+    if (ms === 6000) assert.match((await soon(found, 0)) as string, /could not read the index in time/);
+    await free();
+    if (ms === 500) assert.equal(await found, same);
+  }
+  assert.equal(JSON.stringify(await reader.matching(slow)), same);
+  reader.close();
 });

@@ -3,7 +3,7 @@
 // found the list and took it back: about 1,000 times in under two hours, and the session jumped up and down every list.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -178,6 +178,86 @@ test("a screen ah has never seen, neither a box nor a view: the message waits a 
   await sleep(4000);
   assert.equal(ah.tmux('capture-pane', '-p', '-t', s.id).split('Got: Check the usage report').length - 1, 1, 'once');
   assert.equal((await queue(s.uid)).length, 0);
+});
+
+/** At its prompt, its box in sight. */
+const FREE = { ...UNKNOWN, late: 'never' };
+/** An editor there is on this computer, with what leaves it; and a small one that's on every: all you type goes into its file. */
+const full = [['nvim', '--clean'], ['vim', '-u', 'NONE'], ['nano', '--ignorercfiles']].find(([name]) => spawnSync(name, ['--version']).status === 0);
+const EDITORS = [
+  { by: 'tee', program: ['tee', 'notes.txt'], leave: ['C-d'] },
+  ...(full ? [{ by: full[0], program: [...full, 'notes.txt'], leave: full[0] === 'nano' ? ['C-x'] : ['Escape', ':q!', 'Enter'] }] : []),
+];
+
+test('an editor opened over the agent (Ctrl+G): messages wait as long as it is open, Send Now too, not a letter goes into it, and once it is left they go in, once and in order', { timeout: 150_000 }, async () => {
+  const agents = [FREE, { ...FREE, hook: false, preset: 'atlas' }];
+  await Promise.all(EDITORS.flatMap((e) => agents.map((a) => [e, a] as const)).map(async ([{ by, program, leave }, agent]) => {
+    const what = `${by} over ${'preset' in agent ? agent.preset : 'claude'}`;
+    const s = await open({ ...agent, editor: program }, '? for shortcuts');
+    const shows = () => ah.tmux('capture-pane', '-p', '-t', s.id);
+    const notes = () => (existsSync(join(s.cwd, 'notes.txt')) ? readFileSync(join(s.cwd, 'notes.txt'), 'utf8') : '');
+    await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+    // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
+    await sleep(3500);
+    ah.tmux('send-keys', '-t', s.id, 'C-g');
+    await until(() => (by === 'tee' ? !shows().includes('? for shortcuts') : shows().includes('notes.txt')), 10_000, `${what}: open`);
+    const before = shows();
+    const keys = s.keys();
+    const from = Date.now();
+    const ids: string[] = [];
+    for (const text of ['Check the usage report', 'Then the tests']) ids.push((await send(s.uid, text)).queueId);
+    const held = await until(async () => { const h = (await view(s.uid))?.queueHeld; return h?.reason !== 'starting' && h; }, 15_000, `${what}: says why it waits`);
+    const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${ids[1]}/send-now`);
+    await sleep(1500);
+    assert.deepEqual([shows(), notes()], [before, ''], `${what}: Send Now`);
+    assert.deepEqual([held.reason, held.by, now.status], ['covered', by, 409], what);
+    assert.match(now.json().error, new RegExp(`${by} is open .* the message stays queued`));
+    // Longer than a screen ah can't read is waited for.
+    await sleep(Math.max(0, from + 70_000 - Date.now()));
+    assert.deepEqual([shows(), notes(), s.keys()], [before, '', keys], `${what}: nothing went into it`);
+    assert.deepEqual((await queue(s.uid)).map((q: any) => [q.id, !!q.unsent]), ids.map((id) => [id, false]), what);
+    ah.tmux('send-keys', '-t', s.id, ...leave);
+    await until(() => shows().includes('Got: Then the tests'), 25_000, `${what}: both are in`);
+    assert.deepEqual(shows().split('\n').filter((l) => /^❯ \S/.test(l)).slice(1), ['❯ Check the usage report', '❯ Then the tests'], what);
+    assert.equal((await queue(s.uid)).length, 0, what);
+  }));
+});
+
+test('an answer in words to a question that waits: not a letter goes into an editor open over it, and its sender is told; with none open it goes in at once', { timeout: 60_000 }, async () => {
+  const s = await open({ ...FREE, editor: ['tee', 'notes.txt'] }, '? for shortcuts');
+  const shows = () => ah.tmux('capture-pane', '-p', '-t', s.id);
+  const answer = (text: string, more = {}) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text, ...more } });
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
+  await sleep(3500);
+  const set = (name: string, value: string) => ['set-option', '-w', '-t', s.id, name, value];
+  ah.tmux(...set('@ah-state', 'waiting'), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000))), ';', ...set('@ah-ask', JSON.stringify({ kind: 'question', text: 'What shall the list be called?' })));
+  const w = await until(async () => { const v = await view(s.uid); return v?.status === 'waiting' && v; }, 15_000, 'it waits');
+  ah.tmux('send-keys', '-t', s.id, 'C-g');
+  await until(() => !shows().includes('? for shortcuts'), 10_000, 'the editor is open');
+  const [before, keys] = [shows(), s.keys()];
+  const refused = await answer('Orbit', { prompt: w.askId });
+  await sleep(1500);
+  assert.deepEqual([shows(), readFileSync(join(s.cwd, 'notes.txt'), 'utf8'), s.keys()], [before, '', keys], 'nothing went into it');
+  assert.equal(refused.status, 409, refused.body);
+  assert.match(refused.json().error, /^tee is open in its terminal, over the agent; your answer wasn’t sent$/);
+  assert.equal((await queue(s.uid)).length, 0, 'nor does it wait to go in as a message later');
+  ah.tmux('send-keys', '-t', s.id, 'C-d');
+  await until(() => shows().includes('? for shortcuts'), 10_000, 'the editor is left');
+  assert.equal((await answer('Atlas', { prompt: w.askId })).json().outcome, 'delivered', 'the same question still takes an answer');
+  await got(s, 'Atlas');
+});
+
+test("the agent is in front: one its launcher runs, one with programs of its own beside it, both after an editor was left: the message goes in at once", { timeout: 60_000 }, async () => {
+  await Promise.all(
+    [{ ...FREE, hook: false, preset: 'atlas', inner: true }, { ...FREE, hook: false, preset: 'atlas', helper: ['cat'] }, { ...FREE, helper: ['cat'], editor: ['true'] }].map(async (agent, i) => {
+      const s = await open(agent, '? for shortcuts');
+      await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+      if ('editor' in agent) ah.tmux('send-keys', '-t', s.id, 'C-g');
+      await send(s.uid, 'Check the usage report');
+      await until(() => ah.tmux('capture-pane', '-p', '-t', s.id).includes('Got: Check the usage report'), 15_000, `${i}: it goes in`);
+    }),
+  );
 });
 
 test('an answer that ends in a list asks nothing: the next message goes in, to an agent whose box ah has never seen too', { timeout: 60_000 }, async () => {

@@ -363,6 +363,8 @@ export function ownBoxUp(tail: string[]): boolean {
   if (foot > 0) return quiet(foot + 1);
   const round = lines.findLastIndex((l) => /^\s*╰.*╯\s*$/.test(l));
   const lid = round < 0 ? -1 : lines.slice(0, round).findLastIndex((l) => /^\s*╭.*╮\s*$/.test(l));
+  // Grok's plan to approve is told over its box and on its edge before the keys are drawn, or where they don't fit.
+  if (lid >= 0 && (/· plan approval ─*╯\s*$/.test(lines[round]) || /^\s*\S Waiting for plan approval$/.test(lines[lid - 1] ?? ''))) return false;
   if (lid >= 0 && /^\s*│\s*[❯›>](?:\s|$)/.test(lines[lid + 1])) return quiet(round + 1);
   // OpenCode's: a bar down its side, closed below. Pi's: two rules, its status under them. Both draw what they ask in the same place.
   const picks = (from: number, to: number) => lines.slice(from, to).some((l) => POINTED.test(l) || PICK_KEYS.test(l) || /\besc\b/i.test(l));
