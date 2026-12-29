@@ -138,6 +138,11 @@ ground, pink cursor) use the same values.
   loses the choices that lie over it.
 - **The page fades out under a pull request's buttons** on iPhone and iPad (the system's soft scroll
   edge), so no line of it reads between them.
+- **A small card that points at something stands apart from what's behind it** (the app: a pull request's, `FloatTones`), in
+  every theme: in dark its tone is 1.3:1 or more off the page, a raised thing and your message; in light it's the theme's lightest.
+  One line goes round it and its arrow, 1.6:1 or more off any of those (3 with Increase Contrast), with a wide soft shadow
+  under it. Its words read at 4.5:1 on it, its button's line at 3:1. A Mac draws the shape, line and shadow of a popover itself: there
+  the card has the dark tone, or in light the raised one, since the lightest is the page's own.
 - **Elevation**: two steps (`--elev-1` menus, popovers, toasts; `--elev-2`
   dialogs); one scrim.
 - Reduce Transparency / Increase Contrast: glass turns solid.
