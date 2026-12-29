@@ -94,6 +94,8 @@ final class ConversationController: UIViewController {
     /// once SwiftUI has moved what's in it (`dockMeasured`); the transcript goes by this.
     private var dockContent: CGFloat = 0
     private var dockCatchUp: DispatchWorkItem?
+    /// Since when the frame has been behind its content; nil while it isn't.
+    private var dockBehind: Date?
     /// On screen: until then the dock takes its height at once.
     private var appeared = false
     /// The dock's content just changed height: the next layout moves the transcript's end in a spring.
@@ -170,6 +172,10 @@ final class ConversationController: UIViewController {
         // Short of room (a phone on its side, the keyboard up), the dock may be squeezed rather than
         // reach under the top bar: its content is laid out at its own height regardless.
         dockHeight.priority = .defaultHigh
+        // And it alone decides. A hosting view also has a height of its own, which weighed as much, and Auto Layout keeps
+        // the one it read as the view last came on screen: with the queue just open then, the dock never got lower again.
+        // The settings chips stood that much too high, and its empty part lay over ↓ and took every press.
+        dock.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         NSLayoutConstraint.activate([
             transcript.view.topAnchor.constraint(equalTo: view.topAnchor),
             transcript.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -321,18 +327,21 @@ final class ConversationController: UIViewController {
         let animated = appeared && dockContent > 0 && !UIAccessibility.isReduceMotionEnabled
         dockContent = height
         dockCatchUp?.cancel()
-        guard animated else {
-            dockHeight.constant = height
-            return
-        }
+        guard animated else { return catchUpDock() }
         insetsFollow = true
         view.setNeedsLayout()
-        let catchUp = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            dockHeight.constant = dockContent
-        }
+        // Every change has the time its animation takes, but one after another can't hold the frame back: a queue that
+        // others write to kept what floats on the dock out of place for as long as it changed.
+        let behind = dockBehind ?? .now
+        dockBehind = behind
+        let catchUp = DispatchWorkItem { [weak self] in self?.catchUpDock() }
         dockCatchUp = catchUp
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: catchUp)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, min(0.35, 0.7 + behind.timeIntervalSinceNow)), execute: catchUp)
+    }
+
+    private func catchUpDock() {
+        dockBehind = nil
+        dockHeight.constant = dockContent
     }
 
     private func floatMeasured(_ height: CGFloat) {

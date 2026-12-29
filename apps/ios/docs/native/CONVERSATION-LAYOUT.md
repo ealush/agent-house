@@ -52,7 +52,8 @@ UIWindowScene
 3. The transcript's last row ends at the dock's top. The transcript runs on under the dock and
    the bars, and its insets keep the rows clear of them.
 4. Only the dock's content decides its height, and nothing else depends on that height except its
-   own frame and the transcript's inset.
+   own frame and the transcript's inset. The hosting view's own height (`intrinsicContentSize`) gives
+   way to the dock's constraint: Auto Layout keeps the one it read as the view last came on screen.
 5. The queue never takes more than its share of the room, and scrolls inside that share. With too
    little room it folds to its one line, which opens the Queue panel.
 6. Nothing in the conversation is positioned by timing. No `asyncAfter`, `Task.sleep` or "again
@@ -62,6 +63,7 @@ UIWindowScene
    folding) in the dock's own coordinates, from its top edge; a frame changing height during that
    animation, in UIKit's spring or at once, moved the edge under it, and the box jumped. The
    content stands on the dock's bottom edge meanwhile, and the transcript goes by the content.
+   Changes one after another each get that time, up to 0.7 s from the first.
 7. A geometry value written into observable state is written by one owner, never read back by
    that owner in a tracked method, and never feeds the size of what it was measured from.
 8. Nothing that comes in moves the words under a finger, a fling or the spring back after one,
