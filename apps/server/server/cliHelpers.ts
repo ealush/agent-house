@@ -51,6 +51,13 @@ export function parseDuration(input: unknown): number | null {
   return pos === s.length && total > 0 ? total : null;
 }
 
+/**
+ * A limit window's percent as the CLI says it: whole, and down, as the web
+ * and the app say it and as Claude's arrives. Codex reports fractions of a
+ * percent (62.3456789); 100 is only said once it is reached.
+ */
+export const limitPercent = (usedPercent: number | null | undefined): string => (usedPercent == null ? '?' : String(Math.floor(usedPercent)));
+
 /** Formats seconds as a compact span ("45s", "5m", "2h", "1d"). */
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0s';
