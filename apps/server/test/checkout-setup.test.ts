@@ -28,6 +28,9 @@ const ZSH = /(^|\/)zsh$/.test(process.env.SHELL ?? '');
 const startsWith = (dir: string, rc = "PS1='$ '\n") => { for (const f of ['.bashrc', '.bash_profile', '.zshrc']) writeFileSync(join(dir, 'home', f), rc); };
 /** A question of the shell's own: bash asks it in its line editor, which looks like a prompt. zsh has none for it in a subshell. */
 const asksIn = (words: string) => (ZSH ? `read 'x?${words}'` : `read -e -p '${words}' x`);
+/** The same as it starts: asked by the shell itself, or in its line editor. */
+const asksAtStart = (words: string) => (ZSH ? `read 'x?${words}'` : `read -p '${words}' x`);
+const asksInEditor = (words: string) => (ZSH ? `x=; vared -p '${words}' x` : `read -e -p '${words}' x`);
 /** What stands on a screen, without its rows' ends: a shell breaks a long line itself, wherever its row is full. */
 const unbroken = (screen: string) => screen.replace(/\s+/g, '');
 
@@ -926,6 +929,30 @@ test('a setup is run again once for a press, as it’s agreed to by then, and no
   }
 });
 
+test('what a setup said is without ah’s own line, however wide its window is', { timeout: 180_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    const line = `echo 'No such thing: ${'x'.repeat(90)}'; echo; echo 'cure it first'; exit 3`;
+    await set(ah, project, line);
+    // Behind "$ ": a file in this start's own folder. Its row fills these windows once and a half, twice, all but one column, just so, and not quite.
+    const long = `$  source ${join(ah.dir, 'state', 'ah', 'setups')}/12345678-12345678/go`.length;
+    const widths = [Math.ceil(long / 1.5), Math.floor(long / 2), Math.ceil(long / 2), long - 1, long, long + 1, 200];
+    const all = [];
+    for (const width of widths) {
+      ah.tmux('set-option', '-g', 'default-size', `${width}x24`);
+      all.push([width, await open(ah, project, `As wide as ${width}`)] as const);
+    }
+    for (const [width, one] of all) {
+      const w = await up(one.row);
+      assert.equal(ah.tmux('display-message', '-p', '-t', w.id, '#{pane_width}').trim(), String(width));
+      const { said, cut } = (await http(ah, 'GET', `/api/sessions/${one.uid}/setup`)).json();
+      assert.deepEqual([width, said, cut], [width, `No such thing: ${'x'.repeat(90)}\n\ncure it first`, false]);
+    }
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a setup is run again only at its terminal’s free prompt, in its own checkout, and says all it said', { timeout: 240_000 }, async () => {
   const { ah, project } = await bed();
   const out = join(ah.dir, 'ran');
@@ -1064,12 +1091,12 @@ test('a setup is run again in a shell that’s odd as it starts: once, or not at
   const late = [0.1, 0.3, 0.6, 1.2];
   // `runs`: in how many of the presses. `taken`: the line went to something that looks just like a prompt.
   const shells: Array<{ what: string; rcs: string[]; runs: number; taken?: boolean; says?: RegExp }> = [
-    { what: 'it greets, and its prompt takes two rows', rcs: ["echo Welcome; echo; PS1='at home\\n$ '", "echo Welcome; PS1='$ '"], runs: 2 },
+    { what: 'it greets, and its prompt takes two rows', rcs: ["echo Welcome; echo; PS1=$'at home\\n$ '", "echo Welcome; PS1='$ '"], runs: 2 },
     { what: 'a job of its start says something late', rcs: late.map((s) => `PS1='$ '; (sleep ${s}; echo 'said by a job') &`), runs: 4 },
     { what: 'its first prompt comes twice', rcs: late.map((s) => `PS1='$ '; (sleep ${s}; printf '\\n$ ') &`), runs: 4 },
     { what: 'a job of its start goes on', rcs: ["PS1='$ '; (sleep 60) &"], runs: 1 },
-    { what: 'it asks something', rcs: ["read -p 'Update now? ' x"], runs: 0, says: /isn't at its prompt: its shell is still starting, or asks something/ },
-    { what: 'it asks something in its line editor', rcs: ["read -e -p 'Update now? ' x; echo \"$x\" >>\"$HOME/heard\"", "read -e -p '$ ' x; echo \"$x\" >>\"$HOME/heard\""], runs: 0, taken: true },
+    { what: 'it asks something', rcs: [asksAtStart('Update now? ')], runs: 0, says: /isn't at its prompt: its shell is still starting, or asks something/ },
+    { what: 'it asks something in its line editor', rcs: ['Update now? ', '$ '].map((words) => `${asksInEditor(words)}; echo "$x" >>"$HOME/heard"`), runs: 0, taken: true },
   ];
   await Promise.all(shells.map((s) => t.test(s.what, { timeout: 260_000 }, async () => {
     const { ah, project } = await bed();
@@ -1094,14 +1121,14 @@ test('a setup is run again in a shell that’s odd as it starts: once, or not at
         assert.deepEqual([now, w.setup.at > since, w.setup.exit], r.status === 200 && !s.taken ? [1, true, 3] : [0, false, 3], `${r.status} ${r.body}`);
       };
       for (const rc of s.rcs) {
-        for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), `${rc}\n`);
+        startsWith(ah.dir, `${rc}\n`);
         await http(ah, 'DELETE', `/api/sessions/${one.uid}/terminal`);
         await press();
       }
       t.diagnostic(`${s.what}: ran at ${did} of ${s.rcs.length} presses`);
       assert.equal(did, s.runs);
       // That question answered by hand, the line it took is no setup's any more; and where nothing's odd it runs.
-      for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), '');
+      startsWith(ah.dir, '');
       await http(ah, 'DELETE', `/api/sessions/${one.uid}/terminal`);
       Object.assign(s, { taken: false, says: undefined });
       await press();
@@ -1115,7 +1142,7 @@ test('a setup is run again in a shell that’s odd as it starts: once, or not at
 
 test('nobody can tell how a setup ended: what it said is there all the same, and its agent starts by hand', { timeout: 120_000 }, async () => {
   // A question of its shell's own start takes the line: by the time you enter it, that shell has long stood at its prompt.
-  const { ah, project } = await bed(undefined, "read -p 'Update now? ' x\n");
+  const { ah, project } = await bed(undefined, `${asksAtStart('Update now? ')}\n`);
   try {
     await set(ah, project, `echo 'took it all away'; rm -rf '${ah.dir}/state/ah/setups'`);
     const { uid, row } = await open(ah, project, 'Unknown');
@@ -1368,7 +1395,9 @@ test('what a setup prints is in its window, and nowhere ah tells or keeps', { ti
   try {
     writeFileSync(join(ah.dir, 'bin', 'asks'), ASKS, { mode: 0o755 });
     // As a title and as the window's name too, by the signs a program has for those.
-    const command = `mkdir -p sub; printf '\\033]2;%s\\007\\033k%s\\033\\\\' "$(cat .env.local)" "$(cat .env.local)"; for i in 1 2 3; do cat .env.local; done; until [ -e sub/go ]; do sleep 0.2; done; for i in 1 2 3; do cat .env.local; done; exit 3`;
+    // It waits by a program of ours: on a Mac a session proves what it is by one that runs in it (`identityOf`), and Apple's show nothing.
+    const waits = `'${process.execPath}' -e 'const t = setInterval(() => fs.existsSync("sub/go") && clearInterval(t), 200)'`;
+    const command = `mkdir -p sub; printf '\\033]2;%s\\007\\033k%s\\033\\\\' "$(cat .env.local)" "$(cat .env.local)"; for i in 1 2 3; do cat .env.local; done; ${waits}; for i in 1 2 3; do cat .env.local; done; exit 3`;
     const put = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: ['.env.local'], secrets: ['.env.local'], proposal: null } });
     assert.equal(put.status, 200, put.body);
     const uids: string[] = [];

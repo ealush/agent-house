@@ -75,7 +75,9 @@ async function printed(id: string, then: t.AfterSetup): Promise<Said | null> {
   const last = await lastCommand(id, then.typed.trim()).catch(() => null);
   if (!last) return null;
   const lines = last.output.split('\n');
-  const said = saidTail(lines.slice(lines[0].trimEnd() === then.setup.trimEnd() ? 1 : 0).join('\n'));
+  // zsh leaves an empty row behind a line that ends right at the window's edge.
+  const own = lines.findIndex((l) => l.trim());
+  const said = saidTail(lines.slice(lines[own]?.trimEnd() === then.setup.trimEnd() ? own + 1 : 0).join('\n'));
   return { text: said.text, cut: said.cut || last.truncated };
 }
 
