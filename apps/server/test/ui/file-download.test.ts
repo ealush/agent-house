@@ -104,6 +104,7 @@ for (const [engine, type, executablePath] of engines) {
     }
     await files.getByRole('button', { name: names[0], exact: false }).first().click();
     await files.locator('.fs-preview').getByRole('link', { name: 'Download', exact: true }).waitFor();
+    await files.locator('.fs-preview-path').filter({ hasText: names[0] }).waitFor();
     if (process.env.AH_DOWNLOAD_SHOTS) {
       mkdirSync(process.env.AH_DOWNLOAD_SHOTS, { recursive: true });
       await files.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-preview.png`) });

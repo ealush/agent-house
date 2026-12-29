@@ -4740,6 +4740,7 @@ a.btn {
 .fs-preview-head { flex-direction: column; align-items: stretch; gap: 8px; }
 .fs-preview-head h2.fs-preview-name { white-space: normal; overflow: visible; text-overflow: clip; }
 .fs-preview-name { margin: 0; font-size: var(--type-14); font-weight: 600; overflow-wrap: anywhere; }
+.fs-preview-path { display: block; min-width: 0; color: var(--muted); font-size: var(--type-12); }
 .fs-preview-actions { display: flex; align-items: center; gap: 8px; }
 .fs-select {
   display: inline-flex;
@@ -8711,7 +8712,7 @@ ul.queue-items {
 .file-preview-actions { display: flex; align-items: center; gap: 8px; }
 
 .file-preview-path {
-  flex: 1;
+  display: block;
   min-width: 0;
   color: var(--muted);
   font-size: var(--type-12);

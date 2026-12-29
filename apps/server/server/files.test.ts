@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { appendFile, chmod, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -34,6 +36,16 @@ test('a growing download sends only the length it announced, and unreadable file
   try { await assert.rejects(sendFile(denied, path, true), (e: FsError) => e.status === 403); }
   finally { await chmod(path, 0o600); }
   assert.equal(headers, false);
+});
+
+test('a named pipe is refused at once, not waited on for a writer', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
+  const pipe = join(dir, 'pipe');
+  await promisify(execFile)('mkfifo', [pipe]);
+  const denied = { writeHead() { throw new Error('headers sent for a pipe'); } } as unknown as ServerResponse;
+  const started = Date.now();
+  await assert.rejects(sendFile(denied, pipe, true), (e: FsError) => e.status === 400);
+  assert.ok(Date.now() - started < 1000, 'sendFile answered within a second');
 });
 
 test('paths are confined to the configured roots, symlinks included', async () => {

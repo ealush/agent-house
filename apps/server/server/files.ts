@@ -144,7 +144,9 @@ export const encodedFileName = (name: string) => encodeURIComponent(name).replac
  */
 export async function sendFile(res: ServerResponse, input: string, download: boolean) {
   const path = await readablePath(input);
-  const fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch((e: NodeJS.ErrnoException) => {
+  // O_NONBLOCK: opening a named pipe for reading otherwise waits for a writer for
+  // ever on a libuv file thread; the isFile check below then refuses it at once.
+  const fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((e: NodeJS.ErrnoException) => {
     if (e.code === 'EACCES' || e.code === 'EPERM') throw new FsError(403, 'permission denied');
     if (e.code === 'ENOENT') throw new FsError(404, 'no such file');
     throw e;

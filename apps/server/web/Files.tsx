@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
 import { FileDownload, FilesDownload, downloadFiles } from './FileDownload.tsx';
+import { PathName } from './PathName.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
 // down to this device, push files up into any folder, and hand a path to the
@@ -277,6 +278,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
           <div className="fs-preview-card" onClick={(e) => e.stopPropagation()}>
             <div className="capture-head fs-preview-head">
               <h2 className="fs-preview-name">{preview.path.split('/').at(-1)}</h2>
+              <span className="fs-preview-path mono"><PathName path={preview.path} /></span>
               <div className="fs-preview-actions">
                 <FileDownload filled url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
                 <button className="btn ghost small" onClick={() => insert(preview.path)}>

@@ -9,6 +9,7 @@ import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } fro
 import { Loading } from './loadingStates.tsx';
 import { calm, EASE_SHEET } from './motion.ts';
 import { FileDownload } from './FileDownload.tsx';
+import { PathName } from './PathName.tsx';
 import { Icon } from './icons.tsx';
 
 // A file on the session's host, read where you are: an @mention's chip in the composer or
@@ -89,6 +90,7 @@ export function FilePreview({ fs, path: first, title, media, from, onClose }: { 
           )}
           <span className="file-preview-name">{name}</span>
         </div>
+        <span className="file-preview-path mono"><PathName path={path} /></span>
         <div className="file-preview-actions">
           <FileDownload filled url={kind ? src : fs.url(path, true)} name={name} />
           {markdown && (
