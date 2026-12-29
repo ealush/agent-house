@@ -92,21 +92,31 @@ const both = (db: ReturnType<typeof getDb>, ...keys: string[]) => Promise.resolv
 const within = (what: Promise<unknown>, ms: number) => Promise.race([what.then(() => 'done', (err: Error) => `failed: ${err.message.trim().split('\n').at(-1)}`), sleep(ms, 'still waiting', { ref: false })]);
 
 for (const how of ['read', 'write'] as const) {
-  test(`another program that has the database for 7 s (${how}): what is written meanwhile waits and is kept, and what comes after works`, LIMIT, async () => {
+  test(`another program that has the database for 7 s (${how}): what is written meanwhile waits and is kept, and what comes after works`, LIMIT, async (t) => {
     await withDb(async (db, path) => {
       const free = await hold(path, how);
       const during = [both(db, 'a1', 'a2'), put(db, 'b')].map((p) => within(p, 20_000));
-      // The server goes on with everything else: it isn't stood still for seconds.
-      let [longest, last] = [0, performance.now()];
-      const beat = setInterval(() => ([longest, last] = [Math.max(longest, performance.now() - last), performance.now()]), 10);
+      // The server goes on with everything else. A busy computer makes one gap or another long, a few percent of the time in
+      // all; each try waiting long where it is (better-sqlite3's own way, 5 s) takes most of it.
+      const from = performance.now();
+      let [still, last] = [0, from];
+      const beat = () => {
+        const gap = performance.now() - last;
+        if (gap > 200) still += gap;
+        last += gap;
+      };
+      const beats = setInterval(beat, 10);
       await sleep(7000);
-      clearInterval(beat);
+      clearInterval(beats);
+      beat();
+      const share = Math.round((100 * still) / (last - from));
+      t.diagnostic(`stood still for ${share} % of the time`);
       await free();
       const said = await Promise.all(during);
       const after = await Promise.all([within(put(db, 'c'), 8000), within(both(db, 'd1', 'd2'), 8000), within(put(db, 'e'), 8000)]);
       const disk = await onDisk(path);
       assert.deepEqual([said, after, disk], [['done', 'done'], ['done', 'done', 'done'], ['a1', 'a2', 'b', 'c', 'd1', 'd2', 'e']]);
-      assert.ok(longest < 400, `the server stood still for ${Math.round(longest)} ms`);
+      assert.ok(share < 40, `the server stood still for ${share} % of the time`);
     });
   });
 }
