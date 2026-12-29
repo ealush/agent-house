@@ -145,6 +145,7 @@ const WINDOW_FIELDS = [
   '@ah-wants',
   '@ah-setup',
   '@ah-set-up',
+  'pane_start_path',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -182,6 +183,20 @@ export function rememberServer(pid: number): void {
  */
 export function livePath(path: string): string {
   return path.endsWith(' (deleted)') ? path.slice(0, -' (deleted)'.length) : path;
+}
+
+/** How long a window counts as just opened (seconds): its process may still be tmux's own copy. */
+const OPENING = 10;
+
+/**
+ * The folder a window's process is in. Before tmux 3.7 that process is first a copy of tmux's server, in the
+ * server's folder, and goes to the window's own a moment later (a longer one on a busy machine): till then it's in
+ * the folder it was opened in. A session that ended in that moment came back in the server's.
+ * A tmux somebody runs in a window looks the same, but not in a window just opened.
+ */
+export function folderOf(w: { command: string; path: string; startPath: string; createdAt: number }, now = Date.now() / 1000): string {
+  const opening = w.command === 'tmux' && w.createdAt > 0 && now - w.createdAt < OPENING;
+  return opening && w.startPath ? w.startPath : livePath(w.path);
 }
 
 /**
@@ -244,7 +259,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       bell: f[7] === '1',
       panePid: Number(f[8]),
       command: f[9],
-      path: livePath(f[10]),
+      path: folderOf({ command: f[9], path: f[10], startPath: f[33] ?? '', createdAt: Number(f[15]) || 0 }),
       title: f[11],
       panes: Number(f[12]),
       agentTag: f[13],
