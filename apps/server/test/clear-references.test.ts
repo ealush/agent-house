@@ -1,7 +1,7 @@
 // The second reader's six data-loss probes, made into assertions on disposable hosts.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ensureMigrated, getDb, disconnectAll } from '../server/db.ts';
@@ -195,4 +195,74 @@ test('a picture sent long ago stays while your prompt history still offers it', 
     assert.deepEqual(await clear(ah, await signIn(ah)), { ok: true, removed: 1, kept: 1 });
     assert.deepEqual([existsSync(sent), existsSync(unsent)], [true, false]);
   } finally { await cleanup(ah); }
+});
+
+// A Spaces folder on another disk, preferences shared between Spaces: links are an everyday way to keep them.
+const LINKED = ['nothing is a link', 'the Spaces folder is a link', 'a Space’s folder is a link', 'AGENTS.md is a link', 'a memory file is a link', 'the memory folder is a link', 'the artifacts folder is a link'] as const;
+for (const kind of LINKED) test(`Clear reads a Space through its links (${kind}): what the words there name stays`, async () => {
+  const f = await fixture();
+  const named = f.put('named.png');
+  const unused = f.put('unused.png');
+  const root = join(f.dir, 'spaces');
+  const elsewhere = join(f.dir, 'elsewhere');
+  mkdirSync(elsewhere, { recursive: true });
+  // Each thing is made where it really is, then linked from where a Space expects it.
+  const put = (path: string, linked: boolean, make: (real: string) => void) => {
+    const real = linked ? join(elsewhere, path.replace(/[^\w.]/g, '_')) : path;
+    make(real);
+    if (linked) symlinkSync(real, path);
+  };
+  const words = `Be brief. The look to match: ${named}`;
+  put(root, kind === 'the Spaces folder is a link', (dir) => mkdirSync(dir, { recursive: true }));
+  put(join(root, 'Orbit'), kind === 'a Space’s folder is a link', (dir) => mkdirSync(dir));
+  const inAgents = kind !== 'a memory file is a link' && kind !== 'the memory folder is a link' && kind !== 'the artifacts folder is a link';
+  put(join(root, 'Orbit', 'AGENTS.md'), kind === 'AGENTS.md is a link', (file) => writeFileSync(file, inAgents ? words : 'Be brief.'));
+  put(join(root, 'Orbit', 'memory'), kind === 'the memory folder is a link', (dir) => mkdirSync(dir));
+  put(join(root, 'Orbit', 'memory', 'look.md'), kind === 'a memory file is a link', (file) => writeFileSync(file, kind === 'the artifacts folder is a link' ? 'Nothing.' : inAgents ? 'Nothing.' : words));
+  put(join(root, 'Orbit', 'artifacts'), kind === 'the artifacts folder is a link', (dir) => mkdirSync(dir));
+  writeFileSync(join(root, 'Orbit', 'artifacts', 'brief.md'), kind === 'the artifacts folder is a link' ? words : 'Nothing.');
+  const ah = await startAh({ spaces: { root } }, f.dir);
+  try {
+    const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie: await signIn(ah), body: {} });
+    assert.equal(r.status, 200, r.body);
+    assert.deepEqual(r.json(), { ok: true, removed: 1, kept: 1 });
+    assert.deepEqual([existsSync(named), existsSync(unused)], [true, false]);
+  } finally { await cleanup(ah); }
+});
+
+test('a link among a Space’s files that leads nowhere has no words to keep: Clear goes on', async () => {
+  const f = await fixture();
+  const unused = f.put('unused.png');
+  const root = join(f.dir, 'spaces');
+  mkdirSync(join(root, 'Orbit', 'memory'), { recursive: true });
+  mkdirSync(join(root, 'Orbit', 'artifacts'));
+  for (const at of ['AGENTS.md', 'memory/gone.md', 'artifacts/gone.md']) symlinkSync(join(f.dir, 'no-such-file.md'), join(root, 'Orbit', at));
+  symlinkSync(join(f.dir, 'no-such-folder'), join(root, 'Atlas'));
+  symlinkSync(join(root, 'Orbit', 'memory', 'round.md'), join(root, 'Orbit', 'memory', 'round.md'));
+  const ah = await startAh({ spaces: { root } }, f.dir);
+  try {
+    const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie: await signIn(ah), body: {} });
+    assert.equal(r.status, 200, r.body);
+    assert.deepEqual(r.json(), { ok: true, removed: 1, kept: 0 });
+    assert.equal(existsSync(unused), false);
+  } finally { await cleanup(ah); }
+});
+
+test('a Space file that really can’t be read stops Clear, and the answer names it', { skip: process.getuid?.() === 0 && 'root reads every file' }, async () => {
+  const f = await fixture();
+  const unused = f.put('unused.png');
+  const root = join(f.dir, 'spaces');
+  mkdirSync(join(root, 'Orbit', 'memory'), { recursive: true });
+  writeFileSync(join(root, 'Orbit', 'AGENTS.md'), 'Be brief.');
+  const locked = join(root, 'Orbit', 'memory', 'locked.md');
+  writeFileSync(locked, `The look to match: ${f.path('unused.png')}`);
+  chmodSync(locked, 0o000);
+  const ah = await startAh({ spaces: { root } }, f.dir);
+  try {
+    const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie: await signIn(ah), body: {} });
+    assert.equal(r.status, 500, r.body);
+    assert.ok(r.json().error.includes(locked), r.body);
+    assert.match(r.json().error, /Nothing was deleted/);
+    assert.equal(existsSync(unused), true);
+  } finally { chmodSync(locked, 0o600); await cleanup(ah); }
 });
