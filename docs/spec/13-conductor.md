@@ -1015,17 +1015,20 @@ and nonnegative; `to` must be later and no more than 90,000 seconds after `from`
 The web client supplies its selected local day’s midnights, so daylight saving days
 work too. Invalid bounds are `400 invalid_range`, before any database read.
 
-The response is `{ from, to, sessions }`. Groups are in newest-turn order, ties by
-snapshot id descending. Each has `uid`, `title`, `agent` (nullable), `project`,
-`ended`, `available` (the registry record still exists) and newest-first `turns`.
-Each turn has `id`, `turn`, `createdAt`, `promptExcerpt` and `changesBefore`:
-`{ files, insertions, deletions }` for a positive captured count, otherwise null.
-These counts describe the interval before this capture, never work attributed to
-this turn. Safety snapshots are excluded. Orphaned snapshots retain a group named
-“Session no longer kept” with `available=false`.
+The response is `{ from, to, retention: { days, turns }, sessions }`. Groups are in
+newest-turn order, ties by snapshot id descending. Each has `uid`, `title`, `agent`
+(nullable), `project`, `ended`, `available` (the registry record still exists) and
+newest-first `turns`. Each turn has `id`, `turn`, `createdAt`, `promptExcerpt` and
+`changes`: `{ files, insertions, deletions }` taken from the immediately following
+snapshot in the same session (which captures the diff since this turn’s pre-turn
+snapshot), or null when nothing changed or no later snapshot exists yet (the newest
+turn). Blank prompts are omitted from the list, though their snapshots still supply
+the preceding turn’s diff. Safety snapshots are not listed as turns. Orphaned
+snapshots retain a group named “Session no longer kept” with `available=false`.
 
-The query seeks `Snapshot(kind,createdAt,id)` for that day and joins `Session` by
-its primary key. It reads only display columns and uses no full-text tables,
-transcript files, git or live-state tick. `scripts/briefing-cost.mjs` makes a
-throwaway database larger than 1 GiB, with 1,001,000 snapshots and real FTS content,
-and measures the service’s first query plus 100 warm queries over 1,000 day rows.
+The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
+primary key, and seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus
+primary key. It reads only display columns and uses no full-text tables, transcript
+files, git or live-state tick. `scripts/briefing-cost.mjs` makes a throwaway database
+larger than 1 GiB, with 1,001,500 snapshots and real FTS content, and measures the
+service’s first query plus 100 warm queries over 1,000 day rows.

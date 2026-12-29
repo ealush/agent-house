@@ -25,6 +25,7 @@ try {
   db.exec('BEGIN');
   for (let n = 0; n < 1_000_000; n++) insert.run(`atlas-${n % 1000}`, Math.floor(n / 1000) + 1, 'made-up', n % 10 === 0 ? 'safety' : 'turn', from - 1000000 + n, 'Show me the plan before you touch the router', '/made-up/Atlas', 3, 24, 6);
   for (let n = 0; n < 1000; n++) insert.run(`atlas-${n}`, 1001, 'made-up', 'turn', from + n, 'Check the keyboard from the first line to the last', '/made-up/Atlas', 0, 0, 0);
+  for (let n = 0; n < 500; n++) insert.run(`atlas-${n}`, 1002, 'made-up', 'turn', to + n, 'Next day turn', '/made-up/Atlas', 3, 24, 6);
   db.exec('COMMIT');
   // Real FTS content in the same file. Briefing never reads it. FTS stores the
   // original text too; add batches until the actual file exceeds 1 GiB.
@@ -36,7 +37,7 @@ try {
     db.exec('COMMIT');
   }
   const bytes = statSync(path).size;
-  const plan = db.prepare("EXPLAIN QUERY PLAN SELECT p.id,p.uid,p.turn,p.createdAt,p.promptExcerpt,p.filesChanged,p.insertions,p.deletions,p.repoRoot,s.title,s.harness,s.cwd,s.lifecycle FROM Snapshot p LEFT JOIN Session s ON s.uid=p.uid WHERE p.kind='turn' AND p.createdAt>=? AND p.createdAt<? ORDER BY p.createdAt DESC,p.id DESC").all(from, to);
+  const plan = db.prepare("EXPLAIN QUERY PLAN SELECT p.id,p.uid,p.turn,p.createdAt,p.promptExcerpt,p.repoRoot,s.title,s.harness,s.cwd,s.lifecycle,n.filesChanged AS nextFiles,n.insertions AS nextInsertions,n.deletions AS nextDeletions FROM Snapshot AS p LEFT JOIN Session AS s ON s.uid=p.uid LEFT JOIN Snapshot AS n ON n.id=(SELECT n2.id FROM Snapshot AS n2 WHERE n2.uid=p.uid AND n2.turn>p.turn ORDER BY n2.turn ASC LIMIT 1) WHERE p.kind='turn' AND p.createdAt>=? AND p.createdAt<? ORDER BY p.createdAt DESC,p.id DESC").all(from, to);
   db.close(); db = null;
   const service = new Briefing(getDb(path));
   const first = performance.now();
@@ -49,7 +50,7 @@ try {
     samples.push(performance.now() - start);
   }
   samples.sort((a, b) => a - b);
-  console.log(JSON.stringify({ bytes, snapshots: 1_001_000, dayRows: day.sessions.reduce((n, s) => n + s.turns.length, 0), sessions: day.sessions.length, firstQueryMs: firstMs, warmP50Ms: samples[49], warmP95Ms: samples[94], samples: samples.length, plan }, null, 2));
+  console.log(JSON.stringify({ bytes, snapshots: 1_001_500, dayRows: day.sessions.reduce((n, s) => n + s.turns.length, 0), sessions: day.sessions.length, firstQueryMs: firstMs, warmP50Ms: samples[49], warmP95Ms: samples[94], samples: samples.length, plan }, null, 2));
   // firstQuery includes opening Prisma, not a claim about a cold OS page cache.
 } finally {
   if (db) db.close();
