@@ -219,3 +219,16 @@ No file is moved aside. A refused durable scan removes nothing, and stopping Cle
 remaining file at its original path. Mail protects unread receivers still in the registry;
 reading as the receiver records a receipt without acknowledging, independently for broadcasts.
 Older mail without a recorded receipt remains conservatively unread until the receiver reads it.
+
+Whose words they are decides what a mention of the folder itself means (`uploadReferences.ts`).
+An owner of words that will still run or be sent (a job, a waiting message, a draft, a move
+under way) hands them over as `Owned`, with its kind and title: there the folder, however it's
+written, keeps everything in it, and the route answers who (`held`). Everyone else hands over
+plain content, where only a file named by its path counts: notes, mail and Space files speak
+of the folder all the time. The journal carries each write's table (`Written`), so a job saved
+while Clear scans is read as a job's and a note as a note's.
+
+Space files are read through links (`spaces/uploadFiles.ts`): `AGENTS.md`, `memory/*.md` and the
+files directly in `artifacts/`. Files inside folders under `artifacts/` are not read. A drafts
+file that can't be parsed is moved aside by `Drafts` at start and its raw text is still read;
+a single bad row is only left out.
