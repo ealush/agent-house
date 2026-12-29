@@ -77,6 +77,32 @@ overwrite each other. Agent House also:
   collide;
 - cleans up finished checkouts when it's safe, and never deletes unsaved work.
 
+A new folder has only what's in git: no installed packages, no `.env.local`. Choose **Setup** in New
+session to say what each new one gets before its agent starts:
+
+- **a command**, such as `pnpm install`. It runs in every new folder, with the scripts that lie there (its branch's, or
+  a moved session's unfinished ones), in the session's own terminal: you see its output and can stop it. The agent starts afterwards, also when it failed, and
+  is told. What the command only sets in its shell (`export`, an activated environment) doesn't reach the agent;
+- **files that git ignores**, copied from the project's main folder. Those that look like secrets are marked, and
+  none is copied unless you tick it. An agent can read what you copy. Agent House leaves these files out of
+  Review and of moves to another computer, and deletes them with the folder.
+
+A project can propose a command in `.ah/workspace.json` (`{ "setup": "pnpm install" }`). It runs only once you've
+trusted the project and saved the command yourself, and you're asked again when the proposal changes. That file can also
+set variables for the project's folders (`"env"`). The command runs with those, and they can change what it does. So
+they're shown beside it, your yes is to both, and you're asked again when they change. What they say is shown only to you, as one
+can be a key. The sessions themselves have them with or without a setup, as before: it's the command that doesn't run until you agree. The setup is kept per project and
+per computer.
+
+When it failed, the session says so under its title, with what the command printed last. The command that would run now
+stands beside **Run again**. Change it there if it was wrong: the new one runs, and later folders get it too.
+It runs in the session's own folder, named there too, even when you've gone to another one in its window. That happens in the
+session's terminal, in a fresh shell, and only while you haven't typed or run anything there yourself since. Otherwise it
+asks you to close that terminal, and opens a new one the next time. Once that folder is gone, it runs nowhere.
+
+A session that **needs setting up** has a terminal that didn't go on by itself: your shell asked something as it started,
+say, or the setup was left with Ctrl-Z. It shows the line to enter there. Nothing runs until you do.
+
 Turn it off for one session in New session, or for all with
 [`checkouts.autoIsolate`](configuration.md#checkouts).
 
@@ -116,11 +142,14 @@ It never changes the model, provider or permissions. It is off unless you turn i
 ## Usage
 
 - Tokens by model, provider, day and conversation.
-- How much of your limits is used, for Codex. Claude Code tells that only to its own `/usage` and status
-  line, not in the files Agent House reads. There you see a limit once it's reached, with when it resets.
+- Plan limits for all models together and for individual models when reported, including unused
+  allowances. Each shows when it was reported and when it resets, if known. At 80% used it says
+  *Near limit*. For a fresh Claude Code reading, open `/usage` there and refresh Usage in Agent House.
+  Codex reports limits in its transcripts. On Omarchy, other agents can also report limits through
+  the local usage panel.
 - An estimated cost at list prices. Your plan may bill differently.
 
-Everything is read from the agents' own files on your computer. Export it as CSV or JSON.
+Agent House reads local files on the selected machine. You can export daily token counts and cost estimates as CSV or JSON.
 
 ## Spaces
 

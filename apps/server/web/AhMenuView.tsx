@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Header, Menu, MenuItem, MenuSection, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
 import { menuRoot, useLevels, useSteady, type AhMenuProps, type MenuAction, type MenuEntry, type MenuSub } from './AhMenu.tsx';
 import { ActionSheet } from './sheet.tsx';
 import { Icon } from './icons.tsx';
+// Nothing of a menu's: it comes with it once the page is idle, instead of with its first load.
+import './menuGlide.ts';
+import './pressLight.ts';
+import './rollDigits.ts';
 
 // AhMenu's behaviour, on React Aria's Menu (loaded on its own, AhMenu.tsx). Styled by the
 // stylesheet's .menu rules, as the hand-built menus were.
@@ -56,12 +60,15 @@ function Sub({ e, close, into, left }: { e: MenuSub; close: () => void; into?: (
   return (
     <SubmenuTrigger>
       {line}
-      <Popover className="ah-menu-popover" data-sub="" placement={left ? 'left top' : 'right top'} offset={-2} crossOffset={-6} containerPadding={8}>
+      <Popover shouldSkipAnimation className="ah-menu-popover opens" data-sub="" placement={left ? 'left top' : 'right top'} offset={-2} crossOffset={-6} containerPadding={8}>
         <Behind sub={e.sub} close={close} />
       </Popover>
     </SubmenuTrigger>
   );
 }
+
+/** Up from its row's foot: it grows out of its own bottom (styles.css .opens). */
+const LOW = { '--open-y': 1 } as CSSProperties;
 
 /** What a flyout holds: drawn while it's open only, so its lines are held from then. */
 function Behind({ sub, close }: { sub: MenuEntry[]; close: () => void }) {
@@ -216,7 +223,7 @@ export function AhMenuView({ label, trigger, returnFocus, open, onOpenChange, it
     </Menu>
   );
   return (
-    <Popover triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} getTargetRect={placeOf} className="ah-menu-popover no-sheet-drag" UNSTABLE_portalContainer={menuRoot(trigger)} aria-label={label}>
+    <Popover shouldSkipAnimation triggerRef={trigger} isOpen={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())} placement={beside ? (low ? 'right bottom' : 'right top') : `bottom ${align}`} data-align={align} offset={beside ? 12 : 6} containerPadding={8} getTargetRect={placeOf} className="ah-menu-popover opens no-sheet-drag" style={low ? LOW : undefined} UNSTABLE_portalContainer={menuRoot(trigger)} aria-label={label}>
       {menu}
     </Popover>
   );

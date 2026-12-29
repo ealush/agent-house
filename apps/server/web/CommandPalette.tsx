@@ -17,6 +17,8 @@ import { AgentLogo } from './logos.tsx';
 import { Loading } from './loadingStates.tsx';
 // Go to lists the notes (App's provider): they come with the palette, if they aren't here yet.
 import './useNotes.ts';
+// And what its rows of models, efforts and permissions do.
+import './launchChange.ts';
 
 /** One icon per catalog action. The type fails the build when a command has none. */
 const BASE_ICONS = {

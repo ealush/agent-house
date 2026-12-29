@@ -76,6 +76,7 @@ test('a start that git doesn’t answer for says that nothing was started, and o
   const { page, sent } = await device();
   await openNew(page);
   await form(page).getByRole('button', { name: /^Worktree Own/ }).waitFor();
+  await form(page).getByRole('button', { name: /^Setup/ }).waitFor();
   const words = form(page).getByRole('textbox', { name: 'Message' });
   await words.fill('Count the tides');
   git.falls();
@@ -105,10 +106,14 @@ test('a start that git doesn’t answer for says that nothing was started, and o
   await form(page).waitFor({ state: 'detached' });
   assert.match((await windows())[0].cwd, /\.worktrees/);
 
-  // In the folder itself, at your own word.
-  await openNew(page);
+  // Silent before New session opened: that its folder couldn't be looked at is said, and gives way to what became of the start.
   git.falls();
+  await openNew(page);
+  await form(page).getByText('This folder couldn’t be looked at just now, so its project’s setup isn’t known.').waitFor();
   await form(page).getByRole('button', { name: /^Start/ }).click();
+  await said.getByRole('button', { name: 'Start in the folder itself' }).waitFor();
+  assert.equal(await form(page).getByRole('button', { name: 'Try again' }).count(), 1, 'said once, with one way to try again');
+  // In the folder itself, at your own word.
   await said.getByRole('button', { name: 'Start in the folder itself' }).click();
   await begun(2);
   assert.deepEqual(sent.map((r) => r.worktree), [undefined, undefined, undefined, undefined, false]);
@@ -128,6 +133,7 @@ test('a checkout you chose by hand is asked for also when the look at the folder
   await form(page).locator('.ns-where > .popover-wrap:nth-child(1) > button').click();
   await form(page).getByLabel('Folder', { exact: true }).fill(other);
   await page.keyboard.press('Escape');
+  await form(page).getByText('This folder couldn’t be looked at just now').waitFor();
   await form(page).getByRole('button', { name: /^Start/ }).click();
   await until(() => sent.length === 1, 10_000, 'asked for');
   assert.deepEqual([sent[0].cwd, sent[0].worktree], [other, true]);

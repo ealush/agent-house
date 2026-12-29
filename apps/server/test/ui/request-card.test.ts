@@ -349,6 +349,8 @@ for (const theme of ['nord', 'solarized-light']) for (const come of [true, false
       if (!come) settle(false);
       const asked = { times: 0 };
       const { ctx, page, card } = await open(theme, true, where, 'approve', 0, 'short', false, { then: (...a: Parameters<typeof tones.then>) => (asked.times++, tones.then(...a)) } as Promise<boolean>);
+      // One that can't be had: the page loads once more for it (web/newBuild.ts), and the card to press is that one's.
+      if (!come) await page.waitForFunction(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type === 'reload').then(() => card.waitFor());
       const it = card.getByRole('button', { name: 'Approve', exact: true });
       await takesPress(it);
       const box = await size(it), y = box.y + box.height / 2;

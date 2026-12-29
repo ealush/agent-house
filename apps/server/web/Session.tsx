@@ -1,11 +1,12 @@
 import { workingSince } from './activity.ts';
 import { copies, onlyHeld, pastes, steered, typedGoesTo, writes } from './pageChange.ts';
 import { mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
+import { partOf } from './part.tsx';
 import { broughtByKey } from './pointer.ts';
 import { pressingWords, quiet, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lazyPage, lazyRetry, loadRetry } from './hostReach.ts';
+import { lazyPage, lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
@@ -30,6 +31,8 @@ import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Branch.tsx';
 import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
 import { reviewCalls } from './reviewCalls.ts';
+/** How its checkout was set up: few sessions have any to tell of. Until it's here the header is as without one. */
+const Setup = partOf(() => import('./NewDialog.tsx').then((m) => m.Setup), false);
 // Side chat and past chats (with the markdown renderer) load when the Chat panel first opens.
 const SideChat = lazyRetry(() => import('./SideChat.tsx').then((m) => ({ default: m.SideChat })));
 const ChatHistory = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatHistory })));
@@ -58,7 +61,7 @@ const SnapshotsPanel = lazyRetry(() => load.snapshots().then((m) => ({ default: 
 const CaptureDialog = lazyPage(() => import('./CaptureDialog.tsx').then((m) => ({ default: m.CaptureDialog })));
 const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
 const AttachedTerminalPanel = lazyRetry(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
-if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void f().catch(() => {})), 5000);
+if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void quietly(f as () => Promise<unknown>).catch(() => {})), 5000);
 import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
@@ -1184,7 +1187,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const saidBelow = pageTab === 'main' && !!w.ask;
   // Idle says nothing, and a reply that just came is on the page. Working is its ring and its clock.
   const word = statusWord(w);
-  const state =
+  const itself =
     word === 'working' ? (
       <span className="session-state">
         {/* Seen on its mark's ring. */}
@@ -1195,6 +1198,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     ) : word === 'limited' || word === 'offline' || (word === 'needs you' && !saidBelow) ? (
       <StatusPill w={w} />
     ) : null;
+  const state = w.setup?.state !== 'running' || w.setup.why ? itself : <Setup at="state" w={w} meanwhile={itself} />;
 
   const mobileGlass = narrow || touchScreen;
   const floatGlass = mobileGlass && view === 'gui' && pageTab === 'main';
@@ -1276,6 +1280,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               ↻ {recoveryWord(w.recovery)}
             </span>
           )}
+          {w.setup && <Setup at="pill" w={w} narrow={narrow} held={!!state || !!inReview?.says} />}
           {!narrow && there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
           </div>
           {/* Its mark, small, so the title has the whole line; and where it works: its machine when that's another, its project and branch. */}
@@ -1354,6 +1359,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       </header>
 
       <ChiefSubsessions w={w} hostWindows={hostWindows} onOpenKey={onOpenKey} onMention={view === 'gui' ? (uid) => composer.current?.insert(`#${uid}`) : undefined} />
+      {w.setup && <Setup at="note" key={w.key} client={client} w={w} onTerminal={() => openPanel('terminal')} refresh={refresh} />}
       </MobileOverlay>
       <div className="session-body" ref={body}>
         <div className={`session-main${floatGlass ? ' mobile-chat' : ''}`} {...fileDrop.handlers}>

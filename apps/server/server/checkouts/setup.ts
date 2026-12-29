@@ -44,6 +44,8 @@ export type SetupView = {
   proposal: (SetupLine & { id: string }) | null;
   /** What it proposed when you answered, once that has changed. */
   was: SetupLine | null;
+  /** The line it proposes is another than the one answered to, or its first since the answer. */
+  newLine: boolean;
   /** The variables its file sets for the line; null for none. */
   env: SetVars | null;
   /** Those agreed to with the line, once they've changed. `shown` false: it was agreed to before ah showed them, so nobody knows with which. */
@@ -145,7 +147,7 @@ async function offeredIn(main: string): Promise<OfferedFile[]> {
   return out;
 }
 
-const NOTHING: SetupView = { project: null, trusted: false, another: false, state: 'none', command: null, files: [], at: null, by: null, proposal: null, was: null, env: null, wasEnv: null, suggestion: null, offered: [] };
+const NOTHING: SetupView = { project: null, trusted: false, another: false, state: 'none', command: null, files: [], at: null, by: null, proposal: null, was: null, newLine: false, env: null, wasEnv: null, suggestion: null, offered: [] };
 
 /** As anybody but a person sees it: which variables there are, and nothing of what's in them, which can be a key. */
 export const withoutValues = (v: SetupView): SetupView => ({ ...v, env: v.env && { ...v.env, id: null, lines: null }, wasEnv: v.wasEnv && { ...v.wasEnv, lines: null } });
@@ -200,6 +202,7 @@ export class CheckoutSetups {
       by: a?.by ?? null,
       proposal: proposal === null ? null : { id: idOf(proposal), ...lineOf(proposal) },
       was: proposal !== null && a?.proposal != null && a.proposal !== proposal ? lineOf(a.proposal) : null,
+      newLine: a !== null && proposal !== null && a.proposal !== proposal,
       env: env === null ? null : { id: env, ...setOf(vars) },
       wasEnv: a?.command != null && !sameVars(a.vars ?? [], vars) ? { ...setOf(seen ?? []), shown: seen !== null } : null,
       suggestion: suggestion && { ...lineOf(suggestion.command), from: suggestion.from },
@@ -210,15 +213,17 @@ export class CheckoutSetups {
   /**
    * A person's answer: the line to run and the files to copy, either, or neither for none. `proposal`: the id of
    * the one they were shown, null when there was none: one that has changed since has to be seen first. `env`: the same for
-   * the variables the line runs with; with no line there's nothing they do.
+   * the variables the line runs with; with no line there's nothing they do. And another answer given since: `at`, when the
+   * one they were shown was given, null when there was none. An older page doesn't say.
    */
-  async set(dir: string, o: { command: string | null; files: string[]; secrets: string[]; proposal: string | null; env: string | null; by: string | null }): Promise<SetupView> {
+  async set(dir: string, o: { command: string | null; files: string[]; secrets: string[]; proposal: string | null; env: string | null; at?: number | null; by: string | null }): Promise<SetupView> {
     const at = await this.projectAt(dir);
     if (!at) throw new DomainError(409, 'there’s no project to set up in that folder', 'setup_no_project');
     if (!this.trusted(at.main)) throw new DomainError(409, 'trust the project first: the first agent that starts in it asks you', 'project_not_trusted');
     const { proposal, vars } = await manifestOf(at.main);
     if ((proposal === null ? null : idOf(proposal)) !== o.proposal) throw new DomainError(409, 'what the project proposes has changed: look at it again', 'setup_changed');
     if (o.command !== null && idOfVars(vars) !== o.env) throw new DomainError(409, `the variables the project sets for its setup ${o.env === null ? 'weren’t shown' : 'have changed'}: look at them ${o.env === null ? 'first' : 'again'}`, 'setup_changed');
+    if (o.at !== undefined && ((await this.answered(at.project))?.at ?? null) !== o.at) throw new DomainError(409, 'this project’s setup was changed meanwhile, on another page or device: look at it, then save again', 'setup_changed');
     const why = o.command === null ? null : refusedLine(o.command);
     if (why) throw new DomainError(400, why, 'setup_command');
     const files = [...new Set(o.files)].sort();

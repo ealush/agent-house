@@ -1,0 +1,40 @@
+you: Sort
+         claude-opus-5-6
+claude: ● Hello there. The list is
+sorted.
+
+1. orbit
+2. atlas
+
+Anything else?
+Cooked for 0s
+you: /usage
+Settings dialog dismissed
+you: /config
+Config dialog dismissed
+you: /model
+Kept model as Opus 5.6 (default)
+Showing detailed transcript · ctrl+o to
+ toggle · ctrl+e to show all verboseClaude Code v2.1.358
+Opus 5.6
+~/orbit
+Auto mode is now Claude Code's default permission mode.
+Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and prompt
+ injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.
+https://code.claude.com/docs/en/permission-modes
+you: Sort
+claude: ● Hello there. The list is sorted.
+
+1. orbit
+2. atlas
+
+Anything else?
+Cooked for 0s
+you: /usage
+Settings dialog dismissed
+you: /config
+Config dialog dismissed
+you: /model
+Kept model as Opus 5.6 (default)
+auto mode on (shift+tab to cycle)
+$

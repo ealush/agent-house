@@ -125,6 +125,7 @@ import { storeVersion } from './feed/storeVersion.ts';
 import { Revival, hasConversation, type ReviveSaved } from './revive.ts';
 import { Conformance } from './conformance.ts';
 import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
+import { localWindows } from './usage/local.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
 import { discover, forgetTranscript } from './discovery.ts';
@@ -792,6 +793,7 @@ const usage = new UsageService(getDb(), {
   transcripts: async () => (await discover()).map((x) => ({ harness: x.harness, harnessId: x.harnessId, file: x.file, updatedAt: x.updatedAt })),
   uidOf: (harness, harnessId) => core.registry.all().find((r) => r.harness === harness && r.harnessId === harnessId)?.id ?? null,
   config: () => config.usage,
+  localWindows: () => localWindows(),
   liveLimits: () => {
     const out: Array<{ harness: string; uid: string; resetsAt: number | null; source: 'screen' | 'transcript'; text: string }> = [];
     for (const r of recovery.listNow()) if (r.reason === 'rate_limit' && r.harness) out.push({ harness: r.harness, uid: r.uid, resetsAt: r.resetsAt, source: r.source === 'screen' ? 'screen' : 'transcript', text: r.evidence });

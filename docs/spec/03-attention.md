@@ -112,7 +112,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 
 - **Every session has one place, and only you change it.** Nothing a session does, says or asks moves a row, here, in the
   sidebar, in the switcher or on a Space's page (`standing`, sessionOrder.ts): it's a mark on the row. Under the cards of
-  what needs you stand, in this order: **Pinned**; **Chiefs**, each a card of its own with the sessions it manages under
+  what needs you stand, in this order: what's **pinned**; **Chiefs**, each a card of its own with the sessions it manages under
   it; and **Sessions**, the rest. Pinned and Chiefs are in your arrangement, one never arranged by when it was opened, as a Chief's
   workers are. The rest has the one you wrote to last on top, and at its end those you never wrote to, which agents started, by when
   they were opened: one an agent starts moves nothing over it (SET-2 has two other orders). One you start on this device is yours before you've said a word. Who stands where, the first that fits: pinned
@@ -121,20 +121,22 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   hasn't read it yet, and moves nothing.
 - **A session that needs you keeps its row** and has its card besides: a request and its answer each move nothing but the card. The row
   has the pink ring and says "Needs you" where its last words were; what it asks stands on the card only.
-- **One bar over the lists**, under the cards, counts what they do, over every session of the page: working, finished, held up. Held up is
-  stopped by something other than you: a limit, or a message that hasn't gone in. Three equal parts, always there and always in the same place: what's
-  nought stands there faint and takes no press. A press on a count shows only those, in the same order, each Chief's workers too, and another shows all; one that
-  was shown stays until then, whatever it does next, and one that comes to do the same joins.
-  Where large text leaves no room for the words side by side, each number stands over its word, and where that doesn't fit
-  either, the three stand one under the other. The page's width decides it, never the counts, so the bar is as high for one as for a hundred.
+- **Four chips over the lists**, under the cards: **All**, **Working**, **Finished**, **Held up**, each but All with how many do it, over every session of
+  the page. Held up is stopped by something other than you: a limit, or a message that hasn't gone in. They're small (32 px high, 28 under a pointer, 44 to a
+  finger), 8 px apart and always the same four in the same places: each has room for its word as it is when picked and for two figures, so neither a count nor a press moves
+  another. What's nought has no figure, stands there faint and takes no press. The picked one is lighter, semibold and has a line of 3:1; the others have a hairline. A press on one shows only those, in the same order, each Chief's workers too;
+  All shows all, and a second press on the picked one nothing new. One that was shown stays until then, whatever it does next, and one that comes to do the same joins.
+  Where they don't fit, on a narrow phone or with large text, the line runs on to the side, to the page's edge; one that's cut there comes whole into sight once it's picked or a key reaches it.
 - **Every row is as high as before whatever its session does**: a line of words under its name, two in a column (below). A
   name takes a second line for its own length, never for what stands beside it.
 - **Group by** None | Host | Space: at the end of the title's menu, per device
   (Host only with several hosts), offered while all sessions show. None is the
   default. **Needs you** leads in every grouping. By Space or host the rest of the
   page is the sidebar's blocks in the sidebar's order, each with all of its sessions in the order above; a block that would be empty is not drawn.
-- **In the sidebar** what's pinned is one group, **Pinned**, over all Spaces, projects and hosts, each pinned Chief with its workers, and not a second time below. Its rows have no
-  star: the heading says it. A project whose sessions are all up there has no block; a Space keeps its own. Pinning moves no other block (`sidebarSections`).
+- **What's pinned has no heading**, here, on a Space's page or in the sidebar: it stands first, and each has a small quiet pin, at the end of its second line under its time, after what stands there
+  ("Pinned" to a screen reader), and in the sidebar before its name.
+- **In the sidebar** what's pinned is one group over all Spaces, projects and hosts, each pinned Chief with its workers, and not a second time below.
+  A project whose sessions are all up there has no block; a Space keeps its own. Pinning moves no other block (`sidebarSections`).
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
   the first two are open, each as tall as what it asks;
@@ -143,7 +145,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   the line right under it opens by itself, and only that one: over an open card it would push that down. It waits until no hand
   is near: nothing pressed, scrolled or moved for a second, no mouse over the groups it would move (its own column, where they
   stand side by side), its line not over the top of the screen; and until a second after an answer of yours, 5 s after a card
-  that went by itself. No open card moves as it opens, and it lets presses pass for its first 400 ms. You open as many as you like. A card's title, question
+  that went by itself. No open card moves as it opens, and it lets presses pass for its first 400 ms. On a phone one that opens by itself lets a finger or a click pass for 750 ms: it comes where the rows were, and its Yes under a finger that was going for one. Not the next part of the questions you're answering. You open as many as you like. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
   one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).

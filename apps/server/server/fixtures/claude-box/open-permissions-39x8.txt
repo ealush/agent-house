@@ -1,0 +1,8 @@
+
+  ⎿  Kept model as Opus 5.6 (default)
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Permissions  Recently blocked
+               Allow   Ask   Deny
+               Auto mode   Workspace
+
+  Claude Code won't ask to use these  ↓

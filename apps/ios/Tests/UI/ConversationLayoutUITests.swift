@@ -1358,6 +1358,100 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertEqual(composer.value as? String, "All new")
     }
 
+    /// 54. However the page came on screen, ↓ goes to the end and the settings chips stand on what's under them: opened,
+    /// after another session, after the terminal, and in a split.
+    func test54ThePageWorksHoweverItCame() async throws {
+        try await openWithAQueue()
+        assertPageWorks("opened")
+        if isPhone { back() }
+        open(Self.other)
+        if isPhone { back() }
+        open(Self.main)
+        assertPageWorks("after another session")
+        let terminal = app.buttons["Agent Terminal"].firstMatch, words = app.buttons["Messages"].firstMatch
+        if terminal.exists {
+            terminal.tap()
+            XCTAssertTrue(words.waitForExistence(timeout: 5), "no way back from the terminal")
+            words.tap()
+            settle(1)
+            assertPageWorks("after the terminal")
+        }
+        let split = app.buttons["Split"].firstMatch
+        if split.exists {
+            split.tap()
+            let right = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'split right'")).firstMatch
+            XCTAssertTrue(right.waitForExistence(timeout: 5), "no split")
+            right.tap()
+            settle(1)
+            // The new pane's search has the keyboard; dragging the conversation puts it away.
+            if keyboardUp {
+                transcript.swipeDown()
+                XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "the keyboard stayed up in a split")
+                settle(1)
+            }
+            assertPageWorks("in a split")
+        }
+    }
+
+    /// 55. A window comes back on the session it was left on, its queue open, and the page works as before. (It leaves the
+    /// screen for a moment as its columns are set up, and the bar stayed as tall as with the open queue: the chips stood
+    /// 88 pt over the folded one, and once the queue was gone the bar's empty part took every press on ↓.)
+    func test55ARestoredWindowsPageWorks() async throws {
+        try await openWithAQueue()
+        XCUIDevice.shared.press(.home)
+        settle(2)
+        app.launchArguments.removeAll { $0 == "-AHFreshWindow" }
+        // Whether the queue is in before the page leaves is chance: about every second launch went wrong.
+        for time in 1...4 {
+            app.terminate()
+            app.launch()
+            if !composer.waitForExistence(timeout: 10) { open(Self.main) }
+            XCTAssertTrue(tray.waitForExistence(timeout: 15), "restored \(time): no queue")
+            settle(1.5)
+            assertPageWorks("restored \(time)")
+            // Reading back folds the chips and opens the queue again; then it goes.
+            transcript.swipeDown(velocity: .fast)
+            try await host.emptyQueue(try await host.uid(Self.main))
+            XCTAssertTrue(tray.waitForNonExistence(timeout: 10), "restored \(time): the queue is still there")
+            settle(1)
+            assertArrowWorks("restored \(time), the queue gone")
+            if time < 4 { try await host.send(Self.main, Self.queued(2)) }
+        }
+        if isPhone { back() }
+        open(Self.other)
+        if isPhone { back() }
+        open(Self.main)
+        assertPageWorks("restored, after another session")
+    }
+
+    private func openWithAQueue() async throws {
+        if !isPhone { XCUIDevice.shared.orientation = .landscapeLeft }
+        try await host.send(Self.main, ["/long 12"])
+        open(Self.main)
+        try await host.send(Self.main, ["/stream 600"] + Self.queued(2))
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue")
+        settle(1)
+    }
+
+    private func assertArrowWorks(_ when: String, line: UInt = #line) {
+        transcript.swipeDown(velocity: .fast)
+        let latest = app.buttons["jump-to-latest"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), "\(when): read back, and no way to the end", line: line)
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 4), "\(when): ↓ did nothing", line: line)
+    }
+
+    private func assertPageWorks(_ when: String, line: UInt = #line) {
+        assertArrowWorks(when, line: line)
+        openSettings()
+        XCTAssertTrue(modelChip.waitForExistence(timeout: 5), "\(when): no chips", line: line)
+        settle(1)
+        keep(when)
+        let under = tray.exists ? tray : dock
+        let gap = under.frame.minY - modelChip.frame.maxY
+        XCTAssertTrue((0...14).contains(gap), "\(when): the chips stand \(gap) pt over what's under them", line: line)
+    }
+
     /// The simulator drops the first hardware key a test sends (it never reaches the app): an arrow
     /// goes first, so that ⌘Z isn't the one lost.
     private func wakeHardwareKeys() {
@@ -1617,9 +1711,9 @@ final class ConversationLayoutUITests: XCTestCase {
         }
     }
 
-    /// 47. A session that finished before the newest three, behind the Inbox's "4 more", is found and opened as a
-    /// person would. The tests share a host, and leave more finished sessions the longer they run.
-    func test47ASessionBehindTheNewestFinishedOpens() async throws {
+    /// 47. A session that finished before six others is found and opened as a person would: none is folded away for
+    /// having finished. The tests share a host, and leave more finished sessions the longer they run.
+    func test47ASessionThatFinishedBeforeOthersOpens() async throws {
         guard isPhone else { throw XCTSkip("A phone's: an iPad opens a session from its sidebar.") }
         // Finished already on a new host; read by an earlier test, it finishes again, before the others do.
         if try await !host.finished().contains(Self.other) { try await host.send(Self.other, ["Note this first"]) }
@@ -1633,11 +1727,8 @@ final class ConversationLayoutUITests: XCTestCase {
         try await finishes(titles)
         let all = try await host.finished()
         XCTAssertGreaterThanOrEqual(all.count, 7, "finished: \(all)")
-        let more = app.buttons["inbox-more-finished"].firstMatch
-        app.reach(more)
-        XCTAssertTrue(more.waitForExistence(timeout: 5), "nothing is folded away with \(all.count) finished")
-        XCTAssertFalse(app.descendants(matching: .any)["session:\(Self.other)"].firstMatch.exists, "\(Self.other) isn't folded away: this says nothing")
-        keep("the older finished sessions folded away")
+        app.reach(app.descendants(matching: .any)["session:\(Self.other)"].firstMatch)
+        keep("seven finished sessions")
         open(Self.other)
         XCTAssertTrue(app.staticTexts[Self.other].firstMatch.exists, "the session opened isn't \(Self.other)")
     }

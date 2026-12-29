@@ -21,6 +21,9 @@ struct CardTones: Hashable, Sendable {
     let text2: String
     let muted: String
     let faint: String
+    /// "Needs you" and a session's limit, as words in a row: the theme's own colors, where they read on a card and on the page.
+    let asks: String
+    let limited: String
     /// Its quiet words on a tag, which stands another step off the card (`code`). The card's own stay calm.
     let tagMuted: String
     let tagFaint: String
@@ -52,6 +55,8 @@ struct CardTones: Hashable, Sendable {
         text2 = GreyTones.grey(palette.text2, on: grounds, text: palette.text)
         muted = GreyTones.grey(palette.muted, on: grounds, text: palette.text)
         faint = GreyTones.grey(palette.faint, on: grounds, text: palette.text)
+        asks = GreyTones.grey(palette.accent, on: grounds + [ground], text: palette.text)
+        limited = GreyTones.grey(palette.limited, on: grounds + [ground], text: palette.text)
         tagMuted = GreyTones.grey(muted, on: [code], text: palette.text)
         tagFaint = GreyTones.grey(faint, on: [code], text: palette.text)
         said = Self.step(palette.muted, toward: palette.text, from: card, Self.read) ?? palette.text

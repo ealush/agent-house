@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { messageBlock } from './sessions.ts';
+import { DEFAULT_PRESETS } from './config.ts';
 import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
 import { QueueManager, boxHolds, boxHoldsOnly, holdWords, type QueueItem, type QueueRuntime, leftStands, showsEnd } from './queue.ts';
@@ -488,6 +490,86 @@ test("that one more Enter waits for a request drawn meanwhile, and isn't spent o
   assert.equal(pressed, 1, 'once it is answered');
 });
 
+test("a screen ah can't read holds a message for a minute in all, whatever comes between; then it goes in, once, and those behind it wait no other minute", async (t) => {
+  holdClock(t);
+  let block: 'unread' | 'covered' | null = 'unread';
+  const held = async () => {
+    const typed: string[] = [];
+    const { q, win } = await setup(async (_id, text) => void typed.push(text as string), { asksFirst: async () => block });
+    /** After how many looks, one a second, it went in. */
+    const looks = async (most: number) => {
+      for (let i = 0; i < most; i++) {
+        const w = win();
+        await q.deliverDue([w]);
+        if (typed.length) return i;
+        assert.equal(w.queueHeld?.reason, block);
+        t.mock.timers.tick(1000);
+      }
+      return null;
+    };
+    return { typed, looks, next: () => q.deliverDue([win()]) };
+  };
+  const one = await held();
+  assert.equal(await one.looks(200), 60);
+  await one.next();
+  assert.deepEqual(one.typed, ['say a', 'say b']);
+  // Something opens over it, and closes: the minute is up meanwhile.
+  const two = await held();
+  assert.equal(await two.looks(40), null);
+  block = 'covered';
+  assert.equal(await two.looks(300), null, 'a view that lies open holds it as long as it does');
+  block = 'unread';
+  assert.equal(await two.looks(5), 0);
+});
+
+test('an idle Claude with no prompt keeps the queue intact, even across a restart, until its box returns', async () => {
+  const block = (text: string, preset: Parameters<typeof messageBlock>[1]) => messageBlock({ text, width: 48 }, preset);
+  const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
+  const rule = '─'.repeat(48);
+  const prompt = [rule, '❯', rule, '  ? for shortcuts'].join('\n');
+  const overlay = '● The list is sorted.\nShowing detailed transcript';
+  assert.equal(block(overlay, { feed: 'claude' }), null, 'a line reader with the same transcript format');
+  assert.equal(block('', claude), 'unread', 'a failed read');
+  assert.equal(block('> orbit\n  atlas', claude), 'list', 'no prompt behind an unfamiliar picker');
+  assert.equal(block('> orbit\n  atlas', {}), 'maybe', 'a line reader can still take Send Now');
+  assert.equal(block('  ❯ 1. Yes\n    2. No\nEnter to confirm · Esc to cancel', claude), 'list');
+  let screen = overlay;
+  let presses = 0;
+  const { ready, typed, state } = watched({
+    asksFirst: async () => block(screen, claude) === 'covered' ? 'covered' : null,
+    inputBox: async () => screen === overlay ? null : '',
+    press: async () => !!++presses,
+  });
+  const { q: original, win, restart } = await ready;
+  const w = win();
+  const q = restart();
+  for (const host of [original, q]) {
+    for (let i = 0; i < 12; i++) {
+      await host.confirmDeliveries([w]);
+      await host.deliverDue([w]);
+    }
+    assert.deepEqual([typed, presses, w.status, w.queueHeld?.reason], [[], 0, 'idle', 'covered']);
+    assert.deepEqual(host.items('u1').map((i) => i.id), ['a', 'b']);
+    assert.deepEqual(host.unsent('u1'), []);
+  }
+  screen = prompt;
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a']);
+  // The box disappears between the paste and confirmation. Never press Enter into the overlay,
+  // and never risk the next message there. A late transcript entry still settles the first.
+  screen = overlay;
+  await q.confirmDeliveries([win()]);
+  await q.deliverDue([win()]);
+  assert.deepEqual([presses, q.unsent('u1').map((i) => i.id), typed], [0, ['a'], ['say a']]);
+  state.landed = true;
+  screen = prompt;
+  await q.confirmDeliveries([win()]);
+  await q.deliverDue([win()]);
+  await q.confirmDeliveries([win()]);
+  assert.deepEqual(typed, ['say a', 'say b']);
+  assert.deepEqual([q.unsent('u1'), q.items('u1')], [[], []]);
+});
+
 test("a box ah can't read gets one more Enter; still not seen, the message shows as not sent", async () => {
   let pressed = 0;
   const { typed, state, ready } = watched({ inputBox: async () => null, press: async () => !!++pressed });
@@ -929,7 +1011,7 @@ test('a delivery not yet seen in the conversation holds the next one: confirming
 const holdClock = (t: TestContext) => t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
 
 /** A busy session whose agent takes messages mid-turn (Claude Code), its oldest message `age` seconds old. */
-async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
+async function midTurnSetup(opts: { age: number; block?: () => 'covered' | 'unread' | null; maxWait?: number; box?: string | null; midTurn?: boolean; text?: string; landed?: (text: string) => boolean; holding?: () => Promise<boolean>; said?: { steps: number; held?: boolean } }) {
   let clears = 0;
   let presses = 0;
   const typed: string[] = [];
@@ -937,6 +1019,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
   const env = { box: opts.box === undefined ? '' : opts.box, asks: false };
   const { q, win, restart } = await setup(async (_id, text) => void typed.push(text as string), {
     asks: async () => env.asks,
+    ...(opts.block ? { asksFirst: async () => opts.block!() } : {}),
     midTurn: () => opts.midTurn ?? true,
     ...(opts.holding ? { holding: opts.holding } : {}),
     maxWait: () => opts.maxWait ?? 600,
@@ -955,6 +1038,21 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
   const busy = () => ({ ...win(), status: 'busy' });
   return { q, busy, typed, turns, env, restart, cleared: () => clears, pressed: () => presses };
 }
+
+test("mid-turn: a box ah can't read with nothing over it isn't said to be covered: the Esc that advises would stop the turn", async (t) => {
+  holdClock(t);
+  let block: 'covered' | 'unread' | null = null;
+  const { q, busy, typed } = await midTurnSetup({ age: 700, box: null, block: () => block });
+  const w = busy();
+  await q.deliverDue([w]);
+  assert.equal(w.queueHeld?.reason, 'working');
+  block = 'unread';
+  await q.deliverDue([w]);
+  assert.equal(w.queueHeld?.reason, 'working', 'no word of a minute: it goes as the turn ends');
+  block = 'covered';
+  await q.deliverDue([w]);
+  assert.deepEqual([typed, w.queueHeld?.reason], [[], 'covered']);
+});
 
 test("left in the box by an ah that stopped before its Enter: the next one presses it, once; not over text of yours", async (t) => {
   holdClock(t);

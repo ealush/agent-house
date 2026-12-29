@@ -1,7 +1,8 @@
 import { workingSince } from './activity.ts';
-import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, Suspense, type SyntheticEvent, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
+import { calm } from './motion.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
@@ -10,7 +11,7 @@ import { Notices } from './Notices.tsx';
 import { partOf } from './part.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { nothingOpen, openNext, type Open, type Place } from './openNeeds.ts';
-import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
+import { COMES_MS, landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useMayAnswer, useRests, useSettling, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
 import { useStay, yourDoing } from './stay.ts';
 import { answeredHere, answerGiven } from './answersHere.ts';
@@ -257,9 +258,10 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // The line over the lists says how many work, finished or are held up; a press on one shows those. One stays there, whatever it does next, until you press again.
   const [only, setOnly] = useState<Doing | null>(null);
   const kept = useRef(new Set<string>());
-  const pick = (what: Doing) => {
+  const pick = (what: Doing | null) => {
+    if (what === only) return;
     kept.current.clear();
-    setOnly(only === what ? null : what);
+    setOnly(what);
   };
   // A Chief's block has all of its workers, also one from another Space.
   const listed = chosen ? [...state.windows, ...all.windows.filter((w) => !state.windows.includes(w) && inTeam(w, state.windows))] : state.windows;
@@ -567,8 +569,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
-                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
-                <NeedsList items={steady} open={openAsks} onSettled={follow} />
+                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
+                <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
               </>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
@@ -581,7 +583,6 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               <>
                 {top && (
                   <div className="inbox-col">
-                    {pinned.length > 0 && <SectionLabel first flip="h:pinned">Pinned</SectionLabel>}
                     <Cards teams={pinned} {...rows} />
                     {chiefs.length > 0 && <SectionLabel first={!pinned.length} flip="h:chiefs">{chiefs.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>}
                     <Cards teams={chiefs} {...rows} />
@@ -805,7 +806,7 @@ function useGoneOver(items: Need[], shown: string[], place: Place | null) {
   return gone;
 }
 
-function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; onSettled: () => void }) {
+function NeedsList({ items, open, narrow, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; narrow: boolean; onSettled: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const gone = useGoneOver(items, open.shown, open.place);
@@ -818,7 +819,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling.includes(n.key)} after={open.after(n.key)} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling.includes(n.key)} narrow={narrow} after={open.after(n.key)} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
             {!!gone.get(n.key)?.length && (
               <div className="need-gone">
                 {gone.get(n.key)!.map((g) => (
@@ -860,10 +861,16 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
 
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** When it came up into the place of one you've just answered. */ after: number; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, narrow, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; narrow: boolean; /** When it came up into the place of one you've just answered. */ after: number; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
-  const { asked, held, long, used } = useSettling(asks, settle, before, after);
+  const { asked, held, long, part, used } = useSettling(asks, settle, before, after);
   const came = useAskCame(asks);
+  // Opened by itself over a phone's rows: no finger or click for a while yet, but for the next part
+  // of what you were answering. Keys go by `held`.
+  const [comes, setComes] = useState(settle && narrow && !part);
+  useEffect(() => {
+    if (comes) setTimeout(setComes, COMES_MS, false);
+  }, [comes]);
   const box = useRef<HTMLDivElement>(null);
   useStill(box, asks);
   // Its title keeps the lines it has as it opens: one that gets longer moves nothing under it.
@@ -892,6 +899,7 @@ function OpenNeed({ id, asks, settle, after, place, before, onSettled, children 
       data-in-place={place ? `${place.n} ${place.line ? 'line' : 'under'} ${place.under ?? place.key}` : undefined}
       data-after={after || long || undefined}
       inert={held || undefined}
+      style={comes ? { pointerEvents: 'none' } : undefined}
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}
       onClickCapture={(e) => {
@@ -1028,18 +1036,32 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
-/** The one line over the lists: how many work, finished or are held up. A press shows only those, another all again. Three parts, always there and always as wide, whatever they do: nothing moves for a count. */
-function Counts({ windows, only, onPick }: { windows: Win[]; only: Doing | null; onPick: (d: Doing) => void }) {
+/** A chip cut at the line's edge comes whole into sight, with its ring, once it's picked or a key reaches it: the line scrolls, never the page. */
+const intoLine = ({ type, target, currentTarget: line }: SyntheticEvent<HTMLElement>) => {
+  const chip = (target as HTMLElement).closest('button');
+  if (!chip || (type === 'focus' && !chip.matches(':focus-visible'))) return;
+  const at = chip.getBoundingClientRect(), of = line.getBoundingClientRect();
+  line.scrollBy({ left: Math.max(at.right + 16 - of.right, 0) || Math.min(at.left - 16 - of.left, 0), behavior: type === 'focus' || calm() ? 'instant' : 'smooth' });
+};
+
+/** The chips over the lists: every session, or only those that work, finished or are held up, and how many. All four are always there, each as wide picked as not and for one as for ninety-nine, and faint at nought: nothing moves for a count or a press. */
+function Counts({ windows, only, onPick }: { windows: Win[]; only: Doing | null; onPick: (d: Doing | null) => void }) {
   return (
-    <div className="inbox-counts" role="group" aria-label="Show only">
-      {counts(windows).map(([d, n]) => (
-        <button key={d} type="button" aria-pressed={d === only} data-doing={d} disabled={!n && d !== only} onClick={() => onPick(d)}>
-          <span>
-            <span>{n}</span> <span>{d}</span>
-          </span>
-          {d === only && <Icon name="close" size={12} />}
-        </button>
-      ))}
+    <div className="inbox-counts" role="group" aria-label="Show only" onFocus={intoLine} onClick={intoLine}>
+      <button type="button" aria-pressed={!only} data-room="All" onClick={() => onPick(null)}>
+        All
+      </button>
+      {counts(windows).map(([d, n]) => {
+        const word = d[0].toUpperCase() + d.slice(1);
+        return (
+          <button key={d} type="button" aria-pressed={d === only} data-doing={d} data-room={`${word} 00`} disabled={!n && d !== only} onClick={() => onPick(d)}>
+            <span>
+              {word}
+              {n > 0 && <> <span>{n}</span></>}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1112,7 +1134,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
   // Said by class: a :has() in the stylesheet would have a whole conversation styled again at its first letter.
   const signs = w.queued > 0 || !!shownPull(w.scm);
   const worker = (x: Win) => <SessionRow key={x.key} w={x} workers={NONE} under asked={asked} manager={w} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={acts} api={api} />;
-  const bare = !signs && (!!since || !mark || word === 'idle');
+  const bare = !signs && !w.pinned && (!!since || !mark || word === 'idle');
   return (
     <li className="session-entry" data-flip={`row:${w.key}`}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
@@ -1148,6 +1170,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
               <QueueCount count={w.queued} />
               <ScmMark scm={w.scm} />
               {!since && mark}
+              {w.pinned && <span className="pin-mark" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={12} /></span>}
             </span>
             {since ? mark : time && <span className="age">{time}</span>}
           </span>

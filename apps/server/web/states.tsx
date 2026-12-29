@@ -68,5 +68,5 @@ export function StatusPill({ w }: { w: Pick<Win, 'status' | 'agent' | 'limit' | 
 /** A pointer to the tray. The message body stays in the conversation. `dense`, a sidebar's row: the number, its word on a pointer's rest. */
 export function QueueCount({ count, dense = false }: { count: number; dense?: boolean }) {
   if (count <= 0) return null;
-  return <span className="queue-count" title={dense ? `${count} queued` : undefined}><Icon name="queue" size={14} />{count}{dense ? <span className="sr-only"> queued</span> : ' queued'}</span>;
+  return <span className="queue-count" title={dense ? `${count} queued` : undefined}><Icon name="queue" size={14} /><span><span data-rolls="">{count}</span>{dense ? <span className="sr-only"> queued</span> : ' queued'}</span></span>;
 }

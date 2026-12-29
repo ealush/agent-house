@@ -28,7 +28,8 @@ export function heldLine(held: QueueHold | null | undefined, now = Date.now() / 
       case 'agent-gone': return 'Its agent isn’t running: resume it to send';
       case 'confirming': return 'Sent once the last one shows in its conversation';
       case 'box': return 'Sent once the text in its terminal’s box is sent or cleared';
-      case 'covered': return 'Sent once nothing covers its terminal’s box';
+      case 'covered': return 'Close what’s open in its terminal (Esc), then it goes';
+      case 'unread': return 'ah can’t read its terminal yet: sent within a minute';
       case 'terminal': return 'Its terminal may be asking something: look there';
       default: return 'Sent one by one when this turn ends';
     }

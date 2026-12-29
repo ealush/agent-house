@@ -85,7 +85,7 @@ async function open(options: BrowserContextOptions, uid: string, theme: 'light' 
   const box = page.getByRole('form', { name: 'Message composer' });
   return { ctx, page, errors, box, words: box.getByRole('textbox', { name: 'Message', exact: true }) };
 }
-const still = (l: Locator) => l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))).then(() => {}));
+const still = (l: Locator) => l.evaluate((el) => Promise.all((el.closest('.opens') ?? el).getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))).then(() => {}));
 const at = async (l: Locator) => (await l.boundingBox())!;
 /** What you sent is asked for as the page comes up. Opened before it's known, + keeps the rows it came with. */
 const known = async (page: Page) => {

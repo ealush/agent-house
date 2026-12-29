@@ -26,11 +26,12 @@ private final class Page {
     let window: UIWindow
     private let host: UIHostingController<AnyView>
 
-    init?(top: CGFloat) {
+    /// `list`: it's on the card "a", which stands over a list.
+    init?(top: CGFloat, over list: RowMoves? = nil) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
-        host = UIHostingController(rootView: Self.answer(top))
+        host = UIHostingController(rootView: AnyView(Self.answer(top).environment(\.rowMoves, list).environment(\.overList, list == nil ? nil : "a")))
         host.safeAreaRegions = []
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -115,6 +116,23 @@ private final class Page {
     Thread.sleep(forTimeInterval: 0.8)
     #expect(page.takes(392, came: moved + 0.05) == false, "it had just moved here")
     #expect(page.takes(392) == true, "it has stood here since")
+}
+
+/// A card that has just come in over a list stands where a row was, and the finger was going for that.
+@MainActor
+@Test func anAnswerOfACardThatHasJustComeOverAListRestsAsLongAsItsRows() throws {
+    let list = RowMoves()
+    list.stands([])
+    let page = try #require(Page(top: 300, over: list))
+    defer { page.close() }
+    let came = CACurrentMediaTime()
+    list.stands(["a"], now: came)
+    page.wait(1.2)
+    for after in [0.45, 0.6, 0.74] { #expect(page.takes(320, came: came + after) == false, "\(after) s after it came") }
+    #expect(page.takes(320, came: came + 1) == true)
+    // Another one comes in over it: this one has long been read.
+    list.stands(["b", "a"])
+    #expect(page.takes(320) == true)
 }
 
 /// And a card, which holds every tap for its first moment.

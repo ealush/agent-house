@@ -94,8 +94,10 @@ export function Popover({ label, name, className, children, up = true, align = '
         menuRoot(button),
       )}
       {open && !sheet && (
-        <div ref={body} data-rove role={menu ? 'menu' : dialog ? 'dialog' : undefined} tabIndex={dialog ? -1 : undefined} aria-label={menu ?? dialog} className={`popover ${up ? 'up' : 'down'} ${align === 'right' ? 'right' : ''}`}>
-          {children(() => setOpen(false))}
+        <div className={`popover opens ${up ? 'up' : 'down'} ${align === 'right' ? 'right' : ''}`}>
+          <div ref={body} data-rove role={menu ? 'menu' : dialog ? 'dialog' : undefined} tabIndex={dialog ? -1 : undefined} aria-label={menu ?? dialog}>
+            {children(() => setOpen(false))}
+          </div>
         </div>
       )}
     </div>

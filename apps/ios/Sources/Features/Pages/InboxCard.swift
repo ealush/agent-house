@@ -104,10 +104,13 @@ struct NeedsYouSymbol: View {
 
 /// Moved in to where the names of the rows above it start, at any text size.
 struct UnderNames: ViewModifier {
+    var on = true
+    /// A sidebar has less room to give.
+    var narrow = false
     @ScaledMetric(relativeTo: .body) private var text: CGFloat = 1
 
     func body(content: Content) -> some View {
-        content.padding(.leading, AgentMark.side(InboxView.rowMark, scale: text) + InboxView.markGap)
+        content.padding(.leading, !on ? 0 : narrow ? 16 : AgentMark.side(InboxView.rowMark, scale: text) + InboxView.markGap)
     }
 }
 

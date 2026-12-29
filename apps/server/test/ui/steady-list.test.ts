@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, webkit, type Browser, type Page } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
@@ -220,73 +220,117 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK], ['wide win
   });
 }
 
-/** The three counts, and what's drawn of each: its number, its word and a pressed one's x. */
-const bar = (page: Page) => page.evaluate(() => {
-  const inked = (e: Element) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
-  const box = document.querySelector('.inbox-counts')!.getBoundingClientRect();
-  const parts = [...document.querySelectorAll('.inbox-counts > button')].map((b) => {
-    const [number, word] = [...b.querySelectorAll('span > span')].map(inked);
-    if (!word) return { at: b.getBoundingClientRect(), number: inked(b), word: inked(b), x: undefined };
-    const x = b.querySelector('svg')?.getBoundingClientRect();
-    return { at: b.getBoundingClientRect(), number, word, x };
+/** The chips over the lists: what each says, where it is, whether its words are in it and in one line, and whether a finger 21 px over or under its middle is on it. */
+const chips = (page: Page) => page.evaluate(() => {
+  const line = document.querySelector<HTMLElement>('.inbox-counts')!, out: string[] = [];
+  const all = [...line.querySelectorAll('button')].map((b) => {
+    b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = b.getBoundingClientRect(), words = document.createRange();
+    words.selectNodeContents(b.querySelector('span') ?? b);
+    const w = words.getBoundingClientRect(), says = b.innerText.trim();
+    if (w.left < r.left || w.right > r.right || w.top < r.top - 0.5 || w.bottom > r.bottom + 0.5) out.push(`${says}: its words are outside`);
+    for (const y of [-21, 21]) if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + y) !== b) out.push(`${says}: a finger ${y} px from its middle isn't on it`);
+    return { says, x: r.left + line.scrollLeft, y: Math.round((r.top - line.getBoundingClientRect().top) * 2) / 2, width: r.width, height: Math.round(r.height) };
   });
-  const out: string[] = [];
-  for (const [i, p] of parts.entries()) {
-    const drawn = [['number', p.number], ['word', p.word], ...(p.x ? [['x', p.x]] : [])] as Array<[string, DOMRect]>;
-    for (const [what, r] of drawn) if (r.left < p.at.left - 0.5 || r.right > p.at.right + 0.5 || r.top < p.at.top - 0.5 || r.bottom > p.at.bottom + 0.5) out.push(`${i + 1}: its ${what} is outside (${[r.left, r.right, p.at.left, p.at.right].map(Math.round)})`);
-    for (const [j, [what, r]] of drawn.entries()) for (const [other, o] of drawn.slice(j + 1)) if (Math.min(r.right, o.right) - Math.max(r.left, o.left) > 0.5 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 0.5) out.push(`${i + 1}: its ${what} and its ${other} are drawn over one another`);
-  }
-  const widths = parts.map((p) => p.at.width);
-  if (Math.max(...widths) - Math.min(...widths) > 1.5) out.push(`parts of ${widths.map(Math.round)}`);
-  const shape = parts[0].at.top !== parts[2].at.top ? 'three rows' : parts[0].number.bottom <= parts[0].word.top + 1 ? 'number over word' : 'one line';
-  return { shape, height: Math.round(box.height * 10) / 10, out };
+  line.scrollLeft = 0;
+  if (document.documentElement.scrollWidth > innerWidth) out.push('the page goes over its side');
+  return { says: all.map((c) => c.says), at: all.map((c) => [Math.round(c.x), c.y, Math.round(c.width)]), gaps: all.slice(1).map((c, i) => Math.round(c.x - all[i].x - all[i].width)), height: all[0].height, runs: line.scrollWidth > line.clientWidth, out };
 });
 const webkitPath = process.env.AH_WEBKIT || webkit.executablePath();
 for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath]] as const) {
-  test(`${name}: the three counts fit at every size of text, up to a hundred of each, and are as high for one as for a hundred`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  test(`${name}: the four chips stand still whatever the counts, on one line at every size of text, 44 px to a finger`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
     const mine = withoutWorker(await engine.launch({ executablePath: path }));
-    const of = (n: number): Many => Object.fromEntries((['busy', 'attention', 'limited'] as const).flatMap((is) => Array.from({ length: n }, (_, i) => [`${is} ${i}`, { is, you: 60 * (i + 1) }])));
+    const of = (n: number): Many => ({ Rests: { you: 60 }, ...Object.fromEntries((['busy', 'attention', 'limited'] as const).flatMap((is) => Array.from({ length: n }, (_, i) => [`${is} ${i}`, { is, you: 60 * (i + 1) }]))) });
     try {
-      const { page, errors, push } = await open(mine, dist, PHONE, of(1));
+      const { page, errors, push } = await open(mine, dist, PHONE, of(0));
       await page.locator('.inbox-counts').waitFor();
       const base = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-      const saw: Record<string, string> = {};
-      for (const [width, size] of [[320, 100], [320, 150], [320, 200], [390, 100], [390, 150], [390, 200], [390, 230], [1440, 200]] as const) {
+      const runs: Record<string, boolean> = {};
+      for (const [width, size] of [[320, 100], [320, 200], [390, 100], [390, 150], [390, 230]] as const) {
         const why = `${width} px, text at ${size} %`;
-        await push(of(1));
+        await push(of(0));
         await page.setViewportSize({ width, height: 844 });
         await page.evaluate((px) => { document.documentElement.style.fontSize = `${px}px`; }, (base * size) / 100);
         await page.waitForTimeout(250);
-        const few = await bar(page);
-        assert.deepEqual(few.out, [], `${why}, one of each`);
-        saw[why] = few.shape;
-        await push(of(100), 1);
-        await page.locator('.inbox-counts button', { hasText: '100' }).nth(2).waitFor();
-        for (const i of [-1, 0, 2]) {
-          const part = page.locator('.inbox-counts > button').nth(Math.max(i, 0));
-          if (i >= 0) await part.click();
-          if (i >= 0) await page.locator('.inbox-counts > button[aria-pressed=true] svg').waitFor();
-          const now = await bar(page);
-          assert.deepEqual(now, { ...few, out: [] }, `${why}, a hundred of each, ${i < 0 ? 'none' : `the ${['first', 'second', 'third'][i]}`} pressed`);
-          if (process.env.AH_UI_SHOTS && i === 0) await page.locator('.inbox-counts').screenshot({ path: join(process.env.AH_UI_SHOTS, `counts-${name}-${width}-${size}.png`) });
-          if (i < 0) continue;
-          // As dark with the pointer still on it as without.
-          const ground = () => part.evaluate((b) => getComputedStyle(b).backgroundColor);
-          const under = await ground();
-          await page.mouse.move(1, 1);
-          assert.equal(under, await ground(), `${why}: a pressed count with the pointer on it`);
-          await part.click();
+        const none = await chips(page);
+        assert.deepEqual([none.says, none.out, none.gaps], [['All', 'Working', 'Finished', 'Held up'], [], [8, 8, 8]], why);
+        assert.ok(size > 100 || none.height === 32, `${why}: ${none.height} high`);
+        assert.equal(await page.locator('.inbox-counts > button:enabled').count(), 1, `${why}: a nought takes no press`);
+        runs[why] = none.runs;
+        for (const [n, tick] of [[7, 1], [24, 2]] as const) {
+          await push(of(n), tick);
+          await page.locator('.inbox-counts > button', { hasText: `Held up ${n}` }).waitFor();
+          const now = await chips(page);
+          assert.deepEqual(now, { ...none, says: ['All', `Working ${n}`, `Finished ${n}`, `Held up ${n}`] }, `${why}, ${n} of each`);
+        }
+        for (const [i, word] of [[1, 'Working 24'], [3, 'Held up 24'], [0, 'All']] as const) {
+          // (A second press on it changes nothing.)
+          for (let press = 0; press < 2; press++) await page.locator('.inbox-counts > button').nth(i).tap();
+          await page.locator('.inbox-counts > button[aria-pressed=true]', { hasText: word }).waitFor();
+          assert.equal(await page.locator('.inbox-counts > button[aria-pressed=true]').count(), 1);
+          assert.deepEqual((await chips(page)).at, none.at, `${why}, ${word} picked`);
         }
       }
-      assert.deepEqual(saw, {
-        '320 px, text at 100 %': 'one line', '320 px, text at 150 %': 'number over word', '320 px, text at 200 %': 'three rows',
-        '390 px, text at 100 %': 'one line', '390 px, text at 150 %': 'number over word', '390 px, text at 200 %': 'number over word', '390 px, text at 230 %': 'number over word',
-        '1440 px, text at 200 %': 'one line',
-      });
+      // Where they don't fit they run on to the side, to the page's edge.
+      assert.deepEqual(runs, { '320 px, text at 100 %': true, '320 px, text at 200 %': true, '390 px, text at 100 %': false, '390 px, text at 150 %': true, '390 px, text at 230 %': true });
       assert.deepEqual(errors, []);
     } finally { await mine.close(); }
   });
 }
+
+for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()]] as const) {
+  test(`${name}: a chip cut at the edge comes whole into sight with its ring, picked or reached by a key, and the page stays`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+    try {
+      const { page, errors } = await open(mine, dist, { viewport: { width: 390, height: 844 } }, at(TEN, 0, DOES.slice(0, 5)));
+      await page.evaluate(() => { document.documentElement.style.fontSize = `${parseFloat(getComputedStyle(document.documentElement).fontSize) * 2}px`; });
+      await page.waitForTimeout(300);
+      const look = (n: number) => page.evaluate((n) => {
+        const line = document.querySelector('.inbox-counts')!.getBoundingClientRect(), c = document.querySelectorAll('.inbox-counts > button')[n].getBoundingClientRect(), up = (e: Element | null): number => (e ? e.scrollTop + up(e.parentElement) : 0);
+        // (The ring is 3 px round it.)
+        return { left: c.left, y: c.top + c.height / 2, cut: Math.max(line.left - (c.left - 3), c.right + 3 - line.right, 0), page: up(document.querySelector('.inbox-counts')!.parentElement) };
+      }, n);
+      const rest = async (n: number) => { let was = await look(n); for (;;) { await page.waitForTimeout(150); const now = await look(n); if (now.left === was.left) return now; was = now; } };
+      const cut = await look(2);
+      assert.ok(cut.cut > 20 && cut.left < 340, `cut at first: ${JSON.stringify(cut)}`);
+      // By hand, on the part in sight. (The browser's helper would scroll to it by itself.)
+      await page.mouse.click(cut.left + 30, cut.y);
+      await page.locator('.inbox-counts > button[aria-pressed=true]', { hasText: 'Finished' }).waitFor();
+      const picked = await rest(2);
+      assert.deepEqual([picked.cut, picked.page], [0, cut.page], 'picked');
+      // By key, there and back.
+      await page.evaluate(() => { const all = document.querySelectorAll<HTMLElement>('.inbox-counts > button'); document.querySelector('.inbox-counts')!.scrollLeft = 0; all[0].focus({ preventScroll: true }); });
+      for (const [key, n] of [['Tab', 1], ['Tab', 2], ['Tab', 3], ['Shift+Tab', 2], ['Shift+Tab', 1], ['Shift+Tab', 0]] as const) {
+        await page.keyboard.press(key);
+        const now = await rest(n);
+        assert.equal(await page.evaluate((n) => document.activeElement === document.querySelectorAll('.inbox-counts > button')[n], n), true, `${key} to ${n}`);
+        assert.deepEqual([now.cut, now.page], [0, cut.page], `${key} to ${n}`);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await mine.close(); }
+  });
+}
+
+test("what's pinned stands first with a pin under its time, after what it's at, and no heading", T, async () => {
+  for (const [where, options] of [['phone', PHONE], ['a window without columns', { viewport: { width: 1100, height: 900 } }], ['computer', DESK], ['wide window', WIDE]] as const) {
+    const { ctx, page, errors } = await open(browser, dist, options, { ...TEN, 'Release notes': { ...TEN['Release notes']!, is: 'attention' } });
+    try {
+      assert.equal(await page.getByText('Pinned', { exact: true }).count(), 0, `${where}: no heading`);
+      const rows = await page.locator('.inbox-lists .session-entry-link').evaluateAll((all) => all.map((e) => {
+        const pin = e.querySelector('.pin-mark')?.getBoundingClientRect(), age = e.querySelector('.age')?.getBoundingClientRect(), sub = e.querySelector('.sub')!.getBoundingClientRect(), name = e.querySelector('.name')!.getBoundingClientRect();
+        const mark = [...e.querySelectorAll('.marks > :not(.pin-mark)')].map((m) => m.getBoundingClientRect()).filter((m) => m.width);
+        return { name: e.querySelector('.name')!.firstChild!.textContent!.trim(), pin: !!pin, under: !pin || (pin.top >= age!.bottom - 3 && Math.abs(pin.right - age!.right) < 3), free: !pin || (pin.left >= sub.right - 1 && pin.top >= name.bottom - 3), after: !pin || mark.every((m) => m.right <= pin.left), marks: mark.length };
+      }));
+      assert.deepEqual(rows.filter((r) => r.pin).map((r) => r.name), ['Release notes', 'Checkout page'], where);
+      assert.deepEqual(rows.slice(0, 2).map((r) => r.pin), [true, true], `${where}: they are the first`);
+      assert.deepEqual(rows.filter((r) => !r.under || !r.free || !r.after), [], where);
+      assert.deepEqual(rows.slice(0, 2).map((r) => r.marks), [1, 0], `${where}: with something to say, and without`);
+      assert.equal(await page.locator('.inbox-lists').getByRole('img', { name: 'Pinned' }).count(), 2, `${where}: a screen reader hears it`);
+      if (!('hasTouch' in options)) assert.equal(await page.locator('.side-pinned').getByRole('img', { name: 'Pinned' }).count(), 2, `${where}: in the sidebar too`);
+      assert.deepEqual(errors, []);
+    } finally { await ctx.close(); }
+  }
+});
 
 // A card over the rows moves them, and the finger on its way to one lands on another. When it came or went, when the finger came down and on which row, all by the page's own clock.
 type Tapped = { came: number; down: number; row: string | null };
@@ -351,13 +395,78 @@ for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['We
     } finally { await mine.close(); }
   });
 }
+// The card itself comes to stand where the rows were: its Yes was given to a command nobody had read.
+for (const [name, engine, path] of [['Chromium', chromium, executablePath], ['WebKit', webkit, webkitPath]] as const) {
+  test(`${name}: on a phone a card that opens by itself takes no finger for 0.75 s, a key as ever; on a computer 0.4 s`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 180_000 }, async () => {
+    const mine = withoutWorker(await engine.launch({ executablePath: path }));
+    const asks = stateOf(ASKS);
+    asks.windows.find((w: { title: string }) => w.title === 'Who may sign').ask = { kind: 'permission', text: 'Clear the build folder?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
+    const ask = (page: Page) => page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), asks);
+    /** A page with nothing asked; under Reduce Motion, so the card stands in its place at once. */
+    const quiet = async (options: typeof PHONE | typeof DESK) => {
+      const it = await open(mine, dist, options, QUIET);
+      await it.page.emulateMedia({ reducedMotion: 'reduce' });
+      return { ...it, yes: it.page.locator('.need-open button', { hasText: 'Yes' }).first() };
+    };
+    /** Where its Yes comes to stand. */
+    const where = async (options: typeof PHONE | typeof DESK) => {
+      const { ctx, page, yes } = await quiet(options);
+      await ask(page);
+      await page.waitForTimeout(500);
+      const { x, y, width, height } = (await yes.boundingBox())!;
+      await ctx.close();
+      return [x + width / 2, y + height / 2] as const;
+    };
+    /** A press there so long after the card came: when it came down, and whether the Yes was given. */
+    const once = async (options: typeof PHONE | typeof DESK, [x, y]: readonly [number, number], wait: number, how: 'finger' | 'mouse' | 'key') => {
+      const { ctx, page, yes } = await quiet(options);
+      try {
+        let given = 0;
+        page.on('request', (r) => void (r.url().endsWith('/choose') && given++));
+        await soon(page);
+        await page.evaluate(() => addEventListener('keydown', (e) => ((window as unknown as { tapped: Tapped }).tapped.down = e.timeStamp), true));
+        await ask(page);
+        await page.waitForFunction((wait) => { const { came } = (window as unknown as { tapped: Tapped }).tapped; return came && performance.now() - came >= wait; }, wait, { polling: 'raf' });
+        if (how === 'finger') await page.touchscreen.tap(x, y);
+        else if (how === 'mouse') await page.mouse.click(x, y);
+        else {
+          await yes.focus();
+          await page.keyboard.press('Enter');
+        }
+        await page.waitForTimeout(150);
+        const { came, down } = await page.evaluate(() => (window as unknown as { tapped: Tapped }).tapped);
+        return { after: Math.round(down - came), given };
+      } finally { await ctx.close(); }
+    };
+    try {
+      // (Within 30 ms of the end nobody can say which it was.)
+      for (const [options, how, least, most, first, takes] of [
+        [PHONE, 'finger', 200, 395, 280, 0], [PHONE, 'finger', 430, 560, 450, 0], [PHONE, 'finger', 580, 720, 600, 0], [PHONE, 'finger', 800, 1200, 900, 1],
+        [PHONE, 'key', 460, 700, 480, 1], [DESK, 'mouse', 460, 700, 480, 1],
+      ] as const) {
+        const seen: number[] = [], place = await where(options);
+        // How late a press comes is the machine's: as often as it takes for one in that time.
+        for (let wait: number = first; ; ) {
+          assert.ok(seen.length < 14, `${how}: none between ${least} and ${most} ms: ${seen}`);
+          const { after, given } = await once(options, place, wait, how);
+          seen.push(after);
+          if (after >= least && after <= most) {
+            assert.equal(given, takes, `${how}, ${options === PHONE ? 'phone' : 'computer'}: ${after} ms after it came`);
+            break;
+          }
+          wait = Math.max(0, wait + (after > most ? most - after - 20 : least - after + 20));
+        }
+      }
+    } finally { await mine.close(); }
+  });
+}
 test('a row opens at once where no card moved it: after a count you pressed, beside the cards on a computer, and by a key', T, async () => {
   const phone = await open(browser, dist, PHONE, QUIET);
   const desk = await open(browser, dist, DESK, QUIET);
   const key = await open(browser, dist, PHONE, QUIET);
   try {
     await soon(phone.page);
-    await phone.page.locator('.inbox-counts > button').first().tap();
+    await phone.page.locator('.inbox-counts > button:enabled').nth(1).tap();
     const { x, y } = (await phone.page.locator('.inbox-lists a.row').last().boundingBox())!;
     await phone.page.touchscreen.tap(x + 80, y + 20);
     const went = await opened(phone.page);
@@ -428,8 +537,8 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK]] as const) 
         const more = page.locator('.side-more');
         assert.match((await more.innerText()).trim(), /^19 workers · 1 needs you$/);
         assert.equal((await more.boundingBox())!.height, 32, 'one line, whatever its numbers');
-        const pink = await more.locator('b').evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.querySelector('.sidebar .side-needs')!).color]);
-        assert.equal(pink[0], pink[1], 'in the color of what needs you');
+        const pink = await more.locator('b').evaluate((el) => { const own = getComputedStyle(el).color; (el as HTMLElement).style.color = 'var(--accent)'; const accent = getComputedStyle(el).color; (el as HTMLElement).style.color = ''; return [own, accent, getComputedStyle(el.parentElement!).color]; });
+        assert.ok(pink[0] === pink[1] && pink[0] !== pink[2], `in the color of what needs you: ${pink}`);
         const now = { ...LOTS, 'Card checks': { ...LOTS['Card checks']!, is: 'idle' as const }, 'Audit log': { ...LOTS['Audit log']!, is: 'waiting' as const } };
         await push({ ...now, 'Audit log': { ...now['Audit log'], is: 'idle' } });
         await until(page, async () => (await more.innerText()).trim() === '19 workers · 5 working · 2 finished', 'no one waits: what they do');
@@ -474,7 +583,7 @@ test("the sidebar has what's pinned in one group over the projects, in your orde
   const { ctx, page, errors, push } = await open(browser, dist, DESK, HOUSE);
   try {
     const reads = () => page.locator('.side-scroll').evaluate((el) => [...el.querySelectorAll('.side-label > .grow, .side-row .name, .side-more, .side-needs')].map((x) => x.textContent!.trim()));
-    const PINNED = ['Pinned', '1', 'Payments lead', '1 worker · 1 needs you', 'Release notes'];
+    const PINNED = ['Payments lead', '1 worker · 1 needs you', 'Release notes'];
     assert.deepEqual(await reads(), [...PINNED, 'Projects', 'orbit-api', 'Search is slow', 'orbit-web', 'Dark theme'], 'orbit-pay has nothing left to show');
     await push({ ...HOUSE, 'Dark theme': { ...HOUSE['Dark theme']!, pinned: true, order: 300 } });
     await until(page, async () => (await reads()).join() === [...PINNED, 'Dark theme', 'Projects', 'orbit-api', 'Search is slow'].join(), 'pinned: up there');
@@ -486,7 +595,7 @@ test('the sidebar stands under the pointer too: who comes or ends does it once y
   const { ctx, page, errors, push } = await open(browser, dist, DESK, TEN, OPENED());
   try {
     const rows = '.side-row .side-session';
-    const all = async () => (await page.locator(`${rows} .name`).allInnerTexts()).map((x) => x.replace('★', '').trim());
+    const all = async () => (await page.locator(`${rows} .name`).allInnerTexts()).map((x) => x.trim());
     const was = await all();
     assert.equal(was.length, 10);
     const row = page.locator('.side-row', { hasText: 'Search is slow' });

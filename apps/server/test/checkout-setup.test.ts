@@ -2,13 +2,14 @@
 // gets the files agreed to, one that doesn't gets none, and they never come up as the session's work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { get } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ensureMigrated } from '../server/db.ts';
 import { activityState } from '../server/apns.ts';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
@@ -19,6 +20,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, 
 const KEY = 'KEY=words-of-the-secret\n';
 /** Nobody's: an address two machines know a project by, never asked. */
 const REMOTE = 'https://github.example/owner/demo.git';
+const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 
 /** The shell every window gets: tmux's, by $SHELL. These rows go for bash and for zsh (a Mac's), whichever it is. */
 const ZSH = /(^|\/)zsh$/.test(process.env.SHELL ?? '');
@@ -87,6 +89,14 @@ test('a new session, a fork and a checkout made again get the project’s files;
 
     const one = await launch(ah, 'claude', project, 'One');
     await given('a new session', one.uid, one.cwd);
+    // `ah checkouts setup` says it, from a session's own folder too, by name and never what's in it.
+    const said = execFileSync(process.execPath, [CLI, 'checkouts', 'setup'], { cwd: one.cwd, encoding: 'utf8', env: { ...ah.env, AH_PORT: String(ah.port) } });
+    assert.match(said, /^Copied {4}\.env\.local {2}\(looks like a secret\)$/m);
+    assert.ok(!said.includes(KEY.trim()));
+    for (const [args, why] of [[['--set', 'make'], /only shows it, and takes no "--set"/], [[join(one.cwd, 'gone')], /no folder "\S+gone"/]] as const) {
+      const no = spawnSync(process.execPath, [CLI, 'checkouts', 'setup', ...args], { cwd: one.cwd, encoding: 'utf8', env: { ...ah.env, AH_PORT: String(ah.port) } });
+      assert.deepEqual([no.status, why.test(no.stderr)], [1, true], no.stderr);
+    }
     // Its branch stops ignoring it: still no work of the session's.
     writeFileSync(join(one.cwd, '.gitignore'), '');
     git(one.cwd, 'commit', '-qam', 'ignores nothing');

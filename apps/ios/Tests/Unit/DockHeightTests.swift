@@ -52,5 +52,30 @@ func theBarIsAsTallAsItsBox(width: CGFloat) async throws {
     try await over("four lines")
     session.composer.text = ""
     try await over("empty again")
+
+    // The box has just grown as the page leaves the screen for a moment, as a restored window's page does while its columns are
+    // set up. The bar never got lower again: SwiftUI's own height for it, read as it came back, had weighed as much as ours.
+    session.composer.text = "One\ntwo\nthree\nfour"
+    try await Task.sleep(for: .milliseconds(60))
+    window.layoutIfNeeded()
+    window.rootViewController = UIViewController()
+    window.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(60))
+    window.rootViewController = controller
+    try await over("back on screen")
+    session.composer.text = ""
+    try await over("empty once it's back")
+
+    // Changing again before it has caught up, over and over, it isn't left behind: a line more every fifth of a second.
+    let bar = try #require(words(in: controller.view).flatMap { text in controller.view.subviews.first { text.isDescendant(of: $0) } })
+    var behind: Date?, longest: TimeInterval = 0
+    for step in 0..<100 {
+        if step % 10 == 0 { session.composer.text = Array(repeating: "line", count: 1 + step / 10).joined(separator: "\n") }
+        try await Task.sleep(for: .milliseconds(20))
+        window.layoutIfNeeded()
+        if abs(bar.frame.height - bar.intrinsicContentSize.height) <= 1 { behind = nil } else if behind == nil { behind = .now }
+        longest = max(longest, behind.map { -$0.timeIntervalSinceNow } ?? 0)
+    }
+    #expect(longest < 1.2, "\(width) pt wide: behind for \(longest) s")
 }
 #endif
