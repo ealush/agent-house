@@ -51,3 +51,17 @@ export function setOverride(id: CommandId, chords: Chord[] | null): string | nul
   writeOverrides(next);
   return null;
 }
+
+export function resetOverride(id: CommandId) {
+  const next = { ...loadOverrides() };
+  delete next[id];
+  writeOverrides(next);
+}
+
+export function resetAllOverrides() {
+  writeOverrides({});
+}
+
+export function isOverridden(id: CommandId, overrides: Overrides = loadOverrides()): boolean {
+  return Object.prototype.hasOwnProperty.call(overrides, id);
+}

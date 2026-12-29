@@ -68,6 +68,8 @@ import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError, showMissing } from './ask.tsx';
+import { Coming } from './Coming.tsx';
+import { partOf } from './part.tsx';
 import { nameOf, refused, sawAll } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
@@ -85,7 +87,7 @@ import { calm, DUR, glide, SPRINGS, landOwed, transition, type Heading } from '.
 import { modLabel, runCommand } from './shortcuts.ts';
 import { statusWord, needsYou } from './status.ts';
 import { useAnswersHere } from './answersHere.ts';
-import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
+import { Keycaps, loadCommandViews, Shortcuts, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { cutOff, errorText } from './errors.ts';
@@ -127,6 +129,8 @@ const nudges = beside(() => import('./Nudges.tsx'), (m) => m.Nudges);
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
+/** The keys that follow the ones held down, once they've been held a moment. */
+const WhichKey = partOf(() => import('./WhichKey.tsx').then((m) => m.WhichKey));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
 // A session can end under your hands: what you'd written goes on in its page.
@@ -295,7 +299,11 @@ export function App({ onLock }: { onLock: () => void }) {
   const [again, setAgain] = useState(0);
   const [keymap, setKeymap] = useState(false);
   // The palette and the shortcut table load on demand (warmed when idle), drawn as soon as they are here.
-  const commandViews = useCommandViews(palette || keymap);
+  const noCommands = () => {
+    setPalette(false);
+    setKeymap(false);
+  };
+  const commandViews = useCommandViews(palette || keymap, () => (noCommands(), showMissing('Couldn’t open the commands')));
   const [inboxSearch, setInboxSearch] = useState<InboxSearch>(() => {
     const kept = keptSearch();
     return { open: searchLink() || kept.open, query: kept.query };
@@ -409,6 +417,10 @@ export function App({ onLock }: { onLock: () => void }) {
   const [scratch, setScratch] = useState(false);
   // Ctrl+Enter / Pane mode o / Open as a new pane: the switcher tiles instead of navigating.
   const [switchTile, setSwitchTile] = useState(false);
+  const notSwitching = () => {
+    setSwitching(false);
+    setSwitchTile(false);
+  };
   const focused = layout ? nodeAt(layout, focusPath ?? []) : null;
   // A chooser pane (layout.ts PICK) holds no session yet.
   const focusKey = focused?.type === 'session' && !isPick(focused.sessionKey) ? focused.sessionKey : null;
@@ -2120,7 +2132,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
       {making && state && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={() => setMaking(null)} />}>
           <NewSpaceDialog
             client={clientFor(making.host ?? state.hostname)}
             project={making.project}
@@ -2134,7 +2146,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
       {creating && state && (
-        <Suspense fallback={<div className="page" />}>
+        <Suspense fallback={<><div className="page" /><Coming onClose={() => setCreating(null)} /></>}>
         <NewDialog
           // Asked for a project (its own +) while it's open: that project's.
           key={`${creating.host ?? ''}/${creating.machine ?? ''}/${creating.cwd ?? ''}`}
@@ -2187,7 +2199,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </Sheet>
       )}
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<Coming onClose={() => (setForking(null), setUsageOf(null), setMoving(null))} />}>
       {forking && state && (
         <ForkDialog
           client={clientFor(forking.host)}
@@ -2273,6 +2285,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </div>
       )}
 
+      {(palette || keymap) && !commandViews && <Coming onClose={noCommands} />}
       {palette && commandViews && (
         <commandViews.CommandPalette
           key={again}
@@ -2287,7 +2300,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       {switching && state && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={notSwitching} />}>
         <Switcher
           key={again}
           windows={state.windows}
@@ -2326,10 +2339,7 @@ export function App({ onLock }: { onLock: () => void }) {
             setFocusPath(null);
             go({ page: 'inbox', selected: null });
           }}
-          onClose={() => {
-            setSwitching(false);
-            setSwitchTile(false);
-          }}
+          onClose={notSwitching}
         />
         </Suspense>
       )}
@@ -2341,7 +2351,7 @@ export function App({ onLock }: { onLock: () => void }) {
       )}
 
       {dialog === 'worktrees' && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={() => setDialog(null)} />}>
         <WorktreesDialog
           client={clientFor(current?.host)}
           machines={machinesOf(hostState(current?.host ?? state?.hostname ?? ''), HOST_PAGES)}

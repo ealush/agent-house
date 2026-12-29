@@ -6,7 +6,7 @@
 // run right now. Pure functions; the dialog is CommandPalette in shortcuts.tsx.
 import type { IconName } from './icons.tsx';
 import { provide, type PaletteNode, type ProviderId } from './paletteProviders.ts';
-import { COMMANDS, commandActive, commandDetail, loadCommandDetails, type CommandId, type SearchTerms } from './shortcuts.ts';
+import { COMMANDS, commandActive, commandDetail, haveCommandDetails, type CommandId, type SearchTerms } from './shortcuts.ts';
 import { fuzzy } from './letterMatch.ts';
 
 export type { PaletteNode, ProviderId } from './paletteProviders.ts';
@@ -95,6 +95,13 @@ export const TREE: Spec = {
 };
 
 const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
+
+let loadingDetails: Promise<void> | null = null;
+const loadCommandDetails = () =>
+  (loadingDetails ??= import('./commandDetails.ts').then(
+    (m) => haveCommandDetails(m.DETAILS),
+    () => void (loadingDetails = null),
+  ));
 
 /**
  * The tree as it stands now: commands that can't run are dropped, live branches

@@ -738,21 +738,11 @@ export const COMMANDS: Command[] = CATALOG.map((cmd) => ({ ...cmd, chords: defau
 export const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
 
 let details: Partial<Record<CommandId, string>> | null = null;
-let loadingDetails: Promise<void> | null = null;
 
-/** What each command does (commandDetails.ts): loaded once the palette or the shortcut table shows it, not with the page. */
-export function loadCommandDetails(): Promise<void> {
-  loadingDetails ??= import('./commandDetails.ts').then(
-    (m) => void (details = m.DETAILS),
-    () => void (loadingDetails = null),
-  );
-  return loadingDetails;
-}
-
-/** The same, for a module that has them already (CommandPalette.tsx). */
+/** What each command does (commandDetails.ts): it comes with the palette and the shortcut table, not with the page. */
 export const haveCommandDetails = (all: Partial<Record<CommandId, string>>) => void (details = all);
 
-/** A command's sentence for the palette and the shortcut table; empty until loadCommandDetails(). */
+/** A command's sentence for the palette and the shortcut table; empty until haveCommandDetails(). */
 export function commandDetail(id: CommandId): string {
   return details?.[id] ?? '';
 }
@@ -993,20 +983,6 @@ export function writeOverrides(next: Overrides) {
   listeners.forEach((fn) => fn());
 }
 
-export function resetOverride(id: CommandId) {
-  const next = { ...loadOverrides() };
-  delete next[id];
-  writeOverrides(next);
-}
-
-export function resetAllOverrides() {
-  writeOverrides({});
-}
-
-export function isOverridden(id: CommandId, overrides: Overrides = loadOverrides()): boolean {
-  return Object.prototype.hasOwnProperty.call(overrides, id);
-}
-
 export function shortcutContext(target: EventTarget | null, root: { querySelector(sel: string): unknown } | null = typeof document === 'undefined' ? null : document): Scope {
   // One on its way out (letGo.ts) has let go of the keys already.
   if (root?.querySelector('dialog.ask[open]:not([data-leaving])')) return 'ask';
@@ -1073,22 +1049,6 @@ export function searchCommands(query: string, opts: { active?: (id: CommandId) =
 }
 
 /** Run the most recently registered handler. False when nothing is listening. */
-type Mods = { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean };
-
-/**
- * What answers these held modifiers right now (plus one key): the which-key
- * overlay. Only commands something mounted can run, by their current binding.
- */
-export function chordsFor(mods: Mods, mac: boolean, overrides: Overrides = {}): Array<{ id: CommandId; label: string; key: string }> {
-  const out: Array<{ id: CommandId; label: string; key: string }> = [];
-  for (const cmd of COMMANDS) {
-    if (!handlers.get(cmd.id)?.size) continue;
-    const c = resolveChords(cmd.id, overrides).find((c) => !c.then && (mac ? true : !c.meta) && !!c.ctrl === mods.ctrl && !!c.alt === mods.alt && !!c.shift === mods.shift && !!c.meta === mods.meta);
-    if (c) out.push({ id: cmd.id, label: cmd.label, key: chordParts(c).at(-1)! });
-  }
-  return out.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
-}
-
 export function runCommand(id: CommandId): boolean {
   const set = handlers.get(id);
   const fn = set && [...set].at(-1);
@@ -1169,15 +1129,6 @@ export function handleShortcutKey(e: KeyboardEvent) {
   else keyWent(e.timeStamp);
   e.preventDefault();
   e.stopPropagation();
-}
-
-/** What can follow `first` in a two-key chord right now: WhichKey's list while one is awaited. */
-export function continuations(first: Chord, mac: boolean, overrides: Overrides = loadOverrides()): Array<{ id: CommandId; label: string; key: string }> {
-  return COMMANDS.flatMap((cmd) => {
-    if (!handlers.get(cmd.id)?.size) return [];
-    const c = resolveChords(cmd.id, overrides).find((c) => c.then && chordsEqual(leadOf(c), first));
-    return c?.then ? [{ id: cmd.id, label: cmd.label, key: formatChord(c.then, mac) }] : [];
-  });
 }
 
 /** A command's label, the same words wherever it is offered: menus, the palette, the shortcut table. */

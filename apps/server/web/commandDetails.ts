@@ -1,6 +1,6 @@
 // What each command does, in a sentence, where its name doesn't say it all: the second line of
 // its row in the command palette and the shortcut table. Apart from shortcuts.ts so it loads with
-// those (loadCommandDetails), not on the page's critical path.
+// those, not on the page's critical path.
 import type { CommandId } from './shortcuts.ts';
 
 export const DETAILS: Partial<Record<CommandId, string>> = {

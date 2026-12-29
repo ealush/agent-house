@@ -12521,6 +12521,21 @@ li:first-child > .palette-section {
   }
 }
 
+/* What a key opened is still loading: said only where it takes a while, up where the palette will be. */
+.coming {
+  top: 12vh;
+  bottom: auto;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--type-13);
+  animation: whichkey-in var(--dur-instant) var(--delay-word) backwards;
+}
+
 /* Long lists lay out only what is on screen (History holds 150 conversations). */
 .history-list li {
   content-visibility: auto;

@@ -1,6 +1,7 @@
 import { workingSince } from './activity.ts';
 import { copies, onlyHeld, pastes, steered, typedGoesTo, writes } from './pageChange.ts';
 import { mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
+import { Coming } from './Coming.tsx';
 import { partOf } from './part.tsx';
 import { broughtByKey } from './pointer.ts';
 import { pressingWords, quiet, wakes } from './pressAnswers.ts';
@@ -325,7 +326,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const openSubagent = useCallback((callId: string) => setSubagents({ open: callId }), []);
   const hostWindows = useMemo(() => windows.filter((x) => x.host === w.host), [windows, w.host]);
   const openHostSession = useCallback((uid: string) => onOpenKey?.(keyOnThisHost(uid)), [onOpenKey, w.host]);
-  const [capture, setCapture] = useState<string | null>(null);
+  /** What the terminal has shown; true while the host is asked for it. */
+  const [capture, setCapture] = useState<string | true | null>(null);
   const [focus, setFocus] = useState(0);
   const { name: agentName } = look(w.agent);
   // spaces 3: the Space it's in, never its project (shown beside it); an older host's sessions are in their project's.
@@ -839,7 +841,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   useCommand('pick-effort', () => void terminalPicker('effort'), active && view !== 'gui' && !!w.agent);
   const showScrollback = () => {
     CaptureDialog.fetch();
-    void act(async () => setCapture(await client.capture(w.uid)));
+    setCapture(true);
+    // Called off meanwhile, it isn't shown.
+    const got = (text: string | null) => setCapture((was) => was && text);
+    void act(() => client.capture(w.uid).then(got, (e) => (got(null), Promise.reject(e))));
   };
   useCommand('scrollback', showScrollback, active);
   useCommand(
@@ -1453,9 +1458,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         )}
       </div>
 
-      {capture !== null && <Suspense fallback={null}><CaptureDialog text={capture} onClose={() => setCapture(null)} /></Suspense>}
+      {capture === true && <Coming onClose={() => setCapture(null)} />}
+      {typeof capture === 'string' && <Suspense fallback={<Coming onClose={() => setCapture(null)} />}><CaptureDialog text={capture} onClose={() => setCapture(null)} /></Suspense>}
       {movingSpace && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<Coming onClose={() => setMovingSpace(false)} />}>
         <MoveToSpaceDialog
           client={client}
           host={w.host}
@@ -1470,7 +1476,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         />
         </Suspense>
       )}
-      <Suspense fallback={null}>
+      <Suspense fallback={<Coming onClose={() => (setBranching(false), setForking(false), setContinuing(null), setLater(false), setSending(false), setSubagents(null), setForksOpen(false))} />}>
       {branching && w.branch && <BranchSheet client={client} uid={w.uid} branch={w.branch} onSwitched={refresh} onClose={() => setBranching(false)} />}
       {forking && (
         <ForkDialog client={client} target={{ ref: w.uid, host: w.host, runsOn: w.runsOn, harness: w.agent, title: w.title }} onClose={() => setForking(false)} onForked={forked} />
