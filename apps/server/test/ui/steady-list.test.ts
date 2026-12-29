@@ -254,7 +254,7 @@ for (const [name, engine, path] of ENGINES) {
       await page.keyboard.press('Enter');
       await heading.waitFor();
       assert.deepEqual([(await heading.innerText()).replace(/\s+/g, ' ').trim(), await shown(page)], ['Working 2 Show all', ['Builds', 'Tests']]);
-      assert.deepEqual([await button.getAttribute('aria-label'), await button.getAttribute('data-on')], ['Filter sessions: Working', '']);
+      assert.deepEqual([await button.getAttribute('aria-label'), await button.getAttribute('data-on')], ['Filter sessions: Working', 'working']);
       assert.deepEqual(await place(page, '.filter-btn'), was, 'it stands where it stood');
       await page.waitForFunction(() => document.activeElement?.matches('.filter-btn'));
       // None works any more: it says so, those you were shown stay; once they've ended too it's still not an empty page.

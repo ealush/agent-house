@@ -848,18 +848,18 @@ a.card-title::after {
   gap: var(--space-12);
 }
 /* With one more button beside it the title stays whole: where they don't fit, with large text, the buttons go under it. */
-.narrow .mission-inbox .page-head.breaks {
+.narrow .mission-inbox .page-head:has(.filter-btn) {
   flex-wrap: wrap;
 }
-.narrow .mission-inbox .page-head.breaks > .grow {
+.narrow .mission-inbox .page-head:has(.filter-btn) > .grow {
   flex: 1 0 auto;
   max-width: 100%;
 }
-.narrow .mission-inbox .page-head.breaks .tagline {
+.narrow .mission-inbox .page-head:has(.filter-btn) .tagline {
   width: 0;
   min-width: 100%;
 }
-.narrow .mission-inbox .page-head.breaks > .page-acts {
+.narrow .mission-inbox .page-head:has(.filter-btn) > .page-acts {
   margin-inline-start: auto;
 }
 /* The filter: as high as the switch it stands beside, 44 px to a finger. On, it's lit as that switch's choice is (.seg), its icon a disc. */

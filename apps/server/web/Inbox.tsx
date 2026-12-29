@@ -467,13 +467,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
 
   const showing = only ? listed.filter((w) => doing(w) === only).length : 0;
   const filterButton = useRef<HTMLButtonElement>(null);
-  // A Space's page has it beside its switch (SpacePortal.tsx).
-  const filterHere = state.windows.length > 0 && !searching && (!chosen?.name || (abilities && !abilities.absPath));
   const filter = state.windows.length > 0 && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
 
   return (
     <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
-      <header className={`page-head${filterHere ? ' breaks' : ''}`}>
+      <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
             <h1 className="page-title">
@@ -500,7 +498,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           {narrow && searching ? chosen && <p className="tagline">In {chosenLabel}.</p> : tagline && <p className="tagline">{tagline}</p>}
         </div>
         <div className="page-acts">
-        {filterHere && filter}
+        {/* A Space's page has it beside its switch (SpacePortal.tsx). */}
+        {!searching && (!chosen?.name || (abilities && !abilities.absPath)) && filter}
         {narrow ? (
           <>
             {spaceMenu}
@@ -1052,27 +1051,22 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
-const capital = (d: Doing) => d[0].toUpperCase() + d.slice(1);
+const capital = (d: Doing | null) => (d ? d[0].toUpperCase() + d.slice(1) : 'All');
 
 /** Which sessions the lists show: all, or only those that work, finished or are held up. One button, filled while it's on. */
 function Filter({ button, windows, only, narrow, onPick }: { button: React.RefObject<HTMLButtonElement | null>; windows: Win[]; only: Doing | null; narrow: boolean; onPick: (d: Doing | null) => void }) {
   const [open, setOpen] = useState(false);
-  const item = (d: Doing | null, n?: number): MenuAction => ({
-    id: d ?? 'all',
-    label: d ? capital(d) : 'All',
-    checked: d === only,
-    disabled: n === 0 && d !== only,
-    labelClassName: 'grow menu-item-text',
-    ariaLabel: d ? `${capital(d)}, ${n}` : undefined,
-    end: d && <span className="menu-value">{n}</span>,
-    onAction: () => onPick(d),
+  const says = 'Filter sessions';
+  const items = [[null, -1] as const, ...counts(windows)].map(([d, n]): MenuAction => {
+    const label = capital(d);
+    return { id: label, label, checked: d === only, disabled: !n && d !== only, labelClassName: 'grow menu-item-text', end: d && <span className="menu-value">{n}</span>, onAction: () => onPick(d) };
   });
   return (
     <span className="menu-wrap">
-      <button ref={button} type="button" className="icon-btn round filter-btn" data-on={only ? '' : undefined} aria-haspopup="menu" aria-expanded={open} aria-label={`Filter sessions: ${only ? capital(only) : 'All'}`} title="Filter sessions" onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className="icon-btn round filter-btn" data-on={only ?? undefined} aria-haspopup="menu" aria-expanded={open} aria-label={`${says}: ${capital(only)}`} title={says} onClick={() => setOpen(!open)}>
         <Icon name="filter" size={18} />
       </button>
-      <AhMenu label="Filter sessions" trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="end" items={[{ section: '', label: 'Show', id: 'show', radio: true, items: [item(null), ...counts(windows).map(([d, n]) => item(d, n))] }]} />
+      <AhMenu label={says} trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="end" items={[{ section: '', label: says, id: 'show', radio: true, items }]} />
     </span>
   );
 }
