@@ -32,6 +32,10 @@ before(async () => {
     { uid: 'shared-b', title: 'Shared B', harness: 'codex', cwd: '/made-up/shared', lifecycle: 'live' },
     { uid: 'wt-a', title: 'Worktree A', harness: 'claude', cwd: '/made-up/wt-1', lifecycle: 'live' },
     { uid: 'wt-b', title: 'Worktree B', harness: 'codex', cwd: '/made-up/wt-2', lifecycle: 'live' },
+    { uid: 'before-a', title: 'Before A', harness: 'claude', cwd: '/made-up/before', lifecycle: 'live' },
+    { uid: 'before-b', title: 'Before B', harness: 'codex', cwd: '/made-up/before', lifecycle: 'live' },
+    { uid: 'after-end-a', title: 'After End A', harness: 'claude', cwd: '/made-up/after-end', lifecycle: 'live' },
+    { uid: 'after-end-b', title: 'After End B', harness: 'codex', cwd: '/made-up/after-end', lifecycle: 'ended', endedAt: from + 90 },
     { uid: 'stale', title: 'Stale', harness: 'codex', cwd: '/made-up/Stale', lifecycle: 'live' },
   ] });
   await db.snapshot.createMany({ data: [
@@ -56,9 +60,16 @@ before(async () => {
     { uid: 'wt-a', turn: 1, commit: 'wa1', createdAt: from + 200, promptExcerpt: 'Worktree A', repoRoot: '/made-up/repo' },
     { uid: 'wt-b', turn: 1, commit: 'wb1', createdAt: from + 210, promptExcerpt: 'Worktree B', repoRoot: '/made-up/repo' },
     { uid: 'wt-a', turn: 2, commit: 'wa2', createdAt: from + 220, promptExcerpt: 'Worktree A2', filesChanged: 2, insertions: 10, deletions: 1, repoRoot: '/made-up/repo' },
+    { uid: 'before-b', turn: 1, commit: 'bb1', createdAt: from + 95, promptExcerpt: 'Before B', repoRoot: '/made-up/before' },
+    { uid: 'before-a', turn: 1, commit: 'ba1', createdAt: from + 100, promptExcerpt: 'Before A1', repoRoot: '/made-up/before' },
+    { uid: 'before-a', turn: 2, commit: 'ba2', createdAt: from + 120, promptExcerpt: 'Before A2', filesChanged: 3, insertions: 14, deletions: 2, repoRoot: '/made-up/before' },
+    { uid: 'after-end-b', turn: 1, commit: 'eb1', createdAt: from + 80, promptExcerpt: 'Ended B', repoRoot: '/made-up/after-end' },
+    { uid: 'after-end-a', turn: 1, commit: 'ea1', createdAt: from + 100, promptExcerpt: 'After End A1', repoRoot: '/made-up/after-end' },
+    { uid: 'after-end-a', turn: 2, commit: 'ea2', createdAt: from + 120, promptExcerpt: 'After End A2', filesChanged: 2, insertions: 8, deletions: 1, repoRoot: '/made-up/after-end' },
     { uid: 'stale', turn: 1, commit: 'st1', createdAt: from + 300, promptExcerpt: 'Three days ago', repoRoot: '/made-up/Stale' },
     { uid: 'stale', turn: 2, commit: 'st2', createdAt: from + 300 + 86401, promptExcerpt: 'Later week', filesChanged: 5, insertions: 50, deletions: 2, repoRoot: '/made-up/Stale' },
     { uid: 'forgotten', turn: 1, commit: 'g', createdAt: from + 1, promptExcerpt: 'Old task' },
+    { uid: 'forgotten', turn: 2, commit: 'g2', createdAt: from + 20, promptExcerpt: 'Old follow-up', filesChanged: 2, insertions: 9, deletions: 1 },
   ] });
 });
 after(async () => { await disconnectAll(); rmSync(dir, { recursive: true, force: true }); });
@@ -90,7 +101,7 @@ test('Briefing: a turn gets its changes from the next snapshot in its session, a
 
 test('Briefing: blank prompts are left out, along with sessions that have only blank prompts', async () => {
   const result = await new Briefing(getDb(path)).day(from, to);
-  assert.deepEqual(result.sessions.map((s) => s.uid), ['orbit', 'atlas', 'stale', 'wt-a', 'wt-b', 'shared-b', 'shared-a', 'restored', 'quiet', 'messenger', 'forgotten']);
+  assert.deepEqual(result.sessions.map((s) => s.uid), ['orbit', 'atlas', 'stale', 'wt-a', 'wt-b', 'shared-b', 'after-end-a', 'before-a', 'shared-a', 'before-b', 'after-end-b', 'restored', 'forgotten', 'quiet', 'messenger']);
   const atlas = result.sessions.find((s) => s.uid === 'atlas')!;
   assert.equal(atlas.title, 'Atlas');
   assert.equal(atlas.agent, 'codex');
@@ -102,11 +113,14 @@ test('Briefing: blank prompts are left out, along with sessions that have only b
   assert.deepEqual((await new Briefing(getDb(path)).day(to + 86400, to + 2 * 86400)).sessions, []);
 });
 
-test('Briefing: no count when another session in the same cwd overlaps or the next capture is over a day later; distinct worktree cwds keep theirs', async () => {
+test('Briefing: no count when another live session in the same cwd snapped within 24h before through the next capture, or session is forgotten; ended prior session and distinct worktree cwds keep theirs', async () => {
   const result = await new Briefing(getDb(path)).day(from, to);
   const byUid = new Map(result.sessions.map((s) => [s.uid, s]));
   assert.equal(byUid.get('shared-a')!.turns.find((t) => t.turn === 1)!.changes, null, 'shared-b snapped between shared-a turns in same cwd');
   assert.equal(byUid.get('shared-b')!.turns.find((t) => t.turn === 1)!.changes, null, 'shared-a snapped between shared-b turns in same cwd');
+  assert.equal(byUid.get('before-a')!.turns.find((t) => t.turn === 1)!.changes, null, 'before-b snapped at from+95 before before-a started at from+100 and had not ended');
+  assert.deepEqual(byUid.get('after-end-a')!.turns.find((t) => t.turn === 1)!.changes, { files: 2, insertions: 8, deletions: 1 }, 'after-end-b ended at from+90 before after-end-a started at from+100');
+  assert.equal(byUid.get('forgotten')!.turns.find((t) => t.turn === 1)!.changes, null, 'forgotten session has no known cwd so count is withheld');
   assert.deepEqual(byUid.get('wt-a')!.turns.find((t) => t.turn === 1)!.changes, { files: 2, insertions: 10, deletions: 1 }, 'different worktree cwds do not collide');
   assert.equal(byUid.get('stale')!.turns.find((t) => t.turn === 1)!.changes, null, 'next capture more than 86400 s later is not attributed');
 });
@@ -157,12 +171,15 @@ test('Briefing: the day range, next-snapshot and cwd-overlap lookups use indexes
   const plan = await getDb(path).$queryRaw<Array<{ detail: string }>>`
     EXPLAIN QUERY PLAN
     SELECT p.id, p.uid, s.title, n.filesChanged,
-      CASE WHEN n.id IS NOT NULL AND n.filesChanged > 0 AND n.createdAt - p.createdAt <= 86400 AND NOT EXISTS (
-        SELECT 1 FROM Session AS s2
-        JOIN Snapshot AS o ON o.uid = s2.uid
-        WHERE s.cwd <> '' AND s2.cwd = s.cwd AND s2.uid <> p.uid
-          AND o.createdAt >= p.createdAt AND o.createdAt <= n.createdAt
-      ) THEN 1 ELSE 0 END AS showChanges
+      CASE WHEN n.id IS NOT NULL AND n.filesChanged > 0 AND n.createdAt - p.createdAt <= 86400
+            AND s.cwd IS NOT NULL AND s.cwd <> ''
+            AND NOT EXISTS (
+              SELECT 1 FROM Session AS s2
+              JOIN Snapshot AS o ON o.uid = s2.uid
+              WHERE s2.cwd = s.cwd AND s2.uid <> p.uid
+                AND (s2.endedAt IS NULL OR s2.endedAt >= p.createdAt)
+                AND o.createdAt >= p.createdAt - 86400 AND o.createdAt <= n.createdAt
+            ) THEN 1 ELSE 0 END AS showChanges
     FROM Snapshot AS p
     LEFT JOIN Session AS s ON s.uid = p.uid
     LEFT JOIN Snapshot AS n ON n.id = (
@@ -178,7 +195,7 @@ test('Briefing: the day range, next-snapshot and cwd-overlap lookups use indexes
   assert.match(detail, /SEARCH s USING INDEX sqlite_autoindex_Session_1/);
   assert.match(detail, /SEARCH n2 USING COVERING INDEX Snapshot_uid_turn/);
   assert.match(detail, /SEARCH n USING INTEGER PRIMARY KEY/);
-  assert.match(detail, /SEARCH s2 USING COVERING INDEX Session_cwd_uid_idx/);
+  assert.match(detail, /SEARCH s2 USING INDEX Session_cwd_uid_idx/);
   assert.match(detail, /SEARCH o USING COVERING INDEX Snapshot_uid_createdAt_idx/);
   assert.doesNotMatch(detail, /SCAN|TEMP B-TREE/);
 });

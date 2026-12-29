@@ -132,11 +132,13 @@ export class Briefing {
              CASE WHEN n.id IS NOT NULL
                    AND n.filesChanged > 0
                    AND n.createdAt - p.createdAt <= ${MAX_CHANGE_GAP}
+                   AND s.cwd IS NOT NULL AND s.cwd <> ''
                    AND NOT EXISTS (
                      SELECT 1 FROM Session AS s2
                      JOIN Snapshot AS o ON o.uid = s2.uid
-                     WHERE s.cwd <> '' AND s2.cwd = s.cwd AND s2.uid <> p.uid
-                       AND o.createdAt >= p.createdAt AND o.createdAt <= n.createdAt
+                     WHERE s2.cwd = s.cwd AND s2.uid <> p.uid
+                       AND (s2.endedAt IS NULL OR s2.endedAt >= p.createdAt)
+                       AND o.createdAt >= p.createdAt - ${MAX_CHANGE_GAP} AND o.createdAt <= n.createdAt
                    )
                   THEN 1 ELSE 0 END AS showChanges
       FROM Snapshot AS p
