@@ -40,6 +40,7 @@ import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
 import { mayStop, SPENT_MS } from './spentKey.ts';
 import { quietly } from './hostReach.ts';
+import { isNetworkError } from './errors.ts';
 import { partOf, Plain } from './part.tsx';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
@@ -1011,7 +1012,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             e = again;
           }
         }
-        failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), asked: since || (e instanceof ApiError && e.code === 'prompt_changed'), on: machine, notice: errorToast(e, "Couldn't send") });
+        failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), asked: since || (e instanceof ApiError && e.code === 'prompt_changed'), on: machine, refusal: e instanceof ApiError ? { at: Date.now(), status: e.status, code: e.code || undefined } : isNetworkError(e) ? { at: Date.now() } : undefined, notice: errorToast(e, "Couldn't send", 'message') });
         removeOutgoing([id]);
         // It stands in the conversation, to send again or change (gui/NotSent.tsx). An answer to what's gone, or files only
         // this page has, are back in the box if that's empty; a newer draft keeps its own.

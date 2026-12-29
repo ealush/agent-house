@@ -1,5 +1,7 @@
 import { memo } from 'react';
 import { offerUndo } from './ask.tsx';
+import CopyDetailsButton from './CopyDetails.tsx';
+import { copyable } from './refusal.ts';
 import { clock, stamp } from './dates.ts';
 import { Icon } from './icons.tsx';
 import { SENDER_UNKNOWN } from './senderUnknown.ts';
@@ -35,6 +37,7 @@ export function Unsent({ failed, whole, busy, onSend, onEdit, onDrop }: { failed
         {here ? <span>In the box</span> : <bdi>{uploadSummary(f.text)}</bdi>}
         {!here && <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => onSend(f)}>Send</button>}
         {!here && <button type="button" className="btn" onClick={() => onEdit(f)}>Edit</button>}
+        {copyable(f.refusal) && <CopyDetailsButton className="btn" failure={{ where: 'message', at: f.refusal!.at, status: f.refusal!.status, code: f.refusal!.code }} />}
         <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => onDrop(f)}><Icon name="close" size={14} /></button>
       </div>
     );

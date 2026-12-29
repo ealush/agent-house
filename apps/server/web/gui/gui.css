@@ -2449,6 +2449,15 @@
   }
 }
 
+/* On a phone the row's old controls keep their line together, the cross with them:
+   "Copy details" goes under them only when it doesn't fit beside them, never leaving
+   the cross alone on a line of its own. */
+@media (max-width: 480px) {
+  .gui .not-sent-acts .btn[data-room] {
+    order: 1;
+  }
+}
+
 /* Under the round button where the words run to the edge: they fade out above the box, and it stands clear. */
 .gui .gui-latest-ground {
   position: absolute;

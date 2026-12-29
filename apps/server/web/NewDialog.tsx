@@ -33,6 +33,7 @@ import { anchorFor } from './anchor.ts';
 import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
+import { refusalOf } from './refusal.ts';
 import { AttachmentTiles } from './AttachmentTiles.tsx';
 import { attachmentChips, follow, loseChip, moveAttachments, namesIn, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutFile, withoutLost, type Attachment } from './attachments.tsx';
 import { addOutgoing, failSend, forBox, landed, removeOutgoing, sendAgain, updateOutgoing } from './outbox.ts';
@@ -185,7 +186,7 @@ async function sendFirst(client: HostApi, uid: string, words: string, files: Att
     // No answer: it may have arrived. It stands as not sent, under its id, its words in the box if that's empty.
     if (named && !(e instanceof ApiError) && made === files) {
       forBox.add(id);
-      failSend(client.base, uid, { id, text, named, maybe: true, on });
+      failSend(client.base, uid, { id, text, named, maybe: true, on, refusal: refusalOf(e) });
       removeOutgoing([id]);
       return showError(e, 'Session started. The first message did not send.');
     }

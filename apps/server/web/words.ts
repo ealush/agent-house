@@ -50,6 +50,8 @@ export type Words = {
   maybe?: boolean;
   /** It asked something after you pressed Send, so this didn't go by itself: it would have been taken for the answer. */
   asked?: boolean;
+  /** Why it couldn't go, as the host answered (refusal.ts `refusalOf`): status, code and when, for "Copy details". Never its words. */
+  refusal?: { status?: number; code?: string; at: number };
   /** It couldn't go, and ah put its words in the box: sent from there as they are, they're this message, not another that says the same. */
   boxed?: boolean;
   /** A message whose words you took to change: they're in the box, and it stands nowhere else (outbox.ts, `takeWas`). */

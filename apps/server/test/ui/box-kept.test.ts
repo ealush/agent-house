@@ -106,7 +106,8 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     assert.equal(await box.locator('.failed-draft').count(), 0, 'and says nothing about it');
     const [bubble, form] = [await at(it.locator('.bubble')), await at(box)];
     const acts = it.getByRole('button');
-    assert.deepEqual(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent)), ['Send again', 'Change it', 'Delete unsent message']);
+    // The refusal here is a 500, one worth copying: "Copy details" stands with the rest (web/CopyDetails.tsx).
+    assert.deepEqual(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent)), ['Send again', 'Change it', 'Copy details', 'Delete unsent message']);
     const foot = await at(it.locator('.not-sent-acts'));
     assert.ok(foot.y >= bubble.y + bubble.height && foot.y + foot.height <= form.y, `under it, in sight over the box: ${JSON.stringify({ bubble, foot, form })}`);
     if (name === 'phone') for (const b of await acts.all()) { const r = await at(b); assert.ok(r.width >= 44 && r.height >= 44, JSON.stringify(r)); }

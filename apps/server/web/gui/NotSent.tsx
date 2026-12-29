@@ -1,3 +1,5 @@
+import CopyDetailsButton from '../CopyDetails.tsx';
+import { copyable } from '../refusal.ts';
 import { Icon } from '../icons.tsx';
 import type { Words } from '../words.ts';
 import { UserText } from './router.tsx';
@@ -20,6 +22,7 @@ export function NotSent({ uid, failed }: { uid: string; failed: Words[] }) {
         </span>
         <button type="button" className="btn ghost" onClick={does(f.id, 'again')}>Send again</button>
         <button type="button" className="btn ghost" onClick={does(f.id, 'change')}>Change it</button>
+        {copyable(f.refusal) && <CopyDetailsButton failure={{ where: 'message', at: f.refusal!.at, status: f.refusal!.status, code: f.refusal!.code }} />}
         <button type="button" className="icon-btn small" aria-label="Delete unsent message" title="Delete it" onClick={does(f.id, 'drop')}><Icon name="close" size={14} /></button>
       </div>
     </div>
