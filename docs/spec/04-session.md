@@ -664,7 +664,8 @@ an explicit choice to include `.git` and `node_modules` (left out by default). L
 files are never followed; a file ah can't read is left out, counted and said, while the folder
 itself unreadable refuses. The ZIP64 streams with backpressure, even above 4 GB, and executable
 files keep their mark. Download asks for the plan again on the press and goes on when only files
-changed; a refusal is said in the sheet. A file that grew while being sent goes in at its
+changed; a refusal is said in the sheet. The plan's revision binds the download to what was
+shown (409 if it changed) for clients that send it; the page doesn't send it. A file that grew while being sent goes in at its
 announced length; a replaced or shorter file may end the transfer incomplete. Each joined
 machine uses its own file roots.
 **Upload here** from this device into any folder; **Insert** a file or folder

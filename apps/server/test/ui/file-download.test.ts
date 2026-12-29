@@ -23,9 +23,9 @@ const browsers: Browser[] = [];
 const names = ['Orbit notes.txt', 'Atlas 🌍 "draft".txt'];
 // A real one-file zip (log.txt), so a downloaded folder can be opened with unzip -t.
 const zip = Buffer.from('UEsDBBQAAAAAAI+lnV0ORdhmBQAAAAUAAAAHAAAAbG9nLnR4dGxpbmUKUEsBAhQDFAAAAAAAj6WdXQ5F2GYFAAAABQAAAAcAAAAAAAAAAAAAAIABAAAAAGxvZy50eHRQSwUGAAAAAAEAAQA1AAAAKgAAAAAA', 'base64');
-const base = fixture('state');
-const window = { ...base.windows[0], uid: 'abba1234', name: 'Atlas', title: 'Atlas', cwd: '/Atlas', hostId: null, supervision: null, space: null };
-const state = { ...base, features: FEATURES, windows: [window], jobs: null };
+const base = fixture('house-state');
+const window = { ...base.windows[2], uid: 'abba1234', name: 'Atlas', title: 'Atlas', cwd: '/Atlas', host: null, hostId: null, supervision: null, space: null, status: 'idle', project: 'Atlas', projectPath: '/Atlas' };
+const state = { ...base, features: FEATURES, windows: [window], jobs: null, history: [], notices: null, interruptions: null, review: null };
 
 before(async () => {
   if (dist) return;
@@ -41,7 +41,7 @@ for (const [engine, type, executablePath] of engines) {
   test(`${engine}: visible Download, selection, preview and folder size; iPad share keeps its user gesture`, { skip: executablePath && existsSync(executablePath) ? false : `no ${engine}`, timeout: 90_000 }, async () => {
     const browser = withoutWorker(await type.launch({ executablePath }));
     browsers.push(browser);
-    const ctx = await browser.newContext({ viewport: { width: 1024, height: 900 }, hasTouch: true, acceptDownloads: true });
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, hasTouch: true, acceptDownloads: true });
     const page = await ctx.newPage();
     page.setDefaultTimeout(10_000);
     await overHttp(page);
@@ -53,9 +53,10 @@ for (const [engine, type, executablePath] of engines) {
         readyState = 1;
         constructor(url: string) {
           super();
+          if (!url.includes('/feed/')) (globalThis as any).streams = ((globalThis as any).streams ?? 0) + 1;
           setTimeout(() => {
             this.dispatchEvent(new Event('open'));
-            this.dispatchEvent(new MessageEvent(url.includes('/feed/') ? 'snapshot' : 'state', { data: JSON.stringify(url.includes('/feed/') ? { type: 'snapshot', harness: 'claude', hasOlder: false, entries: [] } : state) }));
+            this.dispatchEvent(new MessageEvent(url.includes('/feed/') ? 'snapshot' : 'state', { data: JSON.stringify(url.includes('/feed/') ? { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, floor: 0, head: 0, entries: [] } : state) }));
           }, 20);
         }
         close() {}
@@ -63,6 +64,7 @@ for (const [engine, type, executablePath] of engines) {
       globalThis.EventSource = Events as unknown as typeof EventSource;
     }, { state });
     let refusePlan = false;
+    let refuseArchive = false;
     // A folder an agent is working in: its log is written every 100 ms, so the
     // revision moves between the page's plan and the server's own plan. The flag
     // holds the press's plan for 3 s, as a 60,000-file folder would.
@@ -71,16 +73,22 @@ for (const [engine, type, executablePath] of engines) {
     let holdPlan = false;
     let archiveAsks = 0;
     let archiveServed: Buffer | null = null;
+    let draft: unknown = null;
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       const file = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
       if (existsSync(file)) return route.fulfill({ path: file });
       const api = url.pathname;
+      if (api.endsWith('/draft')) {
+        if (route.request().method() === 'PUT') { const body = route.request().postDataJSON(); draft = body.text ? { text: body.text, at: Date.now(), device: 'test', client: body.client } : null; }
+        return route.fulfill({ json: { draft } });
+      }
       if (api === '/api/fs/file') return route.fulfill({ body: 'Orbit notes\n', headers: { 'content-type': 'text/plain', 'content-length': '12' } });
       if (api === '/api/fs/archive/plan' && refusePlan) return route.fulfill({ status: 409, json: { error: 'a file changed; check the size and download again' } });
       if (api === '/api/fs/archive/plan' && holdPlan) await new Promise((r) => setTimeout(r, 3000));
       if (api === '/api/fs/archive') {
         archiveAsks++;
+        if (refuseArchive) return route.fulfill({ status: 409, json: { error: 'the folder is gone' } });
         const asked = url.searchParams.get('revision');
         if (asked !== null && asked !== String(logRevision)) return route.fulfill({ status: 409, json: { error: 'a file changed; check the size and download again' } });
         archiveServed = zip;
@@ -89,7 +97,7 @@ for (const [engine, type, executablePath] of engines) {
       const json = api === '/api/fs/list' ? { path: '/Atlas', parent: null, roots: ['/Atlas'], entries: names.map((name) => ({ name, type: 'file', size: 12, mtime: 0 })) } :
         api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: url.searchParams.has('includeDependencies') ? 4 : 2, bytes: 5 * 1024 ** 3, skipped: 5, links: 2, excluded: url.searchParams.has('includeDependencies') ? 0 : 2, other: 0, unreadable: 1, revision: String(logRevision) } :
         api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? { ...fixture('capabilities'), features: FEATURES } :
-        api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/queue') || api.endsWith('/prompts') ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
+        api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/prompts') ? { prompts: [] } : /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
       return route.fulfill({ json }).catch(() => {});
     });
     await page.goto('http://ah.test/#abba1234?view=gui&panel=files');
@@ -138,6 +146,8 @@ for (const [engine, type, executablePath] of engines) {
       await files.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-preview.png`) });
     }
     await files.locator('.fs-preview').getByRole('button', { name: 'Close', exact: true }).click();
+    const box = page.locator('.composer textarea');
+    await box.pressSequentially('words stay here');
     await files.getByRole('button', { name: 'This folder: more', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Download folder', exact: true }).click();
     const folder = page.getByRole('dialog', { name: 'Download folder', exact: true });
@@ -166,6 +176,25 @@ for (const [engine, type, executablePath] of engines) {
     await folder.getByRole('alert').filter({ hasText: 'a file changed' }).waitFor();
     assert.equal(await page.evaluate(() => (globalThis as any).downloads.length), before);
     assert.equal(archiveAsks, 1);
+    // The plan answers and the archive then refuses: a download that never
+    // starts, not a page change to a line of JSON. Address, open session,
+    // state stream and the words in the box all stay.
+    refusePlan = false;
+    refuseArchive = true;
+    await new Promise((r) => setTimeout(r, 700));
+    const address = page.url();
+    const streams = await page.evaluate(() => (globalThis as any).streams);
+    await folder.getByRole('button', { name: 'Download', exact: true }).click();
+    for (let i = 0; i < 50 && archiveAsks < 2; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(archiveAsks, 2);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(page.url(), address);
+    assert.equal(await page.evaluate(() => (globalThis as any).streams), streams);
+    assert.equal(await box.inputValue(), 'words stay here');
+    await folder.getByText('Atlas.zip · 4 files · 5.0 GB before zip', { exact: true }).waitFor();
+    const frame = await page.evaluate(() => document.querySelector('iframe')?.src ?? '');
+    assert.equal(new URL(frame).pathname, '/api/fs/archive');
+    assert.equal(new URL(frame).searchParams.get('revision'), null);
     clearInterval(logTimer);
     if (process.env.AH_DOWNLOAD_SHOTS) await folder.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-folder.png`) });
     await folder.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -215,7 +244,7 @@ for (const [engine, type, executablePath] of engines) {
       const json = api === '/api/fs/list' ? { path: '/Atlas', parent: null, roots: ['/Atlas'], entries: names.map((name) => ({ name, type: 'file', size: 12, mtime: 0 })) } :
         api === '/api/fs/archive/plan' ? { name: 'Atlas.zip', files: 2, bytes: zip.length, skipped: 0, links: 0, excluded: 0, other: 0, unreadable: 0, revision: String(++padPlanAsks) } :
         api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? { ...fixture('capabilities'), features: FEATURES } :
-        api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/queue') || api.endsWith('/prompts') ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
+        api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/draft') ? { draft: null } : api.endsWith('/prompts') ? { prompts: [] } : /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
       return route.fulfill({ json }).catch(() => {});
     });
     await pad.goto('http://ah.test/#abba1234?view=gui&panel=files');

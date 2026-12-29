@@ -7,10 +7,19 @@ export type DownloadFile = { name: string; url: string };
 const SHARE_MAX = 50 * 1024 * 1024;
 
 export function downloadFiles(files: DownloadFile[], inPlace = false) {
-  // One file after an await: go to it in this tab. An attachment from this
-  // origin downloads without leaving the page, and no new tab is asked for
-  // after the press may have stopped counting.
-  if (inPlace && files.length === 1) { location.href = files[0].url; return; }
+  // After an await, no new tab and no page change: Chromium and WebKit do
+  // not take a programmatic download link then, so one file goes through a
+  // hidden frame. An attachment downloads; a refusal lands in the frame,
+  // not over the app as location.href would put it.
+  if (inPlace && files.length === 1) {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.onload = () => setTimeout(() => frame.remove(), 1000);
+    document.body.append(frame);
+    frame.src = files[0].url;
+    setTimeout(() => frame.remove(), 30_000);
+    return;
+  }
   for (const file of files) {
     const a = document.createElement('a');
     a.href = file.url;
