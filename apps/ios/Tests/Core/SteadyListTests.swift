@@ -68,7 +68,7 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
         let sections = inbox(times.keep(rows), older: fold), order = sections.everyone.map(\.key)
         if let before { moved += zip(before, order).filter { $0 != $1 }.count + abs(before.count - order.count) }
         before = order
-        states.formUnion(sections.counts.map(\.said))
+        states.formUnion(sections.counts.map { "\($0.standing) \($0.count)" })
     }
     #expect(moved == 0)
     #expect(before == ["s0", "chief", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"])
@@ -272,23 +272,38 @@ private func family() throws -> [SessionRow] {
         session("away", "busy", ["host": ["id": "h", "name": "mini", "online": false]]),
     ]
     let sections = inbox(rows)
-    #expect(sections.counts.map(\.said) == ["3 working", "1 finished", "3 held up"])
-    #expect(inbox([rows[3]]).counts.map(\.said) == ["0 working", "1 finished", "0 held up"], "each in its place")
+    #expect(sections.counts.map(\.standing.title) == ["Working", "Finished", "Held up"])
+    #expect(sections.counts.map(\.count) == [3, 1, 3])
+    #expect(inbox([rows[3]]).counts == [StandingCount(standing: .working, count: 0), StandingCount(standing: .finished, count: 1), StandingCount(standing: .held, count: 0)], "each in its place")
 }
 
-@MainActor @Test func aTappedCountShowsThoseAndNobodyLeavesItUnderYourEyes() throws {
+@MainActor @Test func aFilterShowsThoseAndNobodyLeavesItUnderYourEyes() throws {
     let page = SteadyPage()
     let first = inbox(try [session("a", "busy"), session("b", "busy"), session("c")])
-    page.tap(.working, of: first)
+    page.choose(.working, of: first)
     #expect(page.pick.map(first.rows(of:))?.map(\.key) == ["a", "b"])
     let next = inbox(try [session("a", "attention"), session("b", "busy"), session("c", "busy")])
     page.join(next.everyone)
     #expect(page.pick.map(next.rows(of:))?.map(\.key) == ["a", "b", "c"], "one that finished stays, one that starts joins")
-    page.tap(.working, of: next)
-    #expect(page.pick == nil)
-    page.tap(.working, of: next)
-    page.tap(.finished, of: next)
+    page.choose(.working, of: next)
+    #expect(page.pick.map(next.rows(of:))?.map(\.key) == ["a", "b", "c"], "pressed again, the one that finished still stands there")
+    page.choose(nil, of: next)
+    #expect(page.pick == nil, "All")
+    page.choose(.working, of: next)
+    page.choose(.finished, of: next)
     #expect(page.pick.map(next.rows(of:))?.map(\.key) == ["a"])
+    let gone = inbox(try [session("b", "busy"), session("c", "busy")])
+    #expect(page.pick.map { FilteredWords($0.standing, shown: gone.rows(of: $0)).spoken } == "Nothing finished", "the last of them closed: it stays chosen, and its heading says so")
+}
+
+/// The number is of those that do it now; rows that stayed are said, and "Nothing" is said only where there's no row.
+@Test func aFiltersHeadingNeverContradictsItsRows() throws {
+    let works = try session("a", "busy"), done = try session("b", "attention"), rests = try session("c")
+    #expect(FilteredWords(.working, shown: [works]).spoken == "Working, 1")
+    #expect(FilteredWords(.working, shown: [works, done, rests]).spoken == "Working, 1, 2 changed")
+    #expect(FilteredWords(.working, shown: [done, rests]).spoken == "Working, 0, 2 changed")
+    #expect(FilteredWords(.finished, shown: [done, works]).spoken == "Finished, 1, 1 changed")
+    #expect(Standing.allCases.map { FilteredWords($0, shown: []).spoken } == ["Nothing working", "Nothing finished", "Nothing held up"])
 }
 
 @Test func whatIsOlderIsSettledAsThePageOpens() throws {
@@ -320,7 +335,7 @@ private func family() throws -> [SessionRow] {
     var drawn = after.standing(as: page.held)
     #expect(drawn.rest.map(\.key) == ["a", "b", "c"])
     #expect(drawn.rest[1].word == .working, "what a row says is always now")
-    #expect(after.counts.first?.said == "1 working")
+    #expect(after.counts.first == StandingCount(standing: .working, count: 1))
     try await Task.sleep(for: .milliseconds(400))
     #expect(page.held != nil, "however long the finger rests")
     page.lift()

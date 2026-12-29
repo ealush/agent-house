@@ -16,7 +16,7 @@ On the window's own ground beside the page (glass when it slides over one), top 
    for the sessions in no Space (SPC-6); with several hosts, by host, and one that
    is offline said so. A heading with nothing under it isn't drawn: + is then on
    Projects. A block's name starts on its rows' edge; make-a-Space, + and the fold
-   chevron show on its row's hover or focus. On a single host, tmux sessions can group instead.
+   chevron show on its row's hover or focus. A block shut, or with rows out of sight, says how many in it need you; one whose rows say so doesn't count them again. On a single host, tmux sessions can group instead.
    Each row is always one line, blocked sessions too: agent mark, title, its one state at
    the end (a pink "Needs you", the working ring and time, a green dot when it finished
    unseen; idle has none). A title is never cut for "Needs you": without
@@ -117,10 +117,10 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   workers are. The rest has the one you wrote to last on top, and at its end those you never wrote to, which agents started, by when
   they were opened: one an agent starts moves nothing over it (SET-2 has two other orders). One you start on this device is yours before you've said a word. Who stands where, the first that fits: pinned
   by you, a worker too, and a pinned Chief brings its workers along; a Chief, with or without workers; a worker whose Chief is in this
-  list; else the rest, where a worker says whose it is. One that needs you has its card on top wherever its row is, folded away too. When you last wrote to one only ever goes up: a host that starts again
+  list; else the rest, where a worker says whose it is. One that needs you has its card on top wherever its row is, folded away too. On a Space's page its Chiefs stand over the lists, each with its message box ([17](17-spaces.md)), and in none of them. When you last wrote to one only ever goes up: a host that starts again
   hasn't read it yet, and moves nothing.
 - **A session that needs you keeps its row** and has its card besides: a request and its answer each move nothing but the card. The row
-  has the pink ring and says "Needs you" where its last words were; what it asks stands on the card only.
+  has the pink ring and says in a few plain words what it waits for, as the card's heading does ("Wants to run a command"), where its last words were; what it asks stands on the card only.
 - **One filter button**, and no room in the list for it: beside a Space's Sessions and Notes, to their right and as high; on the Inbox over all Spaces,
   which has no such switch, among the round buttons at the top. On Notes it goes, and the switch stays where it is. Its menu has **All**, **Working**,
   **Finished** and **Held up**, each but All with how many do it, over every session of the page; one nobody does can't be chosen. Held up is stopped by
@@ -212,7 +212,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   what it's at, everywhere the same: pink while it needs you, turning in the working color while it works, none otherwise. A
   row that works says beside it only for how long, in minutes ("4m": no seconds run in a list), and to a screen reader that it works. One stopped on a limit says so in
   its own line, in the limit's color, and not again at its end. Its project's name is in a color of its own, the same on
-  every device ([its colors](11-design-system.md)). A bold name has something new: it waits on you, or it finished.
+  every device ([its colors](11-design-system.md)); under a Space's or a project's own heading a row on the web names it only where the rows come from more than one. A bold name has something new: it waits on you, or it finished.
   One that finished while nobody looked has a green dot as well.
 - **Side by side**: in a window of 1240 px or more, with all sessions shown and not grouped, Needs you stands on the left, always the
   widest and always in the same place, whether something waits or not. Up to 1680 px the lists stand at its

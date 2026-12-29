@@ -1822,9 +1822,9 @@ test('a message you queue moves the conversation once, for the first, and no mor
       await page.getByRole('button', { name: 'Toggle panel' }).tap();
       await page.locator('.side-panel').waitFor();
     }
-    // The host answers late enough that what it says first is seen.
+    // The host answers late enough that the line says so (it doesn't for a wait under 600 ms).
     await page.route('**/send', async (route) => {
-      await new Promise((done) => setTimeout(done, 400));
+      await new Promise((done) => setTimeout(done, 1000));
       await route.continue();
     });
     const queued = ['First: run the tests of the invoices package', 'And tell me in two or three sentences which of the retries still go out twice, and why the lock does not hold them', 'ok'];

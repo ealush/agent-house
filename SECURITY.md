@@ -171,7 +171,8 @@ Approve and Deny check that the session is still asking the same thing before th
 
 ## What leaves your machine
 
-Nothing goes to the developer. Your agents talk to their own providers, and some features use services you
+Nothing goes to the developer, unless you turn on alerts through the developer's relay, which can't read them
+and keeps nothing. Your agents talk to their own providers, and some features use services you
 choose, such as an AI or speech provider. [PRIVACY.md](PRIVACY.md) covers where data goes.
 
 ## Invariants (and the tests that pin them)

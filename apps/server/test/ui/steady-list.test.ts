@@ -607,7 +607,7 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK]] as const) 
       assert.equal(await says(), '19 workers', 'open, their rows say what they do');
       assert.deepEqual((await names(page, rows)).slice(0, 3), ['Refund flow', 'Card checks', 'Receipts'], 'by when they were opened');
       const asks = page.locator(rows, { hasText: 'Audit log' });
-      assert.match(await asks.innerText(), /Needs you/);
+      assert.match(await asks.innerText(), /Asked a question/);
       assert.doesNotMatch(await asks.innerText(), /Ship it behind a flag/, 'the question stands on its card only');
       assert.equal(await asks.locator('.pill').count(), 0);
       await page.reload();

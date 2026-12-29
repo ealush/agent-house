@@ -8,14 +8,17 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { cellsIn } from './permission.ts';
 import { shellPromptCommand } from './sessions.ts';
 import { editsLine, tmux, UNREAD_LINE } from './tmux.ts';
 
 /**
  * The line a command was typed on, prompt and all, as tmux joins it (`-J`), and how many lines it
- * took. `prompt`: what stood before it, when ah typed the command itself and so can tell.
+ * took. `prompt`: what stood before it, when ah typed the command itself and so can tell. `under`: the row over it filled the
+ * window, this many cells: it may begin there, its shell having broken it (`wholeFrom`). `edge`: it ended right at the
+ * window's edge, so wide then, where such a shell leaves an empty row behind it.
  */
-type Mark = { line: string; lines: number; prompt?: string };
+type Mark = { line: string; lines: number; prompt?: string; under?: number; edge?: number };
 
 const KEPT = 20;
 const SCROLLBACK = 5000;
@@ -34,7 +37,7 @@ function marks(): Map<string, Mark[]> {
     const file = marksFile();
     if (existsSync(file)) {
       for (const [id, kept] of Object.entries(JSON.parse(readFileSync(file, 'utf8')) as Record<string, Mark[]>)) {
-        if (Array.isArray(kept)) loaded.set(id, kept.filter((m) => typeof m?.line === 'string').map((m) => ({ line: m.line, lines: Math.max(1, Number(m.lines) || 1), ...(typeof m.prompt === 'string' && m.prompt ? { prompt: m.prompt } : {}) })));
+        if (Array.isArray(kept)) loaded.set(id, kept.filter((m) => typeof m?.line === 'string').map((m) => ({ line: m.line, lines: Math.max(1, Number(m.lines) || 1), ...(typeof m.prompt === 'string' && m.prompt ? { prompt: m.prompt } : {}), ...(Number(m.under) > 0 ? { under: Number(m.under) } : {}), ...(Number(m.edge) > 0 ? { edge: Number(m.edge) } : {}) })));
       }
     }
   } catch {
@@ -85,11 +88,49 @@ function gluedAt(lines: string[], line: string, from: number, width: number): nu
   return -1;
 }
 
+/**
+ * Where words nothing else says stand last: their first line, their last, and where in that they end. On more than one where a
+ * shell breaks a line itself (zsh, wherever it's longer than the window is wide): tmux joins only what it broke. The blanks at a
+ * line's end are gone by then, so none counts.
+ */
+function lastPlaceOf(lines: string[], words: string): { first: number; last: number; to: number } | null {
+  let all = '';
+  const from = lines.map((l) => ((all += l.replace(/\s/g, '')), all.length));
+  const wanted = words.replace(/\s/g, '');
+  const at = wanted ? all.lastIndexOf(wanted) : -1;
+  if (at < 0) return null;
+  const end = at + wanted.length;
+  const last = from.findIndex((n) => n >= end);
+  let [left, to] = [end - (from[last - 1] ?? 0), 0];
+  for (; left; to++) if (/\S/.test(lines[last][to])) left--;
+  return { first: from.findIndex((n) => n > at), last, to };
+}
+
 /** The window's lines as tmux joins them, from `from` (negative: in its history) to the cursor's. */
 async function linesTo(windowId: string, from: number, y: number): Promise<string[]> {
-  const text = await tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(from), '-E', String(y));
-  const lines = text.replace(/\n$/, '').split('\n').map((l) => l.trimEnd());
-  return lines;
+  return (await rowsTo(windowId, from, y)).map((l) => l.trimEnd());
+}
+/** The same with the blanks at their ends: a shell that breaks a command at one leaves it there. */
+async function rowsTo(windowId: string, from: number, y: number): Promise<string[]> {
+  return (await tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(from), '-E', String(y))).replace(/\n$/, '').split('\n');
+}
+
+/** Whether this row fills a window so wide, `next` coming under it: a letter two cells wide that didn't fit is there, one cell left free. */
+const fills = (row: string | undefined, next: string, width: number): boolean => {
+  const free = width - cellsIn(row ?? '');
+  return !!row && (free === 0 || (free === 1 && cellsIn([...next][0] ?? '') === 2));
+};
+
+/**
+ * Where a command begins that its shell broke itself, the last of it on row `at`: up over rows that fill the window to the one
+ * a prompt begins. What a command printed can fill it too, and so can the upper row of a prompt: null without a prompt to be seen.
+ */
+function wholeFrom(rows: string[], at: number, width: number, begins: (row: string) => boolean): number | null {
+  for (let i = at; i >= 0; i--) {
+    if (begins(rows[i])) return i;
+    if (!fills(rows[i - 1], rows[i], width)) break;
+  }
+  return null;
 }
 
 /**
@@ -102,13 +143,22 @@ export async function markCommand(windowId: string, typed?: string): Promise<voi
   try {
     const at = await cursor(windowId);
     if (!at.atPrompt) return;
-    const line = (await linesTo(windowId, at.y - 30, at.y)).pop() ?? '';
+    const rows = await rowsTo(windowId, at.y - 30, at.y);
+    const edge = !rows.at(-1)?.trim() && fills(rows.at(-2), '', at.width);
+    if (edge) rows.pop();
+    const line = rows.at(-1)?.trimEnd() ?? '';
     if (!line.trim()) return;
     const kept = marks().get(windowId) ?? [];
     const words = typed?.trimEnd();
-    const lines = words ? words.split('\n').length : 1;
-    const prompt = words && lines === 1 && line.endsWith(words) ? line.slice(0, -words.length).trimEnd() : '';
-    kept.push({ line, lines, ...(prompt ? { prompt } : {}) });
+    let lines = words ? words.split('\n').length : 1;
+    let first = line;
+    if (words && lines === 1 && !line.endsWith(words)) {
+      const place = lastPlaceOf(rows, words);
+      if (place?.last === rows.length - 1) [first, lines] = [rows.slice(place.first).join('').trimEnd(), rows.length - place.first];
+    }
+    const prompt = words && first.endsWith(words) ? first.slice(0, -words.length).trimEnd() : '';
+    const under = !words?.includes('\n') && fills(rows.at(-2), line, at.width);
+    kept.push({ line, lines, ...(prompt ? { prompt } : {}), ...(under ? { under: at.width } : {}), ...(edge ? { edge: at.width } : {}) });
     marks().set(windowId, kept.slice(-KEPT));
     save();
   } catch {
@@ -221,24 +271,28 @@ function promptOn(line: string, kept: Mark[]): string {
  */
 export async function lastCommand(windowId: string, typedIn?: string): Promise<LastCommand | null> {
   const at = await cursor(windowId);
-  const lines = await linesTo(windowId, -SCROLLBACK, at.y);
+  const rows = await rowsTo(windowId, -SCROLLBACK, at.y);
+  const lines = rows.map((l) => l.trimEnd());
   // At the prompt the cursor's line is the next command's, not output; while a command
   // runs, everything to the cursor is what it has printed.
   const kept = marks().get(windowId) ?? [];
   const here = at.atPrompt ? lines[lines.length - 1] : null;
   const prompt = here === null ? null : promptOn(here, kept);
   let end = at.atPrompt ? lines.length - 1 : lines.length;
-  let found: { index: number; lines: number } | null = null;
+  let found: { index: number; lines: number; mark?: Mark } | null = null;
   let before = end;
+  // Those a shell broke end in the middle of a command: no prompt is to be told by them.
+  const others = kept.filter((m) => !m.under).map((m) => m.line);
+  const prompts = [prompt, ...kept.map((m) => m.prompt)].filter((p) => p?.trim()).map((p) => `${p!.trimEnd()} `);
+  const begins = (row: string) => prompts.some((p) => row.startsWith(p)) || others.some((l) => l !== row.trimEnd() && sharedPrompt(row, l) !== null);
   if (typedIn) {
     // The last that holds it: typed before its shell was at its prompt, the terminal showed it once before.
-    const index = lines.slice(0, end).findLastIndex((l) => l.includes(typedIn));
-    const to = index < 0 ? 0 : lines[index].indexOf(typedIn) + typedIn.length;
-    if (to && to % at.width === 0 && lines[index].length > to) {
-      lines.splice(index, 1, lines[index].slice(0, to), lines[index].slice(to));
+    const place = lastPlaceOf(lines.slice(0, end), typedIn);
+    if (place && place.to % at.width === 0 && lines[place.last].length > place.to) {
+      lines.splice(place.last, 1, lines[place.last].slice(0, place.to), lines[place.last].slice(place.to));
       end++;
     }
-    found = { index, lines: 1 };
+    found = place ? { index: place.last, lines: place.last - place.first + 1 } : { index: -1, lines: 1 };
   }
   for (const mark of found ? [] : [...kept].reverse()) {
     const index = Math.max(lines.lastIndexOf(mark.line, before - 1), gluedAt(lines, mark.line, before - 1, at.width));
@@ -248,10 +302,12 @@ export async function lastCommand(windowId: string, typedIn?: string): Promise<L
       lines.splice(index, 1, mark.line, lines[index].slice(mark.line.length));
       end++;
     }
+    // A Return under something that fills the window, and no command.
+    if (mark.edge && wholeFrom(rows, index, mark.edge, begins) === null) continue;
     // Nothing typed and nothing printed: the next line is the next prompt.
     const bare = prompt !== null && before === index + 1 && typedOn(mark.line, prompt) === '';
     if (!bare) {
-      found = { index, lines: mark.lines };
+      found = { index, lines: mark.lines, mark };
       break;
     }
     before = index;
@@ -266,9 +322,14 @@ export async function lastCommand(windowId: string, typedIn?: string): Promise<L
     }
   }
   if (!found) return null;
-  const first = Math.max(0, found.index - found.lines + 1);
-  const typed = found.index < 0 ? [typedIn!] : lines.slice(first, found.index + 1);
-  let out = lines.slice(found.index + 1, end);
+  let first = Math.max(0, found.index - found.lines + 1);
+  let typed = found.index < 0 ? [typedIn!] : lines.slice(first, found.index + 1);
+  const { mark } = found;
+  if (mark?.under) {
+    const from = wholeFrom(rows, first, mark.under, begins) ?? first;
+    if (from < first || (found.lines > 1 && mark.prompt)) [first, typed] = [from, [[...rows.slice(from, found.index), mark.line].join('')]];
+  }
+  let out = lines.slice(found.index + (mark?.edge && !lines[found.index + 1] ? 2 : 1), end);
   // A prompt of two lines (a status line naming the folder, then the symbol): its first
   // line is above the next prompt's too, and isn't output. Output that only happens to end
   // as the line above the command did (the same command run twice) names no folder.
@@ -288,7 +349,7 @@ export async function lastCommand(windowId: string, typedIn?: string): Promise<L
   }
   // The shortest prompt shared with another command's line: two commands that start
   // alike ("git commit …") share more than the prompt, and the prompt is in every one.
-  const shared = [...kept.map((m) => m.line), ...(here ? [here] : [])].filter((l) => l !== typed[0]).map((l) => sharedPrompt(typed[0], l)).filter((p): p is string => p !== null);
+  const shared = [...others, ...(here ? [here] : [])].filter((l) => l !== typed[0]).map((l) => sharedPrompt(typed[0], l)).filter((p): p is string => p !== null);
   // The cursor's line may be more than the prompt: something typed there, not run. The same command
   // again would leave this one no name, and another one wouldn't come off it.
   const named = [prompt, shared.sort((a, b) => a.length - b.length)[0]].map((p) => typedOn(typed[0], p ?? null)).find((c) => c && c !== typed[0].trim());

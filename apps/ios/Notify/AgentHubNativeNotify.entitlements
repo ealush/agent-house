@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Only the alerts' secrets (AlertsKeychainGroup), not the app's own group: this extension opens what
+         a host sealed, and can't read the sign-ins. Needs no App ID capability. -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)$(AH_BUNDLE_IDENTIFIER).push</string>
+    </array>
+</dict>
+</plist>

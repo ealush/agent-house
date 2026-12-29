@@ -211,11 +211,28 @@ export class PortableService {
     } finally { release?.(); }
   }
 
-  /** GET /portable/:ref: the conversation as a portable document (written beside ah's state too). */
-  async export(ref: string): Promise<{ doc: PortableConversation; path: string }> {
-    const r = await this.resolveOr404(ref);
-    const { doc, path } = await this.read(r);
+  /**
+   * GET /portable/:ref: the conversation as a portable document. Only read: agents ask for it again and again, and each
+   * time it has grown would be another copy of all of it. `path`: the file that holds just this, if a continuation or a move kept one.
+   */
+  async export(ref: string): Promise<{ doc: PortableConversation; path: string | null }> {
+    const { doc } = await this.read(await this.resolveOr404(ref), { write: false });
+    return { doc, path: await this.store.kept(doc) };
+  }
+
+  /** The same, kept as a file with its pictures: for a move, which sends it. */
+  async keep(ref: string): Promise<{ doc: PortableConversation; path: string }> {
+    const { doc, path } = await this.read(await this.resolveOr404(ref));
     return { doc, path: path! };
+  }
+
+  /** The session among `uids` that has conversation `id` (it can have gone on to another one). */
+  private sessionWith(id: string, uids: Iterable<string | null>): SessionRecord | undefined {
+    for (const uid of uids) {
+      const rec = uid ? this.deps.record(uid) : undefined;
+      if (rec?.harnessId && conversationId(rec.harness, rec.harnessId) === id) return rec;
+    }
+    return undefined;
   }
 
   /** The edges a conversation came through, nearest first. */
@@ -229,7 +246,7 @@ export class PortableService {
       if (!e || seen.has(e.parentId)) break;
       seen.add(e.parentId);
       const conv = await this.store.conversation(e.parentId);
-      out.push({ linkId: e.id, kind: e.kind, strategy: e.strategy, conversationId: e.parentId, harness: e.fromHarness, title: conv?.title ?? '', uid: e.parentUid, checkpointLine: e.checkpoint?.line ?? null, at: e.createdAt });
+      out.push({ linkId: e.id, kind: e.kind, strategy: e.strategy, conversationId: e.parentId, harness: e.fromHarness, title: this.sessionWith(e.parentId, [e.parentUid])?.title || conv?.title || '', uid: e.parentUid, checkpointLine: e.checkpoint?.line ?? null, at: e.createdAt });
       cur = e.parentId;
     }
     return out;
@@ -513,6 +530,12 @@ export class PortableService {
       kind: 'fork', strategy: 'native-fork', state: pending ? 'delivering' : 'linked', parentId, childId: pending ? null : conversationId(r.harness, out.harnessId), parentUid: r.uid, childUid: out.uid,
       fromHarness: r.harness, toHarness: r.harness, fromHost: this.deps.host(), toHost: this.deps.host(), checkpoint: null, limitations: [], detail: { intent: 'fork', ...(pending ? { delivered: now() } : {}) }, idempotencyKey: o.idempotencyKey ?? null,
     });
+    // Both are named for as long as the edge stands: either session can be removed from the list. The fork is made, whatever comes of this.
+    const child = this.deps.record(out.uid);
+    const named = (harnessId: string, title: string, cwd: string) => this.store.upsertConversationRow({ id: conversationId(r.harness, harnessId), harness: r.harness, harnessId, host: this.deps.host(), title, cwd });
+    await named(r.harnessId, r.title, r.cwd)
+      .then(() => (out.harnessId ? named(out.harnessId, child?.title ?? o.name ?? r.title, child?.cwd ?? r.cwd) : undefined))
+      .catch((err) => console.warn(`portable: naming the conversations of ${link.id} failed:`, err));
     if (pending) {
       this.pending.set(link.id, link);
       this.deps.changed();
@@ -644,7 +667,13 @@ export class PortableService {
     for (const id of ids) {
       const conv = await this.store.conversation(id);
       const uids = new Set(edges.flatMap((e) => [e.parentId === id ? e.parentUid : null, e.childId === id ? e.childUid : null]).filter((u): u is string => !!u));
-      nodes.push({ conversationId: id, harness: conv?.harness ?? null, harnessName: conv ? this.name(conv.harness) : null, harnessId: conv?.harnessId ?? null, title: conv?.title ?? '', host: conv?.host ?? null, uids: [...uids], current: id === start });
+      // Its session's title is today's; its row has the one it was continued, moved or forked with. An edge made before
+      // forks wrote rows still knows the agent and the host: clients count on a harness for each.
+      const own = id === start ? r : this.sessionWith(id, uids);
+      const via = edges.find((e) => e.parentId === id || e.childId === id);
+      const end = via && (via.parentId === id ? { harness: via.fromHarness, host: via.fromHost } : { harness: via.toHarness, host: via.toHost });
+      const harness = own?.harness ?? conv?.harness ?? end?.harness ?? null;
+      nodes.push({ conversationId: id, harness, harnessName: harness && this.name(harness), harnessId: own?.harnessId ?? conv?.harnessId ?? null, title: own?.title || conv?.title || '', host: conv?.host ?? (own ? this.deps.host() : (end?.host ?? null)), uids: [...uids], current: id === start });
     }
     const hasParent = new Set(edges.filter((e) => e.childId).map((e) => e.childId));
     const root = nodes.find((n) => !hasParent.has(n.conversationId))?.conversationId ?? start;

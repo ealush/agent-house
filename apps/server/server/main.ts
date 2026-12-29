@@ -791,6 +791,7 @@ const recovery = new RecoveryEngine(getDb(), {
   send: async (uid, text, id) =>
     interruptions.pending(uid) && (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? { outcome: 'queued' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' })),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
+  keepModel: (uid) => core.keepModel(uid),
   restartInPlace: (uid) =>
     core.resume(uid, { inPlace: true, alone: true }).then((out) => out.resumed).catch((err) => {
       if (err instanceof CoreError && err.code === 'window_not_free') return err.message;
@@ -877,7 +878,7 @@ const migrations = new MigrationService(getDb(), {
   freshUid: () => core.registry.freshId(),
   presets: () => core.presets(),
   available: (id) => core.presetAvailable(id),
-  exportDoc: (ref) => portable.export(ref),
+  keepDoc: (ref) => portable.keep(ref),
   portable: portable.store,
   envNames: async () => (await envStore.list()).vars.map((v) => v.name),
   findTranscript: (harness, harnessId) => sessions.findTranscript(harness, harnessId, { fresh: true }),

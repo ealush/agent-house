@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, firefox, webkit, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
+import { bare } from './bare.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -286,7 +287,10 @@ test('a draft with quotes: the same after a reload, on another device, from the 
   await page.getByRole('button', { name: /^(Send|Queue)/ }).first().click();
   assert.equal(await sent, whole);
   await page.locator('.queue-fold').click();
-  await page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first().click();
+  // The list may be open before the host has the message: its buttons come then, and take no press in their first moment.
+  const change = page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first();
+  await bare(change);
+  await change.click();
   await same('from the queue');
   // Sent before, called back with the arrow.
   await field(page).focus();

@@ -107,6 +107,51 @@ test('a limit that’s over while the window only looks busy is still continued;
   assert.equal(sent.length, 1);
 });
 
+test('Codex’s offer of a cheaper model at its limit is closed before it’s told to go on; any other question isn’t, and one that stays keeps it back', async () => {
+  const path = await migrated();
+  const did: string[] = [];
+  let stays = false;
+  const lines: string[] = [];
+  const limit = JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', last_agent_message: null, error: { message: "You've hit your usage limit. Try again at 4:09 PM.", codex_error_info: 'usage_limit_exceeded' } } });
+  const engine = new RecoveryEngine(getDb(path), {
+    config: () => ({ auto: true, prompt: 'Go on', backoffSeconds: 0, maxBackoffSeconds: 0, jitterSeconds: 0, maxAttempts: 3, maxActionsPerMinute: 10 }) as never,
+    record: () => ({ id: 'u1', harness: 'codex', harnessId: 'c1', meta: {} }) as never,
+    transcript: async () => ({ adapter: 'codex', file: 'f' }) as never,
+    readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
+    entries: async () => null,
+    version: async () => null,
+    fresh: async () => true,
+    send: async (_uid, text) => (did.push(text), { outcome: 'sent' }),
+    resume: async () => {},
+    restartInPlace: async () => true,
+    keepModel: async () => {
+      did.push('esc');
+      if (stays) throw new Error('it stays');
+    },
+    queueIds: () => [],
+    alert: () => {},
+    changed: () => {},
+  });
+  const w = (text: string) => [{ uid: 'u1', agent: 'codex', status: 'waiting', harnessId: 'c1', ask: { kind: 'screen', text } } as unknown as WindowView];
+  const offer = 'Approaching rate limits\nSwitch to gpt-6-luna for lower credit usage?';
+  const state = () => engine.view('codex:c1')?.state;
+  await engine.tick(w(offer));
+  lines.push(limit);
+  await engine.tick(w(offer));
+  assert.deepEqual([did, state()], [[], 'scheduled'], 'the offer isn’t it working again');
+  stays = true;
+  await engine.control('u1', 'retry', w(offer)).catch(() => {});
+  assert.deepEqual([did, state()], [['esc'], 'scheduled'], 'nothing said over it');
+  stays = false;
+  await engine.control('u1', 'retry', w(offer));
+  assert.deepEqual([did, state()], [['esc', 'esc', 'Go on'], 'resuming']);
+  // It asks for something of its own by then: that's it at work.
+  lines.push(limit);
+  await engine.tick(w('Would you like to run the following command?'));
+  await engine.control('u1', 'retry', w('Would you like to run the following command?')).catch(() => {});
+  assert.equal(did.length, 3);
+});
+
 test('an attempt that comes due while ah is down gets the same half minute, from when it’s first looked at', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
   const seconds = () => Math.floor(Date.now() / 1000);

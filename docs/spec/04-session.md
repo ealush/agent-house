@@ -580,8 +580,9 @@ still: the header's ring and the conversation's "Working" line say so.
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
 - **What waits** (SES-6) is one line in the box, over your words, as high for one message as for five: "Next", the
-  first one's words, and how many are behind it ("+2"). It says why instead when something holds them, and "Queuing…" while
-  one is on its way. What you send stands in it from the first frame: with others before it, the line says "Queued" and its words
+  first one's words, and how many are behind it ("+2"). It says why instead when something holds them, and "Queuing…" when
+  one has been on its way for 600 ms. What you send stands in it from the first frame, and short words come to it from where you wrote them,
+  across, then up, as they fly to the conversation when they go in at once (none with Reduce Motion): with others before it, the line says "Queued" and its words
   until the host has it, 5 s at least, then "Next" again; also held sideways, with the connection lost, and while the queue's own
   part is still loading. Sent as the turn had ended without the page knowing, it goes from the line into the conversation, with no
   moment in neither. Pressed, the messages open over the conversation, which stays where it is, as does the box: each with its

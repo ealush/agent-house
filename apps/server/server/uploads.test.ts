@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -79,4 +80,28 @@ test('uploads that end and begin all the time: the limit holds, and room that is
     if (i >= 20) await all[i - 20];
   }
   assert.deepEqual(tally(await Promise.all(all)), [400, 0]);
+});
+
+test('a slow look at the folder refuses nobody for uploads that came and went meanwhile; one that is full is still full', async (t) => {
+  const dir = await folder();
+  await writeFile(join(dir, 'before'), Buffer.alloc(50 * KB));
+  // The first look at what was there takes until it's let go.
+  const real = fs.stat;
+  let go!: () => void, looks = 0;
+  const held = new Promise<void>((r) => (go = r));
+  t.after(() => ((fs.stat = real), syncBuiltinESMExports()));
+  fs.stat = (async (...a: Parameters<typeof real>) => (String(a[0]) === join(dir, 'before') && !looks++ && (await held), real(...a))) as typeof real;
+  syncBuiltinESMExports();
+  const slow = fate(send(dir, 'slow', 30 * KB));
+  for (let i = 0; !looks; i++) {
+    assert.ok(i < 1000, 'it looks');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  for (let i = 0; i < 10; i++) {
+    assert.equal(await fate(send(dir, `n${i}`, 5 * KB)), 'in');
+    await rm(join(dir, `n${i}`));
+  }
+  go();
+  assert.equal(await slow, 'in', 'nothing but the 50 KB from before is there');
+  assert.deepEqual([await fate(send(dir, 'large', 21 * KB)), await holds(dir)], ['upload_quota', 80 * KB]);
 });

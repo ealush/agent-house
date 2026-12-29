@@ -92,7 +92,7 @@ transcript, which stays the authoritative source and is never written. It holds 
 the transcript shows: messages in order with the source line each came from, turns
 (a turn starts at each message the person typed), tool calls and results (results
 kept head and tail, ~2 KB), models, the harness's own compaction summaries, images
-(copied owner-only beside the document, referenced by id), files the person attached
+(referenced by id; copied owner-only beside the document when a continuation or a move keeps it), files the person attached
 from ah's uploads, files the tools changed, the project (cwd, branch, head, remote
 without credentials), and `limitations`: what it couldn't carry, by code.
 
@@ -177,7 +177,7 @@ continued: {
 | Route | Body | Answer |
 |---|---|---|
 | `GET /api/portable/capabilities` | | `{ version, format, launchOptions: true, strategies, harnesses: [{ id, name, available, read, nativeResume, nativeFork, receive, notes }] }` |
-| `GET /api/portable/conversations/:ref` | | `{ conversation: PortableConversation, path }` (`?download=1`: the document as a file) |
+| `GET /api/portable/conversations/:ref` | | `{ conversation: PortableConversation, path }` (`?download=1`: the document as a file). Only reads: nothing is written, images are named without a file. `path` is the file that holds exactly this, if a continuation or a move kept one, else null |
 | `GET /api/portable/conversations/:ref/lineage` | | `{ root, nodes: [{ conversationId, harness, harnessName, harnessId, title, host, uids, current }], edges: [Link] }` |
 | `POST /api/portable/conversations/:ref/preview` | `{ to, intent?, worktree?, name?, budget?, model?, effort?, mode? }` | `Plan` (below); starts nothing |
 | `POST /api/portable/conversations/:ref/continue` | `{ to, intent?, worktree?, name?, budget?, model?, effort?, mode?, idempotencyKey? }` | 201 `{ operation: Link, existed: false }`, or 200 `{ …, existed: true }` |

@@ -434,9 +434,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
-- **Every answer looks like a button**, by a fill and an edge. On the web the fill is 10% of the text's color over the card (1.15:1 or more in
-  every palette), 14 under the pointer, 18 pressed, its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
-  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more).
+- **Every answer looks like a button**, by a fill and an edge. On the web the fill in dark is 10% of the text's color over the card (1.15:1 or more in
+  every palette), 14 under the pointer, 18 pressed; in light it's the card's own ground, so the edge alone draws it, 5 under the pointer and 12 pressed; its words and what says more under them at 4.5:1 or more (4 for the moment of a press), and the edge 3:1 or more against the card in every palette and room (`--ask-edge`), since a fill
+  that faint is gone in the sun and to weak eyes. In a reply both are worked out for the conversation's ground (`--read-edge`; the fill 1.14:1 or more in dark, none in light).
   The filled one has an edge of its own color, a step further off the card where the fill alone stands nearer than 3:1 (`--ask-lead-edge`: ah's own dark), and
   the one that's in the box its own. Corners of 14 on one line or five; the keyboard's ring is 2 px outside the edge.
   Held down, by a finger, a mouse or a key, only its fill gets stronger: it never moves, shrinks or fades. In the app each has an edge of at least 3:1 against the card in every palette,
@@ -559,9 +559,17 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   its first one starts; the sessions between two such cards share one, 8 pt from each. One you pinned
   stands with the pinned ones. A worker's second line leaves out the Space and project its Chief's row says; elsewhere it says
   "Under" and its Chief's name.
-- **How many work, finished and are held up** (`StandingBar`) is one bar over the lists: three equal parts, 44 pt high (36 on
-  the Mac), on the card's tone with its 3:1 edge. None comes or goes: a nought is faint in its place and can't be pressed.
-  Pressed, a part is filled in the text's color (pink is for what needs you), with an ✕, and the page shows only those; pressed again, everything.
+- **The filter** (`FilterButton`) is one round button at the end of the title's line, right of Sessions and Notes: 32 pt to the eye, as
+  the switch, 44 to a finger, on the floating buttons' glass. Its menu has All, Working 1, Finished 0 and Held up 1, with a check at the
+  chosen one; one with none can't be chosen. In the list it takes no room. While one is chosen the button is filled as the switch's chosen half is (on a
+  light page that's white already, darker), with a line that's 3:1 on the page in every theme (`FilterTones`), never pink, which is for what needs you; and the list begins with
+  "Working 1" and **Show All** at its end (`FilterHeading`). What needs you is never filtered. One that was shown stays until you
+  leave or choose another, whatever it does next; the heading counts those that do it now and says the others, "Working 1 · 2 changed", and "Nothing working" stands only over an empty list (`FilteredWords`).
+  Scrolled so far that neither the button nor the heading is in sight, the bar's small title says it, "Orbit · Working" (`FilteredTitle`): the name shortens, never the filter's word. It's back at All when the page is opened anew, the app comes back from the background, or another Space is shown.
+  On Notes the button goes and its place stays, so the switch doesn't move. A long name gives way to both; at the largest text sizes they stand under it.
+  The Mac's page has no such line: the four are in the window bar's menu of what the Inbox shows, whose icon is filled then too, and the window's title says "Orbit · Working".
+- **What's pinned has no heading**: it stands first, and each row has a small pin at the end of its second line, under the
+  time, after "2 not confirmed" or "3 queued" where one stands there. On the Mac, whose rows have what stands at their end on one line, it's before the time.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
 - An agent's mark has no tile behind it.

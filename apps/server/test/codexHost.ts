@@ -7,14 +7,14 @@ import { http, startAh, until, type Ah } from './helpers.ts';
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export async function startCodexAh(): Promise<Ah> {
+export async function startCodexAh(config: object = {}): Promise<Ah> {
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   const bin = join(dir, 'bin');
   mkdirSync(bin, { recursive: true });
   copyFileSync(at('./fixtures/codex-tui.js'), join(bin, 'codex'));
   chmodSync(join(bin, 'codex'), 0o755);
   const command = `env AH_TEST_HOOK=${at('../bin/ah-hook.js')} CODEX_HOME=${join(dir, 'codex')} ${join(bin, 'codex')}`;
-  return startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'codex', name: 'Codex', command, match: '^codex$', feed: 'codex', waitingPatterns: ['Would you like to (run|make|apply)'], approveKeys: ['y'], denyKeys: ['Escape'], interruptKeys: ['Escape'] }] }, dir);
+  return startAh({ ...config, auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'codex', name: 'Codex', command, match: '^codex$', feed: 'codex', waitingPatterns: ['Would you like to (run|make|apply)'], approveKeys: ['y'], denyKeys: ['Escape'], interruptKeys: ['Escape'] }] }, dir);
 }
 
 /** What's asked of it over HTTP. */

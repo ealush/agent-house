@@ -44,7 +44,7 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
 
     // Narrowed to a Space, a worker that went to another is its Chief's all the same.
     let narrowed = InboxSections(rows: [rows[0], rows[1]], among: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
-    #expect(narrowed.workers["chief"]?.count == 4, "but for the pinned one, which stands under Pinned in its own")
+    #expect(narrowed.workers["chief"]?.count == 4, "but for the pinned one, which stands among the pinned in its own")
     // And in that other Space, without its Chief, it stands with the rest.
     #expect(inbox([rows[1]]).rest.map(\.key) == ["d-works"])
 }

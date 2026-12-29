@@ -31,6 +31,10 @@ import UIKit
             let at = (Int(y * scale) * width + Int(x * scale)) * 4
             return (0..<3).map { Int(bytes[at + $0]) }
         }
+        /// How far the most different pixel in a place is from its ground.
+        func strongest(in place: CGRect, on ground: [Int]) -> Int {
+            stride(from: place.minY, to: place.maxY, by: 0.5).flatMap { y in stride(from: place.minX, to: place.maxX, by: 0.5).map { x in apart(color(x, y), ground) } }.max() ?? 0
+        }
         /// The nearest there is to a color round a place: a slanted line lies across pixels.
         func nearest(_ color: [Int], round x: CGFloat, _ y: CGFloat) -> Int {
             [-1, -0.5, 0, 0.5, 1].flatMap { dx in [-1, -0.5, 0, 0.5, 1].map { dy in apart(self.color(x + dx, y + dy), color) } }.min() ?? .max
@@ -89,7 +93,8 @@ import UIKit
     }
 
     /// The real card, opened from a pull request's name in a reply: whole on the screen with its arrow at the name, near the
-    /// top and near the foot, at the largest text, over the keyboard, and in the new look when that changes while it's open.
+    /// top and near the foot, at the largest text, over the keyboard, and when the look changes while it's open: in the new
+    /// one from iOS 27; on iOS 26, which keeps an open popover in its old one, all of it in that. The next is in the new one.
     @Test(arguments: ["top", "foot", "largest", "keyboard", "switch"])
     func itOpensWholeAtItsName(_ how: String) async throws {
         for dark in [true, false] {
@@ -135,13 +140,52 @@ import UIKit
             #expect(apart(shot.color(place.minX + 0.25, place.midY), Self.parts(FloatTones(palette).line)) <= 6, "\(how): its line")
             Attachment.record(try #require(shot.image.pngData()), named: "card-\(how)-\(dark ? "dark" : "light").png")
             guard how == "switch" else { continue }
+            let page = shot.color(3, window.bounds.maxY - 60)
             window.overrideUserInterfaceStyle = dark ? .light : .dark
-            try await Task.sleep(for: .milliseconds(400))
-            shot = try Shot(window)
-            let other = FloatTones(dark ? .light : .dark)
-            #expect(apart(shot.color(place.minX + 5, place.midY), Self.parts(other.ground)) <= 3 && apart(shot.color(place.minX + 0.25, place.midY), Self.parts(other.line)) <= 6, "switched while it's open")
+            let other = FloatTones(dark ? .light : .dark), from = Date()
+            if Self.staysInItsLook {
+                let own = FloatTones(palette)
+                for _ in 0..<4 {
+                    try await Task.sleep(for: .milliseconds(400))
+                    shot = try Shot(window)
+                    let tone = shot.color(place.minX + 5, place.midY), line = shot.color(place.minX + 0.25, place.midY), words = shot.strongest(in: place.insetBy(dx: 14, dy: 14), on: Self.parts(own.ground))
+                    #expect(ground.window != nil && ground.convert(ground.bounds, to: window) == place, "it's still there")
+                    #expect(apart(tone, Self.parts(own.ground)) <= 3 && apart(line, Self.parts(own.line)) <= 6, "neither look: \(tone), \(line)")
+                    #expect(words > 450, "its words don't stand out from it: \(words)")
+                }
+                #expect(apart(shot.color(3, window.bounds.maxY - 60), page) > 300, "the page under it never changed: this says nothing")
+                try await openAgain()
+                continue
+            }
+            var switched = false, said: [String] = []
+            // What it showed on the way is said if it never comes.
+            while !switched, Date().timeIntervalSince(from) < 5 {
+                try await Task.sleep(for: .milliseconds(400))
+                shot = try Shot(window)
+                let tone = shot.color(place.minX + 5, place.midY), line = shot.color(place.minX + 0.25, place.midY), now = ground.convert(ground.bounds, to: window)
+                switched = apart(tone, Self.parts(other.ground)) <= 3 && apart(line, Self.parts(other.line)) <= 6
+                let styles = [window.traitCollection, host.traitCollection, ground.traitCollection].map { $0.userInterfaceStyle == .dark ? "dark" : "light" }.joined(separator: ", ")
+                said.append("\(Int(Date().timeIntervalSince(from) * 1000)) ms: tone \(tone), line \(line); window, page, card \(styles); \(ground.window == nil ? "gone" : "at \(now)")")
+            }
+            #expect(switched, "switched while it's open: not \(Self.parts(other.ground)) and \(Self.parts(other.line)) at \(place)\n\(said.joined(separator: "\n"))")
+            try await openAgain()
+
+            /// Closed and opened once more, it has the look the page has now.
+            func openAgain() async throws {
+                Attachment.record(try #require(shot.image.pngData()), named: "card-open-as-it-turned-\(dark ? "light" : "dark").png")
+                host.dismiss(animated: false)
+                for _ in 0..<100 where host.presentedViewController != nil { try await Task.sleep(for: .milliseconds(50)) }
+                try #require(host.presentedViewController == nil, "it never closed")
+                _ = try await PullCardPage.press(in: window)
+                let next = try #require(all(FloatBackground.self, in: window).first, "the next card"), place = next.convert(next.bounds, to: window)
+                shot = try Shot(window)
+                let tone = shot.color(place.minX + 5, place.midY), line = shot.color(place.minX + 0.25, place.midY)
+                #expect(next !== ground && apart(tone, Self.parts(other.ground)) <= 3 && apart(line, Self.parts(other.line)) <= 6, "the next card: \(tone), \(line)")
+            }
         }
     }
+
+    private static var staysInItsLook: Bool { if #available(iOS 27, *) { false } else { true } }
 }
 
 private func apart(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1) }.reduce(0, +) }

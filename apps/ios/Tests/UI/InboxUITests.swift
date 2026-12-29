@@ -170,26 +170,62 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(team.waitForNonExistence(timeout: 8), "opened from its menu")
     }
 
-    /// A count over the lists shows only those; pressed again, everything where it was.
-    func testACountShowsOnlyThose() throws {
+    /// The filter shows only those, and its heading's Show All everything where it was.
+    func testTheFilterShowsOnlyThose() throws {
         try launch()
-        let working = app.buttons["inbox-count:working"].firstMatch
-        app.reach(working)
-        guard working.exists, let count = Int(working.label.prefix { $0.isNumber }) else { throw XCTSkip("nobody is at work") }
+        let filter = app.buttons["inbox-filter"].firstMatch, choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Working '")).firstMatch
+        XCTAssertTrue(filter.isHittable)
+        XCTAssertGreaterThanOrEqual(min(filter.frame.width, filter.frame.height), 43.5, "a finger's room")
+        XCTAssertEqual(filter.value as? String, "All")
+        XCTAssertFalse(app.staticTexts["Pinned"].firstMatch.exists, "a pinned one has its pin, no heading")
         let before = sessions.map(\.identifier)
-        working.tap()
-        Thread.sleep(forTimeInterval: 0.6)
+        filter.tap()
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "its menu")
+        guard let count = Int(choice.label.filter(\.isNumber)), count > 0 else { throw XCTSkip("nobody is at work") }
+        keep("filter-menu")
+        choice.tap()
+        let all = app.buttons["inbox-show-all"].firstMatch
+        app.reach(all)
+        XCTAssertTrue(all.waitForExistence(timeout: 5), "the way back, over those")
         keep("only-working")
-        XCTAssertTrue(app.staticTexts["Working"].firstMatch.exists, "its heading")
+        XCTAssertEqual(filter.value as? String, "Working")
         XCTAssertFalse(app.staticTexts["Sessions"].firstMatch.exists)
-        XCTAssertEqual(all { sessions }.count, count, "as many as it says")
-        back(to: working)
-        working.tap()
+        XCTAssertEqual(self.all { sessions }.count, count, "as many as it says")
+        back(to: all)
+        all.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 5))
+        back(to: filter)
+        XCTAssertEqual(filter.value as? String, "All")
         Thread.sleep(forTimeInterval: 0.6)
         // As far as both screenfuls reach.
         let after = sessions.map(\.identifier), both = min(before.count, after.count)
         XCTAssertGreaterThan(both, 2)
         XCTAssertEqual(Array(after.prefix(both)), Array(before.prefix(both)), "everything where it was")
+    }
+
+    /// Scrolled so far that neither the button nor the heading is in sight, the bar says what the list is filtered to.
+    func testTheBarSaysTheFilterOnceItIsScrolledAway() throws {
+        try launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let filter = app.buttons["inbox-filter"].firstMatch, said = app.descendants(matching: .any)["inbox-bar-title"].firstMatch
+        back(to: filter)
+        filter.tap()
+        let choice = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Working '")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        guard choice.isEnabled else { throw XCTSkip("nobody is at work") }
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(said.exists, "the button and the heading say it")
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        for _ in 0..<8 where !said.exists {
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -140)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        keep("bar-says-the-filter")
+        XCTAssertTrue(said.exists, "the bar says it")
+        XCTAssertTrue(said.label.hasSuffix(", Working"), said.label)
+        XCTAssertFalse(filter.exists && filter.isHittable && filter.frame.midY > app.navigationBars.firstMatch.frame.maxY)
+        back(to: filter)
+        XCTAssertTrue(said.waitForNonExistence(timeout: 5), "back at the top the button says it")
     }
 
     /// At the largest text the rows grow with their words and stay on the screen.

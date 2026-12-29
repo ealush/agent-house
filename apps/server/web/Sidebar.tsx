@@ -234,9 +234,10 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
     return <SideRow key={w.key} w={w} menu={menuKey === w.key} over={over} dragging={drag?.kind === 'session' && drag.key === w.key} active={w.key === selected} seen={visible.has(w.key)} pop={popped.current.get(w.key) === w.status} canFork={!!onFork} there={!!actions?.works(w, SESSION_THERE)} canMove={w.host === state?.hostname && movesMachine(state, w.agent)} api={rowApi} spaceName={sort === 'recent' || up ? w.space || w.project : undefined} />;
   }
 
-  const needsHere = (place: string) => {
+  /** `said`: how many of them its rows below say themselves. The number is there for the rest. */
+  const needsHere = (place: string, said: number) => {
     const n = needsThere.get(place) ?? 0;
-    return n > 0 && <span className="side-needs" title={needWords(n)} aria-label={needWords(n)}>{n}</span>;
+    return n > said && <span className="side-needs" title={needWords(n)} aria-label={needWords(n)}>{n}</span>;
   };
   const newSpace = (
     <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={() => onNewSpace()}>
@@ -460,7 +461,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
                 >
                   <Icon name="chevron-down" size={12} />
                 </button>
-                {needsHere(`${section.kind}\n${section.name}`)}
+                {needsHere(`${section.kind}\n${section.name}`, shut ? 0 : ws.filter((w) => w.status === 'waiting').length)}
               </div>
               {!shut && rows(ws)}
             </section>

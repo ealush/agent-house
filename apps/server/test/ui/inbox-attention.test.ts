@@ -340,15 +340,24 @@ test("a request's line says what waits, not the question every request ends in; 
     Tool: { kind: 'tool', cut: false, text: 'Tool use\n  github - create_issue(title: "Rounding")\nDo you want to proceed?' },
     Command: { kind: 'command', cut: false, text: 'Bash command\n  ./keys/rotate.sh --all\n  Rotate the API signing keys\nDo you want to proceed?' },
     Long: { kind: 'tool', cut: true, text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  psql --file verify.sql\n  rm -rf ./dist\nDo you want to proceed?' },
+    // As a host reads one off the screen.
+    Seen: { kind: 'screen', cut: false, text: 'Bash command\n  ./keys/check.sh\n  Check the keys\nDo you want to proceed?' },
   };
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Second: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
-    await reads(page, ['Needs you', 'First', 'Second', 'Tool', 'Command', 'Long', 'Sessions', 'First', 'Second', 'Tool', 'Command', 'Long'], 'five');
+    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Second: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting', Seen: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
+    await reads(page, ['Needs you', 'First', 'Second', 'Tool', 'Command', 'Long', 'Seen', 'Sessions', 'First', 'Second', 'Tool', 'Command', 'Long', 'Seen'], 'six');
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-lines-${size.width}.png`) });
     const line = (name: string) => named(page, '.need-line', name).locator('.need-ask').innerText();
     assert.equal(await line('Tool'), 'github - create_issue(title: "Rounding")');
     assert.equal(await line('Command'), 'Wants to run ./keys/rotate.sh --all');
     assert.equal(await line('Long'), 'Wants your permission: read it in the terminal', 'never a piece of it, which would read as all of it');
+    // In the list the row says what kind of thing it is, as the card does once it's open.
+    for (const name of Object.keys(requests)) {
+      const row = await named(page, 'main .rows .row', name).locator('.asks').innerText();
+      const card = named(page, '.need-open', name);
+      if (!(await card.count())) await named(page, '.need-line', name).click();
+      assert.equal(row, await card.locator('.card-kind').innerText(), name);
+    }
     assert.deepEqual(errors, []);
     await ctx.close();
   }
@@ -975,7 +984,10 @@ test('nothing comes or goes under the pointer: who ended leaves once it has gone
   const at = (await row.boundingBox())!;
   await page.mouse.move(at.x + 200, at.y + at.height / 2, { steps: 3 });
   await push({ Asks: 'waiting', Two: 'waiting', Done: 'attention', New: 'busy' }, { ids: ['Asks', 'One', 'Two', 'Done'] });
-  await row.locator('.asks', { hasText: 'Needs you' }).waitFor();
+  // In words of its own: "Needs you" stands over the cards, and the row's ring is pink.
+  await row.locator('.asks').waitFor();
+  assert.match(await row.locator('.asks').innerText(), /^(Asked|Wants|Waiting)/);
+  assert.doesNotMatch(await row.innerText(), /needs you/i);
   assert.doesNotMatch(await row.innerText(), /working/i, 'it asks: nothing in its row says it works');
   assert.equal(await row.locator('.busy, .ring, .spinner').count(), 0, 'nor its mark');
   assert.match(await page.locator('.section-label').first().innerText(), /2$/, 'and it is counted at once');
@@ -1386,7 +1398,7 @@ const themes: Array<{ id: string; mode?: 'dark' | 'light'; palette?: OmarchyPale
     id: `the desktop's ${id}`, palette: { id, name: id, mode: contrast(colors.background!, '#000000') < contrast(colors.background!, '#ffffff') ? 'dark' : 'light', colors } as OmarchyPalette,
   })),
 ];
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in every theme the Inbox's words read, and an answer has its line and its fill, on what they stand on`, { skip, timeout: 120_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in every theme the Inbox's words read, and an answer has its line, and in the dark its fill, on what they stand on`, { skip, timeout: 120_000 }, async () => {
   assert.equal(themes.length, 41);
   const yes = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
   const { ctx, page, errors } = await open(browser, dist, phone ? { width: 393, height: 852 } : wide, { Asks: 'waiting', Waits: 'waiting', Third: 'waiting', Works: 'busy', Done: 'attention', Writes: 'attention', Stops: 'attention' }, {
@@ -1418,6 +1430,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
       const under = (el: Element | null): string[] => (el ? [...under(el.parentElement), getComputedStyle(el).backgroundColor] : []);
       const out: Array<{ what: string; of: string; on: string; least: number }> = [];
       const put = (what: string, el: Element, color: string, on: Element, least: number) => out.push({ what, of: laid([...under(on), color]), on: laid(under(on)), least });
+      const plain: boolean[] = [];
       const lists = document.querySelector('.inbox-lists')!;
       for (const el of lists.querySelectorAll('*')) {
         const says = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join(' ').trim();
@@ -1429,7 +1442,9 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
       }
       for (const el of lists.querySelectorAll('.ask-option:not(.lead)')) {
         put('an answer\'s line', el, getComputedStyle(el).borderTopColor, el.parentElement!, 3);
-        put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
+        // On a light page it has the card's own color: a grey one looked switched off.
+        if (document.documentElement.dataset.theme === 'light') plain.push(laid([...under(el.parentElement), getComputedStyle(el).backgroundColor]) === laid(under(el.parentElement)));
+        else put('an answer\'s fill', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.15);
       }
       const filter = document.querySelector('.filter-btn[data-on]');
       if (filter) {
@@ -1438,6 +1453,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in ever
       }
       for (const el of lists.querySelectorAll('.pin-mark')) put('the pin', el, getComputedStyle(el).color, el, 3);
       for (const el of lists.querySelectorAll('.ask-band')) put('the command\'s band', el, getComputedStyle(el).backgroundColor, el.parentElement!, 1.14);
+      if (plain.includes(false)) out.push({ what: 'an answer\'s fill on a light page, not the card\'s own', of: '#000000', on: '#000000', least: 3 });
       return out;
     });
     const found = await measure();

@@ -579,7 +579,11 @@ export function App({ onLock }: { onLock: () => void }) {
     if (how.still || sheet || (route.page === page && route.selected === selected)) {
       landOwed();
       land();
-    } else transition(land, heading(route));
+    } else {
+      const { selected: to } = route;
+      attention.current?.showing(!to ? [] : layout && leaves(layout).includes(to) ? leaves(layout) : [to]);
+      transition(land, heading(route));
+    }
   }
   /**
    * A view's own Back (the chevron, an edge swipe, closing Settings): the
@@ -1232,7 +1236,9 @@ export function App({ onLock }: { onLock: () => void }) {
       if (searchLink()) setInboxSearch((s) => ({ ...s, open: true }));
       if (!route.selected) leaveSplitRef.current();
       // A link followed is told twice, and the second must not close what the first opened (#new).
-      goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
+      // Nor may it land what the first set out for: the browser hasn't its picture of the page you leave yet,
+      // and Back slid a second Inbox away in place of the chat.
+      if (e?.type !== 'hashchange' || !sameRoute(route, going.current)) goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
       handLinkPlace();
       startFromLink();
       allFromLink();
@@ -1287,10 +1293,12 @@ export function App({ onLock }: { onLock: () => void }) {
       if (lastState.current) m.observe(lastState.current);
     }, () => {});
   }, []);
-  // What's on screen: the route's session, or every pane of a split.
-  const shownKey = visibleKeys.join(' ');
+  // What's on screen: every pane of a split, or the route's session. By where you're going, not by what's still drawn
+  // till the move begins (`go`): an alert about the session you're leaving is one you'd miss.
+  const seenKeys = layout ? visibleKeys : going.current.selected ? [going.current.selected] : [];
+  const shownKey = seenKeys.join(' ');
   const onScreenRef = useRef<string[]>([]);
-  onScreenRef.current = visibleKeys;
+  onScreenRef.current = seenKeys;
   useEffect(() => attention.current?.showing(shownKey ? shownKey.split(' ') : []), [shownKey]);
 
   // Fill the screen normally; shrink only while the software keyboard is open.

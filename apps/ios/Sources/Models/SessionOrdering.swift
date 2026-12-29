@@ -396,7 +396,7 @@ enum Standing: String, CaseIterable, Sendable {
         if self == .working, row.unavailable { return nil }
     }
 
-    /// The heading over its sessions, once its count is tapped.
+    /// Its name in the filter, and the heading over its sessions.
     var title: String { self == .held ? "Held up" : rawValue.capitalized }
 
     /// "3 working", "1 held up".
@@ -465,7 +465,7 @@ struct InboxSections: Equatable, Sendable {
         return ((pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest + older).filter { seen.insert($0.key).inserted }
     }
 
-    /// "3 working · 1 finished · 0 held up": what the bar over the lists says, always all three.
+    /// "Working 3", "Finished 1", "Held up": what the filter's menu says, always all three.
     var counts: [StandingCount] {
         let all = everyone.compactMap(Standing.init)
         return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }
@@ -477,7 +477,7 @@ struct InboxSections: Equatable, Sendable {
         return "\(rows.count) older" + (open || working == 0 ? "" : " · \(working) working")
     }
 
-    /// The sessions behind a tapped count, in the page's order.
+    /// The sessions the filter shows, in the page's order.
     func rows(of pick: StandingPick) -> [SessionRow] { everyone.filter { pick.keys.contains($0.key) } }
 
     /// The app icon's badge: sessions that need you.
@@ -510,8 +510,24 @@ struct StandingCount: Equatable, Sendable, Identifiable {
     let standing: Standing
     let count: Int
     var id: Standing { standing }
-    /// "3 working".
-    var said: String { standing.said(count) }
+}
+
+/// What stands over a filtered list, true of the rows under it: "Working 1", "Working 1 · 2 changed" once two of them do
+/// something else and stay, and "Nothing working" only where there's no row.
+struct FilteredWords: Equatable, Sendable {
+    let title: String
+    /// How many of the shown do it now.
+    let now: Int?
+    let changed: String?
+
+    init(_ standing: Standing, shown rows: [SessionRow]) {
+        let still = rows.count { Standing($0) == standing }, others = rows.count - still
+        title = rows.isEmpty ? "Nothing \(standing.title.lowercased())" : standing.title
+        now = rows.isEmpty ? nil : still
+        changed = others > 0 ? "\(others) changed" : nil
+    }
+
+    var spoken: String { [title, now.map(String.init), changed].compactMap { $0 }.joined(separator: ", ") }
 }
 
 /// Which of the rest are folded away as "6 older": nothing goes on there, and you did nothing in it for a day.

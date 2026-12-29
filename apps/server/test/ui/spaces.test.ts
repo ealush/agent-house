@@ -94,7 +94,7 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   // Its sessions first: a Sessions · Notes switch over them, no folder bar and no Chief pitch.
   const tabs = page.getByRole('tablist', { name: 'Release: sessions or notes' });
   await tabs.getByRole('tab', { name: /Sessions/ }).waitFor();
-  assert.equal(await page.locator('.space-chief-strip').count(), 0, 'no Chief card without a Chief');
+  assert.equal(await page.locator('.space-chiefs .rows').count(), 0, 'no Chief card without a Chief');
   await shot(page, 'spaces-3-portal.png');
   // Its own menu, in the header: its folder, its tools, a Chief, its settings.
   const spaceButton = page.getByRole('button', { name: 'Release Space' });
@@ -142,15 +142,15 @@ test('desktop: only made Spaces in the menu; New Space with a project; its porta
   assert.equal(chief.cwd, '~/spaces/Release', "in the Space's own folder");
   assert.equal(chief.supervision?.space, 'Release');
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
-  await page.locator('.space-chief-grid').waitFor();
+  await page.locator('.space-chiefs a.row').waitFor();
   // The session already there is its worker, with no Adopt to press.
   await until(async () => (await windowsNow()).find((w) => w.uid === notes.uid)?.supervision?.managedBy === chief.uid, 8000, "the Space's session is the Chief's");
-  await page.locator('.space-chief-card .sub', { hasText: '1 worker' }).waitFor();
-  await page.locator('.space-chief-workers .worker-chip', { hasText: 'Release notes' }).waitFor();
-  assert.equal(await page.locator('.space-chief-card').getByRole('button', { name: /Adopt/ }).count(), 0, 'no Adopt');
+  await page.locator('.space-chiefs .team-disclosure', { hasText: '1 worker' }).click();
+  await page.locator('.space-chiefs .team-rows a.row', { hasText: 'Release notes' }).waitFor();
+  assert.equal(await page.locator('.space-chiefs').getByRole('button', { name: /Adopt/ }).count(), 0, 'no Adopt');
   await shot(page, 'spaces-5-portal-chief.png');
   // The Chief's box is the session's (the app's ChiefComposer): a long paste is a chip, and Send says whom it's for.
-  const chiefBox = page.locator('.space-chief-card').getByRole('form', { name: 'Message composer' });
+  const chiefBox = page.locator('.space-chiefs').getByRole('form', { name: 'Message composer' });
   const chiefField = chiefBox.getByRole('textbox', { name: 'Message', exact: true });
   await chiefField.evaluate((el) => {
     const data = new DataTransfer();
@@ -262,7 +262,7 @@ test("phone: the menu is an action sheet with the Spaces and New Space…; a Spa
   await tabs.waitFor();
   const box = await tabs.boundingBox();
   assert.ok(box && box.y + box.height < 844 * 0.4, `Sessions · Notes near the top (${box?.y})`);
-  assert.equal(await page.locator('.space-chief-strip').count(), 0, 'no Chief card without a Chief');
+  assert.equal(await page.locator('.space-chiefs .rows').count(), 0, 'no Chief card without a Chief');
   await shot(page, 'spaces-10-phone-portal.png');
   await page.getByRole('button', { name: 'Release Space' }).tap();
   const spaceSheet = page.getByRole('menu', { name: 'Release Space' });
@@ -683,7 +683,7 @@ test('desktop: a message to the Chief that looked lost, taken back with Edit: se
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   await page.locator('button.title-pick').click();
   await page.getByRole('menuitemradio', { name: /^Harbour/ }).click();
-  const box = page.locator('.space-chief-card').getByRole('form', { name: 'Message composer' });
+  const box = page.locator('.space-chiefs').getByRole('form', { name: 'Message composer' });
   const words = box.getByRole('textbox', { name: 'Message', exact: true });
   const ids: string[] = [];
   let cut = false;

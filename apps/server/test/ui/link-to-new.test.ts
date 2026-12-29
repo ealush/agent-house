@@ -189,6 +189,8 @@ for (const how of ['ended', 'gone from every list'] as const)
     await hide(page, true);
     const next = await launch(ah, 'codex', ah.project);
     await follow(page, next.uid);
+    // The session left has a box as well, and is there until the page changes.
+    await until(async () => (await seen(page)).some((x) => x.place), 3000, 'its place');
     await box(page).waitFor({ timeout: 8000 });
     await change(one.uid, `older than ${how}`);
     await page.waitForTimeout(500);

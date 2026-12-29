@@ -131,6 +131,22 @@ def check(port_kit: Path | None) -> list[str]:
     except (OSError, KeyError, ValueError, plistlib.InvalidFileException) as error:
         problems.append(f"Invalid scene Info.plist: {error}")
 
+    # iOS puts a sign-in, which names no group, in the first of these: the app's own, which the share extension
+    # reads and the notification extension can't (docs/native/ARCHITECTURE.md).
+    own = "$(AppIdentifierPrefix)$(AH_BUNDLE_IDENTIFIER)"
+    for name, groups in {
+        "Config/AgentHubNative.entitlements": [own, f"{own}.push"],
+        "Share/AgentHubNativeShare.entitlements": [own],
+        "Notify/AgentHubNativeNotify.entitlements": [f"{own}.push"],
+    }.items():
+        try:
+            with (ROOT / name).open("rb") as handle:
+                found = plistlib.load(handle).get("keychain-access-groups")
+        except (OSError, ValueError, plistlib.InvalidFileException) as error:
+            found = error
+        if found != groups:
+            problems.append(f"Keychain groups in {name}: {found}, not {groups} in this order")
+
     try:
         provenance = json.loads((ROOT / "SOURCE.json").read_text())
         if provenance["schemaVersion"] != 1:

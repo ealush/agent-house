@@ -143,7 +143,10 @@ private final class Page {
     card.asks("a")
     #expect(holds(CACurrentMediaTime()), "it isn't drawn yet")
     let asked = CACurrentMediaTime()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    // It counts as drawn once the run loop is about to rest, which it may not come to in one short turn when UIKit has work:
+    // till it takes a finger.
+    let long = Date(timeIntervalSinceNow: 10)
+    repeat { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) } while holds(CACurrentMediaTime()) && Date() < long
     let drawn = CACurrentMediaTime()
     Thread.sleep(forTimeInterval: SettlingGroundView.moment + 0.3)
     #expect(holds(asked + 0.01), "it had only just come")
