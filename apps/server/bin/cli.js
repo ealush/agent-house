@@ -23,6 +23,7 @@ import {
   parseSseChunk,
   resolvePickerChoice,
   howToDecide,
+  limitPercent,
   yesRow,
   shellLine,
   setupSays,
@@ -1160,7 +1161,7 @@ export async function run(cmd, args) {
         if (!l.windows.length && !l.cooldowns.length) return console.log('no limits known right now');
         for (const w of l.windows) {
           const warning = w.usedPercent >= 100 ? ' · limit reached' : w.usedPercent >= 80 ? ' · near limit' : '';
-          console.log(`${w.harness} ${w.window}: ${w.usedPercent ?? '?'}% used${warning}${w.resetsAt ? `, resets ${new Date(w.resetsAt * 1000).toLocaleString()}` : ''} (${w.source}, ${new Date(w.observedAt * 1000).toLocaleString()})`);
+          console.log(`${w.harness} ${w.window}: ${limitPercent(w.usedPercent)}% used${warning}${w.resetsAt ? `, resets ${new Date(w.resetsAt * 1000).toLocaleString()}` : ''} (${w.source}, ${new Date(w.observedAt * 1000).toLocaleString()})`);
         }
         for (const c of l.cooldowns) console.log(`${c.harness} ${c.uid}: ${c.text}${c.resetsAt ? ` until ${new Date(c.resetsAt * 1000).toLocaleString()}` : ''} (${c.source})`);
         return;
