@@ -1654,3 +1654,49 @@ test('typed in before its agent said which conversation it’s in, a message is 
   b.registry.get('u1')!.harnessId = 'c2';
   assert.deepEqual(b.q.intoOf('u1', 'run-1'), { conversation: harnessId, at: 5, size: 0 }, 'not the one after it');
 });
+
+/** Its records can't be written, as with a full disk or a database another program holds; until it's said they can. */
+function noSaving(registry: Registry): () => void {
+  const real = (registry as any).persist;
+  (registry as any).persist = async () => { throw new Error('database is locked'); };
+  return () => void ((registry as any).persist = real);
+}
+
+test('a message whose leaving the queue could not be saved is not typed: on disk it would still wait, and go in twice after a restart', async () => {
+  const typed: string[] = [];
+  let [turns, sent] = [0, 0];
+  const { q, win, registry } = await setup(async (_id, text) => void typed.push(text as string), {
+    captureTurnStart: async () => void turns++,
+    markSent: () => void sent++,
+    notSent: () => void sent--,
+    transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
+  });
+  await registry.written('u1');
+  const before = q.items('u1').map((i) => i.id);
+  const again = noSaving(registry);
+  const w = win();
+  for (let pass = 0; pass < 4; pass++) await q.deliverDue([w]);
+  assert.deepEqual([typed, q.items('u1').map((i) => i.id), w.queued, w.queueHeld?.reason, q.watched('u1'), q.inHand('u1', before[0])], [[], before, before.length, 'unsaved', null, false]);
+  assert.deepEqual([turns, sent], [1, 0], 'looked at once, not begun anew at every pass');
+  assert.match(holdWords('unsaved'), /can't save right now/);
+  again();
+  await q.deliverDue([w]);
+  assert.deepEqual([typed.length, q.items('u1').length], [1, before.length - 1]);
+});
+
+test('several going in together: the one whose leaving could not be saved stays first in line, and so does what is behind it', async () => {
+  const typed: string[] = [];
+  let again: (() => void) | undefined;
+  const { q, win, registry } = await setup(async (_id, text) => {
+    typed.push(text as string);
+    again ??= noSaving(registry);
+  }, { midTurn: () => true, maxWait: () => 600, transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }) });
+  q.clear('u1');
+  for (const id of ['r1', 'r2', 'r3']) q.enqueue('u1', { id, text: `report ${id}`, enter: true, at: Math.floor(Date.now() / 1000), from: { kind: 'message', session: id } } as QueueItem);
+  const w = win();
+  await q.deliverDue([w]);
+  assert.deepEqual([typed, q.items('u1').map((i) => i.id)], [['report r1'], ['r2', 'r3']]);
+  await q.deliverDue([{ ...win(), status: 'idle' }]);
+  assert.equal(typed.length, 1);
+  again!();
+});
