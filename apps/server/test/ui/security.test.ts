@@ -214,7 +214,7 @@ test('Trusted folders: one line while there are none; each with its folder, sinc
     let trusted = [
       { kind: 'project', name: 'garden', path: '/home/me/code/garden', shortPath: '~/code/garden', at, how: 'yes', by: 'Laptop · Chrome' },
       { kind: 'space', name: 'Shop', path: '/home/me/spaces/Shop', shortPath: '~/spaces/Shop', at, how: 'yes', by: null },
-      { kind: 'project', name: 'kitchen', path: '/home/me/code/kitchen', shortPath: '~/code/kitchen', at, how: 'before', by: null },
+      { kind: 'project', name: 'kitchen', path: '/home/me/code/kitchen', shortPath: '~/code/kitchen', at, how: 'before', by: null, away: true },
     ];
     const asked: unknown[] = [];
     const real = await ctx.request.get(`http://localhost:${ah.port}/api/trust`);
@@ -238,6 +238,10 @@ test('Trusted folders: one line while there are none; each with its folder, sinc
     await row.getByText('trusted just now on Laptop · Chrome').waitFor();
     await card.locator('.sec-row', { hasText: 'Shop' }).getByText('Space', { exact: true }).waitFor();
     await card.locator('.sec-row', { hasText: 'kitchen' }).getByText('known from earlier work · just now').waitFor();
+    // One another project has the path of now is still listed, to be taken back.
+    await card.locator('.sec-row', { hasText: 'kitchen' }).getByText('~/code/kitchen · not at this path now', { exact: true }).waitFor();
+    assert.equal(await card.getByText('not at this path now').count(), 1);
+    assert.equal(await card.getByRole('button', { name: 'Stop trusting kitchen' }).count(), 1);
     // Without a pointer over it.
     for (const b of await card.getByRole('button').all()) assert.equal(await b.evaluate((el) => getComputedStyle(el).opacity), '1');
     await card.scrollIntoViewIfNeeded();

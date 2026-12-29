@@ -1,0 +1,35 @@
+❯ Sort
+
+● ● Hello there. The list is sorted.
+
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Sautéed for 0s
+
+❯ Sort
+
+● ● Hello there. The list is sorted.
+
+  1. orbit
+  2. atlas
+
+  Anything else?
+
+✻ Churned for 0s
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Search prompts · everywhere
+                    ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
+                    │ Sort                                                                                           │
+                    │                                                                                                │
+                    │                                                                                                │
+                    │                                                                                                │
+                    │                                                                                                │
+                    │                                                                                                │
+  ❯ 23s ago  Sort   ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ⌕ Filter history…
+
+  ↑/↓ to navigate · ctrl+s to change scope · enter to use · esc to cancel

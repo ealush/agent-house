@@ -43,7 +43,7 @@ export type ExecuteDeps = {
   launches: Launches;
   /** How a launch this host wrote down ended, when it stopped in between. */
   settleLaunch: (row: LaunchRow) => Promise<Record<string, unknown>>;
-  say: (uid: string, text: string, o: { enter: boolean; id?: string; prompt?: string; actor: string | null; said: MessageFrom | null; person: boolean; open: boolean; device: string | null; unattended: boolean }) => Promise<unknown>;
+  say: (uid: string, text: string, o: { enter: boolean; id?: string; prompt?: string; sessions?: string[]; actor: string | null; said: MessageFrom | null; person: boolean; open: boolean; device: string | null; unattended: boolean }) => Promise<unknown>;
   /** Its window now, if it still runs, and the tmux server that's in. */
   windowOf: (uid: string) => Promise<{ id: string; epoch: string; cwd: string } | null>;
   /** Its attached shell's window (attachedTerminal.ts), and the tmux server that's in. */
@@ -240,7 +240,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const rec = known(a.uid);
       if (!by || typeof a.text !== 'string' || typeof a.enter !== 'boolean' || !(a.id === null || typeof a.id === 'string') || !(a.prompt === undefined || typeof a.prompt === 'string')) throw bad();
       told(rec.id, a.house);
-      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), ...(a.prompt ? { prompt: a.prompt as string } : {}), actor: by.actor, said: saidBy(a.from), person: by.person === true, open: by.open === true, device: by.device ?? null, unattended: a.unattended === true }));
+      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), ...(a.prompt ? { prompt: a.prompt as string } : {}), ...(Array.isArray(a.sessions) ? { sessions: a.sessions.filter((s): s is string => typeof s === 'string') } : {}), actor: by.actor, said: saidBy(a.from), person: by.person === true, open: by.open === true, device: by.device ?? null, unattended: a.unattended === true }));
       return { status: 200, body: out };
     },
 
@@ -321,7 +321,8 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     host: async (a) => {
       const r = typeof a.method === 'string' && typeof a.path === 'string' ? hostRoute(a.method, a.path) : null;
       if (!r || r.stream || typeof a.query !== 'string' || !(a.body === null || typeof a.body === 'string')) throw bad();
-      const res = await reply(await ask(r.method, `${a.path}?${a.query}`, a.body, { actor: null, mode: 'control' }));
+      const by = decidedBy({ actor: null, mode: 'control', ...(r.who ? { person: a.person, device: a.device, open: a.open } : {}) })!;
+      const res = await reply(await ask(r.method, `${a.path}?${a.query}`, a.body, by));
       return r.leaves ? { ...res, body: r.leaves(res.body) } : res;
     },
 

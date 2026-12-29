@@ -294,6 +294,7 @@ export function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi
       <div className="picker-title">Switch branch</div>
       <label className="field branch-search">
         <input data-unsent="search"
+          data-ahead
           autoFocus
           value={q}
           placeholder="Search or create a branch…"

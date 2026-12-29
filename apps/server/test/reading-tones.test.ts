@@ -267,3 +267,26 @@ test("what waits reads in the box you type in, in every theme: its words, its gr
     }
   }
 });
+
+// What Omarchy's own themes give the page (theme.ts), beside ours: a palette of any kind can be worn.
+test("in every theme, a desktop's own too, code and your message are seen on what they lie on, and an answer has an edge of 3:1 and a fill", () => {
+  const desktop = JSON.parse(read('./fixtures/desktop-themes.json')) as Record<string, Record<string, string>>;
+  const every = [...themes, ...Object.entries(desktop).map(([id, colors]) => ({ id: `the desktop's ${id}`, vars: omarchyVars({ colors } as unknown as OmarchyPalette) }))];
+  assert.equal(every.length, 41);
+  const part = Number(/--answer-ground: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(read('../web/styles.css'))![1]) / 100;
+  for (const { id, vars } of every) {
+    const t = { ...vars, ...readingTones(vars) } as Record<string, string>;
+    const off = (tone: string, on: string, least: number) => assert.ok(contrast(t[tone]!, t[on]!) >= least, `${id}: ${tone} on ${on} is ${contrast(t[tone]!, t[on]!).toFixed(3)}`);
+    for (const [on, ground] of [['--read', '--surface'], ['--phone', '--reading']] as const) {
+      off(`${on}-bubble`, ground, 1.13);
+      for (const box of ['', '-bubble', '-card']) for (const tone of ['raised', 'sunken']) off(`${on}${box}-${tone}`, box ? on + box : ground, 1.055);
+      for (const words of ['muted', 'link']) off(`${on}-bubble-${words}`, `${on}-bubble`, 4.5);
+    }
+    for (const [edge, on, least] of [['--ask-edge', '--ask', 1.15], ['--read-edge', '--surface', 1.14], ['--phone-edge', '--reading', 1.14]] as const) {
+      off(edge, on, 3);
+      const fill = contrast(mix(t[on]!, t['--text']!, part), t[on]!);
+      assert.ok(fill >= least, `${id}: an answer's fill on ${on} is ${fill.toFixed(3)}`);
+    }
+    off('--ask-lead-edge', '--ask', 3);
+  }
+});

@@ -4,15 +4,17 @@ import type { DraftPart } from './snippets.ts';
 import { watchStream } from './streamWatch.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
-import { clientLog, messageDetail } from './clientLog.ts';
+import { devLog } from './devLog.ts';
 import { CROWDED, reachText } from './errors.ts';
 import { hostAnswered, openStream, type HostStream } from './live.ts';
 import { otherTabs, outOfConnections } from './otherTabs.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
+import type { SetupView } from '../server/checkouts/setup.ts';
+import type { RowSetup } from '../server/checkouts/setupModel.ts';
 import type { TrustedView } from '../server/trusted.ts';
 import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
 
-export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult };
+export type { CheckoutsOverview, CheckoutView, CheckoutsState, GcRunResult, RowSetup, SetupView };
 
 export type SessionRole = 'chief' | 'worker' | 'reviewer';
 export type Supervision = {
@@ -147,6 +149,8 @@ export type Win = {
   subagents?: SubagentSummary | null;
   /** Something went wrong and ah is (or could be) keeping it going (server/recovery). */
   recovery?: Recovery | null;
+  /** How its new checkout was set up, its project having a setup; `running`: its agent starts once that's over. */
+  setup?: RowSetup | null;
   /** Supervision role, owner, Space scope, alert muting and tags (server/supervision.ts). */
   supervision?: Supervision | null;
   /** Epoch seconds when the session entered `busy` (null/absent when not busy). */
@@ -754,7 +758,7 @@ async function postFile(url: string, file: File, progress?: (fraction: number) =
   const body = await res.json();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw new Error(body.error ?? res.statusText);
-  clientLog.uploaded(body.path, file.size, file.type);
+  devLog.it?.uploaded(body.path, file.size, file.type);
   return body.path as string;
 }
 
@@ -772,7 +776,7 @@ function postFileWithProgress(url: string, file: File, progress: (fraction: numb
       } catch {}
       if (x.status === 401) onUnauthorized();
       if (x.status < 200 || x.status >= 300 || !body.path) return reject(new Error(body.error ?? (x.statusText || `HTTP ${x.status}`)));
-      clientLog.uploaded(body.path, file.size, file.type);
+      devLog.it?.uploaded(body.path, file.size, file.type);
       resolve(body.path);
     };
     // As fetch's: no answer at all.
@@ -796,7 +800,7 @@ export function hostApi(base: string, machine = '') {
     state: () => r<State>('GET', '/api/state'),
     projects: () => r<string[]>('GET', '/api/projects'),
     /** Whether a path is a folder, a folder ah would create, or unusable; `root` is where new projects go. */
-    dir: (path: string) => r<{ state: DirState; root: string; git?: boolean; hasHead?: boolean }>('GET', `/api/dir?path=${encodeURIComponent(path)}`),
+    dir: (path: string) => r<{ state: DirState; root: string; git?: boolean; hasHead?: boolean; isolates?: boolean }>('GET', `/api/dir?path=${encodeURIComponent(path)}`),
     create: (body: { preset: string; cwd: string; session: string; label: string; resume: boolean; worktree?: boolean; create?: boolean; git?: boolean; mode?: string; model?: string; effort?: string; extraArgs?: string; /** ah accepts the agent's folder-trust question, once. */ trust?: boolean; space?: string; supervision?: Supervision | null; /** On a joined host, named; `requestId` is one press, so asking again never starts a second. */ placement?: { hostId: string }; requestId?: string }) =>
       r<{ id: string; uid: string; checkoutId?: string; worktree?: string; branch?: string }>('POST', '/api/windows', body),
     setSupervision: (uid: string, patch: Record<string, unknown>) =>
@@ -825,7 +829,7 @@ export function hostApi(base: string, machine = '') {
     openTerminal: (uid: string, command?: string, run?: boolean) => r<{ terminal: AttachedTerminal }>('POST', `/api/sessions/${enc(uid)}/terminal`, command === undefined ? {} : run === false ? { command, run } : { command }),
     closeTerminal: (uid: string) => r('DELETE', `/api/sessions/${enc(uid)}/terminal`),
     capture: (uid: string) => r<string>('GET', `/api/sessions/${enc(uid)}/capture?lines=3000`),
-    resume: (ref: string) => r<{ id: string; uid: string; resumed: boolean }>('POST', `/api/sessions/${enc(ref)}/resume`),
+    resume: (ref: string) => r<{ id: string; uid: string; resumed: boolean; /** The window it was in, still open as a terminal of its own. */ left?: string }>('POST', `/api/sessions/${enc(ref)}/resume`),
     forkInfo: (ref: string) => r<ForkInfo>('GET', `/api/sessions/${enc(ref)}/fork-info`),
     fork: (ref: string, body: { name?: string; prompt?: string; model?: string; effort?: string; mode?: string; requestId?: string }) => r<ForkResult>('POST', `/api/sessions/${enc(ref)}/fork`, body),
     /** Continue in another agent (server/portable): what it would transfer, then doing it. */
@@ -901,10 +905,10 @@ export function hostApi(base: string, machine = '') {
     send: async (ref: string, text: string, enter: boolean, id?: string, prompt?: string) => {
       try {
         const out = await r<SendResult>('POST', `/api/sessions/${enc(ref)}/send`, { text, enter, id, prompt }, { outlives: true });
-        clientLog.event('send', { host: base || 'local', ref, outcome: out.outcome, queued: out.queued, resumed: out.resumed, ...(out.held ? { held: out.held } : {}), enter, ...messageDetail(text) });
+        devLog.it?.event('send', { host: base || 'local', ref, outcome: out.outcome, queued: out.queued, resumed: out.resumed, ...(out.held ? { held: out.held } : {}), enter }, text);
         return out;
       } catch (e) {
-        clientLog.event('send', { host: base || 'local', ref, outcome: 'failed', error: (e as Error).message, status: (e as ApiError).status, enter, ...messageDetail(text) });
+        devLog.it?.event('send', { host: base || 'local', ref, outcome: 'failed', error: (e as Error).message, status: (e as ApiError).status, enter }, text);
         throw e;
       }
     },
@@ -997,7 +1001,7 @@ export function hostApi(base: string, machine = '') {
       r<ChatReply>('POST', `/api/sessions/${enc(uid)}/chat`, subscriptionId ? { text, subscriptionId } : { text }),
     clearChat: (uid: string) => r('DELETE', `/api/sessions/${enc(uid)}/chat`),
     pastChats: (q?: string) => r<ChatSummary[]>('GET', q ? `/api/chats?q=${enc(q)}` : '/api/chats'),
-    search: (p: SearchQuery, all = false) => {
+    search: (p: SearchQuery, all = false, signal?: AbortSignal) => {
       const qs = new URLSearchParams({ q: p.q });
       if (p.scope) qs.set('in', p.scope);
       if (p.role) qs.set('role', p.role);
@@ -1008,7 +1012,7 @@ export function hostApi(base: string, machine = '') {
       if (p.offset) qs.set('offset', String(p.offset));
       if (p.from) qs.set('from', String(p.from));
       if (p.to) qs.set('to', String(p.to));
-      return r<SearchResponse>('GET', `/api/search${all ? '/all' : ''}?${qs}`);
+      return r<SearchResponse>('GET', `/api/search${all ? '/all' : ''}?${qs}`, undefined, { signal });
     },
     /** An attached terminal's text for the chat (feature attachedTerminal 2): its newest command with what it printed, and the screen. */
     terminalText: (uid: string) =>
@@ -1344,7 +1348,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     // The whole state on connect, then patches of the fields that changed.
     last = null;
     const onFull = (e: Event) => {
-      if (!up) clientLog.event('stream', { host: client.base || 'local', phase: 'connected' });
+      if (!up) devLog.it?.event('stream', { host: client.base || 'local', phase: 'connected' });
       // Back after a drop: the host may have restarted on a new build (web/update.tsx asks).
       if (!up && dropped && client.base === api.base) window.dispatchEvent(new Event('ah:host-back'));
       up = true;
@@ -1377,7 +1381,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     askStuck(live);
     unwatch = watchStream(live, ['state', 'patch'], () => {
       if (es !== live) return;
-      clientLog.event('stream', { host: client.base || 'local', phase: 'silent' });
+      devLog.it?.event('stream', { host: client.base || 'local', phase: 'silent' });
       live.close();
       if (own) otherTabs.lost();
       dropped ||= up;
@@ -1393,7 +1397,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     es.onerror = () => {
       if (own) otherTabs.lost();
       askStuck(live);
-      if (up) clientLog.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
+      if (up) devLog.it?.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
       dropped ||= up;
       up = false;
       // EventSource reconnects by itself; poll meanwhile so the UI never goes stale.

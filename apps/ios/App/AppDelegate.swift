@@ -25,6 +25,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         DictationModel.thisDeviceName = DeviceSpeech.thisDevice
         do {
             let ephemeral = Self.ephemeral
+            #if targetEnvironment(macCatalyst)
+            // The Mac app has no alerts through the relay, and no Keychain group for them.
+            let alertSecrets: any SecretStore = MemorySecretStore()
+            #else
+            let alertSecrets: any SecretStore = ephemeral ? MemorySecretStore() : KeychainSecretStore.alerts()
+            #endif
             let services = AppServices(
                 database: try AppDatabase(directory: ephemeral ? FileManager.default.temporaryDirectory.appendingPathComponent("ah-ephemeral-\(UUID().uuidString)") : nil),
                 vault: CredentialVault(store: ephemeral ? MemorySecretStore() : KeychainSecretStore()),
@@ -32,7 +38,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                 transport: URLSessionTransport(),
                 device: DeviceDescriptor(name: Self.deviceName, client: DeviceDescriptor.newClientID()),
                 allowLoopback: Self.allowLoopback,
-                alertSecrets: ephemeral ? MemorySecretStore() : KeychainSecretStore(service: "dev.ealush.ah.native.alerts"))
+                alertSecrets: alertSecrets)
             app = AppModel(services: services)
             SealedAlerts.install(services.alertSecrets)
             // What alerts said while the app was closed, until each host's own list is in.

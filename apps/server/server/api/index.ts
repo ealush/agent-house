@@ -2,6 +2,7 @@
 // (main.ts) hands in the services; each context's table takes only its own deps (the
 // intersection below is just their union). Order matters only where patterns overlap,
 // and within a context: the first match answers.
+import { briefingRoutes, type BriefingRouteDeps } from './briefing.ts';
 import { authRoutes, type AuthRouteDeps } from './auth.ts';
 import { chatRoutes, type ChatRouteDeps } from './chat.ts';
 import { checkoutsRoutes, type CheckoutsRouteDeps } from './checkouts.ts';
@@ -32,6 +33,7 @@ import { windowsRoutes, type WindowsRouteDeps } from './windows.ts';
 import type { Route } from './router.ts';
 
 export type ApiDeps = AuthRouteDeps &
+  BriefingRouteDeps &
   ChatRouteDeps &
   CheckoutsRouteDeps &
   ContinuityRouteDeps &
@@ -65,6 +67,7 @@ export function apiRoutes(d: ApiDeps): { auth: Route[]; routes: Route[] } {
     auth: authRoutes(d),
     routes: [
     ...stateRoutes(d),
+    ...briefingRoutes(d),
     ...lifecycleRoutes(d),
     ...hostsRoutes(d),
     ...keptRoutes(d),

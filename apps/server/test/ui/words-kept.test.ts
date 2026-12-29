@@ -5,6 +5,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,11 +50,13 @@ before(async () => {
   assert.equal(made.status, 201, made.body);
   uid = made.json().uid;
   await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.uid === uid && w.harnessId && ['idle', 'attention'].includes(w.status)), 20_000, 'the session ready');
+  await new Promise<void>((done) => line.listen(0, '127.0.0.1', done));
   browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
 });
 
 after(async () => {
   await browser?.close();
+  line.close();
   if (ah) await cleanup(ah);
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
@@ -63,11 +67,34 @@ const DESKTOP = { viewport: { width: 1280, height: 900 } };
 const draft = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? '';
 const leave = async (text: string) => assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text, device: 'iPhone', client: 'another-device' } })).status, 200);
 
+/**
+ * The line between the browser and the host, cut here for what a box saves and sends: a page's own way of refusing a request
+ * (`route`) ends with the page, and one it held goes out to the host then (a message is sent so that it outlives its page).
+ */
+let cut = false;
+const line = createServer((req, res) => {
+  if (cut && /\/api\/sessions\/[^/]+\/(draft|send|queue)/.test(req.url!)) return void req.socket.destroy();
+  const on = request(req.url!, { method: req.method, headers: req.headers }, (r) => r.pipe(res.writeHead(r.statusCode!, r.headers)));
+  on.on('error', () => res.destroy());
+  res.on('close', () => on.destroy());
+  req.pipe(on);
+}).on('connect', (req, socket, head) => {
+  const [host, port] = req.url!.split(':');
+  const on = connect(Number(port), host, () => {
+    socket.write('HTTP/1.1 200 OK\r\n\r\n');
+    on.write(head);
+    on.pipe(socket).pipe(on);
+  });
+  on.on('error', () => socket.destroy());
+  socket.on('error', () => on.destroy());
+});
+
 /** A browser with nothing in it yet, the host's draft empty. */
 async function fresh(options = DESKTOP): Promise<BrowserContext> {
   for (const c of browser.contexts()) await c.close();
   await leave('');
-  const ctx = await browser.newContext(options);
+  cut = false;
+  const ctx = await browser.newContext({ ...options, proxy: { server: `http://127.0.0.1:${(line.address() as AddressInfo).port}` } });
   await ctx.addInitScript(() => { localStorage.setItem('ah.view', 'gui'); localStorage.setItem('ah.theme', 'light'); });
   return ctx;
 }
@@ -104,11 +131,9 @@ async function gone(page: Page) {
   await Promise.race([page.close().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
 }
 /** The host out of reach for what a box saves and sends, until the returned call. */
-async function away(ctx: BrowserContext) {
-  const cut = (r: Route) => r.abort('internetdisconnected');
-  const what = /\/api\/sessions\/[^/]+\/(draft|send|queue)/;
-  await ctx.route(what, cut);
-  return () => ctx.unroute(what, cut);
+async function away(_: BrowserContext) {
+  cut = true;
+  return async () => void (cut = false);
 }
 const inBox = (page: Page, words: string, why: string) => until(async () => (await box(page).inputValue()) === words, 8000, why);
 const received = async (said: string) => {
@@ -187,6 +212,8 @@ for (const [name, options] of [['desktop', DESKTOP], ['phone', PHONE]] as const)
     await until(async () => (await hostHas(said)) === 1, 20_000, 'sent');
     if (name === 'desktop') {
       assert.equal(await box(page).inputValue(), 'something else by now');
+      // Saved first: emptied while that's on its way, with a reload right then, the words are back once (known, web/useDraftSync.ts `keep`).
+      await until(async () => (await draft()) === 'something else by now', 10_000, 'saved');
       await box(page).fill('');
     }
     assert.equal(new Set(ids).size, 1, 'the same message to the host every time');

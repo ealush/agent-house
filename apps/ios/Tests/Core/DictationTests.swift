@@ -83,7 +83,7 @@ private final class FakeCapture: DictationCapture {
     let file: URL
 
     init() {
-        file = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-test-\(UUID().uuidString).m4a")
+        file = testFolder.appendingPathComponent("dictation-test-\(UUID().uuidString).m4a")
         FileManager.default.createFile(atPath: file.path, contents: Data("aac".utf8))
     }
 
@@ -109,7 +109,7 @@ private final class FakeCapture: DictationCapture {
         return CaptureResult(file: file, text: startedWith.last! == nil ? nil : heard, lastBatch: tail, batches: announced + quiet, speech: Dictionary(uniqueKeysWithValues: all.map { ($0, speechPerBatch) }))
     }
     private func newFile() -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-batch-\(UUID().uuidString).m4a")
+        let url = testFolder.appendingPathComponent("dictation-batch-\(UUID().uuidString).m4a")
         FileManager.default.createFile(atPath: url.path, contents: Data("aac".utf8))
         batchFiles.append(url)
         return url
@@ -529,7 +529,7 @@ private func query(_ q: String?) -> [String: String] {
     model.close(into: composer)
     #expect(!FileManager.default.fileExists(atPath: capture.file.path), "the kept recording is deleted")
 
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-\(UUID().uuidString)")
+    let folder = testFolder.appendingPathComponent("sweep-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     FileManager.default.createFile(atPath: folder.appendingPathComponent("dictation-1.m4a").path, contents: Data("x".utf8))
     FileManager.default.createFile(atPath: folder.appendingPathComponent("other.m4a").path, contents: Data("x".utf8))

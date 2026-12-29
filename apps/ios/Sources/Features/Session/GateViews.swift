@@ -16,7 +16,7 @@ struct GateTextView: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 if let code = gate.code, line == code {
-                    GateCodeView(code: code)
+                    GateCodeView(code: code, isLine: code.contains(" "))
                 } else {
                     Text(AskWords.linked(line, tint: theme.link))
                         .font(.ah(.callout))
@@ -28,20 +28,22 @@ struct GateTextView: View {
     }
 }
 
-/// The code to type on another page: large enough to read off, and one tap to copy.
+/// The code to type on another page: large enough to read off, and one tap to copy. Or a line to enter in the terminal: whole.
 private struct GateCodeView: View {
     let code: String
+    var isLine = false
     @Environment(\.theme) private var theme
     @State private var copied = Copied()
 
     var body: some View {
         HStack(spacing: 10) {
             Text(code)
-                .font(.ahMono(.title3).weight(.semibold))
-                .tracking(1.5)
+                .font(isLine ? .ahMono(.footnote) : .ahMono(.title3).weight(.semibold))
+                .tracking(isLine ? 0 : 1.5)
                 .foregroundStyle(theme.text)
                 .textSelection(.enabled)
-                .accessibilityLabel("One-time code \(code.map(String.init).joined(separator: " "))")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(isLine ? "What to enter: \(code)" : "One-time code \(code.map(String.init).joined(separator: " "))")
             Button(copied.isShown ? "Copied" : "Copy", systemImage: copied.isShown ? "checkmark" : "doc.on.doc") {
                 UIPasteboard.general.string = code
                 Haptics.selection()

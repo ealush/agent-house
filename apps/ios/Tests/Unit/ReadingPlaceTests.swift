@@ -40,7 +40,7 @@ struct Reader {
         let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: device)
         session = SessionModel(key: "s", hub: HubStore(api: api), outbox: Outbox(), surface: .gui)
         scene = SceneModel(sceneID: "reading", app: AppModel(services: AppServices(
-            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
             vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: host, device: device, allowLoopback: true
         )))
         self.blocks = blocks

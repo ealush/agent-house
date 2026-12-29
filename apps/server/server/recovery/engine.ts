@@ -23,7 +23,8 @@ import { conversationKey } from '../registry.ts';
 import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
 import type { Entry } from '../feed/schema.ts';
 import type { StoreVersion } from '../feed/storeVersion.ts';
-import { answered, classify, lastError, quotedIn, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding } from './classify.ts';
+import { answered, classify, lastError, limitStanding, quotedIn, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding, type LimitStanding } from './classify.ts';
+import { offersModel } from '../choices.ts';
 import { limitNotice, noticesIn } from '../limitWords.ts';
 import { DomainError } from '../errors.ts';
 import { neverStarted } from '../stopping.ts';
@@ -58,7 +59,10 @@ export type RecoveryDeps = {
    * command there (the same conversation and launch choices). False when the pane isn't
    * at a shell prompt, so nothing is typed.
    */
-  restartInPlace: (uid: string) => Promise<boolean>;
+  /** True once its agent's line went in; why nothing was typed, where its window wasn't free for it. */
+  restartInPlace: (uid: string) => Promise<boolean | string>;
+  /** Closes Codex's offer of a cheaper model, when that's what stands in its box's place; rejected when it stays. */
+  keepModel?: (uid: string) => Promise<void>;
   queueIds: (uid: string) => string[];
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   changed: () => void;
@@ -196,6 +200,38 @@ export class RecoveryEngine {
     // One you cancelled is still a limit: nobody is told to go on, and what's queued waits.
     const times = [limit?.resetsAt, news ? w.limitResetsAt : null, this.settled.get(key)?.until].filter((at): at is number => !!at && at > t && at <= t + LONGEST_LIMIT);
     return times.length ? Math.max(...times) : null;
+  }
+
+  /** What each conversation whose agent shows a limit's notice says of it, by session, and up to where it was read. */
+  private limitsRead = new Map<string, LimitStanding & { file: string; from: number; version?: string }>();
+
+  /**
+   * The agent has answered since the usage-limit notice that still stands on its screen: more was bought, another account signed
+   * in, or its model was switched. By its conversation, read as it is now. `label`, `at`: the notice, and since when ah has seen
+   * it. A message to it says nothing of that, nor an error. In doubt it's at its limit.
+   */
+  async answeredAfter(uid: string, label: string, at: number): Promise<boolean> {
+    const t = await this.deps.transcript(uid).catch(() => null);
+    if (!t) return false;
+    const last = this.limitsRead.get(uid);
+    const was = last?.file === t.file ? last : undefined;
+    let is: LimitStanding & { from: number; version?: string };
+    if (isDatabase(t.adapter)) {
+      const v = await this.deps.version(t.file, t.adapter).catch(() => null);
+      if (was && v?.settled && was.version === v.version) is = was;
+      else {
+        const e = (await this.deps.entries(t.file, t.adapter).catch(() => null))?.findLast((x) => x.role === 'assistant') ?? null;
+        is = { from: 0, version: v?.settled ? v.version : undefined, refused: null, answered: e && answered(e) ? e.at / 1000 : null };
+      }
+    } else {
+      const from = was?.from ?? (await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).then((end) => Math.max(0, end.size - 256 * 1024), () => null));
+      const got = from === null ? null : await this.deps.readLines(t.file, from).catch(() => null);
+      if (!got) return false;
+      is = { from: got.size, ...limitStanding(t.adapter, got.lines, { refused: was?.refused ?? null, answered: was?.answered ?? null }, ADAPTERS[t.adapter]) };
+    }
+    this.limitsRead.set(uid, { file: t.file, ...is });
+    // After the refusal in these very words, also while ah was off; where the conversation has none, after ah first saw them.
+    return is.answered !== null && (is.refused === label || is.answered > at + 1);
   }
 
   /** The limit a notice on the screen names is one the session has gone on from, or never was at: its agent only quotes it. */
@@ -360,6 +396,7 @@ export class RecoveryEngine {
 
   /** A session found gone: if it was working and you didn't end it, it crashed (or the host restarted). */
   sessionEnded(r: SessionRecord, lastStatus: string) {
+    this.limitsRead.delete(r.id);
     if (!r.harnessId || r.harness === 'shell' || meant(r)) return;
     if (lastStatus !== 'busy' && lastStatus !== 'waiting') return;
     const key = conversationKey(r.harness, r.harnessId, r.id);
@@ -393,7 +430,8 @@ export class RecoveryEngine {
       const before = this.seen.get(w.uid);
       const rec = this.deps.record(w.uid);
       const life = lifeOf(rec);
-      this.seen.set(w.uid, { agent: w.agent, status: w.status, life });
+      // At a limit it isn't in the middle of anything, whatever model Codex offers it there.
+      this.seen.set(w.uid, { agent: w.agent, status: offersModel(w.ask) ? 'idle' : w.status, life });
       if (before?.agent && before.life === life && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && !meant(rec)) {
         const key = conversationKey(rec.harness, rec.harnessId, w.uid);
         await this.crashed(w.uid, key, "The agent's process ended while it was working; its window is still there.");
@@ -545,7 +583,7 @@ export class RecoveryEngine {
       if (!first || now() - first.at < 30) return;
     }
     this.lookedBusy.delete(row.key);
-    if (w && !crashed && (w.status === 'busy' || w.status === 'waiting')) return this.resolve(row.key, 'it is already working again');
+    if (w && !crashed && (w.status === 'busy' || (w.status === 'waiting' && !offersModel(w.ask)))) return this.resolve(row.key, 'it is already working again');
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
@@ -563,14 +601,21 @@ export class RecoveryEngine {
     try {
       if (crashed) {
         // Its window is alive, its agent isn't: restart the agent where it was, then continue.
-        if (!(await this.deps.restartInPlace(row.uid))) {
-          await this.save(row.key, { uid: row.uid, state: 'needs_user', nextAttemptAt: null });
-          await this.event(row.key, 'needs_user', "its window isn't at a shell prompt, so ah won't type into it; restart the agent there yourself");
+        const restarted = await this.deps.restartInPlace(row.uid);
+        if (restarted !== true) {
+          // Said on the session too, not only in its history: what holds it is yours to clear, and it isn't tried again.
+          const said = restarted || "Its agent can't be started again in its window; start it there yourself.";
+          await this.save(row.key, { uid: row.uid, state: 'needs_user', nextAttemptAt: null, evidence: `${row.evidence.replace(/[.\s]*$/, '.')} ${said}` });
+          await this.event(row.key, 'needs_user', said);
           return;
         }
         await this.save(row.key, { uid: row.uid, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why, ...of, phase: 'restarting' }) });
         await this.event(row.key, 'resuming', `attempt ${attempts}${why === 'you' ? ' (you asked)' : ''}: restarted the agent in its window, resuming the same conversation`);
-      } else if (this.deps.queueIds(row.uid).length) {
+        return;
+      }
+      // Its offer of a cheaper model would keep every message out, and an Enter there would take it.
+      if (w) await this.deps.keepModel?.(row.uid);
+      if (this.deps.queueIds(row.uid).length) {
         await this.deps.resume(row.uid);
         await this.event(row.key, 'resuming', `attempt ${attempts}: resumed; its queued messages go in once it's up`);
       } else {

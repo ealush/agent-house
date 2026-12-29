@@ -82,6 +82,10 @@ final class SceneModel {
 
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
+    /// What the Inbox keeps while it's looked at, its filter too: the Mac's is in the window's bar.
+    let inboxPage = SteadyPage()
+    /// What the Inbox's list is filtered to, while that list is what it shows.
+    var inboxFilter: Standing? { searchOpen || inboxShowsNotes ? nil : inboxPage.pick?.standing }
 
     /// The job whose question an alert you opened is about: its card opens, then this goes.
     var askedAbout: String?
@@ -391,6 +395,8 @@ final class SceneModel {
         var cwd: String?
         var host: String?
         var prompt: String?
+        /// The session `prompt` was handed on from (Send To): its first line, by link and by name.
+        var from: SendToWords.From?
         var preset: String?
         /// Fill this chooser pane with what starts, instead of navigating.
         var intoPane: LayoutNode.Path?
@@ -984,7 +990,7 @@ final class SceneModel {
         switch route {
         case .session(Self.newSessionKey): return "New Session"
         case .session(let key): return noteTitle(key) ?? hub?.row(key)?.title ?? subagentTitle(key) ?? hub?.history.first { $0.id == key }?.dto.title ?? "Session"
-        case .inbox: return searchOpen ? "Search" : shownInboxProject?.title ?? "Inbox"
+        case .inbox: return searchOpen ? "Search" : [shownInboxProject?.title ?? "Inbox", inboxFilter?.title].compactMap { $0 }.joined(separator: " · ")
         case .review: return shownStack.map { $0.layer?.title ?? $0.stack.title } ?? "Review"
         case .settings: return "Settings"
         case .worktrees: return "Worktrees"
@@ -1032,9 +1038,11 @@ final class SceneModel {
     }
 
     /// The sidebar's blocks, in the order this device keeps.
-    var sidebarSections: [SessionOrdering.Section] {
+    var sidebarSections: [SessionOrdering.Section] { sidebarSections(of: hub?.rows ?? []) }
+
+    func sidebarSections(of rows: [SessionRow]) -> [SessionOrdering.Section] {
         guard let hub else { return [] }
-        return SessionOrdering.sections(hub.rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort, order: app.preferences.sessionOrder)
+        return SessionOrdering.sections(rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort, order: app.preferences.sessionOrder)
     }
 
     /// A block dragged onto another (or moved up or down a step): saved on this device.
@@ -1952,6 +1960,8 @@ final class SceneModel {
 
     // MARK: Scratchpad
 
+    @ObservationIgnored private var scratchAttempt = LaunchAttempt()
+
     /// One shell of its own, floating over everything; it keeps running while hidden.
     func toggleScratchpad() async {
         if workspace.scratchVisible {
@@ -1963,10 +1973,13 @@ final class SceneModel {
         guard let hub else { return }
         if workspace.scratchKey == nil || hub.row(workspace.scratchKey!) == nil {
             do {
-                let created = try await hub.api.create(NewSessionRequest(preset: "shell", cwd: "~", session: hub.hub.state?.defaultSession ?? "", label: "scratch"))
+                let request = scratchAttempt.name(NewSessionRequest(preset: "shell", cwd: "~", session: hub.hub.state?.defaultSession ?? "", label: "scratch"))
+                let created = try await hub.api.create(request)
+                scratchAttempt.ended(nil)
                 workspace.scratchKey = created.uid
                 hub.refresh()
             } catch {
+                scratchAttempt.ended(APIError.wrap(error))
                 toast("Couldn’t start the scratchpad shell: \(APIError.wrap(error).message)", error: true)
                 return
             }
@@ -2544,15 +2557,20 @@ final class SceneModel {
     /// Asks the host for a session; its key, or nil having said why not (and told `failed`).
     func create(_ request: NewSessionRequest, host: String? = nil, failed: ((APIError) -> Void)? = nil) async -> String? {
         guard let hub else { return nil }
+        let once = hub.joins(request, host: host)
         do {
-            let created = try await hub.client(host: host).create(request)
+            let created = try await hub.client(host: host).create(request, long: once)
             hub.refresh(host: host)
             app.preferences.noteAgent(request.preset)
-            return host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
+            let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
+            hub.startedHere(key)
+            return key
         } catch {
             let error = APIError.wrap(error)
             failed?(error)
-            toast(LaunchAttempt.words(error, for: request), error: true)
+            // Said where it was asked for, beside the other way to start.
+            if case .gitUnanswered = error, failed != nil { return nil }
+            toast(LaunchAttempt.words(error, once: once), error: true)
             return nil
         }
     }
@@ -2596,16 +2614,18 @@ final class SceneModel {
     func start(_ request: NewSessionRequest, host: String? = nil, prompt: String? = nil, intoPane: LayoutNode.Path? = nil, failed: ((APIError) -> Void)? = nil) async -> String? {
         guard let hub else { return nil }
         let api = hub.client(host: host)
+        let once = hub.joins(request, host: host)
         let created: CreatedWindow
         do {
-            created = try await api.create(request)
+            created = try await api.create(request, long: once)
         } catch {
             let error = APIError.wrap(error)
             failed?(error)
-            toast(LaunchAttempt.words(error, for: request), error: true)
+            toast(LaunchAttempt.words(error, once: once), error: true)
             return nil
         }
         let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
+        hub.startedHere(key)
         hub.refresh(host: host)
         // Started either way: a prompt that didn't go says so, and the session still opens.
         // Reported as not started, the sheet stayed and a second Start made a second session.

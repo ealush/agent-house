@@ -538,6 +538,12 @@ test('a queue held past its wait is told once each time it sticks; never for a q
   push.observe([held('c', 'working', 1300 - 3000, 'busy')], undefined, 600);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /^waiting:c:queue:3 messages have waited 1 h for Tc:p · Its turn is still going$/);
+  // A screen left open over the box: between turns only you can close it, in a turn it's mostly a request.
+  sent.length = 0;
+  push.observe([held('f', 'covered', 2000 - 590), held('g', 'covered', 2000 - 3000, 'busy')], undefined, 600);
+  assert.deepEqual(sent, []);
+  push.observe([held('f', 'covered', 2000 - 610), held('g', 'covered', 2000 - 3000, 'busy')], undefined, 600);
+  assert.deepEqual(sent, ["waiting:f:queue:3 messages have waited 10 min for Tf:p · Close what's open in its terminal (Esc), then it goes"]);
   // Before its agent, its checkout's setup.
   sent.length = 0;
   push.observe([{ ...held('e', 'starting', 1300), setup: { state: 'running', why: null } }], undefined, 600);
@@ -568,6 +574,23 @@ test('a queue waiting out a usage limit alerts nobody, and its wait after that c
   at(18_010 + 3700);
   push.observe(held('working', 'busy'), undefined, 600);
   assert.equal(sent.length, 1, 'a turn that never ends is still told');
+});
+
+test('a message that waits for something in its terminal, which no request told you of, is told as one that sticks', (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const sent: string[] = [];
+  (push as any).send = (_event: string, p: { body: string }) => sent.push(p.body);
+  const held = [{ ...win('a', 'idle'), title: 'A', queued: 1, queueHeld: { reason: 'terminal' as const, since: 1_700_000_000 } }];
+  at(0);
+  push.observe([], undefined, 600);
+  at(300);
+  push.observe(held, undefined, 600);
+  assert.deepEqual(sent, []);
+  at(700);
+  push.observe(held, undefined, 600);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Its terminal may be asking something: look there$/);
 });
 
 test('how long a queue on another host has waited is counted here, whatever its clock says', (t) => {

@@ -2,7 +2,7 @@ import { Stay } from '../stay.ts';
 // The session as a GUI: a separate component tree that never touches the terminal.
 // It renders the agent's typed event stream (server/feed) and talks back through
 // the same send/answer API the terminal path uses.
-import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type WheelEvent as ReactWheelEvent } from 'react';
+import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react';
 import type { FeedPrompt, ToolResult, ToolCall } from '../../server/feed/schema.ts';
 import { AskPanel, useKeyboardBack, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
@@ -20,16 +20,18 @@ import { NotSent, type KeptAside } from './NotSent.tsx';
 import { adopt, arrived, isDelivering } from '../outboxFeed.ts';
 import { uploadWords } from '../outboxQueue.ts';
 import { calm, spring } from '../motion.ts';
-import { blockText } from './reducer.ts';
+import { blockText, sameList, type Item } from './reducer.ts';
 import { ahLabel, fromPeek, fromWhat, isUnknown } from '../messageFrom.ts';
 import { SENDER_UNKNOWN } from '../senderUnknown.ts';
 import { useFeed, type Older } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
 import { useStepsHidden } from './steps.ts';
 import { projector, type Block } from './reducer.ts';
-import { GuiContext, type GuiActions } from './context.ts';
+import { GuiContext, useGui, type GuiActions } from './context.ts';
+import { ChangesButton, TurnChanges } from './TurnChanges.tsx';
+import { turnEdits } from './turnEdits.ts';
 import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from './router.tsx';
-import { AwaitingTool, TurnLive } from './tools.tsx';
+import { AwaitingTool, editKind, TurnLive } from './tools.tsx';
 import { WorkingTime } from '../WorkingTime.tsx';
 import { callsAsked, NO_CALLS } from './callsAsked.ts';
 import { feedHeight, toFeedEnd } from './feedHeight.ts';
@@ -128,6 +130,8 @@ const overlayRoom = (el: HTMLElement | null) => {
 
 /** A scroll counts as yours this long after a wheel, a key or a finger (a flick's momentum included). */
 const INTENT_MS = 1500;
+/** Room for the line that opened something, over it, and for the fade under it. */
+const OPENED_PX = { over: 56, under: 16 };
 /** The feed lets your scroll up run this long after it last moved before it follows the end again. */
 const LEAVING_MS = 200;
 /** Latest's way down to the end. */
@@ -199,15 +203,15 @@ const took = (ms: number) => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 };
 
-type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; landed?: boolean; /** The last thing said in a turn that's still going. */ newest?: boolean; since?: number; asks?: string };
+type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; /** What its turn did before a notice among it (compacted), and whether it began before what's loaded. */ before?: Item[]; cut?: boolean; landed?: boolean; /** The last thing said in a turn that's still going. */ newest?: boolean; since?: number; asks?: string };
 
 /** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.landed === b.landed && a.newest === b.newest && a.since === b.since && a.asks === b.asks && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
+  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.cut === b.cut && sameList(a.before ?? [], b.before ?? []) && a.landed === b.landed && a.newest === b.newest && a.since === b.since && a.asks === b.asks && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
-function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, landed, newest, since, asks }: BlockProps) {
+function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, before, cut, landed, newest, since, asks }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
   // the seq of its first entry.
   const seq = parseInt(block.key, 10);
@@ -239,7 +243,6 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
       </div>
     );
   }
-  const ended = endedAt !== undefined;
   const groups = grouped(block.items);
   return (
     <div className={`msg agent${groups[0] && 'steps' in groups[0] ? ' steps-first' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
@@ -250,17 +253,31 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
         {groups.map((group, i) => (
           <div key={group.key} data-seq={parseInt(group.key, 10)} className={['steps' in group ? 'steps' : '', parseInt(group.key, 10) > freshAfter ? 'fresh' : ''].join(' ').trim() || undefined}><GroupView group={group} results={results} newest={newest && i === groups.length - 1} since={i === groups.length - 1 ? since : undefined} asks={i === groups.length - 1 ? asks : undefined} /></div>
         ))}
-        {/* Under the last of a turn that ended: when, with the message's actions on the same line (a message
-            without that line shows them in the gap under it). How long it took is in the message's menu. */}
-        <div className={`msg-foot${ended ? ' turn-footer' : ''}`} role={ended ? 'group' : undefined} aria-label={ended ? tookMs === undefined ? `The agent finished at ${time(endedAt)}` : `The agent took ${took(tookMs)}, finished at ${time(endedAt)}` : undefined}>
-          {ended && <span className="turn-at" aria-hidden title={tookMs === undefined ? undefined : `Took ${took(tookMs)}`}>{time(endedAt)}</span>}
-          <span className="msg-actions">
-            <MsgCopy text={blockText(block)} bare />
-            {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
-          </span>
-        </div>
+        <Foot block={block} results={results} tookMs={tookMs} endedAt={endedAt} before={before} cut={cut}>
+          <MsgCopy text={blockText(block)} bare />
+          {onMenu && <MsgMore ref={more} onOpen={openMenu} />}
+        </Foot>
       </div>
     </div>
+  );
+}
+
+/** Under the last of a turn that ended: when, and what it edited, with the message's actions on the same line (a message
+ *  without that line shows them in the gap under it). How long it took is in the message's menu. */
+function Foot({ block, results, tookMs, endedAt, before, cut = false, children }: Pick<BlockProps, 'results' | 'tookMs' | 'endedAt' | 'before' | 'cut'> & { block: Extract<Block, { kind: 'agent' }>; children: ReactNode }) {
+  const { displayPath } = useGui();
+  const [open, setOpen] = useState(false);
+  const ended = endedAt !== undefined;
+  const files = useMemo(() => (ended ? turnEdits([...(before ?? []), ...block.items], results, editKind, displayPath, !cut) : []), [ended, block, before, cut, results, displayPath]);
+  return (
+    <>
+      <div className={`msg-foot${ended ? ' turn-footer' : ''}`} role={ended ? 'group' : undefined} aria-label={ended ? tookMs === undefined ? `The agent finished at ${time(endedAt)}` : `The agent took ${took(tookMs)}, finished at ${time(endedAt)}` : undefined}>
+        {ended && <span className="turn-at" aria-hidden title={tookMs === undefined ? undefined : `Took ${took(tookMs)}`}>{time(endedAt)}</span>}
+        {files.length > 0 && <ChangesButton files={files} cut={cut} open={open} onOpen={() => setOpen(!open)} />}
+        <span className="msg-actions">{children}</span>
+      </div>
+      {open && files.length > 0 && <TurnChanges files={files} />}
+    </>
   );
 }
 
@@ -463,9 +480,6 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const stepsHidden = useStepsHidden();
   const began = useRef(0);
   if (turn.kind === 'working') began.current = Math.abs(began.current - turn.since) < 5000 ? Math.min(began.current, turn.since) : turn.since;
-  // What was already there when the conversation opened draws still; what arrives after rises in.
-  const freshAfter = useRef<number | null>(null);
-  if (freshAfter.current === null && state.entries.length) freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
   const [snaps, setSnaps] = useState<SnapshotInfo[]>([]);
   const works = useWorks(w);
   const turnsKept = works(SESSION_THERE);
@@ -563,6 +577,13 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const outbox = useOutbox(w.uid);
   const delivering = w.delivering;
   const sends = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
+  // What was already there when the conversation opened draws still, what was on its way in too; what arrives after rises in.
+  const freshAfter = useRef<number | null>(null);
+  const stood = useRef<Array<string | undefined>>([]);
+  if (freshAfter.current === null && state.entries.length) {
+    freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
+    stood.current = [delivering?.id, ...sends.map((o) => o.id)];
+  }
   // Once the conversation is here to say whether it has it.
   const loaded = state.status === 'live';
   useLayoutEffect(() => {
@@ -616,24 +637,26 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const over = useRef<string | undefined>(undefined);
   const turnEnds = useMemo(() => {
     const at = new Map(state.entries.map((e) => [e.seq, e.at]));
-    const out = new Map<Block, { tookMs?: number; endedAt: number }>();
+    const out = new Map<Block, { tookMs?: number; endedAt: number; before: Item[]; cut?: boolean }>();
     let asked: number | undefined;
+    let before: Item[] = [];
     blocks.forEach((b, i) => {
-      if (b.kind === 'user' || b.kind === 'from') asked = b.at;
+      if (b.kind === 'user' || b.kind === 'from') [asked, before] = [b.at, []];
       if (b.kind !== 'agent' || asked === 0) return;
-      const next = blocks[i + 1];
+      // A notice is no one's word: a turn you stopped ends before it, and one that was compacted goes on after it.
+      const next = blocks.slice(i + 1).find((x) => x.kind !== 'notice');
       const last = b.items.at(-1);
       if (!next && turn.kind === 'idle') over.current = last?.key;
       const ended = next ? next.kind === 'user' || next.kind === 'from' : turn.kind === 'idle' || (outgoing.length > 0 && !!last && over.current === last.key);
-      if (!ended) return;
+      if (!ended) return void (before = [...before, ...b.items]);
       const endedAt = (last && at.get(parseInt(last.key, 10))) || b.at;
       // Its beginning is further back than what's read: when it ended is known, and its line has its room from the start.
       if (asked === undefined) {
-        if (endedAt) out.set(b, { endedAt });
-      } else if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt });
+        if (endedAt) out.set(b, { endedAt, before, cut: state.hasOlder });
+      } else if (endedAt > asked) out.set(b, { tookMs: endedAt - asked, endedAt, before });
     });
     return out;
-  }, [blocks, state.entries, turn.kind, outgoing.length > 0]);
+  }, [blocks, state.entries, state.hasOlder, turn.kind, outgoing.length > 0]);
   const [shownCount, setShownCount] = useState(FIRST_BLOCKS);
   const shown = useMemo(() => (shownCount >= blocks.length ? blocks : blocks.slice(-shownCount)), [blocks, shownCount]);
   const allShown = shown.length === blocks.length;
@@ -710,7 +733,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const holdAnchor = () => {
     const el = scroller.current;
     const a = anchor.current;
-    if (!el || stick.current || jumping()) return;
+    if (!el || stick.current || jumping() || glide.current) return;
     // Only questions in sight, no message: they stay, and what comes over them goes up.
     if (!a) return void stay(el).hold();
     const top = room(el).top;
@@ -738,6 +761,19 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const stopGlide = () => {
     cancelAnimationFrame(glide.current);
     glide.current = 0;
+  };
+  /** Down to `to`, asked for in every frame: it may move meanwhile, and be nowhere (null) any more. */
+  const glideTo = (el: HTMLElement, to: () => number | null) => {
+    stopGlide();
+    const from = el.scrollTop;
+    const began = performance.now();
+    const step = () => {
+      const left = 1 - Math.min(1, (performance.now() - began) / GLIDE_MS);
+      const end = to();
+      if (end !== null) el.scrollTo({ top: end - (end - from) * left ** 3, behavior: 'instant' });
+      glide.current = left && end !== null ? requestAnimationFrame(step) : 0;
+    };
+    glide.current = requestAnimationFrame(step);
   };
   useEffect(
     () => () => {
@@ -869,15 +905,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     // current end immediately instead of finishing a smooth scroll at a stale end.
     stopGlide();
     if (el.closest('.mobile-chat') || calm()) return el.scrollTo({ top: feedHeight(el) - el.clientHeight, behavior: 'instant' });
-    const from = el.scrollTop;
-    const began = performance.now();
-    const step = () => {
-      const left = 1 - Math.min(1, (performance.now() - began) / GLIDE_MS);
-      const end = feedHeight(el) - el.clientHeight;
-      el.scrollTo({ top: end - (end - from) * left ** 3, behavior: 'instant' });
-      glide.current = left ? requestAnimationFrame(step) : 0;
-    };
-    glide.current = requestAnimationFrame(step);
+    glideTo(el, () => feedHeight(el) - el.clientHeight);
   }
 
   /** A wheel with the pointer on Latest or Question, which lie over the feed: scrolls the feed under them. */
@@ -1298,8 +1326,23 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       stick.current = false;
       requestAnimationFrame(() => setAway(toFeedEnd(el) >= 80));
     };
+    // What a line opened at the foot of the view (TurnChanges.tsx) comes into it, as far as that line can go up and still be read.
+    const opened = (e: Event) => {
+      const it = e.target as HTMLElement;
+      const [r, its] = [room(el), it.getBoundingClientRect()];
+      const by = Math.min(its.bottom + OPENED_PX.under - r.bottom, its.top - OPENED_PX.over - r.top);
+      if (by < 1) return;
+      const to = el.scrollTop + by;
+      // Closed again on the way: it ends there.
+      if (calm()) el.scrollTo({ top: to, behavior: 'instant' });
+      else glideTo(el, () => (it.isConnected ? to : null));
+    };
     el.addEventListener('beforematch', opens);
-    return () => el.removeEventListener('beforematch', opens);
+    el.addEventListener('ah:opened', opened);
+    return () => {
+      el.removeEventListener('beforematch', opens);
+      el.removeEventListener('ah:opened', opened);
+    };
   }, []);
   // A finger dragging the conversation down into the box puts the keyboard away (the app's interactive
   // dismiss, its keyboardDismissPadding the box's height).
@@ -1457,18 +1500,18 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
                 </button>
               </div>
             ) : (
-              empty && <div className="gui-empty muted">{state.status === 'connecting' ? (w.runsOn?.online === false ? `${w.runsOn.name} is unavailable. The conversation shows once it's back.` : 'Connecting…') : 'No messages yet.'}</div>
+              empty && <div className="gui-empty muted">{state.status === 'connecting' ? (w.runsOn?.online === false ? `${w.runsOn.name} is unavailable. The conversation shows once it's back.` : <AfterABeat ms={300}>Connecting…</AfterABeat>) : 'No messages yet.'}</div>
             )}
 
             {shown.flatMap((b, i) => [
               ...overAt(i),
-              <BlockView key={b.key} block={b} newest={turn.kind === 'working' && i === shown.length - 1} since={inStep && b === end ? began.current : undefined} asks={b === end ? asksYou : undefined} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
+              <BlockView key={b.key} block={b} newest={turn.kind === 'working' && i === shown.length - 1} since={inStep && b === end ? began.current : undefined} asks={b === end ? asksYou : undefined} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} {...turnEnds.get(b)} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
             ])}
 
             {overAt(shown.length)}
 
             {outgoing.map((o) => (
-              <div key={o.id} className="msg user pending" data-out={o.id}>
+              <div key={o.id} className={`msg user pending${stood.current.includes(o.id) ? ' stood' : ''}`} data-out={o.id}>
                 <div className="bubble"><UserText text={o.text} mine /></div>
                 <div className="msg-meta">
                   {o.upload !== undefined ? (

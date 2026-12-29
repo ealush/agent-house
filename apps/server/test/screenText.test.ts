@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanScreen, unwrap } from '../web/screenText.ts';
+import { cleanScreen } from '../web/screenText.ts';
+import { unwrap } from '../web/unwrap.ts';
 
 const trust = [
   ' Accessing workspace:',

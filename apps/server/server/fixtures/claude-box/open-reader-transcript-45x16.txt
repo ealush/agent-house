@@ -1,0 +1,16 @@
+         claude-opus-5-6
+claude: ● Hello there. The list is sorted.
+
+1. orbit
+2. atlas
+
+Anything else?
+Cooked for 0s
+you: /usage
+Settings dialog dismissed
+you: /config
+Config dialog dismissed
+you: /model
+Kept model as Opus 5.6 (default)
+Showing detailed transcript · ctrl+o to
+toggle · ctrl+e to show all verbose

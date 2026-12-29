@@ -1,0 +1,40 @@
+
+✻ Brewed for 0s
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+
+  Session
+  Estimated cost:         $0.0001
+  Total duration (API):   0s
+  Total duration (wall):  10s
+  Total code changes:     0 lines added, 0 lines removed
+  Usage by model:
+  claude-opus-5-6:        10 input, 5 output, 0 cache read, 0 cache write ($0.0001)
+  Prompt cache (main):    1 request · 0% of input tokens from cache · no misses · no prompt caching reported by the
+                          API
+
+  ←/→ to switch · esc to close
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

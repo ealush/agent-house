@@ -7,6 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { pastHalfMade } from '../halfMade.ts';
 
 const exec = promisify(execFile);
 const GIT_TIMEOUT_MS = 60_000;
@@ -17,7 +18,7 @@ export const PATCH_CAP = 400 * 1024;
 export const FILE_CAP = 8 * 1024 * 1024;
 
 async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS, env: NodeJS.ProcessEnv = {}): Promise<string> {
-  const { stdout } = await exec('git', ['-C', root, ...args], { maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env } });
+  const { stdout } = await pastHalfMade(root, args, () => exec('git', ['-C', root, ...args], { maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env } }));
   return stdout;
 }
 

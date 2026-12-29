@@ -204,7 +204,7 @@ struct ReviewIntegrationTests {
     /// session's. An agent with no conversation of its own has the same for both, and hid the difference.
     @Test func theAgentAReviewNamesIsTheOneThatRuns() async throws {
         let services = AppServices(
-            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
             vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: LinuxTestTransport(),
             device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true)
         let app = AppModel(services: services)

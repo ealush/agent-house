@@ -2,6 +2,7 @@
   "api": 28,
   "host": "host",
   "features": {
+    "briefing": 1,
     "attachedTerminal": 2,
     "capabilities": 1,
     "uploads": 2,
@@ -25,7 +26,7 @@
     "reviewShownCommit": 1,
     "reviewDiffFiles": 1,
     "reviewMessagePhase": 1,
-    "usage": 1,
+    "usage": 2,
     "activityPush": 1,
     "pushRelay": 1,
     "interruptions": 2,
@@ -47,7 +48,7 @@
     "subagents": 1,
     "spaces": 4,
     "checkouts": 1,
-    "checkoutSetup": 1,
+    "checkoutSetup": 3,
     "unsent": 2,
     "turnClock": 1,
     "logging": 1,
@@ -67,6 +68,7 @@
     "trustList": 1,
     "replyUserAt": 1,
     "live": 1,
+    "summaryUsed": 1,
     "passkeySignIns": 1,
     "moveWork": 1
   },

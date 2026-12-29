@@ -5,7 +5,7 @@
 // is up the session waits for you, a message waits in the queue, and every client
 // shows the screen itself: its words, its links and code, its rows as buttons, and a
 // box when it wants something typed. Pure functions; sessions.ts reads the screen.
-import { parsePicker, type ScreenOption } from './choices.ts';
+import { menuFoot, parsePicker, type ScreenOption } from './choices.ts';
 
 export type GateKind = 'trust' | 'signin' | 'setup';
 
@@ -307,6 +307,44 @@ export function asksNothing(tail: string[], width: number): boolean {
   return TALK_ROW.test(lines[top - 1]!) && !lines.slice(foot + 1).some((l) => saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'));
 }
 
+/** What Claude Code draws over a draft too long for its box: "─── ↑ 2 more ───". */
+const DRAFT_ABOVE = /^[─━]{2,}\s↑ \d+ more\b/;
+/** Its upper rule with the session's name where that takes nearly all of a narrow window: " Fix the invoice page and what … ─". */
+const NAMED_TOP = /^\s?\S.*\s[─━]+$/;
+/**
+ * Claude Code's box is on its screen, with a draft in it or none: over the last rule drawn from edge to edge, as only it draws
+ * one. For a screen inputBoxUp can't tell: a status line of your own may hold a rule or numbered rows, a long draft shows no "❯",
+ * a long name leaves no rule to know over it. For a screen reader it draws no rules: "$" and what you type, under its mode. That
+ * nothing asks is for others to say: a request can stand over the box, or under it. `screen`: whole, its empty rows too.
+ */
+export function boxDrawn(screen: string[], width: number): boolean {
+  const lines = screen.filter((l) => l.trim());
+  const lid = (l: string) => l.length === width && /^▔+$/.test(l);
+  const foot = lines.findLastIndex((l) => l.length === width && /^[─━]{3,}$/.test(l));
+  if (foot >= 0 && lines.slice(foot + 1).some((l) => lid(l) || saysOrCut(l, 'dialog waiting') || saysOrCut(l, 'Showing detailed transcript'))) return false;
+  // Nearest over it: a row of what's typed is set in by two.
+  const top = lines.slice(0, Math.max(0, foot)).findLastIndex((l) => (l.length === width && /^[─━]+$/.test(l)) || DRAFT_ABOVE.test(l) || (NAMED_TOP.test(l) && !/^ {2}|^[❯!#]/.test(l)));
+  if (top >= 0 && foot > top + 1 && (/^[❯!#](?:\s|$)/.test(lines[top + 1]!) || DRAFT_ABOVE.test(lines[top]!))) return true;
+  // In a low window the draft runs past the last row, the lower rule with it.
+  const over = lines.findLastIndex((l) => DRAFT_ABOVE.test(l));
+  if (over > foot && screen.at(-1)?.trim() && over < lines.length - 1 && lines.slice(over + 1).every((l) => /^ {2}/.test(l))) return true;
+  const typed = lines.findLastIndex((l) => /^\$(?:\s|$)/.test(l));
+  return typed > foot && (typed === lines.length - 1 || lines.slice(Math.max(0, typed - 8), typed).some((l) => /\(shift\+tab to cycle\)/.test(l))) && !viewOpen(screen, width);
+}
+
+/**
+ * Something of Claude Code's own lies open where its box was (/usage, /config, its transcript …), by what each of them shows
+ * (2.1.358): the line over it, the way out at its foot, a search field, or where the window is too low for all of it, "↓".
+ */
+export function viewOpen(screen: string[], width: number): boolean {
+  const lines = screen.filter((l) => l.trim());
+  const end = lines.slice(-4);
+  return lines.some((l) => l.length === width && /^▔+$/.test(l))
+    || /\besc(?:ape)? to (?:close|go back|cancel|save and close)\b/i.test(end.map((l) => l.trim()).join(' '))
+    || end.some((l) => saysOrCut(l, 'Showing detailed transcript') || /^\s*⌕\s/.test(l))
+    || /\s↓$|^\s+↓ \d+ more$/.test(end.at(-1) ?? '');
+}
+
 /** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
 const ASKED_BELOW = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
 /**
@@ -325,7 +363,24 @@ export function ownBoxUp(tail: string[]): boolean {
   if (foot > 0) return quiet(foot + 1);
   const round = lines.findLastIndex((l) => /^\s*╰.*╯\s*$/.test(l));
   const lid = round < 0 ? -1 : lines.slice(0, round).findLastIndex((l) => /^\s*╭.*╮\s*$/.test(l));
+  // Grok's plan to approve is told over its box and on its edge before the keys are drawn, or where they don't fit.
+  if (lid >= 0 && (/· plan approval ─*╯\s*$/.test(lines[round]) || /^\s*\S Waiting for plan approval$/.test(lines[lid - 1] ?? ''))) return false;
   if (lid >= 0 && /^\s*│\s*[❯›>](?:\s|$)/.test(lines[lid + 1])) return quiet(round + 1);
+  // OpenCode's: a bar down its side, closed below. Pi's: two rules, its status under them. Both draw what they ask in the same place.
+  const picks = (from: number, to: number) => lines.slice(from, to).some((l) => POINTED.test(l) || PICK_KEYS.test(l) || /\besc\b/i.test(l));
+  const bar = lines.findLastIndex((l) => /^\s*╹▀{8,}/.test(l));
+  if (bar > 0 && /^\s*┃/.test(lines[bar - 1])) return !picks(lines.slice(0, bar).findLastIndex((l) => !/^\s*┃/.test(l)) + 1, bar) && quiet(bar + 1);
+  const lower = lines.findLastIndex((l) => RULE.test(l));
+  const upper = lines.slice(0, Math.max(lower, 0)).findLastIndex((l) => RULE.test(l));
+  if (upper >= 0 && /%\/\d+/.test(lines.at(-1)!)) return !picks(upper + 1, lower) && quiet(lower + 1);
+  // Crush's: "> …" over a row of colons. What it asks stands over the chat, with the box still under it.
+  const colons = lines.findLastIndex((l) => /^\s*:::(?:\s|$)/.test(l));
+  if (colons > 0 && lines.slice(0, colons).some((l) => /^\s*>\s/.test(l))) return !lines.slice(0, colons).some((l) => PICK_KEYS.test(l)) && quiet(colons + 1);
+  // Qwen's: "> …" between two rules, the lower with its mode on it.
+  const line = (l: string) => /^\s*─{8,}/.test(l);
+  const low = lines.findLastIndex(line);
+  const high = lines.slice(0, Math.max(low, 0)).findLastIndex(line);
+  if (high >= 0 && low < lines.length - 1 && /^\s*>(?:\s|$)/.test(lines[high + 1]) && !lines.slice(high + 1, low).some((l) => PICK_KEYS.test(l) || LETTERED.test(l) || /\besc\b/i.test(l))) return quiet(low + 1);
   // Its line over its status line. A picker's "›" is on a numbered row.
   const bare = lines.findLastIndex((l) => /^›\s/.test(l));
   return bare >= 0 && bare === lines.findLastIndex((l) => /^\S/.test(l)) && /^\s+\S.* · \S/.test(lines.at(-1)!) && bare < lines.length - 1 && !/^›\s*\d{1,2}[.)]\s/.test(lines[bare]) && quiet(bare + 1);
@@ -504,7 +559,7 @@ export function pickerAtBottom(tail: string[]): boolean {
   const lines = tail.filter((l) => l.trim());
   const p = parsePicker(lines);
   const foot = lines.slice(-2).join('\n');
-  return !!p && lines.length - 1 - p.end <= 6 && PICKER_FOOT.test(foot) && !/\binterrupt\b/i.test(foot);
+  return !!p && (menuFoot(lines) >= 0 || (lines.length - 1 - p.end <= 6 && PICKER_FOOT.test(foot) && !/\binterrupt\b/i.test(foot)));
 }
 
 /**
@@ -520,6 +575,49 @@ export function pickerLast(tail: string[]): boolean {
   if (!p || p.cursor === undefined) return false;
   const under = lines.slice(p.end + 1);
   return under.length <= 2 && !under.some((l) => /^\s*[›❯>]\s|\binterrupt\b/i.test(l));
+}
+
+/** A mark a list draws before each of its rows: "○ Keep them", "[ ] Notes". */
+const MARKED = /^\s*[│┃|]?\s*(?:\w\s+)?(?:[○◯◉◎●]|\[[ xX✓✔*]\]|\([ xX*•●○◯]\))\s+\S/;
+/** "1. Move them", "2) Keep them", "(k) Keep them", with a cursor before it or none. */
+const LETTERED = /^\s*[│┃|]?\s*(?:[❯›>▸▶►➜➤→]\s*)?(?:\d{1,2}[.)]|[([][a-z\d]{1,2}[)\]]|[a-z]\))\s+\S/i;
+/** A cursor before a row, and where the row's words begin. */
+const POINTED = /^(\s*[│┃|]?\s*[❯›>▸▶►➜➤→]\s+)(?=\S)/;
+/** A line to write on, with nothing on it. */
+const EMPTY_FIELD = /^\s*(?:[│┃|]\s*)?[❯›>»$%#]\s*(?:[│┃|]\s*)?$/;
+/** Under a prompt, no row to pick: its keys, its status ("model · 40 % left"), its folder. */
+const UNDER_PROMPT = /[⏎↵⌃⇧⌥⌘]|\b(?:ctrl|shift|alt|cmd)[+-]|\b(?:esc|tab|enter)\b|\? for\b| · |^\s*[~/]/i;
+/** The keys that pick a row, named under a list: "↑/↓ choose • enter confirm", "Enter to choose". */
+const PICK_KEYS = /(?:↑\s*[/·]?\s*↓|↓\s*[/·]?\s*↑)\s*(?:to\s+)?(?:navigate|select|choose|move|pick)|\b(?:enter|return|space)\]?\s*(?:to\s+)?(?:select|choose|confirm|pick|toggle)\b/i;
+/** A key named at a list, whatever it does there: "[space] pick  [q] leave". */
+const LIST_KEY = /\b(?:enter|return|esc|escape|space)\b|[↑↓⏎↵]/i;
+const YES_NO = /[([]\s*y(?:es)?\s*\/\s*no?\b[^)\]]*[)\]]\s*[:?]?\s*$/i;
+
+/**
+ * Something at the end of an agent's screen that may be a list to pick from, or a yes or no, and no box to write in
+ * to be seen: whether what's typed now is a message or an answer can't be told. For what no other reader here knows
+ * (another agent's list, its next version's). Numbers or marks alone ask nothing, many an answer ends in them: it takes
+ * a cursor on a row, or the keys to pick one. `lines`: with the empty ones, since a list's rows stand together.
+ */
+export function mayBeAsking(lines: string[]): boolean {
+  const shown = lines.filter((l) => l.trim());
+  if (!shown.length || ownBoxUp(shown) || shown.slice(-4).some((l) => EMPTY_FIELD.test(l))) return false;
+  if (shown.slice(-2).some((l) => YES_NO.test(l))) return true;
+  if (shown.slice(-4).some((l) => PICK_KEYS.test(l))) return true;
+  // Under a list stand its keys, seldom more than a few lines.
+  const from = lines.lastIndexOf(shown.at(-9) ?? shown[0]!);
+  const near = lines.slice(from);
+  const listed = (l: string) => MARKED.test(l) || LETTERED.test(l);
+  return near.some((l, i) => {
+    const next = near[i + 1] ?? '';
+    // Its keys right under it. Past anything else they're a prompt's ("⏎ send").
+    if (listed(l) && !listed(next)) {
+      const under = near.slice(i + 1).find((o) => o.trim());
+      if (under && !POINTED.test(under) && LIST_KEY.test(under) && listed(near[i - 1] ?? '')) return true;
+    }
+    const words = POINTED.exec(l)?.[1]!.length;
+    return words !== undefined && [next, near[i - 1] ?? ''].some((o) => o.search(/\S/) === words && !UNDER_PROMPT.test(o));
+  });
 }
 
 /** Links on the screen, whole. */

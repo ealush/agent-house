@@ -86,6 +86,8 @@ model Session {
   exitCode       Int?
   tmuxJson       String?
   metaJson       String  @default("{}")
+
+  @@index([cwd, uid])
 }
 
 model Snapshot {
@@ -104,6 +106,8 @@ model Snapshot {
   skippedJson   String @default("[]")
   submodules    Boolean @default(false)
 
+  @@index([kind, createdAt, id])
+  @@index([uid, createdAt])
   @@unique([uid, turn])
   @@index([uid, turn])
 }
@@ -657,6 +661,8 @@ model CheckoutSetup {
   secretsJson String  @default("[]")
   /// What the project's `.ah/workspace.json` proposed as you answered; null when it did nothing of the kind.
   proposal    String?
+  /// The variables that file set for the command then, as [[name, value], …]: agreed to with it. Null: answered before they were shown.
+  envJson     String?
   at          Int     @default(0)
   /// The signed-in device the answer came from, by its name then.
   by          String?

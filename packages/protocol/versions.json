@@ -5,8 +5,9 @@
     "answerOnce": 2,
     "askUser": 2,
     "attachedTerminal": 2,
+    "briefing": 1,
     "capabilities": 1,
-    "checkoutSetup": 1,
+    "checkoutSetup": 3,
     "checkouts": 1,
     "concurrentCreate": 1,
     "cwdGone": 1,
@@ -66,7 +67,8 @@
     "undoDelete": 2,
     "unsent": 2,
     "uploads": 2,
-    "usage": 1,
-    "voice": 3
+    "usage": 2,
+    "voice": 3,
+    "summaryUsed": 1
   }
 }

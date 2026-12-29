@@ -7,7 +7,7 @@
 // that must stay on the disk.
 import { link, open, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Readable } from 'node:stream';
 import { DomainError } from './errors.ts';
@@ -50,11 +50,62 @@ export function declaredLength(req: Partial<Pick<IncomingMessage, 'headers'>>): 
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
-/** Bytes in the files directly inside `dir` (ah's upload folder is flat). */
-async function folderBytes(dir: string): Promise<number> {
-  const names = await readdir(dir).catch(() => [] as string[]);
-  const sizes = await Promise.all(names.map((n) => stat(join(dir, n)).then((s) => (s.isFile() ? s.size : 0), () => 0)));
-  return sizes.reduce((a, b) => a + b, 0);
+/** What one upload takes of the folder's limit: all it will be, from before its first byte. `over`: the last count that had begun when it ended. */
+type Claim = { bytes: number; part: string; path: string | null; over: number | null };
+/**
+ * The uploads under way in ah's own upload folder, by folder: uploads that arrive at once would each find the room free that
+ * another is about to fill. One that's over stays for the counts that had begun by then: they may have looked before its file was there.
+ */
+const underWay = new Map<string, { claims: Set<Claim>; counting: Set<number> }>();
+let counts = 0;
+
+/**
+ * Takes `more` bytes of the folder's limit for this upload, or what is left when that's at least `least`. Refuses when it isn't.
+ * Between the count and the claim nothing is awaited, so no two uploads get the same room.
+ */
+async function claimRoom(dir: string, claim: Claim, more: number, limits: UploadLimits, least = more): Promise<void> {
+  const at = underWay.get(dir) ?? { claims: new Set<Claim>(), counting: new Set<number>() };
+  underWay.set(dir, at);
+  const mine = ++counts;
+  at.counting.add(mine);
+  try {
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const sizes = await Promise.all(names.map((n) => stat(join(dir, n)).then((s) => (s.isFile() ? s.size : 0), () => 0)));
+    // Theirs count by what they claimed, not by what is written of them so far.
+    const claims = [...at.claims].filter((c) => c.over === null || c.over >= mine);
+    const theirs = new Set(claims.flatMap((c) => (c.path ? [c.part, c.path] : [c.part])));
+    const held = names.reduce((sum, n, i) => (theirs.has(join(dir, n)) ? sum : sum + sizes[i]!), 0);
+    let coming = 0;
+    for (const c of claims) coming += c.bytes;
+    const room = limits.maxTotalBytes - held - coming;
+    if (room < least) {
+      // Uploads that ended while this one counted may be gone again by now, or have been seen as well: then it counts anew, without them.
+      const over = claims.reduce((sum, c) => (c.over === null ? sum : sum + c.bytes), 0);
+      if (over && room + over >= least) return await claimRoom(dir, claim, more, limits, least);
+      const others = coming - claim.bytes;
+      throw new UploadError(507, 'upload_quota', `ah's upload folder holds ${gb(held)} of its ${gb(limits.maxTotalBytes)}${others > 0 ? `, and ${gb(others)} more are being uploaded` : ''}; clear it in Settings → System, or raise "uploads.maxTotalBytes".`);
+    }
+    claim.bytes += Math.min(more, room);
+    at.claims.add(claim);
+  } finally {
+    at.counting.delete(mine);
+    tidy(dir);
+  }
+}
+
+/** The upload is over: from now on its file counts by itself (`bytes` of it), or nothing does. */
+function giveBack(dir: string, claim: Claim, bytes: number): void {
+  claim.bytes = bytes;
+  claim.over = counts;
+  tidy(dir);
+}
+
+function tidy(dir: string): void {
+  const at = underWay.get(dir);
+  if (!at) return;
+  const first = Math.min(...at.counting);
+  for (const c of at.claims) if (c.over !== null && c.over < first) at.claims.delete(c);
+  if (!at.claims.size && !at.counting.size) underWay.delete(dir);
 }
 
 /** A write the disk had no more room for. */
@@ -67,20 +118,14 @@ async function freeBytes(dir: string): Promise<number> {
 
 /**
  * Refuses an upload before reading it, when its declared size already breaks a
- * limit. `quotaDir` is ah's own upload folder (for the total); Files uploads into
- * your folders pass null.
+ * limit. What ah's own upload folder may hold is looked at by streamToFile, as it
+ * takes its share.
  */
-export async function admit(dir: string, declared: number | null, limits: UploadLimits, quotaDir: string | null): Promise<void> {
+export async function admit(dir: string, declared: number | null, limits: UploadLimits): Promise<void> {
   if (declared !== null && declared > limits.maxBytes) {
     throw new UploadError(413, 'upload_too_large', `That file is ${gb(declared)}; this host takes uploads up to ${gb(limits.maxBytes)} ("uploads.maxBytes" in the config).`);
   }
   const incoming = declared ?? 0;
-  if (quotaDir) {
-    const held = await folderBytes(quotaDir);
-    if (held + incoming > limits.maxTotalBytes) {
-      throw new UploadError(507, 'upload_quota', `ah's upload folder holds ${gb(held)} of its ${gb(limits.maxTotalBytes)}; clear it in Settings → System, or raise "uploads.maxTotalBytes".`);
-    }
-  }
   const free = await freeBytes(dir).catch(() => Infinity);
   if (free - incoming < limits.minFreeBytes) {
     throw new UploadError(507, 'disk_full', `Not enough free space on the host for that upload (${gb(free)} free, ${gb(limits.minFreeBytes)} kept free).`);
@@ -92,19 +137,43 @@ export async function admit(dir: string, declared: number | null, limits: Upload
  * names the n-th candidate instead), up to the limits. Returns where it landed
  * and the bytes written. Nothing is left behind on any failure: the
  * hidden part file is removed, and `target` appears only when the upload is whole.
+ * `quotaDir`: ah's own upload folder, which `target` lies in and whose limit holds;
+ * uploads into your folders have none.
  */
 export async function streamToFile(body: Readable, target: string | ((n: number) => string), limits: UploadLimits, opts: { declared?: number | null; quotaDir?: string | null } = {}): Promise<{ path: string; bytes: number }> {
+  const quotaDir = opts.quotaDir ? resolve(opts.quotaDir) : null;
   const name = typeof target === 'string' ? () => target : target;
-  const dir = dirname(name(0));
-  const part = join(dir, `.${basename(name(0)).replace(/[^\w.-]/g, '_').slice(-60)}.part-${randomUUID().slice(0, 8)}`);
+  const part = partOf(name(0));
+  if (!quotaDir) return write(body, name, typeof target === 'string', part, limits, opts.declared ?? null);
+  const claim: Claim = { bytes: 0, part: resolve(part), path: null, over: null };
+  let bytes = 0;
+  try {
+    await claimRoom(quotaDir, claim, opts.declared ?? 0, limits);
+    const out = await write(body, name, typeof target === 'string', part, limits, opts.declared ?? null, {
+      // Of unknown length: more is taken as it comes, a good piece at a time, so that the folder isn't counted for every chunk.
+      room: async (size) => {
+        if (size > claim.bytes) await claimRoom(quotaDir, claim, Math.max(size - claim.bytes, 1024 ** 2, size >> 2), limits, size - claim.bytes);
+      },
+      landing: (path) => void (claim.path = path && resolve(path)),
+    });
+    bytes = out.bytes;
+    return out;
+  } finally {
+    giveBack(quotaDir, claim, bytes);
+  }
+}
+
+const partOf = (path: string) => join(dirname(path), `.${basename(path).replace(/[^\w.-]/g, '_').slice(-60)}.part-${randomUUID().slice(0, 8)}`);
+
+/** `quota`: makes sure of room for so many bytes, and hears where the file is about to stand (null: not there after all). */
+async function write(body: Readable, name: (n: number) => string, only: boolean, part: string, limits: UploadLimits, declared: number | null, quota?: { room: (size: number) => Promise<void>; landing: (path: string | null) => void }): Promise<{ path: string; bytes: number }> {
   // Owner-only: uploads (screenshots, logs, recordings) often hold things you wouldn't share.
   const fh = await open(part, 'wx', 0o600);
   let size = 0;
-  // Budget for this upload while it streams: the free space and the folder quota
-  // can both run out mid-way when the client didn't say how big it is.
-  const free = await freeBytes(dir).catch(() => Infinity);
-  const quota = opts.quotaDir ? limits.maxTotalBytes - (await folderBytes(opts.quotaDir)) : Infinity;
-  const budget = Math.min(limits.maxBytes, free - limits.minFreeBytes, quota);
+  // Budget for this upload while it streams: the free space can run out mid-way
+  // when the client didn't say how big it is.
+  const free = await freeBytes(dirname(part)).catch(() => Infinity);
+  const budget = Math.min(limits.maxBytes, free - limits.minFreeBytes);
   const req = body as Partial<IncomingMessage>;
   const socket = req.socket;
   let stalled = false;
@@ -119,13 +188,14 @@ export async function streamToFile(body: Readable, target: string | ((n: number)
       size += (chunk as Buffer).length;
       if (size > budget) {
         if (size > limits.maxBytes) throw new UploadError(413, 'upload_too_large', `That file is over ${gb(limits.maxBytes)}, the most this host takes ("uploads.maxBytes" in the config).`);
-        throw new UploadError(507, size > quota ? 'upload_quota' : 'disk_full', size > quota ? "ah's upload folder is full; clear it in Settings → System." : 'The host ran out of room for that upload.');
+        throw new UploadError(507, 'disk_full', 'The host ran out of room for that upload.');
       }
+      await quota?.room(size);
       // All of it: a plain write can take only a part, on a disk that's nearly full.
       await fh.writeFile(chunk as Buffer);
     }
     // An HTTP body that ended early (the client hung up between chunks) is not an upload.
-    if (req.complete === false || (opts.declared != null && size !== opts.declared)) {
+    if (req.complete === false || (declared !== null && size !== declared)) {
       throw new UploadError(400, 'upload_incomplete', 'the upload ended before the whole file arrived');
     }
     await fh.close();
@@ -145,11 +215,13 @@ export async function streamToFile(body: Readable, target: string | ((n: number)
   try {
     for (let n = 0; ; n++) {
       const path = name(n);
+      quota?.landing(path);
       try {
         await link(part, path);
         return { path, bytes: size };
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || typeof target === 'string' || n >= 999) throw err;
+        quota?.landing(null); // that name is somebody else's file, which counts
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || only || n >= 999) throw err;
       }
     }
   } finally {

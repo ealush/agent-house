@@ -128,7 +128,7 @@ import Testing
 @MainActor
 @Test func aPhonesReviewTabPushesTheStackOverItsList() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
@@ -171,12 +171,19 @@ import Testing
 @MainActor
 @Test func aWindowIsNamedAfterWhatItShows() throws {
     let services = AppServices(
-        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
         transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
     let scene = SceneModel(sceneID: "titles", app: AppModel(services: services))
     #expect(scene.windowTitle == "Inbox")
+    // Filtered, it says to what, but for its notes and its search, which aren't.
+    scene.inboxPage.choose(.held, of: InboxSections(rows: [], reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: false))
+    #expect(scene.windowTitle == "Inbox · Held up")
+    scene.inboxShowsNotes = true
+    #expect(scene.windowTitle == "Inbox")
+    scene.inboxShowsNotes = false
+    scene.inboxPage.choose(nil, of: InboxSections(rows: [], reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: false))
     scene.show(.review(ReviewRoute()))
     #expect(scene.windowTitle == "Review")
     scene.show(.settings(nil))

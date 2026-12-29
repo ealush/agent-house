@@ -7,6 +7,7 @@
 // bytes), every request the page makes (method, path, status, time, or why it failed),
 // the live connection opening and dropping, the page hidden and shown, and errors.
 // Never cookies, tokens or setup codes: queries are redacted as the host's are.
+import { devLog } from './devLog.ts';
 
 export type ClientEntry = { at: string; kind: string } & Record<string, unknown>;
 
@@ -105,6 +106,7 @@ export const clientLog = {
   /** Turn this device's log on or off. Off keeps what's there until cleared. */
   set(next: boolean) {
     if (on && !next) this.event('logging', { on: false });
+    if (next) installClientLog();
     on = next;
     try {
       if (next) localStorage.setItem(ON, '1');
@@ -114,10 +116,10 @@ export const clientLog = {
     save();
     changed();
   },
-  /** One thing that happened. Nothing happens while the log is off. */
-  event(kind: string, detail: Record<string, unknown> = {}) {
+  /** One thing that happened, with the message it was (`text`). Nothing happens while the log is off. */
+  event(kind: string, detail: Record<string, unknown> = {}, text?: string) {
     if (!on) return;
-    entries.push({ at: new Date().toISOString(), kind, ...detail });
+    entries.push({ at: new Date().toISOString(), kind, ...detail, ...(text === undefined ? {} : messageDetail(text)) });
     if (entries.length > MAX_ENTRIES + 500) entries = entries.slice(-MAX_ENTRIES);
     saveTimer ??= setTimeout(save, 1000);
     changed();
@@ -145,11 +147,12 @@ export const clientLog = {
 let installed = false;
 /**
  * Logs every request the page makes (fetch, whoever calls it), errors nobody caught,
- * and the page going out of sight and back. Once, at startup (main.tsx).
+ * and the page going out of sight and back. Once: as the page starts (main.tsx), or when you turn it on.
  */
 export function installClientLog() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
+  devLog.it = clientLog;
   const plain = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!on) return plain(input, init);

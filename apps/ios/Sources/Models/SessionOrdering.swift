@@ -13,6 +13,8 @@ struct SessionRow: Equatable, Sendable, Identifiable {
     /// Its host sends when you last wrote to each session (`replyUserAt`); an older one doesn't,
     /// and "your latest message" then reads from what it does send.
     var hostSendsUserAt = false
+    /// The latest `yourLatest` this app has seen of it (`YourTimes`).
+    var yoursSeen: Double = 0
 
     var id: String { key }
     /// The Space it's in, as lists group and label it (docs/spec/17-spaces.md): on a `spaces` 3
@@ -22,7 +24,7 @@ struct SessionRow: Equatable, Sendable, Identifiable {
         if let space = dto.space, !space.isEmpty { return space }
         return hostPlacesSpaces || dto.project.isEmpty ? nil : dto.project
     }
-    /// The project to name beside its Space: the page wears that one's color. Nil when the Space's name says it.
+    /// The project to name beside its Space. Nil when the Space's name says it.
     var projectBesideSpace: String? { dto.project.isEmpty || dto.project == spaceName ? nil : dto.project }
     var uid: String { dto.uid }
     var title: String { dto.title }
@@ -41,12 +43,38 @@ struct SessionRow: Equatable, Sendable, Identifiable {
 }
 
 extension SessionRow {
-    /// When you last wrote to it, in epoch seconds (`web/sessionOrder.ts` `yoursAt`): the host's
-    /// own answer where it gives one; else the last message when it's yours, else its opening.
-    var yourLatest: Double {
+    /// When you last wrote to it, in epoch seconds (`web/sessionOrder.ts` `yoursAt`), or 0 where you never have:
+    /// one an agent started, until you do. Never earlier than it was seen to be (`YourTimes`): an answer, a host
+    /// that starts again or /clear hides what you wrote.
+    var yourLatest: Double { max(yoursSaid, yoursSeen) }
+
+    /// The host's own answer where it gives one, else the last message when it's yours. A terminal, and an older
+    /// host's session, go by when they were opened: nothing tells whether you wrote there.
+    fileprivate var yoursSaid: Double {
         if hostSendsUserAt, let at = dto.reply?.userAt, at > 0 { return at / 1000 }
         if let reply = dto.reply, reply.isYours, reply.at > 0 { return reply.at / 1000 }
-        return max(dto.createdAt, 0)
+        return dto.agent == nil || !hostSendsUserAt ? max(dto.createdAt, 0) : 0
+    }
+}
+
+/// When you last wrote to each session, as far as this app has seen while it runs: it only goes up.
+struct YourTimes: Equatable, Sendable {
+    private var seen: [String: Double] = [:]
+    private var started: [String: Double] = [:]
+
+    /// You started it here: yours before you've written a word.
+    mutating func start(_ key: String, at: Double) { started[key] = at }
+
+    mutating func keep(_ rows: [SessionRow]) -> [SessionRow] {
+        var now: [String: Double] = [:]
+        let rows = rows.map { row in
+            var row = row
+            row.yoursSeen = max(seen[row.key] ?? 0, started[row.key] ?? 0, row.yoursSaid)
+            now[row.key] = row.yoursSeen
+            return row
+        }
+        seen = now
+        return rows
     }
 }
 
@@ -150,21 +178,121 @@ enum SessionOrdering {
         order == .yours ? row.yourLatest : max(row.lastActive, row.dto.createdAt)
     }
 
+    /// The latest first. By yours, those you never wrote to come after them, the first opened first: one an agent
+    /// starts comes in at the end, not over what you see.
     private static func byTime(_ rows: [SessionRow], _ order: DevicePreferences.SessionOrder) -> [SessionRow] {
-        rows.sorted { time($0, order) != time($1, order) ? time($0, order) > time($1, order) : $0.key < $1.key }
+        rows.filter { time($0, order) > 0 }.sorted { time($0, order) != time($1, order) ? time($0, order) > time($1, order) : $0.key < $1.key }
+            + byOpening(rows.filter { time($0, order) <= 0 })
     }
 
-    /// Pins at the top of their block. The rest go by `order`: the latest message, your latest
-    /// message, or as arranged (drag keys, never-arranged rows in opening order). Status alone
-    /// never moves a row. Called without one, it's the arranged order, as before.
-    static func sorted(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .manual) -> [SessionRow] {
-        func band(_ rows: [SessionRow]) -> [SessionRow] { order == .manual ? arrange(rows) : byTime(rows, order) }
-        return band(rows.filter { $0.dto.pinned }) + band(rows.filter { !$0.dto.pinned })
+    /// Who stands where in every list (docs/spec/03-attention.md, "The list stands still"): the pinned ones,
+    /// each Chief with its workers, the rest. Each session is in one of them, and none by how it stands: a
+    /// state, an agent's message or a clock moves no row.
+    struct Placed: Equatable, Sendable {
+        /// As you arranged them; a pinned Chief brings its workers.
+        var pinned: [SessionRow] = []
+        /// With workers or without: else one would move as its first worker starts.
+        var chiefs: [SessionRow] = []
+        /// By their Chief's key, in the order they were opened: a new one comes last.
+        var workers: [String: [SessionRow]] = [:]
+        /// The one you wrote to last first, or as Settings asks.
+        var rest: [SessionRow] = []
+
+        /// Top to bottom, workers right under their Chief.
+        var rows: [SessionRow] { (pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest }
+    }
+
+    /// Who stands under whom among these: whoever a Chief on the same host manages, whatever its role is called (a
+    /// reviewer; one started in a Chief's Space says none). Not a pinned one, nor a Chief: each has a place of its own.
+    /// The web's `inTeam`. Every list asks this, so none has a session twice.
+    struct Leads {
+        private let chiefs: [String: SessionRow]
+
+        init(_ rows: [SessionRow]) {
+            chiefs = Dictionary(rows.filter(\.isChief).map { ($0.host + "/" + $0.uid, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+
+        func chief(over row: SessionRow) -> SessionRow? {
+            guard !row.dto.pinned, !row.isChief, let owner = row.dto.supervision?.managedBy else { return nil }
+            return chiefs[row.host + "/" + owner]
+        }
+    }
+
+    /// Each Chief's own, by its key, in the order they were opened: a new one comes last.
+    static func teams(_ rows: [SessionRow]) -> [String: [SessionRow]] {
+        let leads = Leads(rows)
+        return rows.reduce(into: [String: [SessionRow]]()) { teams, row in
+            if let chief = leads.chief(over: row) { teams[chief.key, default: []].append(row) }
+        }.mapValues(byOpening)
+    }
+
+    static func placed(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .yours) -> Placed {
+        var placed = Placed()
+        var pinned: [SessionRow] = [], chiefs: [SessionRow] = [], rest: [SessionRow] = []
+        let leads = Leads(rows)
+        for row in rows {
+            if row.dto.pinned { pinned.append(row) }
+            else if row.isChief { chiefs.append(row) }
+            else if leads.chief(over: row) == nil { rest.append(row) }
+        }
+        placed.pinned = arrange(pinned)
+        placed.chiefs = arrange(chiefs)
+        placed.workers = teams(rows)
+        placed.rest = order == .manual ? arrange(rest) : byTime(rest, order)
+        return placed
+    }
+
+    static func byOpening(_ rows: [SessionRow]) -> [SessionRow] {
+        rows.sorted { created($0) != created($1) ? created($0) < created($1) : $0.key < $1.key }
+    }
+
+    /// A block's rows, top to bottom (`Placed`). `order` rules the rest alone.
+    static func sorted(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .manual) -> [SessionRow] { placed(rows, order: order).rows }
+
+    /// The rows one can be dragged among: the pinned ones, the Chiefs, or the rest. None for a worker, whose place is its Chief's.
+    static func arranged(with key: String, in rows: [SessionRow], order: DevicePreferences.SessionOrder) -> [SessionRow] {
+        let placed = placed(rows, order: order)
+        return [placed.pinned, placed.chiefs, order == .manual ? placed.rest : []].first { $0.contains { $0.key == key } } ?? []
+    }
+
+    /// Order keys to persist once the row at `from` is let go before the one at `to` (a list's own move), among
+    /// the rows it can be dragged among. `ids`: the lines as drawn.
+    static func dropped(_ ids: [String], from: Int, to: Int, in rows: [SessionRow], order: DevicePreferences.SessionOrder) -> [(key: String, order: Double)] {
+        guard ids.indices.contains(from), (0...ids.count).contains(to) else { return [] }
+        let own = arranged(with: ids[from], in: rows, order: order), keys = Set(own.map(\.key))
+        var lines = ids
+        let dragged = lines.remove(at: from)
+        lines.insert(dragged, at: to > from ? to - 1 : to)
+        let next = lines.filter(keys.contains)
+        guard next.count > 1, let index = next.firstIndex(of: dragged) else { return [] }
+        return index == 0 ? movedOrders(own, dragged: dragged, target: next[1], after: false) : movedOrders(own, dragged: dragged, target: next[index - 1], after: true)
     }
 
     struct Section: Equatable, Sendable, Identifiable {
         let id: String
         let rows: [SessionRow]
+
+        /// Its rows as they stand, a Chief's workers here apart from the others.
+        var families: (sessions: [SessionRow], workers: [String: [SessionRow]]) {
+            let leads = Leads(rows)
+            return (rows.filter { leads.chief(over: $0) == nil }, SessionOrdering.teams(rows))
+        }
+
+        /// `now` as `held` had it (`InboxSections.standing`).
+        static func standing(_ now: [Section], as held: [Section]?, closed: Set<String> = []) -> [Section] {
+            guard let held, held.map(\.id) != now.map(\.id) || held.map({ $0.rows.map(\.key) }) != now.map({ $0.rows.map(\.key) }) else { return now }
+            let had = Set(held.map(\.id)), has = Set(now.map(\.id))
+            guard held.map(\.id).filter(has.contains) == now.map(\.id).filter(had.contains),
+                  !isRearranged(now.flatMap(\.rows), from: held.flatMap(\.rows)) else { return now }
+            let rows = Dictionary(now.flatMap(\.rows).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            return held.map { Section(id: $0.id, rows: $0.rows.filter { !closed.contains($0.key) }.map { rows[$0.key] ?? $0 }) }
+        }
+    }
+
+    /// Whether you moved something yourself: a pin, a drag.
+    static func isRearranged(_ now: [SessionRow], from held: [SessionRow]) -> Bool {
+        let before = Dictionary(held.map { ($0.key, $0.dto) }, uniquingKeysWith: { first, _ in first })
+        return now.contains { row in before[row.key].map { $0.pinned != row.dto.pinned || $0.order != row.dto.order } ?? false }
     }
 
     /// Opening order, unless the user dragged the blocks (`applyGroupOrder`).
@@ -213,22 +341,15 @@ enum SessionOrdering {
         return applyGroupOrder(byOpening, saved: saved).map { Section(id: $0, rows: sorted(groups[$0]!, order: within)) }
     }
 
-    /// The one block of the latest-active list: it has no header.
+    /// The one block of the list of all: it has no header.
     static let recentSection = ""
 
-    /// Latest first, as chats: pins on top, then by when each last had a message (opening time
-    /// for one that hasn't), or by your latest message when `order` asks for it.
-    static func byRecency(_ rows: [SessionRow], order: DevicePreferences.SessionOrder = .message) -> [SessionRow] {
-        let by: DevicePreferences.SessionOrder = order == .yours ? .yours : .message
-        return byTime(rows.filter { $0.dto.pinned }, by) + byTime(rows.filter { !$0.dto.pinned }, by)
-    }
-
-    /// The sidebar's blocks for `sort`: per project (or host), or one latest-active list.
+    /// The sidebar's blocks for `sort`: per project (or host), or one list of all.
     static func sections(_ rows: [SessionRow], multiHost: Bool, saved: [String] = [], sort: DevicePreferences.SessionSort, order: DevicePreferences.SessionOrder = .manual) -> [Section] {
         switch sort {
         case .project: return sections(rows, multiHost: multiHost, saved: saved, within: order)
-        // One list has no blocks to arrange within: "as arranged" is the latest message there.
-        case .recent: return rows.isEmpty ? [] : [Section(id: recentSection, rows: byRecency(rows, order: order))]
+        // One list has no blocks to arrange within: "as arranged" is your latest message there.
+        case .recent: return rows.isEmpty ? [] : [Section(id: recentSection, rows: sorted(rows, order: order == .manual ? .yours : order))]
         }
     }
 
@@ -258,94 +379,231 @@ enum SessionOrdering {
     }
 }
 
-/// The Inbox's status sections (`apps/server/web/Inbox.tsx`): needs you (plus review alerts),
-/// working, what finished or has something to say, then the quiet ones, by most recent activity;
-/// pins on top of each.
-struct InboxSections: Equatable, Sendable {
-    let waiting: [SessionRow]
-    /// A Chief's workers with no row of their own, by its key: listed under it, or with the quiet ones.
-    let workers: [String: [SessionRow]]
-    /// All of a Chief's live workers, by its key, wherever each is listed: what its line counts and opens to.
-    let teams: [String: [SessionRow]]
-    let running: [SessionRow]
+/// How a session stands, as the Inbox's line of counts has it. Only ever said, never a place.
+enum Standing: String, CaseIterable, Sendable {
+    case working, finished
     /// It can't go on, and not for want of an answer: its plan's limit, a message that wasn't sent,
     /// or messages waiting in a session at rest.
-    let held: [SessionRow]
-    /// Finished, and not seen since.
-    let finished: [SessionRow]
-    /// At rest, with nothing to say.
-    let quiet: [SessionRow]
-    var rest: [SessionRow] { held + finished + quiet }
+    case held
+
+    init?(_ row: SessionRow) {
+        if row.dto.status == .waiting { return nil }
+        if row.word == .limited || row.dto.unsent > 0 || (row.dto.queued > 0 && row.dto.status != .busy) { self = .held }
+        else if row.dto.status == .busy { self = .working }
+        else if row.dto.status == .attention { self = .finished }
+        else { return nil }
+        // Whether one whose machine can't be reached still works, nobody knows.
+        if self == .working, row.unavailable { return nil }
+    }
+
+    /// Its name in the filter, and the heading over its sessions.
+    var title: String { self == .held ? "Held up" : rawValue.capitalized }
+
+    /// "3 working", "1 held up".
+    func said(_ count: Int) -> String { "\(count) \(self == .held ? "held up" : rawValue)" }
+}
+
+/// The sessions behind one count, once it's tapped: one whose state changes stays, with its new mark, and one
+/// that comes to it joins.
+struct StandingPick: Equatable, Sendable {
+    let standing: Standing
+    private(set) var keys: Set<String> = []
+
+    init(_ standing: Standing, among rows: [SessionRow]) {
+        self.standing = standing
+        join(rows)
+    }
+
+    mutating func join(_ rows: [SessionRow]) { keys.formUnion(rows.filter { Standing($0) == standing }.map(\.key)) }
+}
+
+/// The Inbox's lists (`apps/server/web/Inbox.tsx`): what needs you on top, then every session where it always
+/// stands (`SessionOrdering.placed`), also one that has a card.
+struct InboxSections: Equatable, Sendable {
+    let waiting: [SessionRow]
+    /// A Space's page: its Chiefs, each a card with its box and its workers over the lists, and so in none of them.
+    private(set) var leads: [SessionRow]
+    private(set) var pinned: [SessionRow]
+    private(set) var chiefs: [SessionRow]
+    /// The rows under each Chief, by its key (`SessionOrdering.Leads`), here or in another Space.
+    private(set) var workers: [String: [SessionRow]]
+    private(set) var rest: [SessionRow]
+    /// Those of the rest you did nothing in for a day (`OlderFold`): one line.
+    private(set) var older: [SessionRow]
     let reviews: [ReviewStateDTO.Alert]
     /// "1 of 2 hosts online." when some aren't: a phone has no sidebar to say it.
     private let hosts: String
 
-    /// `among`: every session, when `rows` are only a Space's. A Chief's workers are its own in any.
-    init(rows: [SessionRow], among all: [SessionRow]? = nil, reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
-        // Pins on top of each section, as in every other list.
-        func pinsFirst(_ rows: [SessionRow]) -> [SessionRow] { rows.filter(\.dto.pinned) + rows.filter { !$0.dto.pinned } }
-        waiting = pinsFirst(rows.filter { $0.dto.status == .waiting })
-        // Group only within the selected scope. Never bury a request, a queue or a limit.
-        let chiefs = Dictionary(rows.filter { $0.dto.supervision?.role == .chief && $0.dto.status != .waiting }
-            .map { ($0.host + "/" + $0.uid, $0) }, uniquingKeysWith: { first, _ in first })
-        var folded: [String: [SessionRow]] = [:]
-        let topLevel = rows.filter { row in
-            guard row.dto.supervision?.role == .worker, let owner = row.dto.supervision?.managedBy,
-                  let chief = chiefs[row.host + "/" + owner], !row.dto.pinned,
-                  row.dto.queued == 0, row.dto.unsent == 0, row.word != .limited, row.word != .needsYou,
-                  row.word != .working || chief.word == .working else { return true }
-            folded[chief.key, default: []].append(row)
-            return false
+    /// `among`: every session, when `rows` are only a Space's. A Chief's workers are its own in any. `leading`: on
+    /// a Space's page, the Chiefs whose charge it is; one can be in another Space itself.
+    init(rows: [SessionRow], among all: [SessionRow]? = nil, leading: [SessionRow]? = nil, order: DevicePreferences.SessionOrder = .yours, older fold: OlderFold = OlderFold(), reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
+        waiting = rows.filter { $0.dto.status == .waiting && $0.dto.pinned } + rows.filter { $0.dto.status == .waiting && !$0.dto.pinned }
+        let own = Set(rows.map(\.key))
+        let placed = SessionOrdering.placed(rows + (leading ?? []).filter { !own.contains($0.key) }, order: order)
+        // A Chief that's here but has another Space for its charge is a session like the others.
+        let led = Set((leading ?? []).map(\.key))
+        leads = (placed.pinned + placed.chiefs).filter { led.contains($0.key) }
+        pinned = placed.pinned.filter { !led.contains($0.key) }
+        chiefs = placed.chiefs.filter { !led.contains($0.key) }
+        if let all {
+            let here = Set((leads + pinned + chiefs).map(\.key))
+            workers = SessionOrdering.teams(all).filter { here.contains($0.key) }
+        } else {
+            workers = placed.workers
         }
-        // Those at work first, in the list's own order (it doesn't move as they talk), then those with
-        // news, then the ones at rest, the latest first. Who needs you is on top of the Inbox already.
-        func byWhatTheyDo(_ team: [SessionRow]) -> [SessionRow] {
-            let resting = team.filter { $0.word != .working }.sorted { $0.lastActive > $1.lastActive }
-            return team.filter { $0.word == .working } + resting.filter { $0.word != .idle } + resting.filter { $0.word == .idle }
-        }
-        workers = folded.mapValues(byWhatTheyDo)
-        teams = chiefs.values.reduce(into: [:]) { teams, chief in
-            let team = SpacePortalLogic.workersOf(all ?? rows, chiefUid: chief.uid, host: chief.host)
-            if !team.isEmpty { teams[chief.key] = byWhatTheyDo(team) }
-        }
-        func isHeld(_ row: SessionRow) -> Bool { row.word == .limited || row.dto.unsent > 0 || (row.dto.queued > 0 && row.dto.status != .busy) }
-        held = pinsFirst(topLevel.filter { $0.dto.status != .waiting && isHeld($0) }.sorted { $0.lastActive > $1.lastActive })
-        running = pinsFirst(topLevel.filter { $0.dto.status == .busy && !isHeld($0) })
-        let still = topLevel.filter { $0.dto.status == .attention || $0.dto.status == .idle }.sorted { $0.lastActive > $1.lastActive }
-            .filter { !isHeld($0) }
-        finished = pinsFirst(still.filter { $0.word != .idle })
-        quiet = pinsFirst(still.filter { $0.word == .idle })
+        rest = placed.rest.filter { !fold.holds($0) }
+        older = placed.rest.filter(fold.holds)
         self.reviews = reviews
         hosts = narrow && hostsOnline < hostsTotal ? "\(hostsOnline) of \(hostsTotal) hosts online." : ""
     }
 
-    /// The line by the Inbox's title. What needs you, works or finished is right under it, each
-    /// under its own heading with its count, so this says only what those don't: that nothing
-    /// needs you, and hosts that aren't there. `asked`: what else waits on you (a job's
-    /// decision, sessions cut off together). `here`: narrowed to a Space, where that's all it can say.
+    /// The line by the Inbox's title. What needs you is right under it, and what works or finished on the
+    /// line of counts, so this says only what those don't: that nothing needs you, and hosts that aren't
+    /// there. `asked`: what else waits on you (a job's decision, sessions cut off together). `here`:
+    /// narrowed to a Space, where that's all it can say.
     func summary(asked: Int, here: Bool = false) -> String {
-        let quiet = waiting.isEmpty && reviews.isEmpty && asked == 0 && !(running.isEmpty && rest.isEmpty)
+        let quiet = waiting.isEmpty && reviews.isEmpty && asked == 0 && !everyone.isEmpty
         return [hosts, quiet ? "Nothing needs you\(here ? " here" : "")." : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    func visibleKeys(expanded: Set<String>, quiet showsQuiet: Bool = true) -> [String] {
-        (held + running + finished + (showsQuiet ? quiet : [])).flatMap { row in
-            [row.key] + (expanded.contains(row.key) ? workers[row.key]?.map(\.key) ?? [] : [])
-        }
+    /// Every session of the page once, top to bottom, folded or not.
+    var everyone: [SessionRow] {
+        var seen = Set<String>()
+        return ((leads + pinned + chiefs).flatMap { [$0] + (workers[$0.key] ?? []) } + rest + older).filter { seen.insert($0.key).inserted }
     }
 
-    /// The sessions with a row of their own.
-    var listed: Set<String> { Set((waiting + running + rest).map(\.key)) }
+    /// Those the page's lists have: no card over them, nor a worker in one.
+    var listed: [SessionRow] {
+        let led = Set(leads.flatMap { [$0] + (workers[$0.key] ?? []) }.map(\.key))
+        return led.isEmpty ? everyone : everyone.filter { !led.contains($0.key) }
+    }
+
+    /// "Working 3", "Finished 1", "Held up": what the filter's menu says, always all three.
+    var counts: [StandingCount] {
+        let all = everyone.compactMap(Standing.init)
+        return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }
+    }
+
+    /// "6 older · 1 working"; opened, their rows say the rest.
+    static func older(_ rows: [SessionRow], open: Bool) -> String {
+        let working = rows.count { Standing($0) == .working }
+        return "\(rows.count) older" + (open || working == 0 ? "" : " · \(working) working")
+    }
+
+    /// The sessions the filter shows, in the page's order: a Chief's card stands over them whatever it does, its
+    /// workers are among them. The menu's numbers have the Chief too (the web's are the same).
+    func rows(of pick: StandingPick) -> [SessionRow] {
+        let cards = Set(leads.map(\.key))
+        return everyone.filter { pick.keys.contains($0.key) && !cards.contains($0.key) }
+    }
+
+    /// What the filter's heading counts: those, and the Chiefs on their cards that do it.
+    func counted(of pick: StandingPick) -> [SessionRow] { everyone.filter { pick.keys.contains($0.key) } }
 
     /// The app icon's badge: sessions that need you.
     var badge: Int { waiting.count }
 
-    /// Which session is in which section, in order: what a move between sections changes
-    /// (the page animates it, rather than cutting).
+    /// Which session stands where: what a row that comes, goes or moves changes (the page animates it,
+    /// rather than cutting).
     var order: [String] {
-        waiting.map { "w \($0.key)" } + held.map { "h \($0.key)" } + running.map { "r \($0.key)" } + finished.map { "f \($0.key)" } + quiet.map { "i \($0.key)" }
-            + teams.sorted { $0.key < $1.key }.flatMap { team in team.value.map { "t \($0.key)" } }
+        (leads + pinned + chiefs).flatMap { row in ["\(row.dto.pinned ? "p" : "c") \(row.key)"] + (workers[row.key] ?? []).map { "t \($0.key)" } } + rest.map { "r \($0.key)" } + older.map { "o \($0.key)" }
     }
+
+    /// The rows as `held` had them, each with what it says now: one that came since waits, and one that went
+    /// stands as it was. What you did yourself isn't kept waiting: one you closed (`closed`) is gone, and
+    /// after a pin or a drag nothing is held.
+    func standing(as held: InboxSections?, closed: Set<String> = []) -> InboxSections {
+        guard let held, held.order != order, !SessionOrdering.isRearranged(everyone, from: held.everyone) else { return self }
+        let now = Dictionary(everyone.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        func asNow(_ rows: [SessionRow]) -> [SessionRow] { rows.filter { !closed.contains($0.key) }.map { now[$0.key] ?? $0 } }
+        var drawn = self
+        drawn.leads = asNow(held.leads)
+        drawn.pinned = asNow(held.pinned)
+        drawn.chiefs = asNow(held.chiefs)
+        drawn.workers = held.workers.mapValues(asNow).filter { !$0.value.isEmpty }
+        drawn.rest = asNow(held.rest)
+        drawn.older = asNow(held.older)
+        return drawn
+    }
+
+    /// While you write to the Chief `key` in its card's box: nothing comes, goes or moves over that box since `held`,
+    /// when you began. All under it is as it is now, but for this: each session stands once. One held over the box isn't
+    /// under it too, and one that would have gone up there meanwhile keeps a place in the list; one that's new waits.
+    func standing(writingTo key: String?, since held: InboxSections?, closed: Set<String> = []) -> InboxSections {
+        guard let held, let key, !closed.contains(key), let place = held.leads.firstIndex(where: { $0.key == key }), !SessionOrdering.isRearranged(everyone, from: held.everyone) else { return self }
+        let now = Dictionary(everyone.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        func asNow(_ rows: some Sequence<SessionRow>) -> [SessionRow] { rows.filter { !closed.contains($0.key) }.map { now[$0.key] ?? $0 } }
+        let stand = asNow(held.leads[...place]), over = Set(stand.dropLast().map(\.key))
+        let teams = held.workers.filter { over.contains($0.key) }.mapValues { asNow($0) }
+        let there = Set(stand.map(\.key) + teams.values.joined().map(\.key))
+        func under(_ rows: [SessionRow]) -> [SessionRow] { rows.filter { !there.contains($0.key) } }
+        var drawn = self
+        drawn.leads = stand + under(leads)
+        drawn.pinned = under(pinned)
+        drawn.chiefs = under(chiefs)
+        drawn.rest = under(rest)
+        drawn.older = under(older)
+        drawn.workers = workers.filter { !over.contains($0.key) }.mapValues(under).merging(teams) { $1 }.filter { !$0.value.isEmpty }
+        let shown = Set(drawn.everyone.map(\.key))
+        for row in held.everyone where !shown.contains(row.key) {
+            guard let row = now[row.key] else { continue }
+            drawn.rest.insert(row, at: min(held.rest.firstIndex { $0.key == row.key } ?? .max, drawn.rest.count))
+        }
+        return drawn
+    }
+}
+
+struct StandingCount: Equatable, Sendable, Identifiable {
+    let standing: Standing
+    let count: Int
+    var id: Standing { standing }
+}
+
+/// What stands over a filtered list, true of the rows under it: "Working 1", "Working 1 · 2 changed" once two of them do
+/// something else and stay, and "Nothing working" only where there's no row.
+struct FilteredWords: Equatable, Sendable {
+    let title: String
+    /// How many of the shown do it now.
+    let now: Int?
+    let changed: String?
+
+    init(_ standing: Standing, shown rows: [SessionRow]) {
+        let still = rows.count { Standing($0) == standing }, others = rows.count - still
+        title = rows.isEmpty ? "Nothing \(standing.title.lowercased())" : standing.title
+        now = rows.isEmpty ? nil : still
+        changed = others > 0 ? "\(others) changed" : nil
+    }
+
+    var spoken: String { [title, now.map(String.init), changed].compactMap { $0 }.joined(separator: ", ") }
+}
+
+/// Which of the rest are folded away as "6 older": nothing goes on there, and you did nothing in it for a day.
+/// Settled when the page comes to be looked at, not while it is: one that starts to work stays where it is.
+struct OlderFold: Equatable, Sendable {
+    private var keys: Set<String> = []
+    private var since: Double = 0
+    static let first = 5
+
+    init() {}
+
+    init(_ rows: [SessionRow], now: Double) {
+        since = now - 86_400
+        // The first few stand there however long ago it was: a list that's all folded shows nothing.
+        keys = Set(SessionOrdering.placed(rows).rest.dropFirst(Self.first).filter { row in
+            // Nobody said when you last wrote there: then its last word counts, whoever's.
+            let unsaid = !row.hostSendsUserAt || row.dto.reply?.userAt == nil
+            // What was said in it isn't read yet: nobody knows.
+            if row.dto.agent != nil, row.dto.reply == nil { return false }
+            return row.dto.status == .idle && Standing(row) == nil && row.yourLatest < since && (!unsaid || row.lastActive < since)
+        }.map(\.key))
+    }
+
+    /// Until you write there.
+    func holds(_ row: SessionRow) -> Bool { keys.contains(row.key) && row.yourLatest < since }
+}
+
+extension SessionRow {
+    var isChief: Bool { dto.supervision?.role == .chief }
 }
 
 extension SessionRow {

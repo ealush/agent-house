@@ -156,13 +156,31 @@ final class UsageModel {
         return String(format: "$%.2f", n)
     }
 
-    /// A provider window as you'd say it: "Codex · primary window (5 h)".
+    /// A name already includes its period for Claude and the local usage panel.
     nonisolated static func windowWords(_ w: UsageLimitsDTO.Window, agent: String) -> String {
+        guard w.harness == "codex" else { return "\(agent) · \(w.window)" }
         var out = "\(agent) · \(w.window) window"
         if let minutes = w.windowMinutes, minutes > 0 {
-            out += minutes >= 1440 ? " (\(Int((minutes / 1440).rounded())) days)" : " (\(Int((minutes / 60).rounded())) h)"
+            if minutes.truncatingRemainder(dividingBy: 1440) == 0 {
+                out += " (\(Int(minutes / 1440)) \(minutes == 1440 ? "day" : "days"))"
+            } else if minutes.truncatingRemainder(dividingBy: 60) == 0 {
+                out += " (\(Int(minutes / 60)) h)"
+            } else {
+                out += " (\(Int(minutes)) min)"
+            }
         }
         return out
+    }
+
+    nonisolated static func limitWarning(_ used: Double?) -> String? {
+        guard let used, used >= 80 else { return nil }
+        return used >= 100 ? "Limit reached" : "Near limit"
+    }
+
+    nonisolated static func windowDetail(_ w: UsageLimitsDTO.Window) -> String {
+        let source = w.source == "omarchy" ? "Omarchy" : "Reported"
+        return [limitWarning(w.usedPercent), w.resetsAt.map { "Resets \(JobsModel.when($0))" }, "\(source) \(JobsModel.when(w.observedAt))"]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     nonisolated static func day(_ back: Int, now: Date = Date()) -> String { dayKey(now.addingTimeInterval(-Double(back) * 86_400)) }

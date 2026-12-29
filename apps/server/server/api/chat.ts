@@ -3,8 +3,8 @@
 // and one-shot summaries. Every provider call is sidechat.ts's.
 import { expandHome } from '../config.ts';
 import { pullRequest } from '../git.ts';
-import { assertOwner, HttpError, readJson, send, str } from '../http.ts';
-import { changeContext } from '../sidechat.ts';
+import { assertOwner, HttpError, ownerAsks, readJson, send, str } from '../http.ts';
+import { changeContext, NO_SUMMARY } from '../sidechat.ts';
 import type { Core } from '../core.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { SideChatStore } from '../sidechat.ts';
@@ -74,8 +74,21 @@ export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps):
       const subscriptionId = body.subscriptionId === undefined ? undefined : str(body.subscriptionId, 'subscriptionId', 40);
       // Text leaves the host for a provider: said in the log (never what).
       audit(req, 'chat.summarize', { subscription: subscriptionId ?? 'default', chars: text.length });
-      const summary = await sidechat.summarize(text, subscriptionId);
+      const at = Date.now();
+      const by = (await sidechat.subscription(subscriptionId)).id;
+      const summary = await sidechat.summarize(text, by);
+      // The next Send to… starts with it: one that wrote a summary, never one that failed, and only yours.
+      if (ownerAsks(req)) await sidechat.useForSummaries(by, at).catch((err: Error) => console.warn(`summary: which model wrote it isn't kept: ${err.message}`));
       return send(res, 200, { summary });
+    }),
+    route('GET', /^\/api\/summarize\/used$/, async ({ res }) => send(res, 200, { used: await sidechat.usedForSummaries() })),
+    // "No summary" picked: nothing is asked of a provider, so it's said here.
+    route('PUT', /^\/api\/summarize\/used$/, async ({ req, res }) => {
+      assertOwner(req, 'choose who writes your summaries');
+      if ((await readJson(req)).id !== NO_SUMMARY) throw new HttpError(400, `id must be "${NO_SUMMARY}": a subscription counts as used once it wrote a summary`);
+      await sidechat.useForSummaries(NO_SUMMARY);
+      audit(req, 'summary.none');
+      return send(res, 200, { used: await sidechat.usedForSummaries() });
     }),
     route('GET', /^\/api\/windows\/(@\d+)\/chat$/, async ({ res, m }) => {
       const key = await chatKeyFor(m![1]);

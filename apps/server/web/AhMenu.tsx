@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { Coming } from './Coming.tsx';
 import { Icon } from './icons.tsx';
 import { steady } from './steadyMenu.ts';
 import { onPressOutside } from './closingPress.ts';
@@ -200,7 +201,7 @@ export function AhMenu(given: AhMenuProps) {
   }, [open]);
   if (!open) return null;
   if (View) return <View {...props} />;
-  return failed ? <AhMenuFallback {...props} /> : null;
+  return failed ? <AhMenuFallback {...props} /> : <Coming onClose={() => props.onOpenChange(false)} />;
 }
 
 /**

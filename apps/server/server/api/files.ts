@@ -52,7 +52,7 @@ export function filesRoutes({ audit, config, uploadDir }: FilesRouteDeps): Route
       const name = (url.searchParams.get('name') ?? 'upload').replace(/[^\w.-]+/g, '_').replace(/^\.+/, '').slice(-80) || 'upload';
       await mkdir(uploadDir, { recursive: true, mode: 0o700 });
       const declared = declaredLength(req);
-      await admit(uploadDir, declared, config.uploads, uploadDir);
+      await admit(uploadDir, declared, config.uploads);
       const file = join(uploadDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${name}`);
       const out = await streamToFile(req, (n) => (n ? file.replace(/(\.[^./]*)?$/, `-${n}$1`) : file), config.uploads, { declared, quotaDir: uploadDir });
       audit(req, 'file.upload', { path: out.path, bytes: out.bytes });

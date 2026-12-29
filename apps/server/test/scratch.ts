@@ -6,7 +6,7 @@
 // Unit tests used to leave a database or a folder in /tmp per test, per run (11,000 of them
 // on a busy day; 3,300 dirs and 5 GB on 2026-12-03, from files that didn't import this),
 // filling a tmpfs other runs share. test/tmpLeaks.test.ts runs real suites and checks.
-import { mkdtempSync, readdirSync, rmSync, type Dirent } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync, type Dirent } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +17,11 @@ import { join } from 'node:path';
 const dir = mkdtempSync(join(process.platform === 'darwin' ? '/private/tmp' : tmpdir(), 'ah-unit-'));
 process.env.TMPDIR = dir;
 export const scratch = dir;
+// Git as on a machine nobody has set up: without the developer's own name, signing key, hooks or default branch, and it says so
+// rather than make a name up. A commit without an identity of its own passed here for weeks and fell on every other machine.
+process.env.GIT_CONFIG_GLOBAL = join(dir, 'gitconfig');
+process.env.GIT_CONFIG_SYSTEM = '/dev/null';
+writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tuseConfigOnly = true\n');
 // A host's `gh` leaves a process of its own behind to report its use, which writes under the host's
 // state folder: after the run had removed it, now and then, and so made it again.
 process.env.GH_TELEMETRY = 'false';

@@ -94,7 +94,7 @@ The operations that span more than one effect, in the order they take them, and 
 | Start a session (`Core.launch`) | acquire checkout (worktree + atomic DB writer claim) → window → its options → registry `starting` (returns an undo) → command | `abandonStart(undo)` + checkout rollback: a newly created worktree, temp dir and writer claim are released; a resumed record is put back as it was, its queue returned. Never a leaked worktree or deleted session. |
 | Send (`Core.send`) | resume if needed → input lock → queued? delivered? (by `id`) → snapshot → paste → note the id | A named message asked again answers `queued` / `delivered`; nothing is typed twice. Unnamed sends are new messages. A send to an ended record whose conversation runs in another window (relaunched) goes to that window; nothing new starts. A send to a live window whose agent is gone (its shell left behind) is queued, never typed into the shell; so is a queued follow-up due there. |
 | Send by a job's run, here or asked by the hub (`queuedForGood`, `server/queued.ts`) | send → queued? wait for the session's row to be written | "Queued" counts as accepted only once the queue is on disk. One that couldn't be saved is asked for again under the same id, which finds it where it is; the run (an answer to an agent's question, say) isn't finished until then. |
-| Deliver a queued follow-up (`deliverDue`, `sendNow`) | input lock → snapshot → **take** → paste → note the id | The follow-up stays queued (on disk) until the instant it's typed. A paste that typed nothing goes back first; once text landed it counts as delivered. |
+| Deliver a queued follow-up (`deliverDue`, `sendNow`) | input lock → snapshot → **take**, saved → paste → note the id | The follow-up stays queued (on disk) until the instant it's typed. One whose leaving can't be saved isn't typed: it's put back, first in line (`kept`). A paste that typed nothing goes back first; once text landed it counts as delivered. |
 | Answer a prompt (`answer`, `choose`, a free-text answer by `send`) | input lock → re-read the window (never a `tick()` under the lock): still the `prompt` the caller named? → claim the prompt (`AnswerGuard`) → keys | A second answer to the prompt just answered is 409 `already_answered` (a free-text one is queued); keys that failed release the claim. The hold lasts until a pass sees the prompt go, or 4 s. |
 | Stop | input lock, waited for at most 1 s → keys | Not between a send's paste and its Enter; never more than a second late. |
 | Relaunch | new window → input lock → kill the old one | A message that went in since relaunch's check cancels it; a message to the old uid afterwards follows the conversation. |
@@ -102,6 +102,22 @@ The operations that span more than one effect, in the order they take them, and 
 | Take PRs into a review (create, add layers, a sync joining) | per-repo claim → "not under review"? → insert | One PR is in at most one open review. |
 | Dispatch review findings (`ReviewService.dispatch`) | dispatch row → send named `rd-<id>` → queue id | A failed send removes the row; a sent one is never unrecorded. |
 | Registry writes (`Registry.flush`) | changed rows + deletions, one write at a time | A failed write is pending again (rows and deletions): the next flush retries. |
+
+For a message to Claude Code, idle status alone is insufficient. Under the input lock,
+`Core.asksFirst` looks at the screen before starting a delivery and again before typing.
+While a view lies open over the input box the message stays queued (`queueHeld.reason` is
+`covered`); a screen that shows neither the box nor such a view holds it for a minute in all
+(`unread`), so that none ah doesn't know can hold it for ever. Another program in front of any
+agent (an editor it opened with Ctrl+G, a pager) is told from the processes, not from the screen
+(`programOver`): a child in the agent's own foreground group whose input and output are the
+agent's terminal, which tmux still names as the agent. A command it runs in a terminal of its own isn't over it.
+An editor or a pager known by name is, however soon it's opened; another program only when it began more than
+3 s after the agent, since a launcher runs the agent itself that way (a Mac tells starts in whole seconds, so up
+to 4 s there). A look that failed, or took over 300 ms and saw nobody, is taken again, three times at most
+(`lookOver`); one that still can't tell holds a message as an unread screen does, a minute at most, and refuses Send Now
+or an answer in words once: sent again within a minute, it goes. A program seen there for sure begins both anew. If the box disappears after
+a paste, confirmation still checks the
+conversation and leaves any uncertain delivery for the user to resolve.
 
 Locks (all in-process, per session): the **input lock** (`Core.withInput`) serializes
 everything typed into a session; snapshots have their own (`TurnSnapshots.exclusive`).
@@ -136,6 +152,7 @@ running session's back.
 | Sessions & lifecycle | The registry of sessions (uid ↔ tmux window ↔ conversation), launch, resume, fork, status, the state stream | `core.ts`, `sessions.ts`, `registry.ts`, `launch.ts`, `tmux.ts`, `stateStream.ts` | `SessionGateway` (for other contexts), `Core` (for routes) |
 | Messaging & delivery | Typing into an agent, the per-session queue, delivery confirmation, the delivered-id ledger | `queue.ts`, `core.ts` (send, sendNow) | `Core.send` → `SendResult` |
 | Screens & answers | Reading an agent's screen (pickers, questions, sign-in/trust gates), answering it once | `choices.ts`, `wholeQuestion.ts` (pure), `agentgate.ts`, `answers.ts`, `knownProjects.ts` (the projects you've trusted, `TrustedProject`), `knownSpaces.ts` (the Spaces whose folder you have, `TrustedSpace`), `core.ts` (answering) | `WindowView.ask`, `askId` |
+| Briefing | A day’s turns across this host, indexed by kind and capture time; each turn’s changes come from the next snapshot in its session | `briefing.ts`, `api/briefing.ts` | `Briefing.day` |
 | Turn snapshots | The tree before each turn, the per-session switch, retention | `turnSnapshots.ts`, `snapshots.ts`; restore in `core.ts` | `Core.listSnapshots`, `restoreSnapshot` |
 | Conversations & feeds | Transcripts on disk, per-harness adapters, the feed stream | `feed/`, `discovery.ts`, `replies.ts`, `search.ts` | `feedPage`, `streamFeed`, `discover` |
 | Portability & migration | Continuing a conversation in another agent or host | `portable/`, `migrate/`, `fork.ts` | `PortableService`, `MigrationService` deps |
@@ -155,7 +172,7 @@ running session's back.
 | Attention | Web Push, APNs, Live Activities, alerts through a relay | `push.ts`, `apns.ts`, `pushRelay.ts` | `Push.alert` |
 | Supervision & fleet | Cross-session roles/ownership, fail-open alert muting, external approval guardrails, durable async mailbox & task ledger, pure CLI helpers | `supervision.ts` (pure), `cliHelpers.ts` (pure), `fleet/` (`mailbox.ts`, `tasks.ts`, `api.ts`) | `Core.setSupervision`, `MailboxStore`, `TaskStore`, `/api/fleet/*` |
 | Reaching you | What agents ask you and tell you: questions are decisions (`jobs/question.ts` (pure), `Scheduler.ask`), notices their own store; a muted session's push held until its supervisor has had its time, then told together | `notices/store.ts`, `heldAlerts.ts` | `NoticeDeps`, `HeldAlerts` sources, `/api/notices`, `/api/jobs/ask` |
-| Usage | Tokens and limits from transcripts | `usage/` | `UsageDeps` |
+| Usage | Tokens and limits from transcripts, local plan reports for display | `usage/` (`windows.ts` pure, `local.ts` reads) | `UsageDeps` |
 
 ## Decisions
 

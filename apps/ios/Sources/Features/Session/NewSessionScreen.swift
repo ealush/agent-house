@@ -27,6 +27,18 @@ final class NewSessionDraft {
     var presetID = ""
     var cwd = ""
     private(set) var dirState: DirState?
+    /// The folder and the machine it wasn't started in: git didn't answer there, so it couldn't get a checkout of its own.
+    private var unansweredAt: String?
+    /// The folder is a repository with a commit: a checkout of its own can be made of it.
+    private var dirForks = false
+    /// How this project's new checkouts are set up, as far as it's known.
+    private let setup = SetupReading()
+    /// Send was pressed before it was known what this project asks, and nothing began.
+    private var stoppedAt: String?
+    /// How often the setup's page has gone from over Send.
+    private var setupPages = 0
+    /// What's pressed right after either was pressed for what stood there before.
+    let sendDoor = AnswerDoor(moment: SetupWords.rest)
     /// The machine won't look in that folder, in its words.
     private(set) var dirRefusal: String?
     /// Where new folders go on this host.
@@ -37,10 +49,13 @@ final class NewSessionDraft {
     /// Untouched, a host with Checkouts isolates a coding agent in a repository by itself;
     /// an older host makes a worktree only when asked.
     var worktree: Bool {
-        get { worktreeChosen ?? hostIsolates }
+        get { worktreeChosen ?? (hostIsolates && isolates != false) }
         set { worktreeChosen = newValue }
     }
-    private var hostIsolates: Bool { hub?.state(host: host)?.supports("checkouts") == true }
+    /// By what was kept of it until its state is here: opened right after the app, it's no older host.
+    private var hostIsolates: Bool { (hub?.state(host: host) ?? (host == nil ? hub?.shownState : nil))?.supports("checkouts") == true }
+    /// What the machine says of that itself: false where `checkouts.autoIsolate` is off, and a session starts in the folder.
+    private var isolates: Bool?
     var resume = false
     var mode = "default"
     private(set) var model: String?
@@ -65,8 +80,15 @@ final class NewSessionDraft {
     /// "Other model version", for agents that take any model id.
     var customModel = ""
     /// The tmux session it goes into; `newTmux` names a new one.
-    var tmuxSession: String?
-    var newTmux = ""
+    var tmuxSession: String? {
+        get { tmux.session(on: hub?.state(host: host)) }
+        set { tmux.pick(newValue) }
+    }
+    var newTmux: String {
+        get { tmux.name(on: hub?.state(host: host)) }
+        set { tmux.write(newValue, on: hub?.state(host: host)) }
+    }
+    private var tmux = TmuxChoice()
     var extraArgs = ""
     private(set) var projects: [String] = []
     /// The first message, typed (or dictated) in the box.
@@ -84,6 +106,12 @@ final class NewSessionDraft {
 
     enum Phase { case ready, starting }
     private(set) var phase: Phase = .ready
+    /// It has taken a while, and what takes it is the copy it will work in.
+    private(set) var copying = false
+    /// What it says while it starts.
+    var startingLine: String {
+        copying ? "Making its copy of \(folderName)…" : "Starting \(preset?.name ?? "the agent")…"
+    }
     /// The first message as it went, shown while the session starts.
     private(set) var sent: String?
     private(set) var error: String?
@@ -216,7 +244,6 @@ final class NewSessionDraft {
         } else {
             spaceName = context.spaceName.flatMap { $0.isEmpty ? nil : $0 }
         }
-        resetTmux()
         makeBox()
         if let first = context.preset.flatMap({ id in presets.first { $0.id == id } }) ?? presets.first {
             presetID = first.id
@@ -250,14 +277,18 @@ final class NewSessionDraft {
 
     func choose(host next: String?) {
         guard next != host else { return }
+        // Handed on from a session (Send To): only its own ah knows it by its link.
+        let words = context.from.map { SendToWords.aimed(text, was: host == context.host ? $0.link : $0.name, now: next == context.host ? $0.link : $0.name) } ?? text
         host = next
         machine = nil
         machineNote = nil
         before = nil
         placing = false
         placeChosen = true
-        resetTmux()
+        // Each host has its own tmux sessions.
+        tmux = TmuxChoice()
         makeBox()
+        if words != text { text = words }
         projects = []
         if !presets.contains(where: { $0.id == presetID }), let first = presets.first { choose(preset: first) }
         // Another host's Spaces: the one chosen if it has it, else its folder's.
@@ -313,8 +344,12 @@ final class NewSessionDraft {
     private func machineChanged(from was: PresetDTO?, opening: Bool = false) {
         projects = []
         root = nil
+        isolates = nil
         dirState = nil
         dirRefusal = nil
+        // The former machine's, none of it.
+        dirForks = false
+        setup.forget()
         if !presets.contains(where: { $0.id == presetID }), let first = presets.first { choose(preset: first) } else { refit(from: was, opening: opening) }
         guard let box, let hub else { return }
         wire(box, api: hub.client(host: host), hub: hub)
@@ -339,6 +374,8 @@ final class NewSessionDraft {
     func choose(folder: String) {
         cwd = folder
         placeChosen = true
+        dirForks = false
+        setup.forget()
         if placesSpaces, let attached = folderSpace(folder) { spaceName = attached }
         dirState = nil
         dirRefusal = nil
@@ -461,13 +498,6 @@ final class NewSessionDraft {
     /// Dictation, unless it starts a shell (a first command isn't spoken).
     var dictates: DictationModel? { preset?.isShell == true ? nil : dictation }
 
-    private func resetTmux() {
-        let state = hub?.state(host: host)
-        let tmux = LaunchState.tmuxChoices(sessions: state?.sessions ?? [], defaultSession: state?.defaultSession ?? "")
-        tmuxSession = tmux.initial
-        newTmux = tmux.initial == nil ? (state?.defaultSession ?? "") : ""
-    }
-
     private func loadProjects() async {
         guard let hub else { return }
         let asked = host, there = machine
@@ -482,19 +512,70 @@ final class NewSessionDraft {
         let path = cwd.trimmingCharacters(in: .whitespaces)
         guard !path.isEmpty else { return }
         let asked = host, there = machine
+        await looked(await InTime.ask(SetupReading.patience, { try await hub.client(host: asked).dir(path, on: there) }, late: { [weak self] status in
+            // Said already that it couldn't be looked at, and it's here after all.
+            guard let self, setup.folderUnread else { return }
+            Task { await self.looked(.success(status), path, on: asked, there) }
+        }), path, on: asked, there)
+    }
+
+    private func looked(_ answer: Result<DirStatus, any Error>, _ path: String, on asked: String?, _ there: String?) async {
+        guard let hub else { return }
         var status: DirStatus?
         var refusal: String?
-        do {
-            status = try await hub.client(host: asked).dir(path, on: there)
-        } catch {
+        var unread = false
+        switch answer {
+        case .success(let now): status = now
+        case .failure(let error):
+            let said = APIError.wrap(error)
             // Outside the folders sessions may start in there, which it names.
-            if there != nil, case .forbidden(let why) = APIError.wrap(error) { refusal = why }
+            if there != nil, case .forbidden(let why) = said { refusal = why } else { unread = !SetupReading.answers(said) }
         }
         // An answer for a folder or a machine since changed is the old one's.
         guard cwd.trimmingCharacters(in: .whitespaces) == path, host == asked, machine == there else { return }
         dirRefusal = refusal
         dirState = status?.state
-        if let status { root = status.root }
+        dirForks = status?.git == true && status?.hasHead != false
+        if let status { (root, isolates) = (status.root, status.isolates) }
+        guard hub.setsUp(host: asked, machine: there) else { return setup.forget() }
+        // Not "it has none": whether it's a project at all isn't known.
+        if unread { return setup.folderFailed(place) { [weak self] in await self?.checkDir() } }
+        guard dirForks else { return setup.forget() }
+        await setup.read(place) { try await hub.client(host: asked).on(there).checkoutSetup(path) }
+    }
+
+    /// Its host keeps setups: known once it has said what it can, which can be after this opened.
+    var setsUp: Bool { hub?.setsUp(host: host, machine: machine) == true }
+
+    /// What its checkout gets, once it's known that it has one of its own.
+    var setupHere: CheckoutSetupDTO? { getsCheckout ? setup.view : nil }
+    /// It couldn't be read just now, or its folder couldn't be looked at: in words.
+    var setupUnread: String? { setupFailed ? SetupWords.unread(folder: setup.folderUnread, before: setup.view != nil) : nil }
+    private var setupFailed: Bool { getsCheckout && setup.failed }
+    /// It takes a while to find out.
+    var setupSlow: Bool { getsCheckout && setup.view == nil && setup.slow }
+    /// Your start waits for a word of yours about it: what Send does now, in its own words.
+    var sendSays: String? { !notStarted ? nil : setupFailed ? "Start Anyway" : setupHere.flatMap(SetupWords.asks) != nil ? "Start Without Setup" : nil }
+    /// Said until the next press, also once what it waited for is known: gone by itself, it looked as if nobody had pressed.
+    var notStarted: Bool { stoppedAt == place && getsCheckout }
+    /// What Send does now, and what lay over it: a press made for something else that stood there isn't for it.
+    var sendStands: String { "\(notStarted) \(sendSays ?? "") \(setupPages)" }
+    /// Send does what it always did, and its setup's page hasn't been open.
+    var sendIsPlain: Bool { !notStarted && setupPages == 0 }
+    /// The setup's page went: Send stands where its Save was.
+    func setupPageWent() { setupPages += 1 }
+    func readSetupAgain() async { await setup.tryAgain() }
+    /// An agent started now works in a checkout of its own, or may: its folder couldn't be looked at.
+    private var getsCheckout: Bool { (dirForks || setup.folderUnread) && worktree && !resume && preset?.isShell == false }
+
+    /// Its page: for the folder and the machine as they are now.
+    func setupPage() -> CheckoutSetupModel? {
+        guard let hub, let view = setup.view else { return nil }
+        let place = place
+        return CheckoutSetupModel(api: hub.client(host: host).on(machine), cwd: cwd.trimmingCharacters(in: .whitespaces), machine: joined?.name, view: view) { [weak self, setup] in
+            self?.stoppedAt = nil
+            setup.answered($0, at: place)
+        }
     }
 
     private func request(_ preset: PresetDTO) -> NewSessionRequest {
@@ -502,11 +583,9 @@ final class NewSessionDraft {
         let chosenModel = LaunchState.chosenModel(listed: model, typed: customModel, preset: preset)
         let chosenEffort = effort != nil && (effort != preset.defaultEffort || chosenModel != nil) ? effort : nil
         let extra = extraArgs.trimmingCharacters(in: .whitespaces)
-        // Untouched on a Checkouts host: the host decides (a repository, a coding agent). Otherwise the switch.
-        let worktreeChoice: Bool? =
-            create || preset.isShell || resume
-                ? false
-                : hostIsolates && worktreeChosen == nil ? nil : worktree
+        // Untouched, the host decides (a repository, a coding agent), and an older one makes none it isn't asked for. Said as
+        // "no" where this didn't know yet that it has Checkouts, it started in the project's own folder.
+        let worktreeChoice: Bool? = create || preset.isShell || resume ? false : worktreeChosen
         let explicitSpace = spaceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanExplicitSpace = (explicitSpace?.isEmpty == false && explicitSpace?.contains("/") == false) ? explicitSpace : nil
         let resolvedSpace: String? = {
@@ -539,12 +618,25 @@ final class NewSessionDraft {
             placement: machine.map { .init(hostId: $0) })
     }
 
+    /// Which folder it is, on which machine.
+    private var place: String { "\(host ?? "")|\(machine ?? "")|\(cwd.trimmingCharacters(in: .whitespaces))" }
+    /// It wasn't started: git didn't answer for this folder.
+    var gitUnanswered: Bool { phase == .ready && unansweredAt == place }
+    /// Your own word for it: in the project's folder, beside whoever works there.
+    func startInTheFolder(animated: Bool) async {
+        worktree = false
+        await start(animated: animated, bySend: false)
+    }
+
     /// The first message (or none) starts it: the choices give way, the message stays as the
     /// session's first, and the session takes over this place once the host has it.
-    func start(animated: Bool) async {
-        guard canStart, let preset else { return }
-        if dirState == nil { await checkDir() }
-        guard dirProblem == nil else { return }
+    /// `bySend`: what Send says now has to have stood there, for its press to count.
+    func start(animated: Bool, bySend: Bool = true) async {
+        guard canStart, !bySend || sendIsPlain || sendDoor.takes(sendStands), let preset else { return }
+        // A joined machine picks its own.
+        if machine == nil { tmux.hold(on: hub?.state(host: host)) }
+        // What its project asks was in sight, or there was nothing to ask.
+        let looked = dirState != nil && (!getsCheckout || setup.known || setup.failed || hub?.setsUp(host: host, machine: machine) != true) || sendSays != nil
         // The chips (a quoted message, a long paste) and the words: what the box would send.
         let typed = box?.words ?? text
         let whole = box?.message ?? typed
@@ -552,6 +644,8 @@ final class NewSessionDraft {
         placeFiles()
         let files = attached?.attachments.isEmpty == false ? attached : nil
         error = nil
+        unansweredAt = nil
+        if sendSays == nil { stoppedAt = nil }
         withAnimation(animated ? .smooth(duration: 0.4) : nil) {
             phase = .starting
             box?.hold(true)
@@ -562,9 +656,8 @@ final class NewSessionDraft {
             sent = shown.isEmpty ? nil : shown
             text = ""
         }
-        let key = await scene.create(attempt.name(request(preset)), host: host, failed: { [weak self] in self?.attempt.ended($0) })
-        guard let key else {
-            // Not started: everything back as it was, the words in the box (its chips stayed).
+        // Not started: everything back as it was, the words in the box (its chips stayed).
+        func back() {
             withAnimation(animated ? .smooth(duration: 0.3) : nil) {
                 phase = .ready
                 if let box { box.words = typed } else { text = typed }
@@ -572,8 +665,30 @@ final class NewSessionDraft {
             }
             box?.hold(false)
             if scene.newSessionBox == nil, let box { scene.newSessionBox = (host, box) }
-            return
         }
+        // Pressed before the folder or its setup was known: looked at first, and that it was pressed shows meanwhile.
+        let said = setupUnread
+        if !looked { await checkDir() }
+        guard dirProblem == nil else { return back() }
+        // That the folder couldn't be looked at was in sight, and it still can't be: nothing new to say.
+        if !looked, said == nil || said != setupUnread, setupFailed || setupHere.flatMap(SetupWords.asks) != nil {
+            stoppedAt = place
+            return back()
+        }
+        let asked = attempt.name(request(preset))
+        let slow = dirForks && asked.worktree ?? worktree ? Task { [weak self] in
+            // Most are there by then.
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.copying = true }
+        } : nil
+        let key = await scene.create(asked, host: host, failed: { [weak self] in
+            guard let self else { return }
+            attempt.ended($0)
+            if case .gitUnanswered = $0 { unansweredAt = place }
+        })
+        slow?.cancel()
+        copying = false
+        guard let key else { return back() }
         attempt.ended(nil)
         if !preset.isShell {
             scene.app.preferences.launchMemory[preset.id] = LaunchState.remembering(
@@ -631,6 +746,9 @@ struct NewSessionScreen: View {
     @State private var typingFolder = false
     @State private var typedFolder = ""
     @State private var showingMore = false
+    @State private var settingUp: CheckoutSetupModel?
+    /// Send says or stands where something else did a moment ago.
+    @State private var sendRests = false
 
     #if targetEnvironment(macCatalyst)
     private static let isMac = true
@@ -705,6 +823,9 @@ struct NewSessionScreen: View {
             }
         }
         .sheet(isPresented: $showingMore) { NewSessionMore(draft: draft) }
+        .sheet(item: $settingUp) { CheckoutSetupSheet(model: $0) }
+        .onChange(of: settingUp == nil) { _, gone in if gone { draft.setupPageWent() } }
+        .onChange(of: draft.setsUp) { _, now in if now { Task { await draft.checkDir() } } }
         .sheet(isPresented: $choosingFolder) {
             if let hub = scene.hub {
                 FolderPicker(api: hub.client(host: draft.host), machine: draft.machine, start: draft.cwd.isEmpty ? nil : draft.cwd) { draft.choose(folder: $0) }
@@ -849,7 +970,7 @@ struct NewSessionScreen: View {
             // The first message, where it will be in the conversation, while the host starts it.
             VStack(alignment: .trailing, spacing: 10) {
                 Spacer(minLength: 0)
-                UserBubble(text: sent, pending: "Starting \(agentName)…")
+                UserBubble(text: sent, pending: draft.startingLine)
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 12)
@@ -858,7 +979,7 @@ struct NewSessionScreen: View {
         } else if draft.phase == .starting {
             VStack(spacing: 10) {
                 ProgressView()
-                Text("Starting \(agentName)…").font(.ah(.callout)).foregroundStyle(theme.muted)
+                Text(draft.startingLine).font(.ah(.callout)).foregroundStyle(theme.muted)
             }
             .transition(.opacity)
         } else {
@@ -949,9 +1070,46 @@ struct NewSessionScreen: View {
                 Label("Starting makes \(draft.folderName) in \((draft.cwd as NSString).deletingLastPathComponent)", systemImage: "folder.badge.plus")
                     .foregroundStyle(theme.text2)
             }
+            if draft.gitUnanswered {
+                VStack(alignment: .leading, spacing: 0) {
+                    Label("Not started: git didn’t answer for this folder just now, so no checkout of its own could be made.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("new-session-git-unanswered")
+                    HStack(spacing: 20) {
+                        Button { send() } label: { Text("Try Again").frame(minHeight: Self.isMac ? 24 : 44) }
+                        Button { Task { await draft.startInTheFolder(animated: !reduceMotion) } } label: { Text("Start in the Folder Itself").frame(minHeight: Self.isMac ? 24 : 44) }
+                    }
+                    .font(.ah(.footnote).weight(.semibold)).tint(theme.text).buttonStyle(.borderless)
+                }
+            }
         }
         .font(.ah(.callout))
         .multilineTextAlignment(.leading)
+    }
+
+    /// Said once, until you've answered: what this project's checkouts lack, or what it proposes.
+    @ViewBuilder private var setupAsk: some View {
+        // A start that git didn't answer for says so above, with its own ways on: once is enough.
+        let v = draft.setupHere, asks = v.flatMap(SetupWords.asks), unread = draft.gitUnanswered ? nil : draft.setupUnread
+        let settled = draft.notStarted && draft.sendSays == nil
+        if asks != nil || unread != nil || settled {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(Text(draft.notStarted ? "Not started yet. " : "").fontWeight(.semibold))\([unread, asks, settled && v != nil ? "Its setup is known now." : nil].compactMap(\.self).joined(separator: " "))")
+                    .font(.ah(.footnote)).foregroundStyle(theme.text2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("new-session-setup-asks")
+                HStack(spacing: 20) {
+                    if unread != nil { Button { Task { await draft.readSetupAgain() } } label: { Text("Try Again").frame(minHeight: Self.isMac ? 24 : 44) }.tint(theme.text) }
+                    if let v, asks != nil {
+                        Button { settingUp = draft.setupPage() } label: { Text(v.proposal == nil && v.state != .changed ? "Set It Up" : "Look at It").frame(minHeight: Self.isMac ? 24 : 44) }
+                            .tint(v.proposal == nil ? theme.text : theme.accent)
+                    }
+                }
+                .font(.ah(.footnote).weight(.semibold))
+                .buttonStyle(.borderless)
+            }
+            .frame(maxWidth: Self.isMac ? nil : 420, alignment: .leading)
+            .padding(.horizontal, Self.isMac ? 8 : 16)
+        }
     }
 
     /// Model, effort, permissions and More, each a tap from its menu: as many to a row as fit,
@@ -959,6 +1117,7 @@ struct NewSessionScreen: View {
     private func settings(_ preset: PresetDTO) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             settingLine(preset)
+            setupAsk
             if preset.trust != nil {
                 TrustFolderToggle(agent: preset.name, once: draft.trustsOnce, on: $draft.trust)
                     // Its switch near its words on a wide page.
@@ -1178,6 +1337,17 @@ struct NewSessionScreen: View {
             .menuOrder(.fixed)
             .tint(.primary)
         }
+        if let v = draft.setupHere, all || SetupWords.value(v).asks {
+            Button { settingUp = draft.setupPage() } label: {
+                chip("Setup", "shippingbox", inMenu ? SetupWords.value(v).says : SetupWords.chip(v), inMenu: inMenu)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Setup of new checkouts, \(SetupWords.value(v).says)")
+            .accessibilityIdentifier("new-session-setup")
+        } else if draft.setupSlow {
+            chip("Setup", "shippingbox", inMenu ? "Checking…" : "Checking the setup…", inMenu: inMenu)
+                .accessibilityIdentifier("new-session-setup-checking")
+        }
     }
 
     private var moreChip: some View {
@@ -1262,7 +1432,7 @@ struct NewSessionScreen: View {
     @ViewBuilder
     private var box: some View {
         if let box = draft.box {
-            ComposerBox(composer: box, role: .newSession(draft, start: send), scene: scene, maxTextHeight: nil, options: optionsMenu, keyboardAsk: keyboardAsk) {
+            ComposerBox(composer: box, role: .newSession(draft, start: send), scene: scene, maxTextHeight: nil, options: optionsMenu, keyboardAsk: keyboardAsk, sendSays: draft.sendSays != nil) {
                 if draft.dictates?.isDictating != true { sendButton(empty: box.isEmpty) }
             }
         } else {
@@ -1275,12 +1445,16 @@ struct NewSessionScreen: View {
         Button {
             send()
         } label: {
-            Image(systemName: "arrow.up")
-                .font(.system(size: control * 0.34, weight: .bold))
+            Group {
+                if let says = draft.sendSays {
+                    Text(says).font(.ah(.callout).weight(.semibold)).lineLimit(1).fixedSize().padding(.horizontal, 14).frame(height: control - 12)
+                } else {
+                    Image(systemName: "arrow.up").font(.system(size: control * 0.34, weight: .bold)).frame(width: control - 12, height: control - 12)
+                }
+            }
                 .foregroundStyle(theme.accentInk)
-                .frame(width: control - 12, height: control - 12)
-                .background(theme.accentStrong, in: Circle())
-                .opacity(draft.canStart ? 1 : 0.45)
+                .background(theme.accentStrong, in: Capsule())
+                .opacity(draft.canStart && (draft.sendIsPlain || !sendRests) ? 1 : 0.45)
                 // What was said is being written down: the ring says so, and why it waits.
                 .overlay { if writing { WritingRing() } }
                 .touchTarget()
@@ -1289,7 +1463,9 @@ struct NewSessionScreen: View {
         .disabled(!draft.canStart)
         .accessibilityValue(writing ? "Writing down what you said" : "")
         .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
-        .accessibilityLabel("Send")
+        // Another question than the one it was pressed at: that press isn't for this one either.
+        .stands(draft.sendStands, to: draft.sendDoor, resting: $sendRests)
+        .accessibilityLabel(draft.sendSays ?? "Send")
         .accessibilityHint(empty ? "Starts \(agentName) and waits for you there" : "Starts \(agentName) with this as its first message")
         .accessibilityIdentifier("new-session-send")
         .keyboardShortcut(.return, modifiers: .command)

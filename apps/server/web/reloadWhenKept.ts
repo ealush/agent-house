@@ -1,4 +1,4 @@
-import { hostBack, hostUp } from './hostReach.ts';
+import { hostBack, hostUp, reloadComing } from './hostReach.ts';
 import { settleDrafts } from './useDraftSync.ts';
 import { unsent, whenKept } from './unsent.ts';
 
@@ -32,7 +32,10 @@ const SAY_AFTER_MS = 2000;
 
 /** Loads the page again as soon as that loses nothing you said or wrote, and the host is there to load it from. */
 export async function reloadWhenKept(): Promise<void> {
-  const say = setTimeout(() => dispatchEvent(new Event('ah:reload-waits')), SAY_AFTER_MS);
+  const say = setTimeout(() => {
+    reloadComing.waits = true;
+    dispatchEvent(new Event('ah:reload-waits'));
+  }, SAY_AFTER_MS);
   // Reloaded by hand meanwhile: that was the one.
   addEventListener('pagehide', stamp, { once: true });
   for (;;) {
