@@ -101,13 +101,14 @@ export function programWhole(words: string[], there: (path: string) => boolean =
 
 /**
  * Without /proc (macOS): `ps`, whose command column is the argv joined by spaces, so an
- * argument with a space in it splits in two.
+ * argument with a space in it splits in two. The terminal is asked for by number (`tdev`): its name (`tty`) is looked up for
+ * every process, which took the list from 50 ms to 1.7 s on a busy Mac, and every pass of the server waits for it.
  */
 async function psSnapshot(): Promise<Map<number, Proc[]>> {
   const children = new Map<number, Proc[]>();
   let out: string;
   try {
-    ({ stdout: out } = await promisify(execFile)('ps', ['-axww', '-o', 'pid=,ppid=,pgid=,tpgid=,tty=,command='], { maxBuffer: 16 * 1024 * 1024 }));
+    ({ stdout: out } = await promisify(execFile)('ps', ['-axww', '-o', 'pid=,ppid=,pgid=,tpgid=,tdev=,command='], { maxBuffer: 16 * 1024 * 1024 }));
   } catch {
     return children;
   }
