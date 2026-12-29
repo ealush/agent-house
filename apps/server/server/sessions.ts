@@ -24,7 +24,7 @@ import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -1434,7 +1434,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         cwd: w.path,
         model,
         title: w.name,
-        status,
+        // Codex offers a cheaper model at its limit, at rest: ended there, it wasn't cut off in the middle of anything.
+        status: status === 'waiting' && modelOffer(tail) ? 'attention' : status,
         tmux: { session: w.session, windowId: w.windowId },
         activity: w.activity,
         createdAt: w.createdAt || undefined,

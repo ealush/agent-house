@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { pickerAtBottom, pickerLast } from './agentgate.ts';
+import { messageBlock } from './sessions.ts';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { leftOut, chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
+import { modelOffer, offersModel, leftOut, chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -589,4 +591,25 @@ test("an agent's own words that it left something out, each as it stands in the 
   const commands = ['go test ./...', 'cat log | head -20', 'grep "[truncated]" log | wc -l'.replace('[truncated]', 'truncated'), 'git log --oneline -12', 'sed -n 1,12p file', 'head -n 12 lines.txt', 'split -l 100 rows.csv', "awk 'NR > 12' rows", 'echo "12 lines"', 'dd bs=1024 count=12 # 12288 bytes',
     'less +12 file', 'find . -size +12c', 'echo "wait..."', '# keep the 12 rows we need', 'printf "%d rows\\n" 12', 'git diff --stat | tail -3', 'ls --hide=12 rows', 'echo "(12 lines)" > x', 'git diff | grep "+12 lines"', 'tail +3 more.txt', 'echo … rest', '(12 lines) || true'];
   assert.deepEqual(commands.filter((l) => leftOut(` ${l}`)), []);
+});
+
+test('Codex’s offer of a cheaper model is one list at every width, its rows in their own words', () => {
+  const says = ['■ You’ve hit your usage limit. Try again at 4:09 PM.', '', '  Approaching rate limits'];
+  const wide = [...says, '  Switch to gpt-6-luna for lower credit usage?', '', '› 1. Switch to gpt-6-luna                   Fast and affordable model for easier tasks.', '  2. Keep current model', '  3. Keep current model (never show again)  Hide future rate limit reminders about switching models', '', '  enter select · esc back'];
+  // At 45 and at 34 columns, what a row means folded beside it.
+  const phone = [...says, '  Switch to gpt-6-luna for lower credit usage', '?', '', '  1. Switch to gpt-6-luna  Fast and', '                           affordable model', '                           for easier tasks.', '› 2. Keep current model', '  3. Keep current model    Hide future rate', '     (never show again)    limit reminders', '                           about switching', '                           models', '', '  enter select · esc back'];
+  const small = [...says, '  Switch to gpt-6-luna for lower cre', 'dit usage?', '', '› 1. Switch to      Fast and', '     gpt-6-luna     affordable', '                    model for', '                    easier tasks.', '  2. Keep current', '     model', '  3. Keep current   Hide future', '     model (never   rate limit', '     show again)    reminders', '', '  enter select · esc back'];
+  for (const [lines, cursor] of [[wide, 0], [phone, 1], [small, 0]] as const) {
+    const shown = lines.filter((l) => l.trim());
+    const p = parsePicker(shown)!;
+    assert.deepEqual(p.options, [{ key: '1', label: 'Switch to gpt-6-luna' }, { key: '2', label: 'Keep current model' }, { key: '3', label: 'Keep current model (never show again)' }]);
+    assert.deepEqual([p.context, p.cursor, p.end], ['Approaching rate limits\nSwitch to gpt-6-luna for lower credit usage?', cursor, shown.length - 2]);
+    assert.equal(offersModel({ text: p.context }), true);
+    assert.deepEqual([pickerLast(shown), pickerAtBottom(shown)], [true, true]);
+    assert.equal(messageBlock({ text: lines.join('\n'), width: 45 }, { feed: 'codex' }), 'list', 'what your Send Now can’t go over either');
+    // Told of in a conversation, with the box under it: nothing is asked.
+    assert.equal(modelOffer([...shown, '', '› Ask Codex to do anything', '  gpt-6-codex · ~/files']), null);
+  }
+  assert.equal(modelOffer(['  Approaching rate limits', '  Switch to gpt-6-luna for lower credit usage?', '  enter select · esc back']), null, 'no rows');
+  assert.equal(offersModel({ text: 'Do you want to create notes.md?' }), false);
 });
