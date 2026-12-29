@@ -351,6 +351,31 @@ test('switching model is a request like any other: Send now must not answer it w
   );
 });
 
+test('a request that comes up as Send now types: with a card it says answer first, without one it says the terminal', { timeout: 90_000 }, async () => {
+  await Promise.all(
+    [
+      { what: 'a card', list: RESUME, code: 'answer_first' },
+      { what: 'no card', list: UNKNOWN, code: 'answer_in_terminal' },
+    ].map(async ({ what, list, code }) => {
+      // A screen ah can't read holds the message; Send now types it all the same, and the
+      // request comes up only as it is pasted in: between the look and the typing.
+      const s = await open({ ...list, boxless: ['  orbit: ready', '  »'], asksOnPaste: 'go' }, 'orbit: ready');
+      await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, `${what}: idle`);
+      const queued = await send(s.uid, 'Then the docs');
+      assert.equal(queued.outcome, 'queued', what);
+      await until(async () => (await view(s.uid))?.queueHeld?.reason === 'unread', 15_000, `${what}: it waits, unread`);
+      writeFileSync(join(s.cwd, 'go'), '');
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${queued.queueId}/send-now`);
+      assert.equal(now.status, 409, `${what}: ${now.body}`);
+      assert.equal(now.json().code, code, `${what}: ${now.body}`);
+      assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [queued.queueId], `${what}: still queued`);
+      assert.deepEqual(s.picked(), [], `${what}: nothing picked`);
+      if (code === 'answer_first') await until(async () => (await view(s.uid)).ask?.options?.length === RESUME.rows.length, 10_000, what + ' : its card');
+      else assert.equal((await view(s.uid)).ask, null, what);
+    }),
+  );
+});
+
 test('those rows in the words you are writing, in its box, ask nothing', { timeout: 60_000 }, async () => {
   const s = await open({ ...RESUME, late: 'never' }, 'for shortcuts');
   await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');

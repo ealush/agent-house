@@ -12,8 +12,8 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange, onShowTer
   client: HostApi; uid: string; undoes: boolean; canResume?: boolean; onChange: () => void; onShowTerminal?: () => void;
 }) {
   const [items, setItems] = useState<QueueItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [inTerminal, setInTerminal] = useState(false);
+  // The words and the code together, so "Show terminal" can't outlive the failure it belongs to.
+  const [error, setError] = useState<{ text: string; code?: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const version = useRef(0);
 
@@ -25,7 +25,7 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange, onShowTer
         const next = await client.queue(uid);
         if (!stopped && current === version.current) { setItems(next); setError(null); }
       } catch (e) {
-        if (!stopped && current === version.current) setError(errorText(e));
+        if (!stopped && current === version.current) setError({ text: errorText(e), code: (e as { code?: string | null })?.code });
       }
     };
     load();
@@ -42,7 +42,7 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange, onShowTer
       setError(null);
       onChange();
     } catch (e) {
-      setError(errorText(e));
+      setError({ text: errorText(e), code: (e as { code?: string | null })?.code });
     }
   }
 
@@ -54,7 +54,7 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange, onShowTer
       else await client.clearQueue(uid);
       await refresh();
     } catch (e) {
-      setError(errorText(e));
+      setError({ text: errorText(e), code: (e as { code?: string | null })?.code });
     } finally { setBusy(false); }
   }
 
@@ -66,15 +66,14 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange, onShowTer
       await client.sendNow(uid, item.id);
       await refresh();
     } catch (e) {
-      setInTerminal((e as { code?: string | null })?.code === 'answer_in_terminal');
-      if (!(canResume && (await offerResume(e, () => client.resume(uid).finally(refresh))))) setError(errorText(e));
+      if (!(canResume && (await offerResume(e, () => client.resume(uid).finally(refresh))))) setError({ text: errorText(e), code: (e as { code?: string | null })?.code });
     } finally { setBusy(false); }
   }
 
   return (
     <div className="queue-panel">
       <p className="hint">Queued for this conversation, sent in order when the agent is free. Messages already sent cannot be cancelled.</p>
-      {error && <p role="alert">{error}{inTerminal && onShowTerminal && <> <button className="btn ghost small" onClick={onShowTerminal}>Show terminal</button></>}</p>}
+      {error && <p role="alert">{error.text}{error.code === 'answer_in_terminal' && onShowTerminal && <> <button className="btn ghost small" onClick={onShowTerminal}>Show terminal</button></>}</p>}
       {items === null && !error && <Loading />}
       {items?.length === 0 && <p className="hint">No queued messages.</p>}
       <ol className="queue-items" data-rove>

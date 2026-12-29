@@ -4311,7 +4311,13 @@ export class Core {
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
         if (err instanceof BoxCovered || err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
-        if (err instanceof t.PromptUp) throw new CoreError(409, MAYBE_IN_TERMINAL, 'answer_in_terminal');
+        if (err instanceof t.PromptUp) {
+          // It came up between the look and the typing: most often an ordinary request whose
+          // card is there a moment later. Read the session once more, so the page sends the
+          // person to the card when there is one, and to the terminal only when there isn't.
+          const now = (await this.windowsNow().catch(() => [])).find((x) => x.uid === uid);
+          throw now?.ask ? new CoreError(409, ANSWER_FIRST, 'answer_first') : new CoreError(409, MAYBE_IN_TERMINAL, 'answer_in_terminal');
+        }
         throw err;
       } finally {
         this.queues.typed(uid);
