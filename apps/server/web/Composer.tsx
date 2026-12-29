@@ -29,7 +29,7 @@ import { putBack } from './requeue.ts';
 import { forNow, forOf, keepFor, OLD, stillFor, type For } from './writtenFor.ts';
 import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
-import { attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutLost, type Attachment } from './attachments.tsx';
+import { attachmentChips, follow, loseChip, moveAttachments, namesIn, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutFile, withoutLost, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import type { Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
@@ -270,8 +270,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   /** Whether this box is still on the page: its session may have ended, moved or been left while a message was on its way. */
   const here = useRef(true);
   useEffect(() => ((here.current = true), () => void (here.current = false)), []);
-  function editFiles(uid: string, edit: (list: Attachment[]) => Attachment[]) {
-    const next = edit(attachments.get(uid) ?? []);
+  function editFiles(uid: string, edit: (list: Attachment[]) => Attachment[], refused?: number) {
+    const was = attachments.get(uid) ?? [];
+    const file = refused === undefined ? undefined : was.find((f) => f.id === refused);
+    const shown = uid === current.current && here.current && area.current;
+    const words = drafts.get(uid) ?? '';
+    if (shown) loseChip(file, shown, setText);
+    else if (file) drafts.set(uid, withoutFile(file, words)?.text ?? words);
+    const next = edit(was);
     attachments.set(uid, next);
     if (uid === current.current) setFiles(next);
   }
@@ -298,7 +304,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }
   /** Attachments just added: each its token, put in the text where the caret is (a paste's place). */
   function placeFiles(uid: string, added: Attachment[]) {
-    const taken = new Set((attachments.get(uid) ?? []).flatMap((f) => (f.token ? [f.token] : [])));
+    const taken = namesIn(attachments.get(uid) ?? [], area.current?.value ?? '');
     for (const f of added) f.token = uploadToken(f.name, taken);
     const tokens = added.map((f) => `@${f.token}`).join(' ');
     const at = area.current?.selectionStart;
@@ -312,6 +318,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The caret after the tokens, in the commit that put them there: a frame later it could land on
   // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
   const placedCaret = useRef<number | null>(null);
+  useLayoutEffect(() => follow(files, text), [files, text]);
   useLayoutEffect(() => {
     const caret = placedCaret.current;
     if (caret === null) return;
@@ -441,13 +448,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const words = withoutLost(all, lost);
     editSnippets(target, () => chips);
     const kept = (attachments.get(target) ?? []).filter((f) => !f.path);
-    const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
+    const { uploads, text: rest } = placeUploads(words, namesIn(kept, words));
     const back = uploadedAttachments(uploads, client, machine);
     editFiles(target, () => [...kept, ...back]);
     setText((filled.current = asBox(rest)));
     // Written while the session was on another machine, they're there.
     const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
-    if (others.length) void quietly(() => import('./findAttachments.ts')).then((m) => m.findAttachments(client, back, others, (edit) => editFiles(target, edit)), () => {});
+    if (others.length) void quietly(() => import('./findAttachments.ts')).then((m) => m.findAttachments(client, back, others, (edit, refused) => editFiles(target, edit, refused)), () => {});
   }
   /** The session whose words are in the box, whether any are your own, and what they were until you took them all away. */
   const tie = useRef<{ of: string; own?: boolean; any?: boolean; said?: string } & Rest>({ of: '' });
@@ -512,7 +519,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     editSnippets(target, () => []);
     editFiles(target, (l) => l.filter((f) => !f.path));
     // Each upload back where it was in the text, as its chip.
-    const { uploads, text: rest } = placeUploads(message, new Set((attachments.get(target) ?? []).flatMap((f) => (f.token ? [f.token] : []))));
+    const { uploads, text: rest } = placeUploads(message, namesIn(attachments.get(target) ?? [], message));
     if (before) requeueBefore.set(target, before);
     setText(asBox(rest));
     if (uploads.length) editFiles(target, (l) => [...l, ...uploadedAttachments(uploads, client, machine)]);
@@ -708,7 +715,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useEffect(() => {
     const waiting = w ? (attachments.get(target) ?? []).filter((f) => noFiles || (f.on ?? '') !== machine) : [];
     if (!waiting.length) return;
-    if (!noFiles) return moveAttachments(client, waiting, (edit) => editFiles(target, edit));
+    if (!noFiles) return moveAttachments(client, waiting, (edit, refused) => editFiles(target, edit, refused));
     editFiles(target, (list) => list.filter((f) => !waiting.includes(f)));
     setText((t) => attachmentChips(waiting, t).sort((a, b) => b.start - a.start).reduce((s, chip) => removeMention(s, chip).text, t));
     onNotice(`Attached files were left out: ${w!.runsOn!.name} can't read them yet`);
@@ -1062,7 +1069,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     }
     // The tile shows at once, from the local file; the upload runs behind it.
     const uid = target;
-    const uploads = uploadAttachments(client, list, (edit) => editFiles(uid, edit), (added) => placeFiles(uid, added));
+    const uploads = uploadAttachments(client, list, (edit, refused) => editFiles(uid, edit, refused), (added) => placeFiles(uid, added));
     area.current?.focus();
     await uploads;
   }
