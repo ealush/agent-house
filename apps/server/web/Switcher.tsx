@@ -193,6 +193,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     <dialog ref={ref} className="dialog switcher" aria-label="Search or jump" {...dialogProps}>
       <SheetBar onClose={dismiss} />
       <input data-unsent="search"
+        data-ahead
         autoFocus
         aria-label="Search or jump"
         {...cb.input}
