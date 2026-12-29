@@ -78,3 +78,16 @@ test('a wait for something this transcript does not hold stays a call; a patch, 
   assert.equal(calls[3].args.command, undefined, 'not guessed');
   assert.equal(results.c3.isError, true);
 });
+
+test('a patch it couldn’t make, or that was refused, failed: it says so in words, with no exit code', async () => {
+  const patch = (at: number, id: string): Line => ({ at, payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: id, input: '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch' } });
+  const said = (at: number, id: string, output: string): Line => ({ at, payload: { type: 'custom_tool_call_output', call_id: id, output } });
+  const { results } = await read([
+    patch(0, 'c1'), said(1, 'c1', 'apply_patch verification failed: Failed to find expected lines in /w/a.ts:\na'),
+    patch(2, 'c2'), said(3, 'c2', 'patch rejected by user'),
+    patch(4, 'c3'), said(5, 'c3', 'patch rejected: writing outside of the project'),
+    patch(6, 'c4'), said(7, 'c4', 'Success. Updated the following files:\nM a.ts'),
+    patch(8, 'c5'), out(9, 'c5', 'Script completed', 'patch rejected by user'),
+  ]);
+  assert.deepEqual(['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => results[id].isError), [true, true, true, false, true]);
+});

@@ -1,7 +1,7 @@
 import { workingSince } from './activity.ts';
 import { memo, type ReactNode, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { lazyRetry, loadRetry } from './hostReach.ts';
+import { lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
@@ -65,7 +65,8 @@ const InterruptedHead = ({ title }: { title: string }) => (
 // opens on one (App.tsx keeps the choice), otherwise as soon as the page has nothing else to do.
 type Portal = typeof import('./SpacePortal.tsx');
 let portal: Portal | null = null;
-const loadPortal = () => loadRetry(() => import('./SpacePortal.tsx'), (m) => !!m?.SpacePortal).then((m) => (portal = m));
+const fetchPortal = () => import('./SpacePortal.tsx');
+const loadPortal = () => loadRetry(fetchPortal, (m) => !!m?.SpacePortal).then((m) => (portal = m));
 try {
   if (localStorage.getItem('ah.inboxProject')) void loadPortal().catch(() => {});
 } catch {}
@@ -399,8 +400,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   useEffect(() => {
     if (focusSearch) field.current?.focus();
   }, [focusSearch]);
-  useEffect(() => whenIdle(() => void loadSearch().catch(() => {})), []);
-  useEffect(() => whenIdle(() => void loadPortal().catch(() => {})), []);
+  useEffect(() => whenIdle(() => void quietly(loadSearch).catch(() => {})), []);
+  useEffect(() => whenIdle(() => void quietly(fetchPortal).then((m) => (portal = m), () => {})), []);
   // "/" finds, as in most lists a power user knows (GitHub, Gmail), unless you are typing.
   useEffect(() => {
     const slash = (e: KeyboardEvent) => {

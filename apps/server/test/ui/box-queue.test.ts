@@ -113,6 +113,9 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     // Two lines high it has a card's corners, the line inside them; a capsule's half circles cut off the line's own.
     const [corner, card] = await box.evaluate((el) => { const s = getComputedStyle(el); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const c = s.getPropertyValue('--corner-composer').trim(); return [parseFloat(s.borderTopLeftRadius), parseFloat(c) * (c.endsWith('rem') ? rem : 1)]; });
     assert.ok(corner === card && corner * 2 < one.height, `corners of ${corner}, a card's are ${card}`);
+    // Its place stands before its words are read.
+    await line.getByText(THREE[0]).waitFor();
+    assert.deepEqual(await at(box), one, 'no higher with them');
     assert.match((await line.innerText()).replace(/\s+/g, ' '), /^Next Then make the total stick/);
     await shot(page, `${name}-waits-one`);
     for (const text of THREE.slice(1)) await say(uid, text);
@@ -586,6 +589,28 @@ for (const [name, options, others] of [['phone', phone, 0], ['phone', phone, 2],
     assert.equal(await box.locator('.queue-words').evaluate((el) => el.getAnimations().length), 0);
     await ctx.close();
   });
+
+test('phone: a message of several lines comes to the line without going over the conversation', T, async () => {
+  const uid = await session('flies in lines');
+  await works(uid);
+  const { ctx, page, box, words } = await open(phone as BrowserContextOptions, uid);
+  await words.fill(`One ${'more long word '.repeat(12)}\nand a line\nand another`);
+  await still(box);
+  const seen = page.evaluate(() => new Promise<number[][]>((done) => {
+    const out: number[][] = [];
+    const look = () => {
+      const el = document.querySelector('.composer .queue-words');
+      if (el?.textContent?.startsWith('One')) out.push([el.getBoundingClientRect().left, el.getBoundingClientRect().top, el.closest('.queue-fold')!.getBoundingClientRect().top].map(Math.round));
+      out.length < 30 ? requestAnimationFrame(look) : done(out);
+    };
+    requestAnimationFrame(look);
+  }));
+  await box.getByRole('button', { name: 'Send after this turn' }).click();
+  const frames = await seen;
+  assert.ok(frames[0][0] < frames.at(-1)![0] - 10, `from the left: ${JSON.stringify(frames)}`);
+  assert.ok(frames.every(([, top, line]) => top >= line), `never over its line: ${JSON.stringify(frames)}`);
+  await ctx.close();
+});
 
 for (const others of [0, 1])
   test(`phone: the queue's own part is still on its way, ${others ? 'one waits' : 'nothing waits yet'}: what you send stands there all the same`, T, async () => {

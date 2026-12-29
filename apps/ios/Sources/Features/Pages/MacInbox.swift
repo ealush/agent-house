@@ -30,8 +30,8 @@ struct MacInbox: View {
     var body: some View {
         let project = scene.shownInboxProject
         let sections = hub.inbox(narrow: false, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
-        // As they stand under the pointer.
-        let lists = sections.standing(as: page.still.held, closed: hub.hidden)
+        // As they stand under the pointer, and over a box you write in.
+        let lists = page.drawn(sections, on: project, closed: hub.hidden)
         let groups = groups(lists)
         // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
         let all = hub.needs, waits = all.narrowed(to: project)
@@ -39,6 +39,7 @@ struct MacInbox: View {
         let requests = requests(sections, waits)
         let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
         let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
+        let leads = SpaceChiefCards.lines(lists, filtered: page.pick != nil, scene: scene).filter(\.isSession).map(\.id)
         let order = groups.flatMap { lines($0).filter(\.isSession).map(\.id) }
         ScrollViewReader { proxy in
             List {
@@ -48,7 +49,7 @@ struct MacInbox: View {
                     HostBehindBanner(hub: hub).modifier(Plain())
                 }
                 if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
-                    SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, page: page, filtered: page.pick != nil, lit: keyRow)
                 }
                 needsYou(sections, drawn, live: live, cards: cards)
                 // With the sidebar hidden, nothing else says so.
@@ -106,18 +107,25 @@ struct MacInbox: View {
                     return .handled
                 }
                 let key: InboxKeyNav.Key = press.key == .upArrow ? .up : press.key == .downArrow ? .down : press.key == .return ? .return : .delete
-                let keys = folded + order
+                let keys = InboxKeyNav.keys(leads: leads, folded: folded, rows: order)
                 switch InboxKeyNav.action(for: key, command: press.modifiers.contains(.command)) {
                 case .up, .down:
                     move(keys, by: key == .up ? -1 : 1, proxy)
                     return .handled
                 case .open:
                     guard let keyRow, keys.contains(keyRow) else { return .ignored }
-                    if folded.contains(keyRow) { opened.insert(keyRow) } else { scene.openClicked(keyRow) }
+                    let id = InboxKeyNav.id(keyRow)
+                    if id != keyRow {
+                        opened.insert(id)
+                        // Its line is a card now: on to its row in the lists.
+                        self.keyRow = id
+                    } else {
+                        scene.openClicked(id)
+                    }
                     return .handled
                 case .terminate:
-                    guard let keyRow, keys.contains(keyRow), hub.row(keyRow) != nil else { return .ignored }
-                    scene.sheet = .confirmTerminate(keyRow)
+                    guard let keyRow, keys.contains(keyRow), hub.row(InboxKeyNav.id(keyRow)) != nil else { return .ignored }
+                    scene.sheet = .confirmTerminate(InboxKeyNav.id(keyRow))
                     return .handled
                 case nil: return .ignored
                 }
@@ -125,7 +133,7 @@ struct MacInbox: View {
             #if DEBUG
             // `cmd:inbox-key:down` / `up` in the debug route hook: the arrow keys' move, for a snapshot.
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("dev.ealush.ah.debug.inboxKey"))) { note in
-                move(folded + order, by: (note.object as? String) == "up" ? -1 : 1, proxy)
+                move(InboxKeyNav.keys(leads: leads, folded: folded, rows: order), by: (note.object as? String) == "up" ? -1 : 1, proxy)
             }
             #endif
         }
@@ -255,7 +263,7 @@ struct MacInbox: View {
     }
 
     @ViewBuilder private func line(_ request: Request) -> some View {
-        let lit = keyRow == request.id, open = { _ = opened.insert(request.id) }
+        let lit = keyRow == InboxKeyNav.folded(request.id), open = { _ = opened.insert(request.id) }
         switch request {
         case .interrupted(let incident):
             if let interruptions {
@@ -287,7 +295,7 @@ struct MacInbox: View {
         if let pick = page.pick { return [Group(title: pick.standing.title, rows: lists.rows(of: pick), filter: pick.standing)] }
         if scene.app.preferences.inboxGrouping == .project {
             let project = scene.shownInboxProject
-            return scene.sidebarSections(of: lists.everyone.filter { project?.holds($0) ?? true }).map { Group(title: $0.id, rows: $0.families.sessions, workers: $0.families.workers) }.filter { !$0.rows.isEmpty }
+            return scene.sidebarSections(of: lists.listed.filter { project?.holds($0) ?? true }).map { Group(title: $0.id, rows: $0.families.sessions, workers: $0.families.workers) }.filter { !$0.rows.isEmpty }
         }
         return [Group(title: "Pinned", rows: lists.pinned, workers: lists.workers, headed: false), Group(title: "Chiefs", rows: lists.chiefs, workers: lists.workers), Group(title: "Sessions", rows: lists.rest),
                 Group(title: "Older", rows: lists.older, older: true)].filter { !$0.rows.isEmpty }
@@ -301,7 +309,7 @@ struct MacInbox: View {
     private func list(_ group: Group, of lists: InboxSections, now: InboxSections) -> some View {
         Section {
             if group.older { older(group.rows, open: scene.app.preferences.olderOpen) } else if let filter = group.filter {
-                FilterHeading(standing: filter, shown: group.rows) { page.choose(nil, of: now) }.modifier(Plain())
+                FilterHeading(standing: filter, shown: page.pick.map(lists.counted(of:)) ?? group.rows) { page.choose(nil, of: now) }.modifier(Plain())
             } else if group.headed { heading(group.title, nil) }
             ForEach(lines(group)) { line in
                 if case .team(let workers, let open) = line.part {
@@ -366,7 +374,7 @@ struct MacInbox: View {
 
     private func move(_ keys: [String], by step: Int, _ proxy: ScrollViewProxy) {
         keyRow = InboxKeyNav.moved(keys, from: keyRow, by: step)
-        if let keyRow { proxy.scrollTo(keyRow) }
+        if let keyRow { proxy.scrollTo(InboxKeyNav.id(keyRow)) }
     }
 
     /// A row on the page's own ground, no margins or line of the list's.
@@ -528,17 +536,22 @@ struct MacInboxRow: View {
     var heading: String? = nil
     /// What it asks, where no card over the list does.
     var question = false
+    /// On its Space's page: its crown is by its name.
+    var crown = false
     let open: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, under: under, elsewhere: elsewhere, question: question) {}
+        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, isOpen: crown, under: under, elsewhere: elsewhere, question: question) {}
         Button(action: open) {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
                     MacNamed(spacing: 6) {
-                        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                        HStack(spacing: 6) {
+                            Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                            if crown { Image(systemName: "crown.fill").font(.ah(.caption)).foregroundStyle(theme.accent) }
+                        }
                     } detail: {
                         Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }

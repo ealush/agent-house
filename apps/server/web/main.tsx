@@ -129,11 +129,11 @@ function Gate() {
 
 // The markdown renderer (notes, files, chats): not on the first screen, fetched once it's up,
 // so opening one doesn't wait.
-whenIdle(() => void loadMarkdown().catch(() => {}));
+whenIdle(() => void quietly(loadMarkdown).catch(() => {}));
 // The page kept for a launch without the host (public/sw.js), once the first screen is up.
 whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
-whenIdle(() => void loadMenus().catch(() => {}));
+whenIdle(() => void quietly(loadMenus).catch(() => {}));
 // Every segmented control and toggle slides under a finger, as on iOS.
 whenIdle(() => untilHere(() => import('./slide.ts').then((m) => m.installSlide(SLIDERS))));
 // A control's title shows to the keyboard too.
@@ -142,7 +142,7 @@ whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installToolt
 whenIdle(() => void quietly(loadCommandViews).catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).
 if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
-  whenIdle(() => void import('./keyboardRide.ts').then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
+  whenIdle(() => void quietly(() => import('./keyboardRide.ts')).then((m) => m.installKeyboardRide(window, document, KEYBOARD), () => {}));
 
 function start() {
   // The state stream and the sign-in check set off together: the app mounts on the check, and

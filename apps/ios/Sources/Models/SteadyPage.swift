@@ -132,6 +132,37 @@ final class SteadyPage {
     private(set) var older = OlderFold()
     private(set) var pick: StandingPick?
     let still = UnderFinger<InboxSections>()
+    /// The Chief whose box you write in, on which page, and that as it stood when you began.
+    private(set) var writing: (chief: String, project: InboxProject?, since: InboxSections)?
+    /// That box's height, with what it shows over itself (suggestions).
+    var boxHeight: Double = 0
+    /// What you closed meanwhile: the host lists it no more, and it doesn't come back for that.
+    private var closed: Set<String> = []
+
+    /// `sections` as they're drawn, all of the page alike: held under a finger, and over a box you write in.
+    func drawn(_ sections: InboxSections, on project: InboxProject?, closed hidden: Set<String> = []) -> InboxSections {
+        let gone = closed.union(hidden), lists = sections.standing(as: still.held, closed: gone)
+        guard let writing, writing.project == project else { return lists }
+        return lists.standing(writingTo: writing.chief, since: writing.since, closed: gone)
+    }
+
+    /// The caret is in the box of `chief`, on a page `drawn` so.
+    func write(to chief: String, on project: InboxProject?, drawn: InboxSections) {
+        guard writing?.chief != chief || writing?.project != project else { return }
+        closed = []
+        writing = (chief, project, drawn)
+    }
+
+    func close(_ hidden: Set<String>) {
+        if writing != nil, !hidden.isSubset(of: closed) { closed.formUnion(hidden) }
+    }
+
+    /// Out of that box; nil: out of any, for the page is gone.
+    func endWriting(to chief: String? = nil) {
+        guard let writing, chief == nil || writing.chief == chief else { return }
+        self.writing = nil
+        closed = []
+    }
 
     /// The page comes to be looked at: opened, back from the background, another Space.
     func open(_ rows: [SessionRow], now: Double = Date().timeIntervalSince1970) {
