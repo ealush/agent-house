@@ -159,12 +159,19 @@ test('a migration that fails leaves the database as it was before, so the next d
   assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
 });
 
+/**
+ * Has a migration written the database that marks how far it is, whole? Ended between its first byte and its commit, it leaves
+ * that one's journal behind for good: nothing opens the marker again. A journal of ah's own database is rolled back, or
+ * goes with what the copy replaces, at the next start.
+ */
+const marked = async (reached: string) => !!(await stat(reached).catch(() => null))?.size && !existsSync(`${reached}-journal`);
+
 /** Deploy `schema` in a process of its own, and kill it and the Prisma CLI under it once the migration has written `reached`. */
 async function killedMidMigration(path: string, schema: string, reached: string) {
   const code = `import { ensureMigrated } from ${JSON.stringify(join(import.meta.dirname, 'db.ts'))}; await ensureMigrated(${JSON.stringify(path)}, ${JSON.stringify(schema)});`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: 'ignore' });
   const ended = new Promise((done) => child.once('exit', done));
-  while (!((await stat(reached).catch(() => null))?.size)) {
+  while (!(await marked(reached))) {
     assert.equal(child.exitCode, null, 'it was still migrating');
     await new Promise((done) => setTimeout(done, 20));
   }
@@ -228,7 +235,7 @@ async function whileItRuns(name: string, sql: string, then: (ah: ChildProcess, b
   const gone = new Promise((done) => ah.once('exit', done));
   let below: number[] = [];
   try {
-    while (!((await stat(reached).catch(() => null))?.size)) {
+    while (!(await marked(reached))) {
       assert.equal(ah.exitCode, null, 'it was still migrating');
       await new Promise((done) => setTimeout(done, 20));
     }
@@ -632,5 +639,26 @@ test("a copy that can't be put back leaves the database its journal", async () =
     assert.equal(readFileSync(`${path}-journal`, 'utf8'), 'what repairs it');
     assert.equal(bytes(path), before);
     assert.equal(existsSync(`${path}.restoring`), false);
+  }
+});
+
+test('the journal of a killed write goes with the database a copy replaces, never into the copy', async () => {
+  const rows = (table: string) => `CREATE TABLE ${table} AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) SELECT x, hex(randomblob(200)) AS y FROM c;`;
+  for (const restore of [restoreDb, watchdogRestoreDb]) {
+    const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-hot-')), 'ah.db');
+    const live = new DatabaseSync(path);
+    live.exec(rows('Kept'));
+    live.close();
+    await cp(path, `${path}.saved`);
+    // As a migration that rebuilds a table: another one in its pages, then killed with those half changed and what they were in the journal.
+    const code = `import { DatabaseSync } from 'node:sqlite'; new DatabaseSync(${JSON.stringify(path)}).exec("DROP TABLE Kept; ${rows('Other')} PRAGMA cache_size = 5; BEGIN IMMEDIATE; UPDATE Other SET y = hex(randomblob(200))"); process.kill(process.pid, 'SIGKILL');`;
+    await new Promise((done) => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'ignore' }).once('exit', done));
+    assert.ok((await stat(`${path}-journal`)).size > 100_000, 'it holds pages');
+    restore(`${path}.saved`, path);
+    // Opened to write, as a start does: SQLite would put them back now.
+    const db = new DatabaseSync(path);
+    assert.deepEqual(db.prepare('PRAGMA integrity_check').all().map((r) => ({ ...r })), [{ integrity_check: 'ok' }]);
+    assert.deepEqual({ ...db.prepare('SELECT count(*) AS n, min(length(y)) AS y FROM Kept').get() }, { n: 2000, y: 400 });
+    db.close();
   }
 });
