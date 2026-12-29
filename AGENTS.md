@@ -9,7 +9,7 @@ change each, every layer green on its own with proof.
 | Path | What it is | Built and tested with |
 |---|---|---|
 | `apps/server/` | The `ah` server (Node 26, TypeScript run directly: `server/`), the React web client (`web/`), the CLI and hooks (`bin/`), the SQLite schema and migrations (`prisma/`), their tests (`test/`, `server/*.test.ts`), the systemd units (`contrib/`). One pnpm package | pnpm |
-| `apps/relay/` | The relay that passes sealed alerts from hosts to Apple: a Cloudflare Worker, [not deployed yet](apps/relay/README.md). Its packages and lockfile are its own, so no `ah` install downloads them | pnpm |
+| `apps/relay/` | The relay that passes sealed alerts from hosts to Apple: a Cloudflare Worker, [online, and used by no host yet](apps/relay/README.md). Its packages and lockfile are its own, so no `ah` install downloads them | pnpm |
 | `apps/ios/` | The native app: Swift 6, UIKit + SwiftUI, Observation, GRDB, SwiftTerm. `Package.swift` is its portable half (everything but `Sources/Features` and `Sources/Platform`); `project.yml` generates the Xcode project | SwiftPM, XcodeGen, xcodebuild |
 | `docs/` | User guides ([index](docs/README.md)), the product spec (`docs/spec/`, both clients), the server's architecture | — |
 | `bin/` | `ah.js`, `ah-hook.js`: the stable entry points installs already use (the systemd unit's `node bin/ah.js serve`, hooks written by `ah hooks install`). They only import `apps/server/bin`; keep them | — |

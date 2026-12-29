@@ -36,8 +36,9 @@ To connect one to your host, see [Add your other devices](install.md#4-add-your-
 | App you build and sign yourself | yes | yes, with your own Apple key |
 
 The App Store app can't alert you while it's closed because Apple accepts notifications only with the app
-developer's key. Agent House has no central service, so your host doesn't have that key. Add the web app
-to your Home Screen for alerts. You can use both.
+developer's key, which your host doesn't have. [A relay](../apps/relay/README.md) that passes your host's
+alerts on, sealed, is built but not in use yet. Until it is, add the web app to your Home Screen for alerts.
+You can use both.
 
 ### Use your own Apple key
 

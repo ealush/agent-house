@@ -4,7 +4,8 @@ Passes alerts from people's own hosts to Apple, for the App Store app, which App
 developer's key alert. A Cloudflare Worker. You don't need it to run `ah`, and a host with an Apple
 key of its own (`apns` in `config.json`) never uses it.
 
-**Not deployed yet**, and no host sends anything here.
+**Online, and not in use yet**: the app has its public keys, no host sends anything here, and no alert has gone
+through it. Its address isn't a default anywhere: a host uses it once its owner sets `pushRelay`.
 
 | File | What it does |
 |---|---|
