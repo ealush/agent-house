@@ -24,6 +24,7 @@ import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
 import type { Entry } from '../feed/schema.ts';
 import type { StoreVersion } from '../feed/storeVersion.ts';
 import { answered, classify, lastError, limitStanding, quotedIn, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding, type LimitStanding } from './classify.ts';
+import { offersModel } from '../choices.ts';
 import { limitNotice, noticesIn } from '../limitWords.ts';
 import { DomainError } from '../errors.ts';
 import { neverStarted } from '../stopping.ts';
@@ -60,6 +61,8 @@ export type RecoveryDeps = {
    */
   /** True once its agent's line went in; why nothing was typed, where its window wasn't free for it. */
   restartInPlace: (uid: string) => Promise<boolean | string>;
+  /** Closes Codex's offer of a cheaper model, when that's what stands in its box's place; rejected when it stays. */
+  keepModel?: (uid: string) => Promise<void>;
   queueIds: (uid: string) => string[];
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   changed: () => void;
@@ -427,7 +430,8 @@ export class RecoveryEngine {
       const before = this.seen.get(w.uid);
       const rec = this.deps.record(w.uid);
       const life = lifeOf(rec);
-      this.seen.set(w.uid, { agent: w.agent, status: w.status, life });
+      // At a limit it isn't in the middle of anything, whatever model Codex offers it there.
+      this.seen.set(w.uid, { agent: w.agent, status: offersModel(w.ask) ? 'idle' : w.status, life });
       if (before?.agent && before.life === life && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && !meant(rec)) {
         const key = conversationKey(rec.harness, rec.harnessId, w.uid);
         await this.crashed(w.uid, key, "The agent's process ended while it was working; its window is still there.");
@@ -579,7 +583,7 @@ export class RecoveryEngine {
       if (!first || now() - first.at < 30) return;
     }
     this.lookedBusy.delete(row.key);
-    if (w && !crashed && (w.status === 'busy' || w.status === 'waiting')) return this.resolve(row.key, 'it is already working again');
+    if (w && !crashed && (w.status === 'busy' || (w.status === 'waiting' && !offersModel(w.ask)))) return this.resolve(row.key, 'it is already working again');
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
@@ -607,7 +611,11 @@ export class RecoveryEngine {
         }
         await this.save(row.key, { uid: row.uid, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why, ...of, phase: 'restarting' }) });
         await this.event(row.key, 'resuming', `attempt ${attempts}${why === 'you' ? ' (you asked)' : ''}: restarted the agent in its window, resuming the same conversation`);
-      } else if (this.deps.queueIds(row.uid).length) {
+        return;
+      }
+      // Its offer of a cheaper model would keep every message out, and an Enter there would take it.
+      if (w) await this.deps.keepModel?.(row.uid);
+      if (this.deps.queueIds(row.uid).length) {
         await this.deps.resume(row.uid);
         await this.event(row.key, 'resuming', `attempt ${attempts}: resumed; its queued messages go in once it's up`);
       } else {

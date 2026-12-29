@@ -8,6 +8,10 @@
 //   escalate      asks to run a command outside its sandbox; approved, it writes $CODEX_HOME/approved
 //   delegate N M K  starts a subagent that works N seconds, after K of its own, and goes on itself for M
 //   lost …        swallowed: gone from the box, no turn, the first time it's sent
+//   limit N [T]   works N seconds, then is refused: "You've hit your usage limit. Try again at T." (or later), and offers a
+//                 cheaper model in its box's place (as the real one drew it on 2026-12-29). A paste there is
+//                 dropped, a number takes its row, Enter the highlighted one: the first, which writes
+//                 $CODEX_HOME/model-changed. Esc keeps the model. Each key is a line in $CODEX_HOME/offer-keys
 //   anything      answers at once
 // With $CODEX_HOME/update-available there as it starts, it opens on its "Update available!" screen
 // (0.162's, captured): a picker that drops a paste and takes Enter as its highlighted row, "Update
@@ -62,9 +66,21 @@ let history = [];
 let working = null; // when the turn began
 const lost = new Set();
 let asking = null; // resolves with whether it was approved
+let offer = null; // the row the cursor is on in its offer of a cheaper model
+const OFFER = ['1. Switch to gpt-6-luna                   Fast and affordable model for easier tasks.', '2. Keep current model', '3. Keep current model (never show again)  Hide future rate limit reminders about switching models'];
 
 const RULE = '─'.repeat(Math.max(20, (process.stdout.columns || 80) - 2));
+/** A row of it: what it is and what it means side by side, each folded in a column of its own where the window is narrow. */
+function offerRow(row, on) {
+  const wide = process.stdout.columns || 80;
+  const [name, says = ''] = row.split(/ {2,}/);
+  const col = Math.min(43, Math.floor(wide * 0.6));
+  const fold = (text, width, hang) => text.split(' ').reduce((rows, w) => (rows.at(-1) && `${rows.at(-1)} ${w}`.length > width ? [...rows, hang + w] : [...rows.slice(0, -1), rows.at(-1) ? `${rows.at(-1)} ${w}` : w]), ['']);
+  const [a, b] = [fold(name, col - 3, '   '), fold(says, wide - col, '')];
+  return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => `${i === 0 && on ? '›' : ' '} ${(a[i] ?? '').padEnd(col - 2)}${b[i] ?? ''}`.trimEnd());
+}
 function draw() {
+  if (offer !== null) return void process.stdout.write(`\x1b[2J\x1b[H${[...history.slice(-12), '', '  Approaching rate limits', '  Switch to gpt-6-luna for lower credit usage?', '', ...OFFER.flatMap((r, i) => offerRow(r, i === offer)), '', '  enter select · esc back'].join('\r\n')}`);
   const turn = working === null ? [] : [`• Working (${Math.floor((Date.now() - working) / 1000)}s • esc to interrupt)`, ''];
   const foot = asking
     ? ['  Would you like to run the following command?', '', '  Environment: local', '', '  Reason: List the runtimes outside the sandbox?', '', '  $ xcrun simctl list runtimes', '', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `xcrun simctl` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel']
@@ -119,6 +135,18 @@ async function turn(text) {
     }, Number(a) * 1000);
     await sleep(Number(b ?? 0) * 1000);
   }
+  const [, secs, when] = text.match(/^limit (\d+)(?: (.+))?$/) ?? [];
+  if (secs) {
+    await sleep(Number(secs) * 1000);
+    clearInterval(tick);
+    working = null;
+    const message = `You've hit your usage limit. ${when ? `Try again at ${when}` : 'Try again later'}.`;
+    root.line('event_msg', { type: 'task_complete', turn_id: 't', last_agent_message: null, error: { message, codex_error_info: 'usage_limit_exceeded' } });
+    history.push(`■ ${message}`);
+    offer = 0;
+    draw();
+    return notify(root.id);
+  }
   await sleep(300);
   clearInterval(tick);
   working = null;
@@ -171,6 +199,19 @@ process.stdin.on('data', (d) => {
     }
     if (updating !== null) drawUpdate();
     return;
+  }
+  if (offer !== null) {
+    appendFileSync(join(home, 'offer-keys'), `${JSON.stringify(s)}\n`);
+    const take = (row) => { offer = null; if (row === 0) writeFileSync(join(home, 'model-changed'), iso()); };
+    for (const k of s.replace(/\x1b\[200~[\s\S]*?(?:\x1b\[201~|$)/g, '').match(/\x1b\[[AB]|[\s\S]/g) ?? []) {
+      if (offer === null) break;
+      if (k === '\x1b[A') offer = Math.max(0, offer - 1);
+      else if (k === '\x1b[B') offer = Math.min(2, offer + 1);
+      else if (/[123]/.test(k)) take(Number(k) - 1);
+      else if (k === '\r') take(offer);
+      else if (k === '\x1b') take(1);
+    }
+    return draw();
   }
   while (s) {
     if (s.startsWith('\x1b[200~')) [pasting, s] = [true, s.slice(6)];

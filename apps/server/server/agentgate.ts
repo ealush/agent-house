@@ -5,7 +5,7 @@
 // is up the session waits for you, a message waits in the queue, and every client
 // shows the screen itself: its words, its links and code, its rows as buttons, and a
 // box when it wants something typed. Pure functions; sessions.ts reads the screen.
-import { parsePicker, type ScreenOption } from './choices.ts';
+import { modelOffer, parsePicker, type ScreenOption } from './choices.ts';
 
 export type GateKind = 'trust' | 'signin' | 'setup';
 
@@ -559,7 +559,7 @@ export function pickerAtBottom(tail: string[]): boolean {
   const lines = tail.filter((l) => l.trim());
   const p = parsePicker(lines);
   const foot = lines.slice(-2).join('\n');
-  return !!p && lines.length - 1 - p.end <= 6 && PICKER_FOOT.test(foot) && !/\binterrupt\b/i.test(foot);
+  return !!p && lines.length - 1 - p.end <= 6 && (PICKER_FOOT.test(foot) || !!modelOffer(lines)) && !/\binterrupt\b/i.test(foot);
 }
 
 /**

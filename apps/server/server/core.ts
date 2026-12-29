@@ -48,7 +48,7 @@ import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume } from './choices.ts';
+import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, modelOffer, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -3010,6 +3010,23 @@ export class Core {
       this.answers.release(uid, askId);
       throw err;
     }
+  }
+
+  /** Closes Codex's offer of a cheaper model with Esc, which keeps the one it has: for ah's own word, that nobody is there to answer it before. */
+  async keepModel(uid: string): Promise<void> {
+    await this.withInput(uid, async () => {
+      const w = (await this.windowsNow()).find((x) => x.uid === uid);
+      if (!w?.agent) return;
+      let pressed = 0;
+      for (const until = Date.now() + 6000; Date.now() < until; await sleep(100)) {
+        const now = await this.look(w);
+        // Its box is back, or something else stands there: that's for the look before a message.
+        if (!modelOffer(now.lines)) return;
+        // Typed only while the offer stands there: at its box it would be another key. Once more should it have been lost.
+        if (now.rows && Date.now() - pressed > 2500 && (await t.sendKeysWhile(w.id, now, now.rows, 'Escape'))) pressed = Date.now();
+      }
+      throw new CoreError(409, 'Codex offers another model, and Esc didn’t close that: answer it first', 'answer_first');
+    });
   }
 
   /**

@@ -61,13 +61,38 @@ export function parseScreenOptions(lines: string[]): ScreenOption[] {
 export function parsePicker(lines: string[], max = 8, begins?: Begins): Picker | null {
   const clipped = parseClipped(lines, max);
   if (clipped) return clipped;
-  const found: Picker | null = parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
+  const found: Picker | null = modelOffer(lines) ?? parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
   if (!found) return null;
   const picker = begins && approving(found.options) ? proven(lines, found, begins) : found;
   // More of it than its top edge is off the pane, by its own count: what looks like its beginning isn't.
   const more = lines.slice(picker.end + 1, picker.end + 4).map((l) => MORE.exec(l)).find(Boolean);
   return more && Number(more[1]) > 1 ? { ...picker, cut: true, from: undefined } : picker;
 }
+
+/**
+ * Codex's offer of a cheaper model near a usage limit, in the place of its message box, with "Switch to …" chosen beforehand: an
+ * Enter there changes the model. Its rows have what they mean beside them, folded in a column of its own in a narrow window, so it's
+ * read by all its words from its heading to its foot, which is the last thing on the screen; its rows are said in their own words.
+ */
+export function modelOffer(lines: string[]): Picker | null {
+  const from = lines.findLastIndex((l) => /^\s*Approaching rate limits\s*$/.test(l));
+  if (from < 0) return null;
+  const said = lines.slice(from).join('').replace(/\s+/g, '');
+  const m = /^ApproachingratelimitsSwitchto(.+?)forlowercreditusage\?([›❯]?)1\.Switchto.*?([›❯]?)2\.Keepcurrentmodel(?:([›❯]?)3\.Keepcurrent.*)?enter.*esc(?:to)?(?:go)?(?:back|cancel)$/.exec(said);
+  const cursor = m ? [m[2], m[3], m[4]].findIndex(Boolean) : -1;
+  if (!m || cursor < 0) return null;
+  const labels = [`Switch to ${m[1]}`, 'Keep current model', ...(/[›❯]?3\.Keepcurrent/.test(m[0]) ? ['Keep current model (never show again)'] : [])];
+  return {
+    options: labels.map((label, i) => ({ key: String(i + 1), label })),
+    context: `Approaching rate limits\nSwitch to ${m[1]} for lower credit usage?`,
+    cut: false,
+    cursor,
+    start: lines.findIndex((l, i) => i > from && /^\s*[›❯]?\s*1\. /.test(l)),
+    end: lines.findLastIndex((l) => /\benter\b/i.test(l)) - 1,
+  };
+}
+/** Whether that's what a waiting session asks (`Ask`). */
+export const offersModel = (ask: { text: string } | null | undefined): boolean => /^Approaching rate limits\nSwitch to .+ for lower credit usage\?$/.test(ask?.text ?? '');
 
 /** `from`, `end`: the lines its top edge and its last answer stand on; no `from` when that edge isn't in sight. `clipped`: not all its rows are on screen, so `options` are only some of them. */
 export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; from?: number; start?: number; end: number; clipped?: true };
