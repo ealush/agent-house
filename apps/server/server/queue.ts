@@ -469,9 +469,12 @@ export class QueueManager {
     return items;
   }
 
-  /** Put an item back at the front: its delivery failed before anything was typed. */
-  requeue(uid: string, item: QueueItem): void {
-    this.store(uid, [item, ...this.items(uid).filter((q) => q.id !== item.id)]);
+  /** Put an item back at the front (or behind `behind` others): its delivery failed before anything was typed. Not one let go of meanwhile. */
+  requeue(uid: string, item: QueueItem, behind = 0): void {
+    if (this.letGo.has(`${uid}/${item.id}`)) return;
+    const items = this.items(uid).filter((q) => q.id !== item.id);
+    items.splice(behind, 0, item);
+    this.store(uid, items);
   }
 
   /** Drop one item or the whole queue; returns what was removed. `by`: who asked (`callerTag`), for an Undo. */
@@ -481,11 +484,17 @@ export class QueueManager {
     if (kept.length !== shown.length) this.setNotSent(uid, kept);
     const before = this.items(uid);
     const rest = itemId ? before.filter((q) => q.id !== itemId) : [];
-    const removed = itemId ? before.filter((q) => q.id === itemId) : before;
+    const removed = itemId ? before.filter((q) => q.id === itemId) : [...before];
+    // In hand: never back in line. That it left is still being saved: nor typed, it's out as any other.
+    const inHand = this.typing.get(uid);
+    if (inHand && (!itemId || inHand.id === itemId) && !this.letGo.has(`${uid}/${inHand.id}`)) {
+      this.letGo.add(`${uid}/${inHand.id}`);
+      if (this.leaving.has(uid)) removed.unshift(inHand);
+    }
     this.store(uid, rest);
     if (removed.length) devlog.event('queue', { action: 'removed', uid, items: removed.map((q) => q.id) });
     if (itemId && removed.length) {
-      const at = before.findIndex((q) => q.id === itemId);
+      const at = Math.max(0, before.findIndex((q) => q.id === itemId));
       this.removed.keep(`${uid}/${itemId}`, { item: removed[0], before: before.slice(0, at).map((q) => q.id), by });
     }
     return removed;
@@ -506,6 +515,7 @@ export class QueueManager {
     const kept = this.removed.peek(key);
     if (!kept) return null;
     this.removed.drop(key);
+    if (this.leaving.has(uid) && this.letGo.delete(key)) return kept.item;
     const items = this.items(uid);
     if (items.some((q) => q.id === itemId) || this.inHand(uid, itemId) || this.wasDelivered(uid, itemId)) return null;
     items.splice(items.findLastIndex((q) => kept.before.includes(q.id)) + 1, 0, kept.item);
@@ -521,6 +531,7 @@ export class QueueManager {
 
   /** What take() handed out is typed in, or back in the queue: no longer in hand. */
   typed(uid: string): void {
+    this.letGo.delete(`${uid}/${this.typing.get(uid)?.id}`);
     if (this.typing.delete(uid)) this.rt.moved?.(uid);
   }
 
@@ -563,12 +574,25 @@ export class QueueManager {
     return saved;
   }
 
-  /** Taken out to be typed, and that couldn't be saved: first in line again, as it still is on disk. */
-  putBack(uid: string, item: QueueItem): void {
+  /** Let go of while in hand (`clear`), by session and message: not put back in line. */
+  private letGo = new Set<string>();
+  /** Sessions with a message taken out whose leaving is being saved: nothing of it is typed yet. */
+  private leaving = new Set<string>();
+
+  /**
+   * `item` was taken out to be typed: `out` once that's on disk. `unsaved`: it couldn't be, and it's first in line again, as
+   * it still is on disk. `gone`: let go of meanwhile (it can take 25 s). Only `out` is typed.
+   */
+  async outForGood(uid: string, item: QueueItem): Promise<'out' | 'unsaved' | 'gone'> {
+    this.leaving.add(uid);
+    const saved = await this.kept(uid).finally(() => this.leaving.delete(uid));
+    const gone = this.letGo.has(`${uid}/${item.id}`);
+    if (saved && !gone) return 'out';
     this.requeue(uid, item);
     this.leave(uid, item);
     this.typed(uid);
-    devlog.event('queue', { action: 'unsaved', uid, item: item.id });
+    devlog.event('queue', { action: gone ? 'let-go' : 'unsaved', uid, item: item.id });
+    return gone ? 'gone' : 'unsaved';
   }
 
   /** Typing `item` failed after some of it was in: still watched, and shown as not confirmed if its conversation never has it. */
@@ -1315,10 +1339,9 @@ export class QueueManager {
     // Watched from before it's typed: ah stopping halfway still owes it. Behind what else is
     // watched, in a turn that runs; one that starts a turn has nothing before it (deliverDue).
     const { next, rest } = this.take(w.uid, first.id, mark && { mark })!;
-    if (!(await this.kept(w.uid))) {
+    if ((await this.outForGood(w.uid, next)) !== 'out') {
       this.rt.notSent?.(w.uid);
-      this.putBack(w.uid, next);
-      w.queued = rest.length + 1;
+      w.queued = this.items(w.uid).length;
       return false;
     }
     let typed = false;
@@ -1339,8 +1362,8 @@ export class QueueManager {
         this.rt.notSent?.(w.uid);
         this.requeue(w.uid, next);
         this.leave(w.uid, next);
-        w.queued = rest.length + 1;
-        await this.refuse(w, next, err);
+        w.queued = this.items(w.uid).length;
+        if (this.items(w.uid)[0]?.id === next.id) await this.refuse(w, next, err);
         return false;
       }
       if (next.named) this.noteDelivered(w.uid, next.id);
@@ -1370,7 +1393,7 @@ export class QueueManager {
       if (await this.wroteLate(w, next)) continue;
       const mark = await this.markFor(w, next);
       if (!mark || this.rt.stopping?.() || !this.take(w.uid, next.id, { mark })) return;
-      if (!(await this.kept(w.uid))) return this.putBack(w.uid, next);
+      if ((await this.outForGood(w.uid, next)) !== 'out') return;
       try {
         await this.rt.paste(w.id, next.text, next.enter, w, next.id);
       } catch (err) {
