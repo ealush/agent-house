@@ -27,7 +27,7 @@ import { needsBy } from './needsPlace.ts';
 import { StatusMark } from './states.tsx';
 import { lineText, snippet } from './sessionLine.tsx';
 
-export type Page = 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
+export type Page = 'briefing' | 'inbox' | 'settings' | 'review' | 'notes' | 'jobs' | 'usage';
 
 type Props = {
   /** Workspaces 1–9: where you are, and which hold something. */
@@ -309,6 +309,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
         <span className="grow">Inbox</span>
         {needs > 0 && <span className="count" data-rolls="" aria-label={`${needs} need${needs === 1 ? 's' : ''} you`}>{needs}</span>}
       </button>
+      {has('briefing') && <button className={`nav-item ${page === 'briefing' && !selected ? 'on' : ''}`} onClick={() => onPage('briefing')}>
+        <Icon name="history" /><span className="grow">Briefing</span>
+      </button>}
       <button className={`nav-item ${page === 'review' && !selected ? 'on' : ''}`} title={shortcutTitle('Review', 'go-review')} onClick={() => onPage('review')}>
         <Icon name="stack" />
         <span className="grow">Review</span>

@@ -65,7 +65,7 @@ test("phone: the Inbox's search lists sessions and History, filters, opens a row
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
   await page.locator('.rows .row', { hasText: 'Fix the login redirect' }).waitFor();
-  assert.deepEqual(await page.locator('.tabbar > button').allInnerTexts(), ['Inbox', 'Review', 'More']);
+  assert.deepEqual(await page.locator('.tabbar > button').allInnerTexts(), ['Inbox', 'Briefing', 'Review', 'More']);
   // Not searching yet: the Inbox's own sections, and no History.
   assert.equal(await page.locator('.history-row').count(), 0);
   await page.waitForFunction(() => !document.documentElement.dataset.vt);

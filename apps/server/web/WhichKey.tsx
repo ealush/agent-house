@@ -8,7 +8,7 @@ import { chordsFor, continuations } from './whichKeys.ts';
  * chords that work right now appear, each with its key. Any other key, or
  * letting go, hides it; the chord itself still runs as usual.
  */
-export function WhichKey() {
+function HeldKeys() {
   const [shown, setShown] = useState<{ mods: string[]; items: ReturnType<typeof chordsFor>; then?: boolean } | null>(null);
   useEffect(() => {
     let timer: number | undefined;
@@ -71,4 +71,40 @@ export function WhichKey() {
       </ul>
     </div>
   );
+}
+
+
+const SUBMAP_KEYS: Record<'resize' | 'pane', Array<[string[], string]>> = {
+  resize: [
+    [['←', '↓', '↑', '→'], 'move the divider'],
+    [['H', 'J', 'K', 'L'], 'same'],
+    [[modLabel('shift')], 'bigger steps'],
+    [['Esc'], 'done'],
+  ],
+  pane: [
+    [['H', 'J', 'K', 'L'], 'focus'],
+    [[modLabel('shift'), 'HJKL'], 'move'],
+    [['V'], 'split right'],
+    [['S'], 'split below'],
+    [['P'], 'replace'],
+    [['X'], 'close'],
+    [['F'], 'maximize'],
+    [['T'], 'flip'],
+    [['R'], 'resize'],
+    [['O'], 'open here'],
+    [['N'], 'new session'],
+    [['1–9'], 'workspace'],
+    [['Esc'], 'done'],
+  ],
+};
+
+/** Mode hints share the late shortcut part; their words need no place in the first load. */
+export function WhichKey({ submap }: { submap: 'resize' | 'pane' | null }) {
+  return <>
+    <HeldKeys />
+    {submap && <div className="submap" role="status">
+      <strong>{submap === 'resize' ? 'Resize' : 'Pane'}</strong>
+      <ul>{SUBMAP_KEYS[submap].map(([keys, label]) => <li key={label}><Keycaps keys={keys} /> {label}</li>)}</ul>
+    </div>}
+  </>;
 }

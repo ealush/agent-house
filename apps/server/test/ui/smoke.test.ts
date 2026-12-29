@@ -312,8 +312,8 @@ test('phone: a finger slides along the tab bar to pick a tab, and off it to pick
     await page.waitForFunction(() => !document.getAnimations().some((a) => String((a.effect as KeyframeEffect | null)?.pseudoElement).startsWith('::view-transition')));
   };
 
-  // Three tabs: the Inbox, Review, and More (what has no tab); Search sits apart (phone-tabs.test.ts).
-  assert.deepEqual(await bar.locator(':scope > button').allInnerTexts(), ['Inbox', 'Review', 'More']);
+  // Four tabs: the Inbox, Briefing, Review, and More (what has no tab); Search sits apart (phone-tabs.test.ts).
+  assert.deepEqual(await bar.locator(':scope > button').allInnerTexts(), ['Inbox', 'Briefing', 'Review', 'More']);
   await tab('Review').tap();
   await landed('Review');
 

@@ -11,7 +11,7 @@ On the window's own ground beside the page (glass when it slides over one), top 
    button (⌃⇧E toggles the sidebar).
 2. **Search or jump** (opens the switcher, ATT-6); its shortcut is in its tooltip.
 3. **Inbox** with one quiet number for everything that needs you (questions, reviews,
-   job decisions, a crash's sessions), said once, here; then **Review**, **Notes**, **Jobs**.
+   job decisions, a crash's sessions), said once, here; then **Briefing** where the host supports it (ATT-9), **Review**, **Notes**, **Jobs**.
 4. **Spaces +** (New Space), a block per Space, then **Projects**, a block per folder
    for the sessions in no Space (SPC-6); with several hosts, by host, and one that
    is offline said so. A heading with nothing under it isn't drawn: + is then on
@@ -379,7 +379,39 @@ Opening the row continues it here; "Hide “From iPad”" in the row's menu stop
 
 A floating glass capsule above the home indicator: **Inbox** (needs-you
 badge; its search field holds every session and past conversation, ATT-5)
-**Review** and **More** (Notes, Jobs, Usage, Commands and the rest), and apart
+**Briefing** where the host supports it (ATT-9), **Review** and **More** (Notes, Jobs, Usage, Commands and the rest), and apart
 from them a round **Search**. Slide a finger along it to choose. Settings is reached from the Inbox's gear and opens as a sheet over
 the current page; the Inbox's header has the gear and **+** (New session),
 and no search button: the field is under it.
+
+
+## ATT-9 · Briefing — web, behind `briefing` v1
+
+A late-loaded page after Inbox in the sidebar and phone tab bar. Inbox remains first.
+It shows one local calendar day of this host’s turns (CND-9), today first. Sessions
+and their turns are newest first, one plain group per session; the heading has the
+agent’s mark, title and project. Ended sessions say Ended. The newest five turns show
+initially; “12 more” opens the rest in place. Each line gives the time the turn began,
+what you said on one line (capped width, cut only at its end), and what changed right
+after it (`words · 3 files +24 −6`, nothing for unchanged, ambiguous, or newest turns).
+“Message from …” lines are set in the muted color. Blank prompts and ah event turns are
+left out.
+
+A line and its heading open the conversation (`#<uid>?view=gui` and `#<uid>`): the
+page jumps to a message only by transcript `seq`, which snapshots do not keep. Turn
+lines stay pressable by pointer and touch, while keyboard stops are only session
+headings and “N more” buttons; Enter opens them. Back from a conversation restores
+the day, unfolded sessions and scroll position. A forgotten session’s retained rows
+have no link. Retention (7 days after a session ends, 50 turns a session by default)
+is mentioned only as one plain line when the day asked for lies before that window.
+
+Rows do not reorder while read: numbers filling in for an already-shown turn, a
+changed title and Ended update in place, while new turns wait behind “3 new”
+(from a day-only 30-second poll while visible, with a 15-second request timeout).
+“Read again” retries without clearing what is shown. Left open over midnight on Today,
+the heading switches to the date while still open and advances to the new day on
+return (visibility). “Yesterday” at the end reads the preceding calendar day, then
+“Previous day”; Today returns to today. No records: “Nothing yet today.”, with the
+day-before button.
+The one count of what needs you links to the whole Inbox; no request is repeated here.
+A host without `briefing` has no navigation item and receives no Briefing query.
