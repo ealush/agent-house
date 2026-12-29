@@ -436,6 +436,11 @@ struct TmuxChoice: Equatable, Sendable {
     /// A field also writes back what it was given, which is no name of yours.
     mutating func write(_ name: String, on state: HubStateDTO?) { if name != self.name(on: state) { typed = name } }
 
+    /// Pressed: what stood there is what's asked for, also after a wait, and when it's asked for again.
+    mutating func hold(on state: HubStateDTO?) {
+        if let session = session(on: state) { picked = .some(session) } else { typed = name(on: state) }
+    }
+
     private func first(on state: HubStateDTO?) -> String? {
         LaunchState.tmuxChoices(sessions: state?.sessions ?? [], defaultSession: state?.defaultSession ?? "").initial
     }

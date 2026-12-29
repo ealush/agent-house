@@ -633,6 +633,8 @@ final class NewSessionDraft {
     /// `bySend`: what Send says now has to have stood there, for its press to count.
     func start(animated: Bool, bySend: Bool = true) async {
         guard canStart, !bySend || sendIsPlain || sendDoor.takes(sendStands), let preset else { return }
+        // A joined machine picks its own.
+        if machine == nil { tmux.hold(on: hub?.state(host: host)) }
         // What its project asks was in sight, or there was nothing to ask.
         let looked = dirState != nil && (!getsCheckout || setup.known || setup.failed || hub?.setsUp(host: host, machine: machine) != true) || sendSays != nil
         // The chips (a quoted message, a long paste) and the words: what the box would send.

@@ -485,6 +485,8 @@ struct NewSessionSheet: View {
 
     private func start() async {
         guard let hub, let preset else { return }
+        // A joined machine picks its own.
+        if machine == nil { tmux.hold(on: hub.state(host: host)) }
         busy = true
         defer { busy = false }
         if dirState == nil {

@@ -264,6 +264,30 @@ import Testing
     #expect(tmux.session(on: two) == nil && tmux.name(on: two) == "")
 }
 
+/// An answer that's lost is asked for again as the same start: whatever the host's sessions did meanwhile, it's into the one the
+/// first press was for. Read anew after the press, it was a second start, into another.
+@Test func aStartAskedForAgainIsIntoTheSameTmuxSession() throws {
+    func state(_ sessions: String, _ first: String = "agents") throws -> HubStateDTO {
+        try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":28,"hostname":"box","windows":[],"sessions":[\#(sessions)],"defaultSession":"\#(first)"}"#.utf8))
+    }
+    let work = try state(#""work""#), both = try state(#""agents","work""#), none = try state(""), other = try state(#""main""#, "main")
+    for (before, after) in [(work, both), (none, both), (none, other), (both, work)] {
+        var (tmux, attempt) = (TmuxChoice(), LaunchAttempt())
+        func ask(_ state: HubStateDTO) -> NewSessionRequest {
+            tmux.hold(on: state)
+            return attempt.name(NewSessionRequest(preset: "claude", cwd: "~/app", session: tmux.session(on: state) ?? tmux.name(on: state), label: ""))
+        }
+        let first = ask(before)
+        #expect(!first.session.isEmpty && ask(after) == first)
+        // It's still yours to change.
+        tmux.pick("work")
+        #expect(tmux.session(on: after) == "work")
+        tmux.pick(nil)
+        tmux.write("mine", on: after)
+        #expect(tmux.session(on: after) == nil && tmux.name(on: after) == "mine")
+    }
+}
+
 @Test func placesReadAndWriteTheWebHash() {
     // Pages, review and settings, as the web's fromHash reads them.
     #expect(Place(hash: "").route == .inbox)
