@@ -559,9 +559,17 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   its first one starts; the sessions between two such cards share one, 8 pt from each. One you pinned
   stands with the pinned ones. A worker's second line leaves out the Space and project its Chief's row says; elsewhere it says
   "Under" and its Chief's name.
-- **How many work, finished and are held up** (`StandingBar`) is one bar over the lists: three equal parts, 44 pt high (36 on
-  the Mac), on the card's tone with its 3:1 edge. None comes or goes: a nought is faint in its place and can't be pressed.
-  Pressed, a part is filled in the text's color (pink is for what needs you), with an ✕, and the page shows only those; pressed again, everything.
+- **The filter** (`FilterButton`) is one round button at the end of the title's line, right of Sessions and Notes: 32 pt to the eye, as
+  the switch, 44 to a finger, on the floating buttons' glass. Its menu has All, Working 1, Finished 0 and Held up 1, with a check at the
+  chosen one; one with none can't be chosen. In the list it takes no room. While one is chosen the button is filled as the switch's chosen half is (on a
+  light page that's white already, darker), with a line that's 3:1 on the page in every theme (`FilterTones`), never pink, which is for what needs you; and the list begins with
+  "Working 1" and **Show All** at its end (`FilterHeading`). What needs you is never filtered. One that was shown stays until you
+  leave or choose another, whatever it does next; the heading counts those that do it now and says the others, "Working 1 · 2 changed", and "Nothing working" stands only over an empty list (`FilteredWords`).
+  Scrolled so far that neither the button nor the heading is in sight, the bar's small title says it, "Orbit · Working" (`FilteredTitle`): the name shortens, never the filter's word. It's back at All when the page is opened anew, the app comes back from the background, or another Space is shown.
+  On Notes the button goes and its place stays, so the switch doesn't move. A long name gives way to both; at the largest text sizes they stand under it.
+  The Mac's page has no such line: the four are in the window bar's menu of what the Inbox shows, whose icon is filled then too, and the window's title says "Orbit · Working".
+- **What's pinned has no heading**: it stands first, and each row has a small pin at the end of its second line, under the
+  time, after "2 not confirmed" or "3 queued" where one stands there. On the Mac, whose rows have what stands at their end on one line, it's before the time.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
 - An agent's mark has no tile behind it.

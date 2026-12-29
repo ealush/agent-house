@@ -34,10 +34,14 @@ struct InboxView: View {
     @State private var searchRow: CGFloat = 52
     /// Where the bar ends over the list: the search folds as it goes under it.
     @State private var barEnd: CGFloat = 0
+    @State private var listEnd: CGFloat = 0
+    /// The title's line and a filtered list's heading: out of sight both, the bar says what's shown.
+    @State private var titleSeen = true
+    @State private var headingSeen = false
     /// The search is to be tucked away once the list has its size (on arrival, a new Space).
     @State private var tuckPending = true
     /// What stands still while it's looked at.
-    @State private var page = SteadyPage()
+    private var page: SteadyPage { scene.inboxPage }
     private var sidebarBeside: Bool { !scene.narrow && scene.workspace.sidebarVisible }
 
     /// "6 older": the sessions nobody has been in for a day, one row until it's opened. One of them that starts
@@ -80,23 +84,21 @@ struct InboxView: View {
     }
 
     /// The lists, each session where it always stands, one under another or in the session list's blocks, as the
-    /// setting asks; or, with a count pressed, those alone.
-    @ViewBuilder private func lists(_ lists: InboxSections, now: InboxSections, space: String?, project: InboxProject?, needs: SpaceNeeds) -> some View {
-        Section {
-            StandingBar(counts: now.counts, picked: page.pick?.standing) { standing in
-                page.still.letGo()
-                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { page.tap(standing, of: now) }
-            }
-            .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-        }
+    /// setting asks; or, filtered, those alone.
+    @ViewBuilder private func lists(_ lists: InboxSections, space: String?, project: InboxProject?, needs: SpaceNeeds) -> some View {
         if let pick = page.pick {
-            section(pick.standing.title, lists.rows(of: pick), on: "picked", inbox: lists, space: space, teams: false)
+            AhSection {
+                group(lists.rows(of: pick), on: "picked", inbox: lists, space: space, heading: pick.standing.title, teams: false)
+            } header: {
+                FilterHeading(standing: pick.standing, shown: lists.rows(of: pick)) { filter(nil) }
+                    .modifier(InSight(from: barEnd, to: listEnd) { headingSeen = $0 })
+            }
+            .flatSection()
         } else if scene.app.preferences.inboxGrouping == .project {
             SessionBlocks(scene: scene, hub: hub, sections: scene.sidebarSections(of: lists.everyone.filter { project?.holds($0) ?? true }), needs: needs, notes: [])
         } else {
-            if !lists.pinned.isEmpty { section("Pinned", lists.pinned, on: "pinned", inbox: lists, space: space) }
+            // They stand first, and each has its pin.
+            if !lists.pinned.isEmpty { section("Pinned", lists.pinned, on: "pinned", inbox: lists, space: space, headed: false) }
             if !lists.chiefs.isEmpty { section("Chiefs", lists.chiefs, on: "chiefs", inbox: lists, space: space) }
             if !lists.rest.isEmpty { section("Sessions", lists.rest, on: "sessions", inbox: lists, space: space) }
             if !lists.older.isEmpty {
@@ -115,13 +117,28 @@ struct InboxView: View {
         }
     }
 
-    private func section(_ title: String, _ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, teams: Bool = true) -> some View {
-        AhSection {
-            group(rows, on: name, inbox: inbox, space: space, heading: title, teams: teams)
-        } header: {
-            InboxHeading(title: title)
+    /// Among the sessions as they are at the press: the menu stays as it opened.
+    private func filter(_ standing: Standing?) {
+        let now = hub.inbox(narrow: scene.narrow, project: scene.shownInboxProject, order: scene.app.preferences.sessionOrder, older: page.older)
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { page.choose(standing, of: now) }
+    }
+
+    /// Not `headed`: its rows' pins say what its heading would.
+    @ViewBuilder private func section(_ title: String, _ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, headed: Bool = true) -> some View {
+        if headed {
+            AhSection {
+                group(rows, on: name, inbox: inbox, space: space, heading: title)
+            } header: {
+                InboxHeading(title: title)
+            }
+            .flatSection()
+        } else {
+            AhSection {
+                InboxLead(height: 24)
+                group(rows, on: name, inbox: inbox, space: space, heading: title)
+            }
+            .flatSection()
         }
-        .flatSection()
     }
 
     /// A group's sessions, on cards: a Chief with its workers has one of its own.
@@ -222,16 +239,14 @@ struct InboxView: View {
                 }
                 // A Mac's title, what the Inbox shows and New are in its window's bar.
                 #if !targetEnvironment(macCatalyst)
-                // Sessions or notes on the title's line.
-                HStack(spacing: 12) {
+                // Sessions or notes on the title's line, and the filter.
+                InboxTitleLine(
+                    showsNotes: switches && !searching ? $scene.inboxShowsNotes : nil,
+                    filter: searching || showingNotes || drawn.everyone.isEmpty ? nil : FilterButton(counts: inbox.counts, picked: page.pick?.standing) { filter($0) }
+                ) {
                     InboxTitle(scene: scene, hub: hub, project: project, held: standing.holds, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: waits.asked, here: project != nil))
-                        .modifier(InboxTextEdge())
-                    if switches && !searching {
-                        InboxListSwitch(showsNotes: $scene.inboxShowsNotes)
-                            .padding(.trailing, 16 - Self.titleTrailing)
-                            .transition(.opacity)
-                    }
                 }
+                .modifier(InSight(from: barEnd, to: listEnd) { titleSeen = $0 })
                 // Room over it: tucked, it rests clear of the bar's soft edge, which blurred it.
                 .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: Self.titleTrailing))
                 .listRowBackground(Color.clear)
@@ -281,7 +296,7 @@ struct InboxView: View {
                     }
                     .environment(\.overList, "notices")
                 }
-                if !drawn.everyone.isEmpty { lists(drawn, now: inbox, space: space?.name, project: project, needs: waits) }
+                if !drawn.everyone.isEmpty { lists(drawn, space: space?.name, project: project, needs: waits) }
                 if hub.awaitingState {
                     // The host hasn't answered yet (a cold launch, with no list kept from last
                     // time): rows on their way, not "No sessions running".
@@ -335,12 +350,13 @@ struct InboxView: View {
         .onScrollGeometryChange(for: InboxScrollTop.self) { geometry in
             let insets: EdgeInsets = geometry.contentInsets
             let height: CGFloat = geometry.contentSize.height + insets.top + insets.bottom
-            return InboxScrollTop(tucked: geometry.contentOffset.y + insets.top, travel: height - geometry.containerSize.height, barEnd: insets.top)
+            return InboxScrollTop(tucked: geometry.contentOffset.y + insets.top, travel: height - geometry.containerSize.height, barEnd: insets.top, listEnd: geometry.containerSize.height - insets.bottom)
         } action: { _, top in
             // Every frame of a scroll: only what changes is set, so nothing's drawn again for it.
+            if barEnd != top.barEnd { barEnd = top.barEnd }
+            if listEnd != top.listEnd { listEnd = top.listEnd }
             guard !phone else { return }
             scrolled.tucked = top.tucked
-            if barEnd != top.barEnd { barEnd = top.barEnd }
             let folded = top.tucked > searchRow / 2
             if fold.hidden != folded { fold.hidden = folded }
             scrolled.canTuck = top.travel >= searchRow
@@ -440,7 +456,7 @@ struct InboxView: View {
         .onChange(of: scene.search) { _, asked in
             if let asked, asked != search.query { search.query = asked }
         }
-        .ahPage(project?.title ?? "Inbox")
+        .ahPage(project?.title ?? "Inbox", filter: scene.inboxFilter, says: !titleSeen && !headingSeen)
         #if targetEnvironment(macCatalyst)
         // The Mac's actions are on the title's line (MacWindowToolbar): no bar of the phone's
         // round buttons over the page, nor the band it took, nor the soft edge it fades under.
@@ -597,20 +613,73 @@ struct InboxTitle: View {
     }
 }
 
-/// Sessions or notes, on the title's line: what the list shows, in the system's segmented control.
-/// How many there are is in the headings under it.
-struct InboxListSwitch: View {
-    @Binding var showsNotes: Bool
+/// The title, and at the line's end what the list shows: sessions or notes, and the filter. A long name gives way to
+/// them; at the largest text sizes, where it would have no room left, they stand under it.
+struct InboxTitleLine<Title: View>: View {
+    /// Nil: there are no notes to choose.
+    let showsNotes: Binding<Bool>?
+    /// Nil: there's nothing to filter. Beside the switch its place stays, so the switch does too.
+    let filter: FilterButton?
+    @ViewBuilder let title: Title
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Picker("Show", selection: $showsNotes) {
-            Text("Sessions").tag(false)
-            Text("Notes").tag(true)
+        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        line {
+            title
+            if showsNotes != nil || filter != nil {
+                HStack(spacing: 8) {
+                    if let showsNotes { InboxListSwitch(showsNotes: showsNotes) }
+                    if let filter { filter.equatable() } else { Color.clear.frame(width: FilterButton.size, height: FilterButton.size) }
+                }
+                .padding(.trailing, 16 - InboxView.titleTrailing)
+                .transition(.opacity)
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityIdentifier("inbox-list-switch")
+        .modifier(InboxTextEdge())
+    }
+}
+
+/// Sessions or notes, on the title's line: what the list shows, in the system's segmented control. How many there are is in
+/// the headings under it. Not SwiftUI's own picker: the control tells of a press only after the screen's next update, and
+/// a picker that's updated in it, as on a page that's drawn while sessions write, is set back and the press is lost.
+struct InboxListSwitch: UIViewRepresentable {
+    @Binding var showsNotes: Bool
+
+    func makeUIView(context: Context) -> UISegmentedControl {
+        let control = UISegmentedControl(items: ["Sessions", "Notes"])
+        control.accessibilityIdentifier = "inbox-list-switch"
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        control.addTarget(context.coordinator, action: #selector(Coordinator.chosen(_:)), for: .valueChanged)
+        return control
+    }
+
+    /// Set only when the page wants another one than it did: what a finger has just chosen stands until it's told.
+    func updateUIView(_ control: UISegmentedControl, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.showsNotes = $showsNotes
+        guard coordinator.set != showsNotes else { return }
+        coordinator.set = showsNotes
+        control.selectedSegmentIndex = showsNotes ? 1 : 0
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISegmentedControl, context: Context) -> CGSize? { uiView.intrinsicContentSize }
+
+    func makeCoordinator() -> Coordinator { Coordinator(showsNotes: $showsNotes) }
+
+    @MainActor final class Coordinator: NSObject {
+        var showsNotes: Binding<Bool>
+        /// Where the control was last set, by the page or by a finger.
+        var set: Bool?
+
+        init(showsNotes: Binding<Bool>) { self.showsNotes = showsNotes }
+
+        @objc func chosen(_ control: UISegmentedControl) {
+            let notes = control.selectedSegmentIndex == 1
+            set = notes
+            showsNotes.wrappedValue = notes
+        }
     }
 }
 
@@ -671,6 +740,7 @@ private struct InboxScrollTop: Equatable {
     var tucked: CGFloat
     var travel: CGFloat
     var barEnd: CGFloat
+    var listEnd: CGFloat
 }
 
 extension InboxView {
@@ -1077,7 +1147,10 @@ struct SessionRowView: View, Equatable {
                     if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2) }
                     if let openOn { OpenElsewhere(device: openOn) }
                     // An idle row's mark is nothing to see: its time starts where the words do.
-                    mark(onAccent).padding(.leading, row.word == .idle && !row.unavailable ? -7 : 0)
+                    HStack(spacing: 8) {
+                        mark(onAccent).padding(.leading, row.word == .idle && !row.unavailable ? -7 : 0)
+                        if !dense, row.dto.pinned { PinMark(color: onAccent ? .white.opacity(0.8) : nil) }
+                    }
                     QueueCount(count: row.dto.queued, onAccent: onAccent)
                 }
                 Spacer(minLength: 0)
@@ -1118,6 +1191,7 @@ struct SessionRowView: View, Equatable {
                         if row.dto.unsent > 0 {
                             Text("\(row.dto.unsent) not confirmed").font(.ah(.caption)).foregroundStyle(onAccent ? .white : theme.danger).fixedSize()
                         } else { QueueCount(count: row.dto.queued, onAccent: onAccent) }
+                        if row.dto.pinned { PinMark(color: onAccent ? .white.opacity(0.8) : nil) }
                     }
                 }
             }
@@ -1144,7 +1218,7 @@ struct SessionRowView: View, Equatable {
 
     private func titleLine(onAccent: Bool) -> some View {
         HStack(spacing: 6) {
-            if row.dto.pinned, heading != "Pinned" { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(tertiary(onAccent)) }
+            if dense, row.dto.pinned { Image(systemName: "pin.fill").font(.ah(.caption2)).foregroundStyle(tertiary(onAccent)) }
             // Bold for what you haven't seen, plain once read: what to open next reads from the
             // names alone, without pinning a session to keep track of it.
             Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
