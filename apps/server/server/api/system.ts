@@ -345,10 +345,11 @@ export function systemRoutes({ audit, auth, config, core, harnesses, root, dist,
     }),
     route('POST', /^\/api\/system\/uploads\/clear$/, async ({ req, res }) => {
       try {
-        const removed = await clearUploadDir(uploadDir, pendingUploads, currentUploadContent, watchUploadWrites);
+        const { removed, held } = await clearUploadDir(uploadDir, pendingUploads, currentUploadContent, watchUploadWrites);
         const kept = (await readdir(uploadDir)).length;
-        audit(req, 'system.uploads.clear', { removed, kept });
-        return send(res, 200, { ok: true, removed, kept });
+        // `held`: nothing more went, because words still to run or be sent are about the whole folder; whose, never what they say.
+        audit(req, 'system.uploads.clear', { removed, kept, ...(held ? { held: held.kind, title: held.title } : {}) });
+        return send(res, 200, { ok: true, removed, kept, ...(held ? { held } : {}) });
       } catch (err) {
         const msg = (err as Error).message || 'could not clear uploads';
         console.error(`clear uploads failed: ${msg}`);

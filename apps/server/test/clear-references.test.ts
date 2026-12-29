@@ -1,7 +1,7 @@
 // The second reader's six data-loss probes, made into assertions on disposable hosts.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ensureMigrated, getDb, disconnectAll } from '../server/db.ts';
@@ -14,6 +14,9 @@ async function fixture() {
   const uploads = join(dir, 'cache', 'ah', 'uploads');
   const state = join(dir, 'state', 'ah');
   mkdirSync(uploads, { recursive: true });
+  // "~/.cache/ah/uploads" means this folder, as on every real host: a test host's cache is beside its home, not under it.
+  mkdirSync(join(dir, 'home'), { recursive: true });
+  symlinkSync(join(dir, 'cache'), join(dir, 'home', '.cache'));
   const file = join(state, 'ah.db');
   await ensureMigrated(file);
   const path = (name: string) => join(uploads, name);
@@ -110,5 +113,86 @@ test('an inbox list is not a full read; showing the mail releases its attachment
     assert.equal((await clear()).status, 200);
     assert.equal(existsSync(listed), false, 'a full recipient read is separate from acknowledgement');
     assert.equal(existsSync(unlisted), true);
+  } finally { await cleanup(ah); }
+});
+
+// The second reader's presses of 29 December, each as a row: what a text may say about the folder itself.
+const ABOUT_THE_FOLDER: Array<[string, (folder: string) => string]> = [
+  ['in passing, home form', () => 'Pasted files land in `~/.cache/ah/uploads`.'],
+  ['in passing, full path', (u) => `Pasted files land in ${u}, one a paste.`],
+  ['a task on it that ends the sentence', (u) => `Sort everything in ${u}.`],
+  ['a task on it, then a colon', (u) => `Sort ${u}: newest first.`],
+  ['a pattern', (u) => `Pack ${u}/*.png please`],
+  ['a pattern by day', (u) => `Pack ${u}/2026-12-2*`],
+  ['$HOME', () => 'Sort $HOME/.cache/ah/uploads by date'],
+  ['a slash and no more', (u) => `Sort what is in ${u}/ by date`],
+];
+const clear = async (ah: Parameters<typeof http>[0], cookie: string) => {
+  const r = await http(ah, 'POST', '/api/system/uploads/clear', { cookie, body: {} });
+  assert.equal(r.status, 200, r.body);
+  return r.json();
+};
+
+test('notes that speak of the upload folder, in any words, keep nothing: only a file a note names stays', async () => {
+  const f = await fixture();
+  f.put('2026-12-20-a.png'); f.put('b.png');
+  const named = f.put('named.png');
+  for (const [name, text] of ABOUT_THE_FOLDER) await f.db.note.create({ data: { id: name, title: 'Where files go', markdown: text(f.uploads), seq: 1 } });
+  await f.db.note.create({ data: { id: 'names one', title: 'A plan', markdown: 'As in ~/.cache/ah/uploads/named.png, and nothing else.', seq: 1 } });
+  const ah = await startAh({}, f.dir);
+  try {
+    assert.deepEqual(await clear(ah, await signIn(ah)), { ok: true, removed: 2, kept: 1 });
+    assert.equal(existsSync(named), true, 'a file named in the home form is a named file');
+  } finally { await cleanup(ah); }
+});
+
+test('a job on the whole upload folder, in any words, keeps everything, and the answer says which job', async () => {
+  const f = await fixture();
+  const files = [f.put('2026-12-20-a.png'), f.put('b.png')];
+  const says = (text: string) => JSON.stringify({ kind: 'send', target: 'later', text });
+  await f.db.job.create({ data: { id: 'sort', name: 'Sort pictures', state: 'paused', actionJson: says('nothing yet'), triggerJson: '{"kind":"manual"}' } });
+  const ah = await startAh({}, f.dir);
+  try {
+    const cookie = await signIn(ah);
+    for (const [name, text] of ABOUT_THE_FOLDER) {
+      await f.db.job.update({ where: { id: 'sort' }, data: { actionJson: says(text(f.uploads)) } });
+      assert.deepEqual(await clear(ah, cookie), { ok: true, removed: 0, kept: 2, held: { kind: 'job', title: 'Sort pictures' } }, name);
+      assert.deepEqual(files.map((file) => existsSync(file)), [true, true], name);
+    }
+    // Another folder whose name only begins the same way is not this one.
+    await f.db.job.update({ where: { id: 'sort' }, data: { actionJson: says(`Sort ${f.uploads}-old/, ${f.uploads}2/a.png, ${f.uploads}.bak and ${f.uploads}/gone.png`) } });
+    assert.deepEqual(await clear(ah, cookie), { ok: true, removed: 2, kept: 0 });
+  } finally { await cleanup(ah); }
+});
+
+test('a draft and a waiting message on the whole folder keep everything, named by their session and never by their words', async () => {
+  const f = await fixture();
+  const file = f.put('b.png');
+  const at = Math.floor(Date.now() / 1000);
+  const session = (uid: string, title: string, meta: object) => f.db.session.create({ data: { uid, title, harness: 'shell', cwd: f.dir, lifecycle: 'ended', endedAt: at, createdAt: at, metaJson: JSON.stringify(meta) } });
+  await session('atlas', 'Atlas', { 'ah.queue': [{ id: 'q1', text: `Sort everything in ${f.uploads}.`, enter: true, at }] });
+  await session('orbit', 'Orbit', {});
+  writeFileSync(join(f.state, 'drafts.json'), JSON.stringify({ orbit: { text: 'Then pack ~/.cache/ah/uploads: all of it', at: Date.now(), device: 'Browser', client: 'test' } }));
+  const ah = await startAh({}, f.dir);
+  try {
+    const cookie = await signIn(ah);
+    assert.deepEqual(await clear(ah, cookie), { ok: true, removed: 0, kept: 1, held: { kind: 'draft', title: 'Orbit' } });
+    assert.equal((await http(ah, 'PUT', '/api/sessions/orbit/draft', { cookie, body: { text: '', device: 'Browser', client: 'test' } })).status, 200);
+    const answer = await clear(ah, cookie);
+    assert.deepEqual(answer, { ok: true, removed: 0, kept: 1, held: { kind: 'message', title: 'Atlas' } });
+    assert.doesNotMatch(JSON.stringify(answer), /Sort everything/);
+    assert.equal(existsSync(file), true);
+  } finally { await cleanup(ah); }
+});
+
+test('a picture sent long ago stays while your prompt history still offers it', async () => {
+  const f = await fixture();
+  const sent = f.put('sent.png');
+  const unsent = f.put('unsent.png');
+  await f.db.prompt.create({ data: { text: `Look at ${sent}`, at: Math.floor(Date.now() / 1000) - 90 * 86400 } });
+  const ah = await startAh({}, f.dir);
+  try {
+    assert.deepEqual(await clear(ah, await signIn(ah)), { ok: true, removed: 1, kept: 1 });
+    assert.deepEqual([existsSync(sent), existsSync(unsent)], [true, false]);
   } finally { await cleanup(ah); }
 });

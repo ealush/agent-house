@@ -1,4 +1,5 @@
 import type { UploadCollect } from './uploadScan.ts';
+import { Owned } from './uploadReferences.ts';
 // The host daemon's brain: a ticker that re-derives everything from tmux, the
 // registry and the harnesses' own stores, plus the few verbs that change things
 // (launch, resume, send). HTTP, SSE and the CLI are all thin views over this.
@@ -2439,8 +2440,15 @@ export class Core {
     return [...await this.registry.uploadContent(keep), ...await this.promptStore.uploadContent(keep)];
   }
 
+  /** As it stands this instant. A session's waiting messages are its own (`Owned`): about the whole folder, they keep it. */
   uploadContent(): unknown[] {
-    return [...this.prompts, ...this.registry.all().map((r) => r.cwd), ...this.queues.removedUploadContent(), ...this.registry.all().flatMap((r) => this.queues.uploadContent(r.id))];
+    const waiting = (title: string, content: unknown[]) => new Owned({ kind: 'message', title }, content);
+    return [...this.prompts, ...this.registry.all().map((r) => r.cwd), waiting('', this.queues.removedUploadContent()), ...this.registry.all().map((r) => waiting(r.title, this.queues.uploadContent(r.id)))];
+  }
+
+  /** The name a session goes by, for whoever must say whose draft or message it is. */
+  titleOf(uid: string): string {
+    return this.registry.get(uid)?.title ?? '';
   }
 
   /** Where a message sent with an id of its sender's is (QueueManager.whereIs). On another machine only how many wait there is known. */

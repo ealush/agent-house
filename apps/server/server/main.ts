@@ -131,6 +131,7 @@ import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
 import { discover, forgetTranscript } from './discovery.ts';
 import { gateOf } from './readGate.ts';
+import { written } from './uploadReferences.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -1307,10 +1308,11 @@ const { auth: authTable, routes } = apiRoutes({
     await scheduler.uploadContent(keep);
     await migrations.uploadContent(keep);
     await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })), keep);
-    return { content: [], all: await portable.usesUploads() };
+    // A conversation still being copied to another agent hasn't named all its attachments yet: until it has, nothing goes.
+    return { content: [], held: (await portable.usesUploads()) ? { kind: 'copy', title: '' } : null };
   },
-  currentUploadContent: () => [...drafts.uploadContent(), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets],
-  watchUploadWrites: (add) => gateOf(defaultDbPath()).watchWrites(add),
+  currentUploadContent: () => [...drafts.uploadContent((uid) => core.titleOf(uid)), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets],
+  watchUploadWrites: (add) => gateOf(defaultDbPath()).watchWrites((content) => add(written(content))),
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,

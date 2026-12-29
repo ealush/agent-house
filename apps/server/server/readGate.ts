@@ -5,6 +5,7 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { sqliteAdapter } from './sqliteAdapter.ts';
+import { Written } from './uploadReferences.ts';
 
 /** So long without a write is quiet: one message sent is a dozen of them, some way apart. */
 const QUIET_MS = 100;
@@ -114,6 +115,11 @@ type Adapter = Awaited<ReturnType<Factory['connect']>>;
 /** What only reads needn't wait for a search, nor it for this. */
 const READS = /^\s*(?:SELECT|EXPLAIN)\b/i;
 
+const TABLE = /^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+(?:[`"[]?main[`"\]]?\s*\.\s*)?[`"[]?(\w+)/i;
+/** The table a writing statement names first, as Prisma and ah's own raw statements write it; null when it names none (a script, a pragma). */
+export const tableOf = (sql: string): string | null => TABLE.exec(sql)?.[1] ?? null;
+const journal = (query: { sql: string; args: unknown[] }): unknown[] => [new Written(tableOf(query.sql), query.args)];
+
 /** The connection ah writes on: each write, and each transaction from its begin to its end, goes through the gate. */
 export function throughGate(factory: Factory, gate: ReadGate): Factory {
   const write = async <T>(content: unknown[], run: () => Promise<T>): Promise<T> => {
@@ -127,8 +133,8 @@ export function throughGate(factory: Factory, gate: ReadGate): Factory {
   const gated = (adapter: Adapter): Adapter => ({
     provider: adapter.provider,
     adapterName: adapter.adapterName,
-    queryRaw: (query) => (READS.test(query.sql) ? adapter.queryRaw(query) : write(query.args, () => adapter.queryRaw(query))),
-    executeRaw: (query) => write(query.args, () => adapter.executeRaw(query)),
+    queryRaw: (query) => (READS.test(query.sql) ? adapter.queryRaw(query) : write(journal(query), () => adapter.queryRaw(query))),
+    executeRaw: (query) => write(journal(query), () => adapter.executeRaw(query)),
     executeScript: (script) => write([script], () => adapter.executeScript(script)),
     ...(adapter.getConnectionInfo ? { getConnectionInfo: () => adapter.getConnectionInfo!() } : {}),
     dispose: () => adapter.dispose(),
@@ -137,8 +143,9 @@ export function throughGate(factory: Factory, gate: ReadGate): Factory {
       const written = await gate.toWrite(inputs);
       const record = (query: Parameters<Adapter['executeRaw']>[0]) => {
         if (READS.test(query.sql)) return;
-        inputs.push(...query.args);
-        gate.recordWrite(query.args);
+        const entry = journal(query);
+        inputs.push(...entry);
+        gate.recordWrite(entry);
       };
       try {
         const tx = await adapter.startTransaction(isolationLevel);

@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MESSAGE_MAX } from './http.ts';
 import { plain } from './replies.ts';
+import { Owned } from './uploadReferences.ts';
 
 /**
  * A chip the draft's box held over its words (a quoted reply, a reused prompt, a long paste),
@@ -91,10 +92,13 @@ export class Drafts {
     return !!kept && kept.by?.kind !== 'unknown';
   }
 
-  /** Every unsent box, including ones addressed to a discovered conversation rather than a registry uid. */
-  uploadContent(): unknown[] {
+  /**
+   * Every unsent box, including ones addressed to a discovered conversation rather than a registry uid. Each is its
+   * session's own (`titleOf`: the name it goes by): a draft about the whole upload folder keeps all of it.
+   */
+  uploadContent(titleOf: (uid: string) => string = () => ''): unknown[] {
     if (this.unreadable) throw new Error('Clear stopped: saved drafts could not be read. Restore them before clearing uploads.');
-    return [...this.map.values()];
+    return [...this.map].map(([uid, draft]) => new Owned({ kind: 'draft', title: titleOf(uid) }, [draft]));
   }
 
   /** What lists show of it (`WindowView.draft`): its words plain and clipped, as a last message is. */

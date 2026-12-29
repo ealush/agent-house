@@ -1,5 +1,5 @@
 import { uploadScan, type UploadCollect } from './uploadScan.ts';
-import { uploadJson } from './uploadReferences.ts';
+import { Owned, uploadJson } from './uploadReferences.ts';
 // Durable record of every session this host has run, kept beside tmux rather
 // than in it. tmux forgets everything when its server dies (reboot, crash);
 // this store is what lets a session be found and resumed from any device later.
@@ -226,8 +226,10 @@ export class Registry {
 
   async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
     if (this.unreadableInputs) throw new Error('Clear stopped: saved session input could not be read at startup. Restore it before clearing uploads.');
-    const rows = await uploadScan('', (after) => this.db.session.findMany({ where: { uid: { gt: after } }, orderBy: { uid: 'asc' }, take: 100, select: { uid: true, metaJson: true, cwd: true } }), (row) => row.uid, keep ? (page) => keep(page.flatMap((row) => [row.cwd, ...this.inputReferences(row.metaJson)])) : undefined);
-    return rows.flatMap((row) => [row.cwd, ...this.inputReferences(row.metaJson)]);
+    // What waits to be sent to a session is its own: about the whole folder, it keeps it, by the session's name.
+    const of = (row: { title: string; metaJson: string; cwd: string }) => [row.cwd, new Owned({ kind: 'message', title: row.title }, this.inputReferences(row.metaJson))];
+    const rows = await uploadScan('', (after) => this.db.session.findMany({ where: { uid: { gt: after } }, orderBy: { uid: 'asc' }, take: 100, select: { uid: true, title: true, metaJson: true, cwd: true } }), (row) => row.uid, keep ? (page) => keep(page.flatMap(of)) : undefined);
+    return rows.flatMap(of);
   }
 
   /** This host's id, once loaded. */

@@ -66,6 +66,7 @@ test('an unfinished run still pins its action after its job is done', async () =
 // The Clear scan uses the same gated database boundary as the host, never a live host's data.
 test('a job, mail and move created after their scans still retain their uploads', async () => {
   const { clearUploadDir } = await import('../server/files.ts');
+  const cleared = async (...a: Parameters<typeof clearUploadDir>) => (await clearUploadDir(...a)).removed;
   const { gateOf } = await import('../server/readGate.ts');
   const root = mkdtempSync(join(tmpdir(), 'ah-clear-late-'));
   const uploads = join(root, 'ah', 'uploads');
@@ -76,7 +77,7 @@ test('a job, mail and move created after their scans still retain their uploads'
   const paths = ['job.txt', 'mail.txt', 'move.txt', 'unneeded.txt'].map((n) => join(uploads, n));
   for (const path of paths) { writeFileSync(path, 'original bytes'); age(path); }
   let scans = 0;
-  const removed = await clearUploadDir(uploads, async () => {
+  const removed = await cleared(uploads, async () => {
     scans++;
     await db.job.findMany();
     await db.mailboxMessage.findMany();
@@ -91,8 +92,34 @@ test('a job, mail and move created after their scans still retain their uploads'
   for (const path of paths.slice(0, 3)) assert.equal(readFileSync(path, 'utf8'), 'original bytes');
 });
 
+for (const [what, held] of [['note', null], ['job', { kind: 'job', title: '' }]] as const) test(`a ${what} about the whole folder, saved after its scan: ${held ? 'nothing goes, and the answer says a job' : 'only the file it names stays'}`, async () => {
+  const { clearUploadDir } = await import('../server/files.ts');
+  const { gateOf } = await import('../server/readGate.ts');
+  const { written } = await import('../server/uploadReferences.ts');
+  const root = mkdtempSync(join(tmpdir(), 'ah-clear-late-folder-'));
+  const uploads = join(root, 'ah', 'uploads');
+  mkdirSync(uploads, { recursive: true });
+  const file = join(root, 'ah.db');
+  await ensureMigrated(file);
+  const db = getDb(file);
+  const paths = ['named.txt', 'unneeded.txt'].map((n) => join(uploads, n));
+  for (const path of paths) { writeFileSync(path, 'original bytes'); age(path); }
+  const text = `Sort everything in ${uploads}. Start with ${paths[0]}`;
+  const cleared = await clearUploadDir(uploads, async () => {
+    await db.job.findMany();
+    await db.note.findMany();
+    // In a transaction too, as the host's own writes often are.
+    if (what === 'note') await db.$transaction([db.note.create({ data: { id: 'late', title: 'Where files go', markdown: text, seq: 1 } })]);
+    else await db.$transaction([db.job.create({ data: { id: 'late', name: 'Sort pictures', state: 'paused', actionJson: JSON.stringify({ kind: 'send', text }), triggerJson: '{"kind":"manual"}' } })]);
+    return { content: [] };
+  }, () => [], (add) => gateOf(file).watchWrites((content) => add(written(content))));
+  assert.deepEqual(cleared, { removed: held ? 0 : 1, held });
+  assert.deepEqual(paths.map((path) => existsSync(path)), [true, !!held]);
+});
+
 test('an uncommitted transaction already under way when Clear starts is journaled', async () => {
   const { clearUploadDir } = await import('../server/files.ts');
+  const cleared = async (...a: Parameters<typeof clearUploadDir>) => (await clearUploadDir(...a)).removed;
   const { gateOf } = await import('../server/readGate.ts');
   const root = mkdtempSync(join(tmpdir(), 'ah-clear-underway-'));
   const uploads = join(root, 'ah', 'uploads');
@@ -112,7 +139,7 @@ test('an uncommitted transaction already under way when Clear starts is journale
     await held;
   });
   await started;
-  assert.equal(await clearUploadDir(uploads, async () => { finish(); await transaction; return { content: [] }; }, () => [], (add) => gateOf(file).watchWrites(add)), 0);
+  assert.equal(await cleared(uploads, async () => { finish(); await transaction; return { content: [] }; }, () => [], (add) => gateOf(file).watchWrites(add)), 0);
   assert.equal(readFileSync(path, 'utf8'), 'original bytes');
 });
 
@@ -148,6 +175,7 @@ test('a sender cannot supply another receiver’s read or acknowledgement receip
 
 test('600 uploads and 10,000 one-KB mails are scanned once while unrelated saves continue', { timeout: 60_000 }, async (t) => {
   const { clearUploadDir } = await import('../server/files.ts');
+  const cleared = async (...a: Parameters<typeof clearUploadDir>) => (await clearUploadDir(...a)).removed;
   const { gateOf } = await import('../server/readGate.ts');
   const { MailboxStore } = await import('../server/fleet/mailbox.ts');
   const { setTimeout: sleep } = await import('node:timers/promises');
@@ -178,7 +206,7 @@ test('600 uploads and 10,000 one-KB mails are scanned once while unrelated saves
   const start = performance.now();
   let removed: number;
   try {
-    removed = await clearUploadDir(uploads, async () => { scans++; assert.equal(scans, 1, 'one scan, however many files'); return { content: await mailbox.uploadContent([{ uid: 'receiver', group: null }]) }; }, () => [], (add) => gateOf(file).watchWrites(add));
+    removed = await cleared(uploads, async () => { scans++; assert.equal(scans, 1, 'one scan, however many files'); return { content: await mailbox.uploadContent([{ uid: 'receiver', group: null }]) }; }, () => [], (add) => gateOf(file).watchWrites(add));
   } finally { running = false; await saving; clearInterval(beats); }
   const elapsed = performance.now() - start;
   assert.equal(scans, 1, 'the durable owners are not read once per file');

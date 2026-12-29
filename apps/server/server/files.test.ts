@@ -46,6 +46,9 @@ test('listing hides dotfiles unless asked, folders first', async () => {
   assert.ok((await list(dir, true)).entries.some((e) => e.name === '.secret'));
 });
 
+/** How many went: what these rows count. */
+const cleared = async (...a: Parameters<typeof clearUploadDir>) => (await clearUploadDir(...a)).removed;
+
 test('clearUploadDir removes only the uploads directory contents', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ah-fs-'));
   const uploads = join(root, 'ah', 'uploads');
@@ -57,7 +60,7 @@ test('clearUploadDir removes only the uploads directory contents', async () => {
   await age(join(uploads, 'sub', 'inner.txt'));
   await writeFile(join(root, 'keep.txt'), 'keep');
 
-  assert.equal(await clearUploadDir(uploads), 2);
+  assert.equal(await cleared(uploads), 2);
   assert.equal(existsSync(join(uploads, 'shot.png')), false);
   assert.equal(existsSync(join(uploads, 'sub')), false);
   assert.equal(existsSync(uploads), true);
@@ -68,7 +71,7 @@ test('clearUploadDir creates a missing uploads directory and refuses anything el
   const root = await mkdtemp(join(tmpdir(), 'ah-fs-'));
   const uploads = join(root, 'ah', 'uploads');
   await writeFile(join(root, 'keep.txt'), 'keep');
-  assert.equal(await clearUploadDir(uploads), 0);
+  assert.equal(await cleared(uploads), 0);
   assert.equal(existsSync(uploads), true);
 
   const evil = await mkdtemp(join(tmpdir(), 'ah-evil-'));
@@ -87,7 +90,7 @@ test('Clear keeps referenced files, referenced folders and upload parts, while r
   await mkdir(join(uploads, 'folder'), { recursive: true });
   const paths = ['draft.png', 'job with spaces.txt', 'unused.png', '.upload.part-abcd1234', 'folder/keep.txt'].map((name) => join(uploads, name));
   for (const path of paths) { await writeFile(path, 'content'); await age(path); }
-  const removed = await clearUploadDir(uploads, async () => ({ content: [JSON.stringify({ then: { text: encodeURIComponent(paths[1]) } }), { files: [paths[4]] }] }), () => [{ parts: [{ body: paths[0] }] }]);
+  const removed = await cleared(uploads, async () => ({ content: [JSON.stringify({ then: { text: encodeURIComponent(paths[1]) } }), { files: [paths[4]] }] }), () => [{ parts: [{ body: paths[0] }] }]);
   assert.equal(removed, 1);
   assert.equal(existsSync(paths[2]), false);
   for (const index of [0, 1, 3, 4]) assert.equal(await readFile(paths[index], 'utf8'), 'content');
@@ -100,7 +103,7 @@ test('Clear reads live drafts after the durable lookup, and a failed lookup pres
   await writeFile(file, 'picture');
   await age(file);
   let live: unknown[] = [];
-  assert.equal(await clearUploadDir(uploads, async () => {
+  assert.equal(await cleared(uploads, async () => {
     await new Promise((r) => setImmediate(r));
     live = [{ text: file }];
     return { content: [] };
@@ -118,11 +121,11 @@ test('Clear spares a receiving upload and its handover to the composer', async (
   body.write('first');
   await writeFile(join(uploads, 'unused.txt'), 'unused');
   await age(join(uploads, 'unused.txt'));
-  assert.equal(await clearUploadDir(uploads), 1);
+  assert.equal(await cleared(uploads), 1);
   body.end('last');
   await receiving;
   assert.equal(await readFile(target, 'utf8'), 'firstlast');
-  assert.equal(await clearUploadDir(uploads), 0, 'the path just returned to the composer is still needed');
+  assert.equal(await cleared(uploads), 0, 'the path just returned to the composer is still needed');
 });
 
 test('a portable read that has not discovered its attachments yet keeps the folder readable', async () => {
@@ -132,9 +135,9 @@ test('a portable read that has not discovered its attachments yet keeps the fold
   await writeFile(file, 'original bytes');
   await age(file);
   const release = keepUploads(uploads);
-  try { assert.equal(await clearUploadDir(uploads), 0); }
+  try { assert.equal(await cleared(uploads), 0); }
   finally { release(); }
-  assert.equal(await clearUploadDir(uploads), 1);
+  assert.equal(await cleared(uploads), 1);
 });
 
 test('one durable scan and a journal keep references added during the scan; unrelated writes do not retain files', async () => {
@@ -147,7 +150,7 @@ test('one durable scan and a journal keep references added during the scan; unre
   await age(join(uploads, 'unused.png'));
   const gate = new ReadGate();
   let scans = 0;
-  const removed = await clearUploadDir(uploads, async () => {
+  const removed = await cleared(uploads, async () => {
     scans++;
     const end = await gate.toWrite([JSON.stringify({ text: file })]);
     end();
