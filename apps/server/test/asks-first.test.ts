@@ -223,6 +223,31 @@ test('an editor opened over the agent (Ctrl+G): messages wait as long as it is o
   }));
 });
 
+test('an answer in words to a question that waits: not a letter goes into an editor open over it, and its sender is told; with none open it goes in at once', { timeout: 60_000 }, async () => {
+  const s = await open({ ...FREE, editor: ['tee', 'notes.txt'] }, '? for shortcuts');
+  const shows = () => ah.tmux('capture-pane', '-p', '-t', s.id);
+  const answer = (text: string, more = {}) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text, ...more } });
+  await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+  // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START).
+  await sleep(3500);
+  const set = (name: string, value: string) => ['set-option', '-w', '-t', s.id, name, value];
+  ah.tmux(...set('@ah-state', 'waiting'), ';', ...set('@ah-state-at', String(Math.floor(Date.now() / 1000))), ';', ...set('@ah-ask', JSON.stringify({ kind: 'question', text: 'What shall the list be called?' })));
+  const w = await until(async () => { const v = await view(s.uid); return v?.status === 'waiting' && v; }, 15_000, 'it waits');
+  ah.tmux('send-keys', '-t', s.id, 'C-g');
+  await until(() => !shows().includes('? for shortcuts'), 10_000, 'the editor is open');
+  const [before, keys] = [shows(), s.keys()];
+  const refused = await answer('Orbit', { prompt: w.askId });
+  await sleep(1500);
+  assert.deepEqual([shows(), readFileSync(join(s.cwd, 'notes.txt'), 'utf8'), s.keys()], [before, '', keys], 'nothing went into it');
+  assert.equal(refused.status, 409, refused.body);
+  assert.match(refused.json().error, /^tee is open in its terminal, over the agent; your answer wasn’t sent$/);
+  assert.equal((await queue(s.uid)).length, 0, 'nor does it wait to go in as a message later');
+  ah.tmux('send-keys', '-t', s.id, 'C-d');
+  await until(() => shows().includes('? for shortcuts'), 10_000, 'the editor is left');
+  assert.equal((await answer('Atlas', { prompt: w.askId })).json().outcome, 'delivered', 'the same question still takes an answer');
+  await got(s, 'Atlas');
+});
+
 test("the agent is in front: one its launcher runs, one with programs of its own beside it, both after an editor was left: the message goes in at once", { timeout: 60_000 }, async () => {
   await Promise.all(
     [{ ...FREE, hook: false, preset: 'atlas', inner: true }, { ...FREE, hook: false, preset: 'atlas', helper: ['cat'] }, { ...FREE, helper: ['cat'], editor: ['true'] }].map(async (agent, i) => {
