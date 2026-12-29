@@ -930,6 +930,9 @@ export function asksHowToResume(lines: string[]): boolean {
 }
 /** Those are its answers. */
 export const waysToResume = (options: readonly ScreenOption[] = []) => options.some((o) => /^Resume (?:from summary|full session)\b/.test(o.label));
+/** Those are the model switch's answers, and Escape there is its No. */
+export const switchesModel = (options: readonly ScreenOption[] = []) =>
+  options.length === 2 && /^Yes, switch to \S/.test(options[0].label) && options[1].label === 'No, go back';
 
 /**
  * Claude Code asks before switching model mid-conversation (its /model, or ah's own switch): "Switch model?", what it

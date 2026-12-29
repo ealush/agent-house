@@ -48,7 +48,7 @@ import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, modelOffer, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume } from './choices.ts';
+import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, modelOffer, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume, switchesModel } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -4136,8 +4136,9 @@ export class Core {
       // in it. It stays first.
       const gate = live.agent && live.status === 'waiting' ? live.ask?.gate : undefined;
       if (gate) throw new CoreError(409, `${GATE_FIRST[gate.kind]}; the message goes in right after`, 'gate_first');
-      // Nor has how to go on with an old conversation: the interrupt key would answer it.
-      if (live.status === 'waiting' && waysToResume(live.ask?.options)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      // Nor has how to go on with an old conversation, nor whether to switch model: the interrupt key would answer
+      // either (Escape is the switch's "No, go back").
+      if (live.status === 'waiting' && (waysToResume(live.ask?.options) || switchesModel(live.ask?.options))) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still queued? (Another device may have removed it while the window was read.)
       // Checked last before the interrupt: stopping a turn for a message that's gone
       // would cost the agent its turn for nothing.
