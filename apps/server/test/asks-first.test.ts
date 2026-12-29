@@ -121,7 +121,8 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
         // Send now says so at once, and the message stays what it was.
         const again = watch(s.uid);
         const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${item.id}/send-now`);
-        assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
+        assert.equal(now.json().code, 'answer_in_terminal', `${what}: ${now.body}`);
+        assert.match(now.json().error, /asking something ah can’t show here: answer it in the terminal first/, what);
         await sleep(3000);
         assert.deepEqual(again().filter((x) => x.startsWith('busy')), [], `${what}: nor by Send now`);
         assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [item.id], what);

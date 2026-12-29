@@ -278,6 +278,14 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
  * message stays queued. Offers to start the agent again on its conversation (the host's
  * `resumeInPlace`); what's queued goes in once it's back. True when it was that refusal.
  */
+/** Send Now's 409 `answer_in_terminal`: its terminal asks something no card shows, so the error
+ *  carries a way there instead of saying "on screen". True when it was that refusal. */
+export function offerTerminal(error: unknown, title: string, show: (() => void) | undefined): boolean {
+  if ((error as { code?: string | null })?.code !== 'answer_in_terminal' || !show) return false;
+  toast({ text: title, detail: errorText(error), tone: 'error', action: { label: 'Show terminal', run: show } });
+  return true;
+}
+
 export async function offerResume(error: unknown, resume: () => Promise<{ left?: string }>): Promise<boolean> {
   if ((error as { code?: string | null })?.code !== 'agent_gone') return false;
   const ok = await askConfirm({

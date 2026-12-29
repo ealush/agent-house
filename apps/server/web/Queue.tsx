@@ -7,12 +7,13 @@ import { every } from './poll.ts';
 import { Loading } from './loadingStates.tsx';
 
 /** This conversation's queue, as a side panel: review, send now, or cancel follow-ups. */
-export function QueuePanel({ client, uid, undoes, canResume, onChange }: {
-  /** `undoes`: the host puts a removed message back (`features.undoDelete` 2). `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
-  client: HostApi; uid: string; undoes: boolean; canResume?: boolean; onChange: () => void;
+export function QueuePanel({ client, uid, undoes, canResume, onChange, onShowTerminal }: {
+  /** `undoes`: the host puts a removed message back (`features.undoDelete` 2). `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). `onShowTerminal`: its terminal, for a prompt no card shows. */
+  client: HostApi; uid: string; undoes: boolean; canResume?: boolean; onChange: () => void; onShowTerminal?: () => void;
 }) {
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [inTerminal, setInTerminal] = useState(false);
   const [busy, setBusy] = useState(false);
   const version = useRef(0);
 
@@ -65,6 +66,7 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange }: {
       await client.sendNow(uid, item.id);
       await refresh();
     } catch (e) {
+      setInTerminal((e as { code?: string | null })?.code === 'answer_in_terminal');
       if (!(canResume && (await offerResume(e, () => client.resume(uid).finally(refresh))))) setError(errorText(e));
     } finally { setBusy(false); }
   }
@@ -72,7 +74,7 @@ export function QueuePanel({ client, uid, undoes, canResume, onChange }: {
   return (
     <div className="queue-panel">
       <p className="hint">Queued for this conversation, sent in order when the agent is free. Messages already sent cannot be cancelled.</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error}{inTerminal && onShowTerminal && <> <button className="btn ghost small" onClick={onShowTerminal}>Show terminal</button></>}</p>}
       {items === null && !error && <Loading />}
       {items?.length === 0 && <p className="hint">No queued messages.</p>}
       <ol className="queue-items" data-rove>

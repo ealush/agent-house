@@ -554,6 +554,9 @@ final class QueueModel {
     /// Send Now met a session whose agent has exited (`agent_gone`), on a host that can bring it
     /// back: the tray offers Resume beside why it couldn't send.
     private(set) var offersResume = false
+    /// Send Now met a prompt in its terminal that no card shows (`answer_in_terminal`): the
+    /// tray offers its terminal beside why it couldn't send.
+    private(set) var offersTerminal = false
     /// The queue as shown, in the order it goes in: yours, and what the host typed for another
     /// session or about one (`from`), which keeps its place but isn't yours to edit or move. Less
     /// a message waiting only for a just-started agent to be up, which shows as your message in
@@ -674,10 +677,12 @@ final class QueueModel {
             try await body()
             failed = nil
             offersResume = false
+            offersTerminal = false
         } catch {
             let wrapped = APIError.wrap(error)
             failed = "Couldn’t \(what): \(wrapped.message)"
             if case .agentGone = wrapped { offersResume = hostResumesInPlace() } else { offersResume = false }
+            if case .answerInTerminal = wrapped { offersTerminal = true } else { offersTerminal = false }
         }
         await load()
     }

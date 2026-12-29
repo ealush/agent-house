@@ -252,6 +252,9 @@ export type SendResult = { outcome: 'delivered' | 'queued'; windowId: string; re
 
 /** Send now, while its screen asks something. */
 const ANSWER_FIRST = 'answer the prompt on screen first; the message stays queued';
+/** Send now, while its terminal asks something no card shows: the page must not say "on screen". */
+const ANSWER_IN_TERMINAL = 'its terminal is asking something ah can’t show here: answer it in the terminal first; the message stays queued';
+const MAYBE_IN_TERMINAL = 'its terminal may be asking something ah can’t show here: look in the terminal first; the message stays queued';
 const NOT_SAVED = 'ah can’t save right now (its disk is full, or another program has its database): the message stays queued, and goes in once it can';
 /** What a send now says when a screen is in front of the prompt. */
 const GATE_FIRST: Record<GateKind, string> = {
@@ -3631,7 +3634,9 @@ export class Core {
     if (flagOnlyMode(preset, w.launchMode) || flagOnlyMode(preset, mode)) return { switched: false };
     // The key means something else in a prompt (Claude: "allow all edits"), and a
     // working agent can open one at any moment: the screen is checked before every press.
-    if (w.status === 'waiting') throw new CoreError(409, 'answer the prompt on screen first', 'answer_first');
+    if (w.status === 'waiting') throw w.ask
+      ? new CoreError(409, 'answer the prompt on screen first', 'answer_first')
+      : new CoreError(409, 'its terminal is asking something ah can’t show here: answer it in the terminal first', 'answer_in_terminal');
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const screen = async () => (await t.capturePane(w.id, 0).catch(() => '')).split('\n');
     const read = async () => footerMode(await screen(), cycle.detect, cycle.unnamed, cycle.prompt);
@@ -4173,7 +4178,8 @@ export class Core {
       const asks = over ?? (stopping ? null : await this.asksFirst(live));
       if (asks === 'unsure' && !this.saidAgain(`${uid}/${itemId}`)) throw new CoreError(409, `${new CantTellOver().message}; the message stays queued. Send it now again, and it goes in all the same`);
       if (asks === 'covered' || (asks && typeof asks === 'object')) throw new CoreError(409, `${new BoxCovered(asks === 'covered' ? undefined : asks.by).message}; the message stays queued`);
-      if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      if (asks === 'list') throw new CoreError(409, ANSWER_IN_TERMINAL, 'answer_in_terminal');
+      if (asks === 'maybe' && !owner) throw new CoreError(409, MAYBE_IN_TERMINAL, 'answer_in_terminal');
       // Its leaving the queue couldn't be saved: said before its turn is stopped for nothing.
       if (stopping && !(await this.queues.kept(uid, true))) throw new CoreError(503, NOT_SAVED);
       // Still in its box from the first time: taken out only once the box is visible.
@@ -4305,7 +4311,7 @@ export class Core {
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
         if (err instanceof BoxCovered || err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
-        if (err instanceof t.PromptUp) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+        if (err instanceof t.PromptUp) throw new CoreError(409, MAYBE_IN_TERMINAL, 'answer_in_terminal');
         throw err;
       } finally {
         this.queues.typed(uid);
