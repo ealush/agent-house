@@ -110,11 +110,14 @@ While a view lies open over the input box the message stays queued (`queueHeld.r
 (`unread`), so that none ah doesn't know can hold it for ever. Another program in front of any
 agent (an editor it opened with Ctrl+G, a pager) is told from the processes, not from the screen
 (`programOver`): a child in the agent's own foreground group whose input and output are the
-terminal, which tmux still names as the agent. If the box disappears after
+agent's terminal, which tmux still names as the agent. A command it runs in a terminal of its own isn't over it.
+An editor or a pager known by name is, however soon it's opened; another program only when it began more than
+3 s after the agent, since a launcher runs the agent itself that way (a Mac tells starts in whole seconds, so up
+to 4 s there). A look that failed, or took over 300 ms and saw nobody, is taken again, three times at most
+(`lookOver`); one that still can't tell holds a message as an unread screen does, a minute at most, and refuses Send Now
+once: pressed again within a minute, it goes. If the box disappears after
 a paste, confirmation still checks the
-conversation and leaves any uncertain delivery for the user to resolve. An editor or a pager known by name is
-over the agent however soon it's opened; another program only when it began more than 3 s after it, since a launcher runs the
-agent itself that way (a Mac tells starts in whole seconds, so up to 4 s there).
+conversation and leaves any uncertain delivery for the user to resolve.
 
 Locks (all in-process, per session): the **input lock** (`Core.withInput`) serializes
 everything typed into a session; snapshots have their own (`TurnSnapshots.exclusive`).

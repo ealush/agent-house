@@ -19,7 +19,8 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { devlog } from './devlog.ts';
+import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, lookOver, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -618,7 +619,7 @@ export class Core {
       markSent: (uid) => this.markSent(uid),
       notSent: (uid) => void this.sentAt.delete(uid),
       asksFirst: async (w) => {
-        const block = await this.asksFirst(w);
+        const block = await this.asksFirst(w).then((b) => (b === 'unsure' ? 'unread' : b));
         if (!block || block === 'covered' || block === 'unread' || typeof block === 'object') return block;
         // Codex's look says so of an agent that isn't up yet, too: nothing asks there.
         return hookOnlyEnds(w.agent) && this.comingUp(w) && !(await requestUp(w.id, this.preset(w.agent!))) && !(await mayAsk(w.id)) ? 'starting' : 'terminal';
@@ -2770,7 +2771,7 @@ export class Core {
     if (await this.exitedSince(w)) throw new t.ShellBehind();
     let asks = await this.asksFirst(w);
     // Caught half drawn, or a screen ah doesn't know, waited for by now (queue.ts UNREAD_SECONDS): that one is typed into.
-    if (asks === 'unread') asks = await sleep(300).then(() => this.asksFirst(w));
+    if (asks === 'unread' || asks === 'unsure') asks = await sleep(300).then(() => this.asksFirst(w));
     if (asks === 'covered') throw new BoxCovered();
     if (asks && typeof asks === 'object') throw new BoxCovered(asks.by);
     if (asks === 'list' || (asks === 'maybe' && !anyway)) throw new t.PromptUp();
@@ -2783,8 +2784,9 @@ export class Core {
    * its hook speaks of it, some lists no hook ever speaks of, and in a window just come back none has yet; others have
    * no hook. `maybe`: it can't be told from its prompt. `covered`, `unread`: no message box is seen (messageBlock).
    * `by`: another program has its terminal, an editor opened from it; whatever that shows, what's typed would go into it.
+   * `unsure`: whether one has can't be told. It's waited for as a screen that can't be read is, a minute at most.
    */
-  private async asksFirst(w: WindowView): Promise<MessageBlock | { by: string }> {
+  private async asksFirst(w: WindowView): Promise<MessageBlock | { by: string } | 'unsure'> {
     if (!w.agent) return null;
     // What it asks is what the words answer.
     const waiting = w.status === 'waiting';
@@ -2793,13 +2795,19 @@ export class Core {
     const preset = this.preset(w.agent);
     if (!waiting && block === null && preset.feed === 'claude' && preset.midTurnInput) return null;
     const by = await this.programOver(w);
-    return by === null ? block : { by };
+    return by === 'unsure' ? (block === null || block === 'unread' ? by : block) : (by ?? block);
   }
 
-  /** The program that has its agent's terminal (sessions.ts programOver); null too where that can't be told. */
-  private programOver(w: WindowView): Promise<string | null> {
-    return t.panePid(w.id).then((pid) => programOver(pid, this.config.presets)).catch(() => null);
+  /** The program that has its agent's terminal (sessions.ts programOver). */
+  private programOver(w: WindowView): Promise<{ by: string } | 'unsure' | null> {
+    return lookOver(async () => programOver(await t.panePid(w.id), this.config.presets)).then((by) => by === null ? null : { by }, (err) => {
+      devlog.event('queue', { action: 'cant-tell-over', uid: w.uid, window: w.id, error: (err as Error).message });
+      return 'unsure' as const;
+    });
   }
+
+  /** Send Now's messages refused once because ah couldn't tell what's over their agent, and when: pressed again within a minute, one goes. */
+  private saidUnsure = new Map<string, number>();
 
   private async screenAsks(w: WindowView, agent: string): Promise<MessageBlock> {
     const preset = this.preset(agent);
@@ -4099,7 +4107,16 @@ export class Core {
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
       // Nothing to stop, and it asks something: said now, before it reads as working. A program over it would take the stop key too.
       const over = stopping && live.agent ? await this.programOver(live) : null;
-      const asks = over !== null ? { by: over } : stopping ? null : await this.asksFirst(live);
+      const asks = over ?? (stopping ? null : await this.asksFirst(live));
+      if (asks === 'unsure') {
+        const key = `${uid}/${itemId}`;
+        const again = now() - (this.saidUnsure.get(key) ?? -Infinity) < 60;
+        this.saidUnsure.delete(key);
+        if (!again) {
+          this.saidUnsure.set(key, now());
+          throw new CoreError(409, 'ah can’t tell whether another program is open over the agent; the message stays queued. Send it now again, and it goes in all the same');
+        }
+      }
       if (asks === 'covered' || (asks && typeof asks === 'object')) throw new CoreError(409, `${new BoxCovered(asks === 'covered' ? undefined : asks.by).message}; the message stays queued`);
       if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still in its box from the first time: taken out only once the box is visible.

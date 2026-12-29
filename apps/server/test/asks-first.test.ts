@@ -347,3 +347,30 @@ test('the session that started it may say how it goes on, but not that it never 
   await until(() => s.picked().length > 0, 10_000, 'picked');
   assert.deepEqual(s.picked(), [RESUME.rows[0]]);
 });
+
+test('a command the agent runs in a terminal of its own is not over it: messages go in at once, Send Now too', { timeout: 90_000 }, async () => {
+  const apart = { ...FREE, apart: ['sleep', '300'] };
+  await Promise.all([
+    // One whose box ah has never seen: only who has the terminal could hold it.
+    (async () => {
+      const s = await open({ ...apart, hook: false, preset: 'atlas', boxless: ['  orbit: ready', '  »'] }, 'orbit: ready');
+      await until(() => s.keys().includes('APART'), 15_000, 'its command runs');
+      await sleep(1500);
+      const from = Date.now();
+      await send(s.uid, 'Check the usage report');
+      await got(s, 'Check the usage report');
+      assert.ok(Date.now() - from < 20_000, `${Date.now() - from} ms`);
+    })(),
+    (async () => {
+      const s = await open(apart, '? for shortcuts');
+      await until(() => s.keys().includes('APART'), 15_000, 'its command runs');
+      await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, 'idle');
+      assert.equal((await send(s.uid, 'Wait for the tests')).outcome, 'delivered');
+      await until(async () => (await view(s.uid))?.status === 'busy', 15_000, 'its turn runs');
+      const { queueId } = await send(s.uid, 'Then the docs');
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${queueId}/send-now`);
+      assert.equal(now.status, 200, now.body);
+      await got(s, 'Then the docs');
+    })(),
+  ]);
+});
