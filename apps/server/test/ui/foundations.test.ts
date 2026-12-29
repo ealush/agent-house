@@ -1094,12 +1094,12 @@ test("text at twice the size: no line lies on the next, every box holds its word
         if (r.width && r.right > innerWidth + 1 && getComputedStyle(b).visibility !== 'hidden' && !swipedTo(b, r)) found.add(`off the page: ${b.ariaLabel ?? b.textContent}`);
       }
       return [...found];
-      /** Whether a swipe brings it: in a strip that itself ends on the page and scrolls only sideways (the Inbox's chips), far enough for its last px. */
+      /** Whether a swipe brings it: in the Inbox's chips, a strip that itself ends on the page and scrolls far enough for its last px. By name: a page that's too wide itself scrolls sideways too. */
       function swipedTo(b: Element, r: DOMRect) {
         for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) {
-          if (!/auto|scroll/.test(getComputedStyle(p).overflowX) || p.scrollWidth <= p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1) continue;
+          if (!p.matches('.inbox-counts')) continue;
           const at = p.getBoundingClientRect();
-          return at.right <= innerWidth + 1 && r.right - at.left + p.scrollLeft <= p.scrollWidth + 1;
+          return getComputedStyle(p).overflowX === 'auto' && at.right <= innerWidth + 1 && r.right - at.left + p.scrollLeft <= p.scrollWidth + 1;
         }
         return false;
       }
