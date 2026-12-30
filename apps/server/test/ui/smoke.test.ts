@@ -1138,12 +1138,13 @@ test('phone: a finger held on a session row lifts it into its menu, and the lift
   assert.equal(new URL(page.url()).hash, '#sessions', 'the lift opened nothing');
   for (const label of ['Open', 'Rename session', 'Pin', 'Terminate session']) await menu.getByRole('menuitem', { name: label }).waitFor();
   // A tap on the page puts it back; Escape too.
-  // (Wherever the row put them: its card is as wide as the list, and with a row low down it and the menu reach from
-  // the top to the bottom. What's left then is beside the menu. Looked for once they stand still: a card on its way
-  // up is over a spot that was free a moment before, and a tap on it opens the session.)
+  // (Wherever the row put them, with a finger's room all round: its card is as wide as the list, and with a row low
+  // down it and the menu reach from the top to the bottom, so what's left is beside the menu. A tap a few pixels
+  // from the card is the card's: the browser gives it to the nearest thing there is to press, which opens the session.)
   await menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const bare = await page.evaluate(() => {
-    for (const x of [200, innerWidth - 24]) for (let y = 8; y < innerHeight; y += 8) if (document.elementFromPoint(x, y)?.matches('.press-menu')) return [x, y] as const;
+    const free = (x: number, y: number) => [[0, 0], [-24, 0], [24, 0], [0, -24], [0, 24]].every(([dx, dy]) => document.elementFromPoint(x + dx!, y + dy!)?.matches('.press-menu'));
+    for (const x of [200, innerWidth - 40]) for (let y = 32; y < innerHeight - 24; y += 8) if (free(x, y)) return [x, y] as const;
     return null;
   });
   assert.ok(bare !== null, 'some of the page is left to tap');
