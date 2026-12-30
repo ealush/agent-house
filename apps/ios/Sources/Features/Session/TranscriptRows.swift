@@ -410,9 +410,9 @@ struct RadialTransferRing: View {
 struct ClaimedSenderLine: View {
     let name: String
     let nameFont: Font
-    let nameColor: String
+    let nameColor: Color
     let doubtFont: Font
-    let doubtColor: String
+    let doubtColor: Color
     var count: Int? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
