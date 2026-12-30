@@ -16,7 +16,7 @@
 //                        when the agent crashes in it
 //   AUTHFAIL             answers with the harness's "sign in again" error
 //   SLOW <ms> [LOUD]     works that long before answering; LOUD prints as it goes (a turn ah
-//                        reads as working however long, not one gone quiet)
+//                        reads as working however long, not one gone quiet); a lone Escape stops it
 //                        STOPPED: says one thing, and then its turn is stopped, as Escape does
 //                        JOINED: another message comes in the same turn, before it answers
 //                        CLEARED: it has another conversation from there on, empty until the next message
@@ -285,6 +285,7 @@ let pasting = false;
 // FAKE_HARNESS_EAT_ENTER: its first Enter is lost, the text left in its box (Grok's start screen).
 let eatEnter = !!process.env.FAKE_HARNESS_EAT_ENTER;
 let busy = false;
+let running = null;
 const queue = [];
 
 /** A message ah typed for another session, or for itself (server/envelope.ts), opens with its tag: its words are what it says. */
@@ -310,7 +311,9 @@ function submit(text) {
   if (making && / TALKING\b/.test(first)) reply('I’ll look', true);
   if (making) command('made');
   const spawning = kids ? spawn(Number(kids[1]), kids[2] === 'HOLD' ? 'HOLD' : Number(kids[2]), kids[3].includes('BG'), kids[3].includes('NEST')) : Promise.resolve();
-  setTimeout(async () => {
+  const timer = setTimeout(async () => {
+    if (running?.timer !== timer) return;
+    running = null;
     await spawning;
     if (loud) clearInterval(loud);
     if (crash) {
@@ -345,6 +348,24 @@ function submit(text) {
     if (queue.length) submit(queue.shift());
     if (bgtask && kind === 'claude') void wake(Number(bgtask[1]));
   }, slow ? Number(slow[1]) : crash?.[1] ? Number(crash[1]) : 150);
+  running = { slow: !!slow, timer, loud, first };
+}
+
+/** A lone Escape stops a SLOW turn, as the real agents' does, then what's queued goes on. */
+function interruptSlow() {
+  if (!running?.slow) return false;
+  const turn = running;
+  running = null;
+  clearTimeout(turn.timer);
+  if (turn.loud) clearInterval(turn.loud);
+  buf = '';
+  if (kind === 'claude') claudeLine('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
+  else codexLine('event_msg', { type: 'turn_aborted', reason: 'interrupted' });
+  busy = false;
+  state('done');
+  console.log(`INTERRUPTED ${turn.first.slice(0, 40)}`);
+  if (queue.length) submit(queue.shift());
+  return true;
 }
 
 /** A background task's wake-ups: Claude Code types its notification in, works a turn and settles, saying nothing. */
@@ -373,6 +394,7 @@ const drawBox = () => {
 
 process.stdin.on('data', (chunk) => {
   let s = chunk.toString();
+  if (s === '\x1b' && interruptSlow()) return drawBox();
   while (s.length) {
     if (pasting) {
       const end = s.indexOf('\x1b[201~');

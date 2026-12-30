@@ -207,7 +207,16 @@ test('an editor opened over the agent (Ctrl+G): messages wait as long as it is o
     // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START; a Mac counts whole seconds). An editor known by name never is.
     if (by === 'tee') await sleep(4500);
     ah.tmux('send-keys', '-t', s.id, 'C-g');
-    await until(() => (by === 'tee' ? !shows().includes('? for shortcuts') : shows().includes('notes.txt')), 10_000, `${what}: open`);
+    // The editor's whole screen, not its first paint: vim names the file before it draws the
+    // ~ lines and its last line, and a picture taken then differs from the next though no
+    // letter went in. Nano's last lines are its shortcuts.
+    const whole = () => {
+      const screen = shows(), lines = screen.split('\n').filter((l) => l.trim());
+      if (by === 'tee') return !screen.includes('? for shortcuts');
+      if (by === 'nano') return screen.includes('notes.txt') && lines.at(-1)!.includes('^X');
+      return lines.some((l) => l.trim() === '~') && lines.at(-1)!.includes('notes.txt');
+    };
+    await until(whole, 10_000, `${what}: open`);
     const before = shows();
     const keys = s.keys();
     const from = Date.now();
