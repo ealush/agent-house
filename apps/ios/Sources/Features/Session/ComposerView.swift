@@ -2786,7 +2786,15 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : queue.items.allSatisfy { $0.from?.isUnknown == true } ? MessageFrom.senderUnknown : "From other sessions" }
+    private var lineTitle: String {
+        if onlyUnsent { return QueueUnconfirmed.title }
+        guard onlyTheirs else { return "Up next" }
+        if queue.items.allSatisfy({ $0.from?.isAh == true }) { return "From Agent House" }
+        guard queue.items.allSatisfy({ $0.from?.isUnknown == true }) else { return "From other sessions" }
+        // One unknown sender waiting, claiming one name: the line says it, doubt and all.
+        let headings = Set(queue.items.compactMap { $0.from?.heading })
+        return headings.count == 1 ? headings.first! : MessageFrom.senderUnknown
+    }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.

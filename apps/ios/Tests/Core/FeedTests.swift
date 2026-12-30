@@ -678,8 +678,36 @@ import ImageIO
     let from = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown"}"#.utf8))
     #expect(from.isUnknown && !from.isAh)
     #expect([from.heading, from.line, from.what] == ["Sender unknown", "Sender unknown", ""])
+    // One that says a name and an emoji (`messageFrom` 4): the name is read as claimed, never
+    // as who it is, in the heading and the line alike; the mark beside it is its emoji.
+    let claimed = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Cosmo","icon":"🪐"}"#.utf8))
+    #expect(claimed.isUnknown && claimed.claimedName == "Cosmo" && claimed.claimedIcon == "🪐")
+    #expect([claimed.heading, claimed.line, claimed.what] == ["Cosmo · name not verified", "🪐 Cosmo · name not verified", ""])
+    // A name with no emoji, and an emoji with no name: only the name is read.
+    let nameOnly = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Helper"}"#.utf8))
+    #expect(nameOnly.claimedIcon == nil && nameOnly.line == "Helper · name not verified")
+    let iconOnly = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","icon":"🪐"}"#.utf8))
+    #expect(iconOnly.claimedName == nil && iconOnly.claimedIcon == nil && iconOnly.heading == "Sender unknown")
+    #expect(claimed.spoken == "Message from Cosmo, name not verified.")
+    // A long claimed name is kept whole for the line; the card cuts it, not the doubt.
+    let long = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: String(repeating: "A", count: 40), icon: "🪐")
+    #expect(long.heading == "\(String(repeating: "A", count: 40)) · name not verified")
+    // A claim of the wrong type is no claim, and the sender is not dropped with it.
+    let wrong = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":7,"icon":true}"#.utf8))
+    #expect(wrong.isUnknown && wrong.claimedName == nil && wrong.claimedIcon == nil && wrong.heading == "Sender unknown")
+    // A verified-style mark is refused as the emoji, and in the name.
+    let ticked = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "✅")
+    #expect(ticked.claimedName == "Cosmo" && ticked.claimedIcon == nil && ticked.line == "Cosmo · name not verified")
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo ✅").claimedName == nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "🪐🪐").claimedIcon == nil)
+    // A Hebrew claimed name reads as claimed, right to left and all.
+    let hebrew = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "קוסמו", icon: "🪐")
+    #expect(hebrew.heading == "קוסמו · name not verified" && hebrew.spoken == "Message from קוסמו, name not verified.")
     // Another session's message by that name is still that session's.
     #expect(!MessageFrom(kind: "message", session: "a1", title: "Sender unknown").isUnknown)
+    // A claim beside a named session is not read: it is that session's message.
+    let named = MessageFrom(kind: "message", session: "a1", title: "Tests", claims: "Cosmo", icon: "🪐")
+    #expect(named.claimedName == nil && named.claimedIcon == nil && named.heading == "Tests message")
     let notice = try JSONDecoder().decode(NoticesStateDTO.Notice.self, from: Data(#"{"id":"n1","level":"info","text":"Done","at":1,"unknown":true}"#.utf8))
     let known = try JSONDecoder().decode(NoticesStateDTO.Notice.self, from: Data(#"{"id":"n1","level":"info","text":"Done","at":1,"from":{"uid":"a1","title":"Tests"}}"#.utf8))
     #expect([notice.teller, known.teller] == ["Sender unknown", "Tests"])

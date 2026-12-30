@@ -434,7 +434,20 @@ struct FromCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 FromMark(from: from, size: 18)
-                if from.isUnknown {
+                if let claimed = from.claimedName {
+                    // What it says it is, bold, with the doubt kept quiet beside it and never
+                    // cut: a long claimed name gives way first.
+                    Text(claimed)
+                        .font(.ah(.subheadline).weight(.semibold))
+                        .foregroundStyle(theme.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text("name not verified")
+                        .font(.ah(.footnote))
+                        .foregroundStyle(theme.muted)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                } else if from.isUnknown {
                     Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
                         .foregroundStyle(theme.text2)
@@ -491,6 +504,7 @@ struct FromCard: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .modifier(FromEdge())
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(from.spoken)
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
         .accessibilityIdentifier("from-card")
     }
@@ -690,6 +704,9 @@ struct FromMark: View {
     var body: some View {
         if from?.isAh == true {
             AhGlyph(size: size)
+        } else if let icon = from?.claimedIcon {
+            // Its chosen emoji stands where the terminal mark was.
+            Text(icon).font(.system(size: size * 0.9)).frame(width: size, height: size).accessibilityHidden(true)
         } else if from?.isUnknown == true {
             Image(systemName: "terminal").font(.system(size: size * 0.75)).frame(width: size, height: size).accessibilityHidden(true)
         } else {
