@@ -26,6 +26,8 @@ final class InboxUITests: XCTestCase {
             address.typeText(origin)
             app.textFields["setupCode"].tap()
             app.textFields["setupCode"].typeText(code)
+            // On a phone it stands below the fold, and a list makes only the rows in sight.
+            if !app.buttons["connectHost"].waitForExistence(timeout: 2) { app.swipeUp() }
             app.buttons["connectHost"].tap()
             XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
         }
