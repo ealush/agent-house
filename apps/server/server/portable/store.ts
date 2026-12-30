@@ -116,6 +116,11 @@ export class PortableStore {
     return this.db.conversation.findUnique({ where: { harness_harnessId: { harness, harnessId } } });
   }
 
+  /** Owners of the portable directory's generations, including older documents no link names now. */
+  storageOwners(): Promise<Array<{ id: string; cwd: string; title: string; harness: string; harnessId: string }>> {
+    return this.db.conversation.findMany({ select: { id: true, cwd: true, title: true, harness: true, harnessId: true } });
+  }
+
   /** Where a document for `id` at this content hash lives (stable: the same bytes, the same file). */
   docPath(id: string, sha256: string): string {
     return join(this.dir, id, `${sha256.slice(0, 16)}.json`);

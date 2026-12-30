@@ -20,6 +20,10 @@ const FIXTURES = `${PROTOCOL}fixtures/`;
 
 /** Which manifest path each fixture is pinned under (contract.test.ts takes them there). */
 const PINNED: Record<string, string> = {
+  'storage.json': 'GET /api/storage',
+  'storage-projects.json': 'GET /api/storage/projects',
+  'storage-project.json': 'GET /api/storage/projects/:id',
+  'storage-files.json': 'GET /api/storage/files/:kind',
   'hello.json': 'GET /api/hello',
   'auth-status.json': 'GET /api/auth/status',
   'state.json': 'GET /api/state',

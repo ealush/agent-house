@@ -1,0 +1,60 @@
+{
+  "parts": [
+    {
+      "kind": "search",
+      "bytes": 45056
+    },
+    {
+      "kind": "archive",
+      "bytes": 0
+    },
+    {
+      "kind": "copies",
+      "bytes": 0
+    },
+    {
+      "kind": "attachments",
+      "bytes": 4096
+    },
+    {
+      "kind": "other",
+      "bytes": 503808
+    }
+  ],
+  "totalBytes": 552960,
+  "availableBytes": 718986428416,
+  "agentBytes": 0,
+  "partial": false,
+  "unreadableCount": 0,
+  "unreadableParts": [],
+  "agentPartial": false,
+  "host": "host",
+  "state": "ready",
+  "countedAt": 1798539791217,
+  "freeDatabaseBytes": 0,
+  "projectCount": 3,
+  "projectBytes": 0,
+  "assignedParts": [
+    {
+      "kind": "search",
+      "bytes": 0
+    },
+    {
+      "kind": "archive",
+      "bytes": 0
+    },
+    {
+      "kind": "copies",
+      "bytes": 0
+    },
+    {
+      "kind": "attachments",
+      "bytes": 0
+    },
+    {
+      "kind": "other",
+      "bytes": 0
+    }
+  ],
+  "automaticCleanup": false
+}

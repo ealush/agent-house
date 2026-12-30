@@ -349,6 +349,7 @@
   },
   "features": {
     "briefing": 2,
+    "storage": 1,
     "attachedTerminal": 2,
     "capabilities": 1,
     "uploads": 3,

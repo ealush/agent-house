@@ -273,6 +273,17 @@ test('the shapes clients read are still all there', async () => {
   assert.equal(answered.status, 200, answered.body);
   take('job-answered.json', 'POST /api/jobs/runs/:run/decide', answered.json());
   take('capabilities.json', 'GET /api/capabilities', (await http(ah, 'GET', '/api/capabilities', { cookie })).json());
+  writeFileSync(join(ah.dir, 'cache', 'ah', 'uploads', 'example.txt'), 'An example attachment.');
+  take('storage.json', 'GET /api/storage', await until(async () => {
+    const r = await http(ah, 'GET', '/api/storage', { cookie });
+    assert.equal(r.status, 200, r.body);
+    const value = r.json();
+    return value.countedAt && value.state === 'ready' ? value : null;
+  }, 20_000, 'storage counted in the background'));
+  const storageProjects = take('storage-projects.json', 'GET /api/storage/projects', (await http(ah, 'GET', '/api/storage/projects', { cookie })).json()) as { items: Array<{ id: string }> };
+  assert.ok(storageProjects.items.length);
+  take('storage-project.json', 'GET /api/storage/projects/:id', (await http(ah, 'GET', `/api/storage/projects/${storageProjects.items[0].id}`, { cookie })).json());
+  take('storage-files.json', 'GET /api/storage/files/:kind', (await http(ah, 'GET', '/api/storage/files/attachments', { cookie })).json());
   // The Spaces: only the ones made, each with its projects (docs/spec/17-spaces.md).
   take('spaces.json', 'GET /api/spaces', (await http(ah, 'GET', '/api/spaces', { cookie })).json());
   take('space-brief.json', 'GET /api/spaces/:name/brief', (await http(ah, 'GET', '/api/spaces/Contract/brief', { cookie })).json());

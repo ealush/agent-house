@@ -734,6 +734,17 @@ export class CheckoutsService {
     return row && { path: row.path, repoRoot: row.repoRoot, branch: row.branch, kind: row.kind };
   }
 
+  /** Historical roots too: removing a worktree must not split its conversations into another project. No git survey. */
+  async storageRoots(cwds: string[] = []): Promise<Array<{ path: string; repoRoot: string }>> {
+    const roots = await this.db.checkout.findMany({ select: { path: true, repoRoot: true } });
+    for (const cwd of new Set(cwds)) {
+      if (roots.some((r) => isIn(r.path, cwd))) continue;
+      const id = await repoIdentity(cwd).catch(() => null);
+      if (id?.isGit && id.checkoutRoot && id.repoRoot) roots.push({ path: id.checkoutRoot, repoRoot: id.repoRoot });
+    }
+    return roots;
+  }
+
   /** What `dir` is where git gave no answer: the checkout ah has it down as. A session that goes on there keeps its ports and its place in it. */
   private async byRecord(dir: string, id: RepoIdentity): Promise<RepoIdentity> {
     const row = id.unread ? await this.rowAround(dir) : null;
