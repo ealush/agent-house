@@ -116,6 +116,7 @@ topic a file, never a secret) and by the person.
 
 A session in the Space reads them wherever it works: its harness gets `--add-dir` to the
 Space's folder and the Space's pointer (SPC-7), so nothing is written into a project.
+Grok works only in its own folder: it gets the pointer alone, which says where the Space's folder is.
 Claude Code asks about that folder as a session starts, unless it was trusted there before: "Adding
 a new directory", with *No, start without it* and *Yes, add it*. The request says which folder.
 
@@ -286,7 +287,8 @@ git repository:
   `AH_SPACE_MEMORY_DIR`, `AH_SPACE_ARTIFACTS_DIR`, `AH_SPACE_CONTEXT_FILE`, plus `AH_ROLE` and
   `AH_MANAGED_BY` when supervised.
 - **Native CLI, MCP & hook injection:** Harnesses with verified flags receive
-  `--add-dir <contextDir>` (`claude`, `codex`, `gemini`/`agy`, `grok`), a compact Space + role
+  `--add-dir <contextDir>` (`claude`, `gemini`/`agy`; `codex` a writable root; not `grok`, which
+  starts no conversation with a second folder), a compact Space + role
   pointer (`claude` `--append-system-prompt`, `codex` `-c developer_instructions=...`, `grok`
   `--rules`), and Agent House's built-in stdio MCP server (`node bin/ah.js mcp`) with role-scoped
   tools (`claude` `--mcp-config` + `--allowedTools mcp__ah__*`, `codex` `-c mcp_servers.ah.*`).
