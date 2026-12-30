@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, connect, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -443,6 +443,91 @@ test('the service worker keeps the page and its files, never what /api says', { 
     assert.ok(kept.some((u) => /^\/assets\/gui-.+\.css$/.test(u)), "a conversation's styles, which load apart");
     assert.deepEqual(kept.filter((u) => !(u === '/' || u.startsWith('/assets/'))), [], 'nothing else, /api least of all');
   } finally {
+    await ctx.close();
+  }
+});
+
+/** The conversation's stylesheet in the build, and whether an open page has its rules. */
+const guiCss = () => join(dist, 'assets', readdirSync(join(dist, 'assets')).find((f) => /^gui-.+\.css$/.test(f))!);
+const styled = (page: Page) => page.evaluate(() => [...document.styleSheets].some((s) => /\/gui-/.test(s.href ?? '') && s.cssRules.length > 100));
+
+test('what the worker keeps of a build is whole, a file only fetched ahead too', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    // As after a deploy, with every name new: nothing kept yet, by the worker or by the browser.
+    await page.evaluate(async () => {
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const r of await cache.keys()) if (new URL(r.url).pathname !== '/') await cache.delete(r);
+      }
+    });
+    await (await ctx.newCDPSession(page)).send('Network.clearBrowserCache');
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });
+    const kept = () =>
+      page.evaluate(async () => {
+        const out: [string, number][] = [];
+        for (const name of await caches.keys()) {
+          const cache = await caches.open(name);
+          for (const r of await cache.keys()) if (new URL(r.url).pathname !== '/') out.push([new URL(r.url).pathname, (await (await cache.match(r))!.arrayBuffer()).byteLength]);
+        }
+        return out;
+      });
+    await until(async () => (await kept()).some(([f]) => /\/gui-.+\.css$/.test(f)), 10_000, "the conversation's styles kept");
+    const files = await kept();
+    assert.ok(files.length > 20, `${files.length} files kept`);
+    assert.deepEqual(files.filter(([f, bytes]) => bytes !== readFileSync(join(dist, f)).length), [], 'each as the build has it');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('a stylesheet asked for while a build was writing it is whole on the next load', { skip, timeout: 90_000 }, async () => {
+  const whole = readFileSync(guiCss());
+  writeFileSync(guiCss(), '');
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    const asked = page.waitForResponse((r) => /\/gui-.+\.css$/.test(r.url()));
+    await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
+    await asked;
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    writeFileSync(guiCss(), whole);
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });
+    await until(() => styled(page), 5_000, "the conversation's styles");
+  } finally {
+    writeFileSync(guiCss(), whole);
+    await ctx.close();
+  }
+});
+
+test('a broken stylesheet an earlier worker kept goes with that worker', { skip, timeout: 90_000 }, async () => {
+  const whole = readFileSync(guiCss());
+  const sw = join(dist, 'sw.js');
+  const now = readFileSync(sw, 'utf8');
+  const before = now.replace("'ah-assets-2'", "'ah-assets-1'");
+  assert.ok(before !== now, 'the kept files moved to a store of their own');
+  writeFileSync(sw, before);
+  // Half a file: what a browser took for the whole one, for a year.
+  writeFileSync(guiCss(), '.half{color:red}');
+  const { ctx, page } = await installed();
+  try {
+    assert.equal(await styled(page), false);
+    writeFileSync(guiCss(), whole);
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });
+    assert.equal(await styled(page), false, 'an ordinary reload keeps it: the fault this is about');
+    writeFileSync(sw, now);
+    await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()));
+    await until(() => page.evaluate(async () => (await caches.keys()).includes('ah-assets-2') && !(await caches.keys()).includes('ah-assets-1')), 20_000, 'the new worker');
+    await page.reload({ waitUntil: 'load' });
+    await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });
+    await until(() => styled(page), 5_000, "the conversation's styles");
+  } finally {
+    writeFileSync(sw, now);
+    writeFileSync(guiCss(), whole);
     await ctx.close();
   }
 });

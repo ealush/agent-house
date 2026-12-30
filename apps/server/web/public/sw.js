@@ -6,8 +6,8 @@
 
 /** The last index.html the host served. */
 const SHELL = 'ah-shell-1';
-/** /assets/*: the page's scripts, styles and fonts. */
-const ASSETS = 'ah-assets-1';
+/** /assets/*: the page's scripts, styles and fonts. A new name lets go of what browsers kept: 1 could hold the conversation's styles with nothing in them (`checked`, below). */
+const ASSETS = 'ah-assets-2';
 /** Files kept across deploys; the oldest go first (each deploy leaves its old build's behind). */
 const KEEP_ASSETS = 300;
 /** A launch waits this long for the host before opening the kept page (it keeps asking). */
@@ -51,9 +51,17 @@ async function keepShell() {
   await (await caches.open(SHELL)).put('/', res);
   const assets = await caches.open(ASSETS);
   const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
-  await Promise.all(urls.map(async (u) => (await assets.match(u)) || assets.add(u).catch(() => {})));
+  await Promise.all(urls.map(async (u) => (await assets.match(u)) || assets.add(checked(u)).catch(() => {})));
   await trim(assets);
 }
+
+/**
+ * A file asked for by its address, as a request of this worker's own, and past the browser's copy, which
+ * it checks with the host. Never the page's request passed on: Chromium races that with the network
+ * (pastWorker), and of a file the page only fetches ahead (<link rel="prefetch">) it hands this side
+ * the right headers and an empty body, which was then kept as the conversation's styles.
+ */
+const checked = (url) => new Request(url, { cache: 'no-cache' });
 
 const isPage = (res) => res.ok && res.status === 200 && (res.headers.get('content-type') || '').startsWith('text/html');
 
@@ -103,7 +111,7 @@ async function asset(req) {
   const cache = await caches.open(ASSETS);
   const hit = await cache.match(req);
   if (hit) return hit;
-  const res = await fetch(req);
+  const res = await fetch(checked(req.url));
   // A missing file is a 404 (a deploy took it): never kept, so the page reloads for the new build.
   if (res.ok && res.status === 200) {
     await cache.put(req, res.clone()).catch(() => {});
