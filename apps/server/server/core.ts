@@ -4033,13 +4033,14 @@ export class Core {
   /**
    * What a stop put back in a box that was empty before it, once it's there. Claude Code draws it a moment after
    * its turn reads as over, on a loaded machine a second and more: waited for while the turn the stop ended, the
-   * one of `sought` (typed in last), may still come back, and no longer.
+   * one of `sought` (typed in last), may still come back, and no longer. `unknownPrompt`:
+   * a prompt ah didn't send may come back the same way, with nothing to ask the conversation.
    */
-  private async handedBack(w: WindowView, sought: Sought[] | undefined): Promise<string | null> {
+  private async handedBack(w: WindowView, sought: Sought[] | undefined, unknownPrompt = false): Promise<string | null> {
     const until = Date.now() + HAND_BACK_MS;
     for (;;) {
       const back = await this.inputBox(w.id);
-      if (back || !sought || Date.now() >= until || !(await this.comesBack(w.uid, sought))) return back;
+      if (back || Date.now() >= until || (sought ? !(await this.comesBack(w.uid, sought)) : !unknownPrompt)) return back;
       await sleep(100);
     }
   }
@@ -4248,15 +4249,42 @@ export class Core {
         // (Held messages somebody typed in the terminal come back too: left where they are, the
         // urgent one goes in behind them.)
         const cut = fresh && !requeued && Date.now() - fresh.at < 5000 ? fresh : null;
+        // Plain words of the owner's carry no envelope: two of those go in as one, as they
+        // always have. Anything else (an answer, an event, another session's or a claimed
+        // sender's words) must stand alone, or it can't be told from pasted text.
+        const plainOwners = (item: QueueItem) => !item.from && !item.launchChange && !unwrapMessage(item.text);
         const takeBack = async (sought?: Sought[]): Promise<boolean> => {
-          const back = box === '' && !held ? await this.handedBack(live, sought) : null;
+          // A prompt ah didn't send (typed in the terminal) has no sought to wait by:
+          // where the person's words are still the last in the conversation, its stop
+          // may hand them back all the same, drawn a moment after the turn reads over.
+          const back = box === '' && !held ? await this.handedBack(live, sought, !sought && this.replies.peek(uid)?.role === 'user') : null;
           if (box === '') await this.clearHandedBack(live, 0, held);
           if (!back || requeued) return !!back;
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
+          // Whose words the handed-back ones are known to be, when ah sent them: the owed
+          // item, or the last delivery when the box holds its text. Words typed in the
+          // terminal are known to nobody: no item has them.
+          const known = owed && again === owed.text ? owed : last && boxHolds(back, last.item.text) ? last.item : null;
+          if (!plainOwners(next) || (known && !plainOwners(known))) {
+            // Not joined, whatever is owed: an urgent one that isn't the owner's plain
+            // words stands alone, and so does a handed-back one known not to be plain.
+            // The urgent one goes in alone, and the one handed back goes first in line
+            // after it, pictures and envelope and all, as its item has them; words typed
+            // in the terminal go in again as a new item of their own. The cutOff path
+            // below requeues it once the urgent one is in, and giveBack puts it back if
+            // the urgent one is removed meanwhile or its typing fails before landing:
+            // each once, never twice.
+            console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in again after the urgent message`);
+            cutOff = known ?? { id: randomUUID().slice(0, 8), text: again, enter: true, at: now() };
+            // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
+            if (owed && again === owed.text) this.queues.clear(uid, owed.id);
+            return true;
+          }
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
           // Without its trailing space: Claude's line loses it, and the feed's join must match.
           text = `${again.trimEnd()}\n\n${next.text}`;
           handed = owed && again === owed.text ? owed : { id: randomUUID().slice(0, 8), text: again, enter: true, at: now() };
+          cutOff = null;
           // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
           if (owed && again === owed.text) this.queues.clear(uid, owed.id);
           return true;
@@ -4266,7 +4294,7 @@ export class Core {
           beside = last.item.text;
           // Read once more right before typing: what comes first (the turn's snapshot) can take seconds.
           late = async () => {
-            if (await takeBack()) [beside, cutOff] = [undefined, null];
+            if (await takeBack()) beside = undefined;
           };
         }
         // Taken into the conversation and stopped before a word of answer (Codex keeps it and

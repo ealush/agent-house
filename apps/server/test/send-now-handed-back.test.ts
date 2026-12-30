@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startAh, cleanup, http, until } from './helpers.ts';
+import { startAh, cleanup, http, signIn, until } from './helpers.ts';
+import { tool } from './hosts-bed.ts';
 
 const boxed = fileURLToPath(new URL('./fixtures/boxed-agent.js', import.meta.url));
 
@@ -134,3 +135,184 @@ for (const [when, what] of [['stopping', 'while the stop lands'], ['typing', 'as
     }
   });
 }
+
+/** A bed for an answer meeting a handed-back prompt: the fixture hangs its first turn and hands its prompt back. */
+async function answerBed(extra?: string) {
+  const ah = await startAh({
+    auth: {},
+    idleAfter: 1,
+    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${boxed} --transcript --restore --late=0`, match: '^node$', feed: 'claude' }],
+  }, extra);
+  ah.you = await signIn(ah);
+  const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } })).json();
+  const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+  await until(async () => (await window())?.harnessId, 15000, 'its transcript adopted');
+  await sleep(5500);
+  const received = () => ah.tmux('capture-pane', '-pJ', '-t', id).match(/RECEIVED:.*/g)?.map((l) => l.trimEnd()) ?? [];
+  const queue = async () => (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ id: string; text: string }>;
+  const send = async (text: string) => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json();
+  /** The session asks, the owner answers: delivered at once when idle, queued behind a running turn. */
+  const answer = async (words: string) => {
+    const asked = await tool(ah, uid, 'ask_user', { question: 'Which database?', options: ['Postgres', words] });
+    assert.equal(asked.error, false, asked.text);
+    const run = /jr-[0-9a-f]{8}/.exec(asked.text)![0];
+    assert.equal((await http(ah, 'POST', `/api/jobs/runs/${run}/decide`, { body: { choice: words } })).status, 200);
+  };
+  const settled = () => until(async () => { const w = await window(); return w.unsent || (['idle', 'attention'].includes(w.status) && !w.delivering); }, 30000, 'settled');
+  return { ah, id, uid, window, received, queue, send, answer, settled };
+}
+
+test('an answer sent now over a plain prompt handed back: the answer alone, then the prompt again, each once', { timeout: 120_000 }, async () => {
+  const b = await answerBed();
+  try {
+    assert.equal((await b.send('Paint the fence green.')).outcome, 'delivered');
+    await until(() => b.received().length === 1, 10000, 'the agent took the plain prompt');
+    await sleep(5500);
+    await b.answer('SQLite');
+    const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
+    assert.equal((await http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {})).status, 200);
+    await until(() => b.received().length >= 3, 30000, 'the handed-back prompt went in again after the answer');
+    await b.settled();
+    const got = b.received();
+    assert.equal(got.length, 3, got.join(' | '));
+    assert.match(got[1], /kind="answer"[^>]*> SQLite <\/ah-message>/, 'the answer stands alone');
+    assert.doesNotMatch(got[1], /Paint the fence/, 'no earlier words in the answer');
+    assert.equal(got[2], 'RECEIVED:Paint the fence green.');
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
+
+test('a plain message sent now over an answer handed back: the plain one alone, then the answer again, each once', { timeout: 120_000 }, async () => {
+  const b = await answerBed();
+  try {
+    await b.answer('SQLite');
+    await until(() => b.received().length === 1, 15000, 'the agent took the answer');
+    await sleep(5500);
+    const queued = await b.send('Then water the plants');
+    assert.equal(queued.outcome, 'queued');
+    assert.equal((await http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.queueId}/send-now`, {})).status, 200);
+    await until(() => b.received().length >= 3, 30000, 'the handed-back answer went in again after the plain message');
+    await b.settled();
+    const got = b.received();
+    assert.equal(got.length, 3, got.join(' | '));
+    assert.equal(got[1], 'RECEIVED:Then water the plants');
+    assert.match(got[2], /kind="answer"[^>]*> SQLite <\/ah-message>/, 'the answer again, alone');
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
+
+test('an answer sent now over a handed-back prompt with a picture: the picture goes with the prompt again, not the answer', { timeout: 120_000 }, async () => {
+  const b = await answerBed();
+  try {
+    const picture = join(b.ah.dir, 'files', 'fence.png');
+    writeFileSync(picture, 'not really a png');
+    assert.equal((await b.send(`${picture} Paint the fence green.`)).outcome, 'delivered');
+    await until(() => b.received().length === 1, 10000, 'the agent took the prompt with its picture');
+    await sleep(5500);
+    await b.answer('SQLite');
+    const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
+    assert.equal((await http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {})).status, 200);
+    await until(() => b.received().length >= 3, 30000, 'the handed-back prompt went in again');
+    await b.settled();
+    const got = b.received();
+    assert.equal(got.length, 3, got.join(' | '));
+    assert.doesNotMatch(got[1], /fence\.png|Paint the fence/, 'the answer carries neither the picture nor the words');
+    assert.equal(got[2], `RECEIVED:${picture} Paint the fence green.`, 'the picture with its own prompt, from the owed item');
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
+
+test('the answer removed while its stop lands: the handed-back prompt goes in by itself, once, and the answer never', { timeout: 120_000 }, async () => {
+  const b = await answerBed();
+  try {
+    assert.equal((await b.send('Paint the fence green.')).outcome, 'delivered');
+    await until(() => b.received().length === 1, 10000, 'the agent took the plain prompt');
+    await sleep(5500);
+    await b.answer('SQLite');
+    const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
+    const pressed = http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {});
+    await until(() => b.ah.tmux('show-options', '-wqv', '-t', b.id, '@ah-state').trim() === 'done', 20000, 'stopped');
+    assert.equal((await http(b.ah, 'DELETE', `/api/sessions/${b.uid}/queue/${queued.id}`)).status, 200);
+    assert.notEqual((await pressed).status, 200);
+    await until(() => b.received().length > 1, 20000, 'the handed-back prompt goes in');
+    await sleep(5000);
+    assert.deepEqual(b.received(), ['RECEIVED:Paint the fence green.', 'RECEIVED:Paint the fence green.']);
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
+
+test('typing the answer fails before anything lands: the answer and the handed-back prompt each go in alone, once', { timeout: 150_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const [bin, stuck, tried] = ['bin', 'stuck', 'tried'].map((n) => join(dir, n));
+  mkdirSync(bin);
+  const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh\nif [ -e '${stuck}' ]; then case " $* " in *' load-buffer '*) : > '${tried}'; sleep 3; exit 1;; esac; fi\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const b = await answerBed(dir).finally(() => (process.env.PATH = path));
+  try {
+    assert.equal((await b.send('Paint the fence green.')).outcome, 'delivered');
+    await until(() => b.received().length === 1, 10000, 'the agent took the plain prompt');
+    await sleep(5500);
+    await b.answer('SQLite');
+    const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
+    writeFileSync(stuck, '');
+    const pressed = http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {});
+    await until(() => existsSync(tried), 30000, 'being typed');
+    assert.notEqual((await pressed).status, 200, 'nothing of the answer landed');
+    rmSync(stuck, { force: true });
+    await until(() => b.received().length >= 3, 40000, 'the answer, then the handed-back prompt');
+    await b.settled();
+    const got = b.received();
+    assert.equal(got.length, 3, got.join(' | '));
+    assert.match(got[1], /kind="answer"[^>]*> SQLite <\/ah-message>/, 'the answer alone');
+    assert.doesNotMatch(got[1], /Paint the fence/);
+    assert.equal(got[2], 'RECEIVED:Paint the fence green.');
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
+
+test('an answer sent now over a prompt already confirmed in its transcript: the answer alone, then the prompt again, each once', { timeout: 120_000 }, async () => {
+  const b = await answerBed();
+  try {
+    assert.equal((await b.send('Paint the fence green.')).outcome, 'delivered');
+    await until(() => b.received().length === 1, 10000, 'the agent took the plain prompt');
+    // Seen in its transcript while its turn still runs, no word of answer yet:
+    // nothing is shown as delivering any more.
+    await until(async () => { const w = await b.window(); return w.status === 'busy' && !w.delivering; }, 30000, 'the prompt confirmed, its turn still running');
+    await sleep(5500);
+    await b.answer('SQLite');
+    const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
+    assert.equal((await http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {})).status, 200);
+    await until(() => b.received().length >= 3, 30000, 'the handed-back prompt went in again after the answer');
+    await b.settled();
+    const got = b.received();
+    assert.equal(got.length, 3, got.join(' | '));
+    assert.match(got[1], /kind="answer"[^>]*> SQLite <\/ah-message>/, 'the answer stands alone');
+    assert.doesNotMatch(got[1], /Paint the fence/, 'no earlier words in the answer');
+    assert.equal(got[2], 'RECEIVED:Paint the fence green.');
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
+
+test('an answer sent now over words typed in the terminal: the answer alone, then those words again, each once', { timeout: 120_000 }, async () => {
+  const b = await answerBed();
+  try {
+    // Typed in the terminal itself: ah never sent it, so nothing of ah's is owed for it.
+    b.ah.tmux('send-keys', '-t', b.id, '-l', 'Paint the fence green.');
+    b.ah.tmux('send-keys', '-t', b.id, 'Enter');
+    await until(() => b.received().length === 1, 10000, 'the agent took the terminal words');
+    await sleep(5500);
+    await b.answer('SQLite');
+    const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
+    assert.equal((await http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {})).status, 200);
+    await until(() => b.received().length >= 3, 30000, 'the terminal words went in again after the answer');
+    await b.settled();
+    const got = b.received();
+    assert.equal(got.length, 3, got.join(' | '));
+    assert.match(got[1], /kind="answer"[^>]*> SQLite <\/ah-message>/, 'the answer stands alone');
+    assert.doesNotMatch(got[1], /Paint the fence/, 'no earlier words in the answer');
+    assert.equal(got[2], 'RECEIVED:Paint the fence green.');
+    assert.deepEqual([(await b.window()).unsent, (await b.queue()).length], [0, 0]);
+  } finally { await cleanup(b.ah); }
+});
