@@ -245,3 +245,38 @@ test('a host without the storage feature hides the page on desktop and phone', {
     await ctx.close();
   }
 });
+
+test('retries automatically after an error without pressing anything and keeps prior data beside a later error', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  await ctx.addInitScript(() => { localStorage.setItem('ah.view', 'gui'); });
+  let calls = 0;
+  await ctx.route('**/api/storage**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/storage') {
+      calls++;
+      if (calls === 1) return route.fulfill({ status: 503, json: { error: 'Host unreachable for a moment.' } });
+      if (calls === 3) return route.fulfill({ status: 503, json: { error: 'Connection dropped briefly.' } });
+      return route.fulfill({ json: summary });
+    }
+    return route.fulfill({ json: { items: projects, total: projects.length, countedAt: now, state: 'ready' } });
+  });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#settings/storage`, { waitUntil: 'networkidle' });
+  const panel = page.locator('.storage-panel');
+  await panel.getByText('Host unreachable for a moment.').waitFor();
+  assert.equal(calls, 1);
+  // Second attempt succeeds automatically after the 10 s retry without any user press.
+  await panel.getByRole('button', { name: /Atlas/ }).waitFor({ timeout: 20_000 });
+  assert.equal(await panel.getByText('3.2 GB used by ah').count(), 1);
+  assert.equal(await panel.getByText('Host unreachable for a moment.').count(), 0);
+  // Coming back into view reloads immediately; a failed refresh keeps prior numbers with the error beside them.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await panel.getByText('Connection dropped briefly.').waitFor();
+  assert.equal(await panel.getByText('3.2 GB used by ah').count(), 1, 'prior summary stays visible');
+  assert.equal(await panel.getByRole('button', { name: /Atlas/ }).count(), 1, 'prior projects stay visible');
+  // Next visibility refresh succeeds and clears the error.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await panel.getByText('Connection dropped briefly.').waitFor({ state: 'detached' });
+  assert.equal(await panel.getByText('3.2 GB used by ah').count(), 1);
+  await ctx.close();
+});

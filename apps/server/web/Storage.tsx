@@ -124,8 +124,16 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       return;
     }
     let alive = true;
-    let failed = false;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (ms: number) => {
+      if (timer) clearTimeout(timer);
+      if (alive) timer = setTimeout(() => void load(), ms);
+    };
     const load = async () => {
+      if (!alive || inFlight) return;
+      inFlight = true;
+      if (timer) { clearTimeout(timer); timer = null; }
       try {
         const next = await client.storage();
         if (!alive) return;
@@ -140,15 +148,30 @@ export default function StoragePanel({ state }: { state?: State | null }) {
           const found = await client.storageProjects(q, sort, limit, offset);
           if (alive) { setProjects(found.items); setTotal(found.total); }
         }
-        if (alive) { failed = false; setError(''); }
+        if (alive) {
+          setError('');
+          schedule(next.state === 'counting' ? 2000 : 30_000);
+        }
       } catch (e) {
-        if (alive) { failed = true; setError(errorText(e)); }
+        if (alive) {
+          setError(errorText(e));
+          schedule(10_000);
+        }
+      } finally {
+        inFlight = false;
       }
     };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
     void load();
-    const interval = setInterval(() => { if (!failed) void load(); }, summary?.state === 'counting' || !summary ? 2000 : 30_000);
-    return () => { alive = false; clearInterval(interval); };
-  }, [client, gone, screen, q, sort, limit, offset, summary?.state]);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [client, gone, screen, q, sort, limit, offset]);
 
   const part = (kind: StorageKind) => summary?.parts.find((p) => p.kind === kind)?.bytes ?? 0;
   const assigned = (kind: StorageKind) => summary?.assignedParts.find((p) => p.kind === kind)?.bytes ?? 0;
@@ -266,12 +289,13 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       </>
     );
   } else {
-    const totalLabel = error
-      ? 'Unavailable'
-      : summary?.countedAt
-        ? summary.partial && summary.totalBytes === 0
-          ? 'Could not be read'
-          : `${bytes(summary.totalBytes)} used by ah`
+    const hasCount = !!summary?.countedAt;
+    const totalLabel = hasCount
+      ? summary!.partial && summary!.totalBytes === 0
+        ? 'Could not be read'
+        : `${bytes(summary!.totalBytes)} used by ah`
+      : error
+        ? 'Unavailable'
         : summary?.partial
           ? 'Count unavailable'
           : 'Counting…';
@@ -288,11 +312,15 @@ export default function StoragePanel({ state }: { state?: State | null }) {
             <h2>{hostLabel}</h2>
             <span>{totalLabel}</span>
           </div>
-          {error ? (
-            <p className="storage-empty" role="alert">{error}</p>
-          ) : summary?.countedAt ? (
+          {hasCount ? (
             <>
-              <Parts parts={summary.parts} />
+              <Parts parts={summary!.parts} />
+              {error && (
+                <p className="storage-note" role="alert">
+                  <Icon name="alert" size={16} />
+                  {error}
+                </p>
+              )}
               {partialNotice && (
                 <p className="storage-note" role="status">
                   <Icon name="alert" size={16} />
@@ -300,18 +328,20 @@ export default function StoragePanel({ state }: { state?: State | null }) {
                 </p>
               )}
               <div className="storage-card-foot">
-                <span>{bytes(summary.availableBytes)} available on disk</span>
+                <span>{bytes(summary!.availableBytes)} available on disk</span>
                 <span>{counted}</span>
               </div>
             </>
+          ) : error ? (
+            <p className="storage-empty" role="alert">{error}</p>
           ) : (
             <p className="storage-empty" role="status">
               {summary?.partial ? 'Storage could not be counted. Trying again shortly.' : 'Counting storage in the background…'}
             </p>
           )}
         </section>
-        {!error && agentsLine && <p className="storage-outside">{agentsLine}</p>}
-        {!error && summary?.countedAt ? (
+        {agentsLine && <p className="storage-outside">{agentsLine}</p>}
+        {hasCount ? (
           <>
             {search}
             <div className="storage-card storage-list">
@@ -330,7 +360,7 @@ export default function StoragePanel({ state }: { state?: State | null }) {
               })}
               {!projects.length && !categories.length && q && <p className="storage-empty">No matching projects or categories.</p>}
             </div>
-            <p className="storage-foot">{summary.partial ? 'Estimates. Some folders could not be read.' : 'Estimates. Shared files counted once.'}</p>
+            <p className="storage-foot">{summary!.partial ? 'Estimates. Some folders could not be read.' : 'Estimates. Shared files counted once.'}</p>
           </>
         ) : null}
       </>
@@ -342,7 +372,7 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       {back}
       {error && screen && <p className="panel-msg" role="alert">{error}</p>}
       {content}
-      {!error && (offset > 0 || total > limit) && (
+      {(offset > 0 || total > limit) && (
         <div className="storage-paging">
           {offset > 0 && <button type="button" className="btn" onClick={() => setOffset((n) => Math.max(0, n - limit))}>Previous</button>}
           <span>{offset + 1}–{Math.min(total, offset + limit)} of {total}</span>
