@@ -1483,7 +1483,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (what === 'terminate') method = 'DELETE';
   }
   if (path.startsWith('/api/review/')) return reviewApi(req, res, url, path, review, audit);
-  if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit);
+  if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit, caller);
   if (path === '/api/migrations' || path.startsWith('/api/migrations/')) return migrateApi(req, res, path, caller, migrations, audit);
   if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
   if (path === '/api/fleet' || path.startsWith('/api/fleet/')) return fleetApi(req, res, url, path, {

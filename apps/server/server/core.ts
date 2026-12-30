@@ -57,6 +57,7 @@ import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import type { PushRelay } from './pushRelay.ts';
 import { StateStream } from './stateStream.ts';
+import { effectiveYours, markYours, withYoursMeta, yoursFromMeta } from './yours.ts';
 import { AnswerGuard } from './answers.ts';
 import { fileURLToPath } from 'node:url';
 import { renderRolePlaybook, type McpRole } from './mcp.ts';
@@ -909,6 +910,17 @@ export class Core {
         return placed.get(k)!;
       };
       this.claimForChiefs(windows, placeDir);
+      // Yours, and whose: the record, else when the person last wrote in it, written down
+      // then so a cleared conversation or a restart moves nothing (server/yours.ts).
+      for (const w of windows) {
+        const yours = effectiveYours(this.registry.get(w.uid)?.meta['ah.yours'], w);
+        if (yours !== undefined) {
+          if (yoursFromMeta(this.registry.get(w.uid)?.meta) === undefined) markYours(this.registry, w.uid, yours);
+          w.yours = yours;
+        } else delete w.yours;
+        if (w.supervision?.managedBy) w.chief = w.supervision.managedBy;
+        else delete w.chief;
+      }
       const inSpace = this.views.historyFilter(windows);
       const history = await buildHistory(this.registry, windows, (h) => !this.hidden.has(h.ref) && inSpace(h), 150, placeDir);
       for (const h of history) if (h.cwd) h.project = this.views.ownSpace?.(shortPath(h.cwd)) ?? h.project;
@@ -1692,7 +1704,7 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean; /** A person signed in forks it (`byPerson`, http.ts): the fork is theirs. */ person?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const of = o.mode && !o.owner ? this.config.presets.find((p) => p.id === parent.harness) : undefined;
@@ -1787,7 +1799,7 @@ export class Core {
       : null;
     const inherited = parent.rec ? resumeSelection(parent.rec.meta as Record<string, unknown>) : {};
     const sel = { mode: o.mode ?? inherited.mode, model: o.model ?? inherited.model, effort: o.effort ?? inherited.effort };
-    const forked = this.forkedMeta(parent);
+    const forked = withYoursMeta(o.person === true, this.forkedMeta(parent));
     const forkPointer = this.composeLaunchPointer({
       spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : this.housePointer({ 'ah.house': o.house }),
       supervision: o.house ?? supervisionOf(forked),
