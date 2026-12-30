@@ -14421,8 +14421,37 @@ a:active {
   animation: press-lift var(--dur-rise) var(--ease-sheet) forwards;
 }
 
-.press-lift > * {
+.press-lift > *,
+.press-lift .press-copy {
   border-bottom: 0;
+}
+
+.press-lift .press-copy::after {
+  content: none;
+}
+
+/* Ancestor shells around a lifted row keep every list/page selector and @container query matching without drawing boxes of their own. */
+.press-shell {
+  display: contents !important;
+  list-style: none !important;
+}
+
+.press-shell::before,
+.press-shell::after {
+  content: none !important;
+}
+
+.press-shell.press-shell-box {
+  display: block !important;
+  box-sizing: content-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  min-height: 0 !important;
+  height: auto !important;
 }
 
 /* Held-finger session preview card (PressMenuView.tsx, PLT-3): grows from the row to a fixed-size card. */

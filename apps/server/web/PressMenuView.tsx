@@ -161,6 +161,47 @@ function SessionPeek({ w, loaded }: { w: Win; loaded: Loaded | null }) {
   );
 }
 
+/**
+ * Clones `anchor` wrapped in display:contents ancestor shells up to `host`, so every ancestor-scoped
+ * stylesheet rule (.mission-inbox, .rows, .history-list, .list-row, @container page …) lays out the
+ * lifted copy identically to the original row in its list.
+ */
+function liftCopy(anchor: HTMLElement, host: Element, r: DOMRect): HTMLElement {
+  const copy = anchor.cloneNode(true) as HTMLElement;
+  copy.setAttribute('aria-hidden', 'true');
+  copy.tabIndex = -1;
+  copy.classList.add('press-copy');
+  for (const n of [copy, ...copy.querySelectorAll<HTMLElement>('[id], [data-flip]')]) {
+    n.removeAttribute('id');
+    n.removeAttribute('data-flip');
+  }
+  Object.assign(copy.style, { width: `${r.width}px`, height: `${r.height}px`, margin: '0', pointerEvents: 'none', borderBottom: '0' });
+
+  let node: HTMLElement = copy;
+  for (let el = anchor.parentElement; el && el !== host; el = el.parentElement) {
+    const shell = document.createElement(el.tagName);
+    shell.className = el.className ? `${el.className} press-shell` : 'press-shell';
+    for (const a of el.attributes) {
+      if (a.name.startsWith('data-') && a.name !== 'data-flip') shell.setAttribute(a.name, a.value);
+    }
+    for (let i = 0; i < el.style.length; i++) {
+      const prop = el.style[i];
+      if (prop.startsWith('--')) shell.style.setProperty(prop, el.style.getPropertyValue(prop));
+    }
+    const cs = getComputedStyle(el);
+    if (cs.containerType && cs.containerType !== 'normal') {
+      const contentW = Math.max(0, el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+      shell.classList.add('press-shell-box');
+      shell.style.width = `${contentW}px`;
+      shell.style.containerType = cs.containerType;
+      if (cs.containerName && cs.containerName !== 'none') shell.style.containerName = cs.containerName;
+    }
+    shell.append(node);
+    node = shell;
+  }
+  return node;
+}
+
 export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLElement; items: PressItem[]; session?: Win | false; onClose: () => void }) {
   const actions = useContext(SessionActionsContext);
   const lift = useRef<HTMLDivElement>(null);
@@ -255,13 +296,10 @@ export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLEle
       const w = Math.min(260, vw - 2 * PEEK_SIDE);
       Object.assign(menu.style, { top: `${menuTop}px`, left: `${PEEK_SIDE}px`, width: `${w}px` });
     } else {
-      // The row itself, lifted: a copy where it was, and the original left out of the list.
-      const copy = anchor.cloneNode(true) as HTMLElement;
-      copy.setAttribute('aria-hidden', 'true');
-      copy.tabIndex = -1;
-      for (const n of [copy, ...copy.querySelectorAll<HTMLElement>('[id]')]) n.removeAttribute('id');
-      Object.assign(copy.style, { width: `${r.width}px`, height: `${r.height}px`, margin: '0', pointerEvents: 'none' });
-      box.replaceChildren(copy);
+      // The row itself, lifted: a copy wrapped in its ancestor shells so it keeps its exact list layout,
+      // and the original left hidden in the list.
+      const host = box.closest('.app') ?? document.body;
+      box.replaceChildren(liftCopy(anchor, host, r));
 
       const menuH = Math.min(menu.scrollHeight, Math.max(160, room - r.height - GAP));
       menu.style.maxHeight = `${menuH}px`;

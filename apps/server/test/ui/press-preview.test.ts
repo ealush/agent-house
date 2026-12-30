@@ -311,6 +311,21 @@ const HISTORY_ITEM = {
   reply: { role: 'assistant', text: 'Archived the previous Orbit draft.', at: minsAgo(60) },
 };
 
+const NOTE_ITEM = {
+  id: 'note-orbit-1',
+  title: 'Orbit note',
+  markdown: 'Orbit note\n\nNotes for the release.',
+  project: null,
+  revision: 1,
+  seq: 1,
+  writer: 'atlas',
+  createdAt: NOW_S - 3600,
+  updatedAt: NOW_S - 600,
+  deleted: false,
+  deletedAt: null,
+  exports: [],
+};
+
 type OpenOpts = {
   width?: number;
   height?: number;
@@ -319,6 +334,7 @@ type OpenOpts = {
   holdFeed?: boolean;
   failFeed?: boolean;
   history?: unknown[];
+  notes?: unknown[];
 };
 
 /** Real held finger: CDP touchStart/touchEnd on Chromium, touch PointerEvents held past HOLD_MS on WebKit/Firefox. */
@@ -345,7 +361,7 @@ async function holdRow(engineName: string, ctx: BrowserContext, page: Page, row:
 }
 
 async function open([name, type, path]: (typeof ENGINES)[number], ws: W[], opts: OpenOpts = {}) {
-  const { width = 393, height = 852, reducedMotion = 'reduce', scheme = 'dark', holdFeed = false, failFeed = false, history = [] } = opts;
+  const { width = 393, height = 852, reducedMotion = 'reduce', scheme = 'dark', holdFeed = false, failFeed = false, history = [], notes = [] } = opts;
   if (!browsers.has(name)) browsers.set(name, type.launch({ executablePath: path }).then(withoutWorker));
   const ctx = await (await browsers.get(name)!).newContext({
     viewport: { width, height },
@@ -357,7 +373,7 @@ async function open([name, type, path]: (typeof ENGINES)[number], ws: W[], opts:
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const state = { ...base, hostname: 'atlas-host', windows: ws, history, jobs: null, interruptions: null, review: null };
+  const state = { ...base, hostname: 'atlas-host', windows: ws, history, jobs: null, interruptions: null, review: null, ...(notes.length ? { notes: { cursor: 1, count: notes.length } } : {}) };
   let releaseFeed: (() => void) | null = null;
   let feedGate = holdFeed ? new Promise<void>((r) => (releaseFeed = r)) : Promise.resolve();
   let feedCalls = 0;
@@ -435,6 +451,7 @@ async function open([name, type, path]: (typeof ENGINES)[number], ws: W[], opts:
       api === '/api/prompts' ? [] :
       api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } :
       api.endsWith('/jobs') ? { jobs: [] } :
+      api === '/api/notes' ? { notes, cursor: notes.length ? 1 : 0, more: false } :
       api.startsWith('/api/search') ? { results: [], notes: [] } :
       { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
     return route.fulfill({ json }).catch(() => {});
@@ -463,6 +480,41 @@ const closeOverlay = async (page: Page) => {
   await page.keyboard.press('Escape');
   await page.locator('.press-menu').waitFor({ state: 'detached' });
 };
+
+/** Each part's box inside `row`, relative to `row`'s top-left corner. */
+async function partBoxes(row: Locator, parts: Record<string, string>) {
+  return row.evaluate((el, parts) => {
+    const base = el.getBoundingClientRect();
+    const out: Record<string, { x: number; y: number; width: number; height: number } | null> = {};
+    for (const [k, sel] of Object.entries(parts)) {
+      const child = el.querySelector<HTMLElement>(sel);
+      if (!child) {
+        out[k] = null;
+        continue;
+      }
+      const r = child.getBoundingClientRect();
+      out[k] = { x: r.x - base.x, y: r.y - base.y, width: r.width, height: r.height };
+    }
+    return out;
+  }, parts);
+}
+
+function assertSameBoxes(
+  before: Record<string, { x: number; y: number; width: number; height: number } | null>,
+  after: Record<string, { x: number; y: number; width: number; height: number } | null>,
+  label: string,
+) {
+  for (const k of Object.keys(before)) {
+    assert.ok(before[k], `${label}: missing ${k} before lift`);
+    assert.ok(after[k], `${label}: missing ${k} after lift`);
+    for (const prop of ['x', 'y', 'width', 'height'] as const) {
+      assert.ok(
+        Math.abs(after[k]![prop] - before[k]![prop]) <= 1.5,
+        `${label}: ${k}.${prop} shifted from ${before[k]![prop].toFixed(1)} to ${after[k]![prop].toFixed(1)} (${JSON.stringify({ before, after })})`,
+      );
+    }
+  }
+}
 
 for (const engine of ENGINES) {
   describe(`${engine[0]}: held-finger session preview`, { skip: !engine[2] || !existsSync(engine[2]) ? `no ${engine[0]}` : false, timeout: 90_000 }, () => {
@@ -627,17 +679,68 @@ for (const engine of ENGINES) {
       await withoutPrompts.end();
     });
 
-    test('a touch page 1024 wide keeps today’s lifted row instead of the phone preview card', async () => {
-      const { page, ctx, end } = await open(engine, [NEEDS_YOU], { width: 1024, height: 768 });
-      const row = page.locator('.inbox-lists a.row, .side-session').filter({ hasText: 'Atlas checks' }).first();
-      await holdRow(engine[0], ctx, page, row);
-      assert.equal(await page.locator('.press-lift').count(), 1);
-      assert.equal(await page.locator('.press-peek').count(), 0, 'tablet width keeps today’s lift');
-      assert.match(await page.locator('.press-lift').innerText(), /Atlas checks/);
-      assert.equal(await page.locator('.press-lift > *').evaluate((e) => getComputedStyle(e).visibility), 'visible');
-      assert.ok(await page.locator('.press-list').getByRole('menuitem', { name: 'Open', exact: true }).isVisible());
-      await closeOverlay(page);
-      await end();
+    test('a lifted row keeps the exact mark, name and age boxes for session (1024 px), History (narrow & wide) and notes (narrow & wide)', async () => {
+      // 1. Wide (1024x768) session row: keeps today's lift, NOT preview card, with identical mark/name/age geometry.
+      const wide = await open(engine, [NEEDS_YOU], { width: 1024, height: 768, history: [HISTORY_ITEM], notes: [NOTE_ITEM] });
+      const wideRow = wide.page.locator('.inbox-lists a.row').filter({ hasText: 'Atlas checks' }).first();
+      await wideRow.waitFor();
+      const wideBefore = await partBoxes(wideRow, { mark: '.session-disc', name: '.name', age: '.age' });
+      await holdRow(engine[0], wide.ctx, wide.page, wideRow);
+      assert.equal(await wide.page.locator('.press-lift').count(), 1);
+      assert.equal(await wide.page.locator('.press-peek').count(), 0, 'tablet width keeps today’s lift');
+      const wideCopy = wide.page.locator('.press-lift .press-copy');
+      assert.match(await wideCopy.innerText(), /Atlas checks/);
+      assert.equal(await wideCopy.evaluate((e) => getComputedStyle(e).visibility), 'visible');
+      const wideAfter = await partBoxes(wideCopy, { mark: '.session-disc', name: '.name', age: '.age' });
+      assertSameBoxes(wideBefore, wideAfter, 'wide session row');
+      assert.ok(await wide.page.locator('.press-list').getByRole('menuitem', { name: 'Open', exact: true }).isVisible());
+      await closeOverlay(wide.page);
+
+      // 2. Wide (1024x768) History row in Inbox search.
+      await wide.page.evaluate(() => { location.hash = '#search'; });
+      const wideHist = wide.page.locator('.history-row').first();
+      await wideHist.waitFor();
+      const wideHistBefore = await partBoxes(wideHist, { mark: '.chip', name: '.name', age: '.when' });
+      await holdRow(engine[0], wide.ctx, wide.page, wideHist);
+      assert.equal(await wide.page.locator('.press-peek').count(), 0);
+      const wideHistAfter = await partBoxes(wide.page.locator('.press-lift .press-copy'), { mark: '.chip', name: '.name', age: '.when' });
+      assertSameBoxes(wideHistBefore, wideHistAfter, 'wide history row');
+      await closeOverlay(wide.page);
+
+      // 3. Wide (1024x768) Note row.
+      await wide.page.evaluate(() => { location.hash = '#notes'; });
+      const wideNote = wide.page.locator('.note-row').first();
+      await wideNote.waitFor();
+      const wideNoteBefore = await partBoxes(wideNote, { name: '.name', age: '.list-row-trail' });
+      await holdRow(engine[0], wide.ctx, wide.page, wideNote);
+      assert.equal(await wide.page.locator('.press-peek').count(), 0);
+      const wideNoteAfter = await partBoxes(wide.page.locator('.press-lift .press-copy'), { name: '.name', age: '.list-row-trail' });
+      assertSameBoxes(wideNoteBefore, wideNoteAfter, 'wide note row');
+      await closeOverlay(wide.page);
+      await wide.end();
+
+      // 4 & 5. Narrow (393x852) History row and Note row.
+      const narrow = await open(engine, [NEEDS_YOU], { width: 393, height: 852, history: [HISTORY_ITEM], notes: [NOTE_ITEM] });
+      await narrow.page.locator('button[aria-label="Search"], .tab-search').first().click();
+      const narrowHist = narrow.page.locator('.history-row').first();
+      await narrowHist.waitFor();
+      const narrowHistBefore = await partBoxes(narrowHist, { mark: '.chip', name: '.name', age: '.when' });
+      await holdRow(engine[0], narrow.ctx, narrow.page, narrowHist);
+      assert.equal(await narrow.page.locator('.press-peek').count(), 0);
+      const narrowHistAfter = await partBoxes(narrow.page.locator('.press-lift .press-copy'), { mark: '.chip', name: '.name', age: '.when' });
+      assertSameBoxes(narrowHistBefore, narrowHistAfter, 'narrow history row');
+      await closeOverlay(narrow.page);
+
+      await narrow.page.evaluate(() => { location.hash = '#notes'; });
+      const narrowNote = narrow.page.locator('.note-row').first();
+      await narrowNote.waitFor();
+      const narrowNoteBefore = await partBoxes(narrowNote, { name: '.name', age: '.list-row-trail' });
+      await holdRow(engine[0], narrow.ctx, narrow.page, narrowNote);
+      assert.equal(await narrow.page.locator('.press-peek').count(), 0);
+      const narrowNoteAfter = await partBoxes(narrow.page.locator('.press-lift .press-copy'), { name: '.name', age: '.list-row-trail' });
+      assertSameBoxes(narrowNoteBefore, narrowNoteAfter, 'narrow note row');
+      await closeOverlay(narrow.page);
+      await narrow.end();
     });
 
     test('a feed that fails leaves the card as is with no error words; a late answer after close draws and throws nothing', async () => {
@@ -717,8 +820,8 @@ for (const engine of ENGINES) {
       await holdRow(engine[0], ctx, page, histRow);
       assert.equal(await page.locator('.press-lift').count(), 1);
       assert.equal(await page.locator('.press-peek').count(), 0, 'History keeps today’s lift');
-      assert.match(await page.locator('.press-lift').innerText(), /Orbit archive/);
-      assert.equal(await page.locator('.press-lift > *').evaluate((e) => getComputedStyle(e).visibility), 'visible');
+      assert.match(await page.locator('.press-lift .press-copy').innerText(), /Orbit archive/);
+      assert.equal(await page.locator('.press-lift .press-copy').evaluate((e) => getComputedStyle(e).visibility), 'visible');
       assert.ok(await page.locator('.press-list').getByRole('menuitem', { name: 'Resume' }).isVisible());
       await closeOverlay(page);
       await end();
