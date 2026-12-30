@@ -250,6 +250,7 @@ export class TaskStore {
     id: string;
     requestId: string;
     space: string | null;
+    startEarly?: boolean;
     isLive: (uid: string) => boolean;
     authorize: (task: TaskView) => void;
   }): Promise<void> {
@@ -262,6 +263,17 @@ export class TaskStore {
       if (task.assignedUid && o.isLive(task.assignedUid)) throw new FleetError(409, 'task_already_assigned', `this task is assigned to live session ${task.assignedUid}`);
       const pending = await tx.launch.findFirst({ where: { taskId: o.id, state: { in: ['pending', 'unknown'] } } });
       if (pending) throw new FleetError(409, 'task_already_assigned', 'a session is already starting for this task');
+      const dependsOn = o.startEarly ? [] : parseList(task.dependsOnJson);
+      if (dependsOn.length) {
+        const rows = await tx.fleetTask.findMany({ where: { id: { in: dependsOn } }, select: { id: true, title: true, status: true } });
+        const predecessors = new Map(rows.map((row) => [row.id, row]));
+        const waiting = dependsOn.flatMap((id) => {
+          const predecessor = predecessors.get(id);
+          if (!predecessor) return [`${id} (missing)`];
+          return predecessor.status === 'done' ? [] : [`${id} ${JSON.stringify(predecessor.title)} (${predecessor.status})`];
+        });
+        if (waiting.length) throw new FleetError(409, 'task_waiting', `Waiting on ${waiting.join(', ')}. Start again when the predecessors are done.`);
+      }
       await tx.launch.update({ where: { requestId: o.requestId }, data: { taskId: o.id } });
     });
   }

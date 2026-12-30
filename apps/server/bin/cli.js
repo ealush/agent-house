@@ -66,10 +66,11 @@ export const HELP = `usage: ah <command>
   harnesses [--json]                          configured harnesses, permission modes, models & capabilities
   history [--json]                            ended and saved conversations
   new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
-      [--mode M] [--model M] [--effort E] [--trust] [--task ID] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
+      [--mode M] [--model M] [--effort E] [--trust] [--task ID [--start-early]] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
                                               start an agent. It reads --prompt as from "Sender unknown", or from the session that
                                               ran this: only words you type in ah, signed in, are yours. --args other than a model,
                                               an effort or a mode that asks: start it in ah
+                                              --task requires its predecessors to be done, unless you use --start-early
   attach <target>                             open a session in this terminal
   send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               type in now, queue if busy, resume if dead (also: write).
@@ -856,6 +857,8 @@ export async function run(cmd, args) {
       const hasTask = args.includes('--task');
       const taskId = opt(args, '--task', undefined);
       if (hasTask && (!taskId || taskId.startsWith('--'))) fail('--task needs a task id (tk-xxxxxxxx)');
+      const startEarly = flag(args, '--start-early');
+      if (startEarly && !taskId) fail('--start-early needs --task ID');
       const harness = args[0]?.startsWith('--') ? 'shell' : args.shift() ?? 'shell';
       const wantWt = flag(args, '--worktree');
       const noWt = flag(args, '--no-worktree');
@@ -889,6 +892,7 @@ export async function run(cmd, args) {
         // Asked again under the same id (--request-id), it isn't started a second time.
         requestId,
         ...(taskId ? { taskId } : {}),
+        ...(startEarly ? { startEarly } : {}),
         ...(placed ? { placement: { hostId: placed.id } } : {}),
         label: opt(args, '--name', ''),
         session: opt(args, '--session', ''),

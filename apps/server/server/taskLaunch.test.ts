@@ -29,17 +29,24 @@ before(() => {
 function host() {
   const db = getDb(path);
   const calls = { checkouts: 0, starts: 0, rollbacks: 0, changed: 0 };
+  const audit: Array<{ event: string; detail?: Record<string, unknown> }> = [];
   const tasks = new TaskStore(db, () => calls.changed++);
   const launches = new Launches(db, tasks);
   const sessions = new Map<string, { lifecycle: 'starting' | 'live' | 'ended' }>();
-  const control = { launch: async () => {} };
+  const control = { preparing: () => {}, launch: async () => {} };
   let next = 0;
   const dir = tmpdir();
   const routes = lifecycleRoutes({
     config: { defaultSession: 'agents' }, fleetTasks: tasks, launches,
-    audit: () => {},
+    audit: (_req: IncomingMessage, event: string, detail?: Record<string, unknown>) => audit.push({ event, detail }),
     core: {
-      registry: { hostId: 'hub', get: (uid: string) => sessions.get(uid), freshId: () => `ah-new-${++next}` },
+      registry: {
+        hostId: 'hub', get: (uid: string) => sessions.get(uid),
+        freshId: () => {
+          control.preparing();
+          return `ah-new-${++next}`;
+        },
+      },
       preset: () => ({ id: 'shell' }),
       composeLaunchPointer: () => null,
       housePointer: () => null,
@@ -83,7 +90,7 @@ function host() {
       return { status: reply.status, data: reply.body };
     }
   }
-  return { tasks, launches, sessions, calls, control, spawn };
+  return { tasks, launches, sessions, calls, audit, control, spawn };
 }
 
 for (const status of ['todo', 'in_progress', 'blocked', 'in_review'] as const) {
@@ -134,6 +141,140 @@ test('a session cannot hand out a task it could not reassign through the fleet A
   const response = await h.spawn({ taskId: task.id }, 'ah-worker');
   assert.deepEqual([response.status, response.data.code, h.calls.checkouts], [403, 'upward_control_denied', 0]);
   assert.deepEqual(await h.tasks.get(task.id), task);
+});
+
+for (const status of ['todo', 'in_progress', 'blocked', 'in_review', 'cancelled', 'deleted'] as const) {
+  test(`task order: a ${status} predecessor prevents a launch before checkout or reservation`, async () => {
+    const h = host();
+    const predecessor = await h.tasks.create({
+      title: 'Prepare the gauge', space: 'Workshop', status: status === 'deleted' ? 'done' : status,
+    });
+    const task = await h.tasks.create({ title: 'Measure it', space: 'Workshop', dependsOn: [predecessor.id] });
+    if (status === 'deleted') await h.tasks.remove(predecessor.id);
+    const requestId = `waiting-${status}`;
+    const reply = await h.spawn({ taskId: task.id, requestId });
+    assert.deepEqual([reply.status, reply.data.code], [409, 'task_waiting']);
+    assert.ok(String(reply.data.error).includes(status === 'deleted'
+      ? `${predecessor.id} (missing)`
+      : `${predecessor.id} "Prepare the gauge" (${status})`), String(reply.data.error));
+    assert.deepEqual([h.calls.checkouts, h.calls.starts], [0, 0]);
+    assert.equal(await h.launches.get(requestId), null);
+    assert.deepEqual(await h.tasks.get(task.id), task);
+  });
+}
+
+test('task order: only unfinished direct predecessors are named', async () => {
+  const h = host();
+  const done = await h.tasks.create({ title: 'Calibrate the gauge', status: 'done' });
+  const blocked = await h.tasks.create({ title: 'Get the parts', status: 'blocked' });
+  const todo = await h.tasks.create({ title: 'Prepare the gauge' });
+  const task = await h.tasks.create({ title: 'Measure it', space: 'Workshop', dependsOn: [done.id, blocked.id, todo.id] });
+  const reply = await h.spawn({ taskId: task.id });
+  assert.deepEqual([reply.status, reply.data.code], [409, 'task_waiting']);
+  const message = String(reply.data.error);
+  assert.ok(message.includes(`${blocked.id} "Get the parts" (blocked)`), message);
+  assert.ok(message.includes(`${todo.id} "Prepare the gauge" (todo)`), message);
+  assert.ok(!message.includes(done.id), message);
+});
+
+test('task order: a done predecessor suffices even if its ancestor is open and its last check failed', async () => {
+  const h = host();
+  const root = await h.tasks.create({ title: 'Get the parts' });
+  const done = await h.tasks.create({ title: 'Prepare the gauge', status: 'done', dependsOn: [root.id] });
+  await h.tasks.update(done.id, { lastVerify: { at: 1, command: 'check-gauge', exitCode: 1, ok: false } });
+  const task = await h.tasks.create({ title: 'Measure it', space: 'Workshop', dependsOn: [done.id] });
+  const reply = await h.spawn({ taskId: task.id });
+  assert.equal(reply.status, 201, JSON.stringify(reply.data));
+  assert.equal((await h.tasks.get(task.id)).assignedUid, reply.data.uid);
+});
+
+test('task order: the same requestId can start once after a predecessor is done', async () => {
+  const h = host();
+  const predecessor = await h.tasks.create({ title: 'Prepare the gauge' });
+  const task = await h.tasks.create({ title: 'Measure it', space: 'Workshop', dependsOn: [predecessor.id] });
+  const request = { taskId: task.id, requestId: 'wait-for-gauge' };
+  assert.equal((await h.spawn(request)).data.code, 'task_waiting');
+  await h.tasks.update(predecessor.id, { status: 'done' });
+  const started = await h.spawn(request);
+  assert.equal(started.status, 201);
+  assert.deepEqual(await h.spawn(request), started);
+  assert.deepEqual([h.calls.checkouts, h.calls.starts], [1, 1]);
+});
+
+test('task order: a session that cannot manage the task cannot see predecessors or start early', async () => {
+  const h = host();
+  const predecessor = await h.tasks.create({ title: 'Prepare the gauge' });
+  const task = await h.tasks.create({
+    title: 'Measure it', space: 'Workshop', ownerUid: 'ah-chief', dependsOn: [predecessor.id],
+  });
+  const request = { taskId: task.id, requestId: 'chief-waits' };
+  assert.equal((await h.spawn(request, 'ah-chief')).data.code, 'task_waiting');
+  for (const body of [request, { ...request, requestId: 'worker-starts-early', startEarly: true }]) {
+    const reply = await h.spawn(body, 'ah-worker');
+    assert.deepEqual([reply.status, reply.data.code], [403, 'upward_control_denied']);
+    assert.doesNotMatch(String(reply.data.error), new RegExp(`${predecessor.id}|Prepare the gauge`));
+  }
+  assert.deepEqual([h.calls.checkouts, h.calls.starts, h.audit.length], [0, 0, 0]);
+});
+
+test('task order: an authorized early start is assigned and audited', async () => {
+  const h = host();
+  const predecessor = await h.tasks.create({ title: 'Prepare the gauge' });
+  const task = await h.tasks.create({
+    title: 'Measure it', space: 'Workshop', ownerUid: 'ah-chief', dependsOn: [predecessor.id],
+  });
+  const request = { taskId: task.id, startEarly: true, requestId: 'measure-early' };
+  h.control.launch = async () => {
+    assert.deepEqual(h.audit.find((entry) => entry.event === 'fleet.task.start_early')?.detail, {
+      taskId: task.id, requestId: request.requestId,
+    });
+  };
+  const reply = await h.spawn(request, 'ah-chief');
+  assert.equal(reply.status, 201);
+  assert.equal((await h.tasks.get(task.id)).assignedUid, reply.data.uid);
+  assert.deepEqual(await h.tasks.get(predecessor.id), predecessor);
+  const logged = h.audit.find((entry) => entry.event === 'session.create')?.detail;
+  assert.deepEqual([logged?.uid, logged?.taskId, logged?.startEarly], [reply.data.uid, task.id, true]);
+});
+
+for (const invalid of [{ startEarly: true }, { taskId: 'tk-aaaa0001', startEarly: 'true' }]) {
+  test(`task order: startEarly rejects ${invalid.taskId ? 'a non-boolean value' : 'a missing task id'}`, async () => {
+    const h = host();
+    const reply = await h.spawn(invalid);
+    assert.deepEqual([reply.status, reply.data.code], [400, 'invalid_task']);
+    assert.equal(h.calls.checkouts, 0);
+  });
+}
+
+test('task order: a concurrent predecessor update that rolls back does not satisfy a launch', async () => {
+  const h = host();
+  const predecessor = await h.tasks.create({ title: 'Prepare the gauge' });
+  const task = await h.tasks.create({ title: 'Measure it', space: 'Workshop', dependsOn: [predecessor.id] });
+  let staged!: () => void;
+  let release!: () => void;
+  const written = new Promise<void>((resolve) => { staged = resolve; });
+  const finish = new Promise<void>((resolve) => { release = resolve; });
+  const uncommitted = getDb(path).$transaction(async (tx) => {
+    await tx.fleetTask.update({ where: { id: predecessor.id }, data: { status: 'done' } });
+    staged();
+    await finish;
+    throw new Error('roll back the predecessor');
+  });
+  const rolledBack = assert.rejects(uncommitted, /roll back the predecessor/);
+  await Promise.race([written, rolledBack.then(() => assert.fail('the write never reached the transaction'))]);
+  const preparing = new Promise<void>((resolve) => { h.control.preparing = resolve; });
+  const launch = h.spawn({ taskId: task.id });
+  try {
+    await Promise.race([preparing, launch.then((reply) => assert.fail(JSON.stringify(reply)))]);
+    assert.deepEqual([h.calls.checkouts, h.calls.starts], [0, 0]);
+  } finally {
+    release();
+  }
+  await rolledBack;
+  const reply = await launch;
+  assert.deepEqual([reply.status, reply.data.code, h.calls.checkouts], [409, 'task_waiting', 0]);
+  await h.tasks.update(predecessor.id, { status: 'done' });
+  assert.equal((await h.spawn({ taskId: task.id })).status, 201);
 });
 
 test('a launch for a task refuses to create a folder before any launch effects', async () => {
@@ -229,31 +370,35 @@ for (const [action, assignedUid] of [['assigning', 'ah-manual'], ['unassigning',
   });
 }
 
-test('ah new --task ID includes the task id in its start', () => {
-  const script = `
-    import assert from 'node:assert/strict';
-    import { run, usageOf } from '../bin/cli.js';
-    let sent = false;
-    globalThis.fetch = async (url, { method, body }) => {
-      assert.equal(new URL(url).pathname, '/api/windows');
-      assert.equal(method, 'POST');
-      const data = JSON.parse(body);
-      assert.equal(data.taskId, 'tk-aaaa0001');
-      assert.match(data.requestId, /^[\\w-]{8,64}$/);
-      sent = true;
-      return Response.json({ uid: 'ah-worker', id: '@1' }, { status: 201 });
-    };
-    assert.match(usageOf('new'), /--task ID/);
-    await run('new', ['shell', '--task', 'tk-aaaa0001', '--json']);
-    assert.ok(sent);
-  `;
-  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: tmpdir(), XDG_STATE_HOME: tmpdir() };
-  for (const key of ['AH_TARGET_HOST', 'AH_SESSION_UID', 'AH_SESSION_TOKEN', 'NODE_TEST_CONTEXT', 'TMUX']) delete env[key];
-  const out = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: new URL('.', import.meta.url),
-    env,
-    encoding: 'utf8',
-    timeout: 10_000,
+for (const early of [false, true]) {
+  test(`ah new --task ID${early ? ' --start-early' : ''} sends the launch fields`, () => {
+    const script = `
+      import assert from 'node:assert/strict';
+      import { run, usageOf } from '../bin/cli.js';
+      let sent = false;
+      globalThis.fetch = async (url, { method, body }) => {
+        assert.equal(new URL(url).pathname, '/api/windows');
+        assert.equal(method, 'POST');
+        const data = JSON.parse(body);
+        assert.equal(data.taskId, 'tk-aaaa0001');
+        assert.equal(data.startEarly, ${early ? 'true' : 'undefined'});
+        assert.match(data.requestId, /^[\\w-]{8,64}$/);
+        sent = true;
+        return Response.json({ uid: 'ah-worker', id: '@1' }, { status: 201 });
+      };
+      assert.match(usageOf('new'), /--task ID/);
+      ${early ? "assert.match(usageOf('new'), /--start-early/);" : ""}
+      await run('new', ['shell', '--task', 'tk-aaaa0001', '--json'${early ? ", '--start-early'" : ""}]);
+      assert.ok(sent);
+    `;
+    const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: tmpdir(), XDG_STATE_HOME: tmpdir() };
+    for (const key of ['AH_TARGET_HOST', 'AH_SESSION_UID', 'AH_SESSION_TOKEN', 'NODE_TEST_CONTEXT', 'TMUX']) delete env[key];
+    const out = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: new URL('.', import.meta.url),
+      env,
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    assert.equal(out.status, 0, out.stderr || out.stdout);
   });
-  assert.equal(out.status, 0, out.stderr || out.stdout);
-});
+}

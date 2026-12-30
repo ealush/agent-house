@@ -206,6 +206,12 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
     cancelled task, a task held by a live session or another launch, or a request to
     create the working folder at launch. Setting or clearing the task's assignee by
     hand releases any launch reservation.
+  - **Launch in dependency order.** A task launch answers `task_waiting` (409) until each
+    direct predecessor's stored status is `done`. It names unfinished and missing
+    predecessors and lets you retry with the same `requestId`. To start early on purpose, use
+    `ah new --task ID --start-early` or set `startEarly: true` with `taskId` in
+    `session_spawn`. The caller needs permission to manage the task, and ah audits
+    the early start. A task can also be assigned by hand to an existing session.
   - **A task's last check** (`lastVerify`): a session runs it (`ah verify … --task`) and tells
     ah how it went, so it's shown as *reported*, with when. A task said to be done whose last
     check failed isn't settled: its state reads *Says done, check failed*, it isn't struck out,
