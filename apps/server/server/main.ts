@@ -1539,6 +1539,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
   let file = resolve(DIST, rel);
   if (!file.startsWith(DIST + '/')) file = join(DIST, 'index.html');
   let read = await readStatic(file);
+  // An empty script or style is one a build is still writing (`vite build` by hand): not there yet, never kept.
+  if (rel.startsWith('assets/') && !read?.body.length) read = null;
   if (!read && (rel.startsWith('assets/') || extname(rel))) {
     // A file asked for by name that isn't here (a chunk of the build an open tab loaded,
     // before a deploy): a 404 nobody keeps. The page in its place, cached for a year as an

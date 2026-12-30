@@ -50,6 +50,8 @@ test('the critical path stays under its budget, and the font is preloaded', { ti
     // its own file, and none of its words in the first load.
     assert.ok(readdirSync(join(dist, 'assets')).some((f) => /^CopyDetails-[\w-]+\.js$/.test(f)), 'the copy-details builder is a file of its own');
     assert.ok(!scripts.some((f) => /CopyDetails/.test(f)), `the copy-details builder loads with the page: ${scripts.join(', ')}`);
+    // The host answers an empty script or style as missing (main.ts): one in a build would load the page again and again.
+    assert.deepEqual(readdirSync(join(dist, 'assets')).filter((f) => !readFileSync(join(dist!, 'assets', f)).length), [], 'no file of the build is empty');
     // New session is fetched once the page is idle, or when it opens: not part of the entry (its own words aren't there).
     const critical = scripts.map((f) => readFileSync(join(dist!, f), 'utf8')).join('\n');
     assert.ok(!critical.includes('Session started. The first message did not send.'), 'New session is in the entry');
