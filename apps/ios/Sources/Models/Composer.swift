@@ -1922,6 +1922,18 @@ final class ComposerModel {
         return snippet
     }
 
+    /// Your own message quoted, as a swipe right on it does: the picture markers the
+    /// transcript writes ("[Image #3]") say nothing, so they go; only pictures left
+    /// quote as "Picture". The source is "You", as an answer's quote carries its own.
+    @discardableResult
+    func quoteOwn(_ text: String) -> Snippet? {
+        // The marker and the spaces it leaves; the rest stands as written, empty lines and a code's indents too.
+        let words = text.replacingOccurrences(of: #"[ \t]*\[Image #\d+\](?=[ \t]*(\n|$))"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[Image #\d+\][ \t]*"#, with: "", options: .regularExpression)
+        let body = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Picture" : words
+        return addSnippet(kind: .quote, body: body, source: "You")
+    }
+
     private func quote(_ body: String, source: String?) -> Snippet {
         var box = quoted
         var held = quotes

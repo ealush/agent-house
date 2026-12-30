@@ -1918,6 +1918,35 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("claimed name queued, largest text")
     }
 
+    /// 57. A swipe right on your own message quotes it, as on an answer: a quote in the box, never its bare
+    /// words over it. A drag across it that scrolls puts nothing there (what turns into one: `SwipeTravel`).
+    func test57ASwipeOnYourOwnMessageQuotesIt() async throws {
+        try await host.send(Self.main, ["Look at the index."])
+        open(Self.main)
+        settle(1.5)
+        // The answer says the words again: yours is the one with nothing before them, on the right.
+        func own() throws -> XCUIElement {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Look at the index.' AND NOT label CONTAINS 'Done' AND NOT label CONTAINS 'request'"))
+            return try XCTUnwrap(said.allElementsBoundByIndex.last {
+                $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.maxX > window.maxX - 60
+            }, "no message of your own on screen")
+        }
+        let bubble = try own()
+        let quote = app.descendants(matching: .any)["snippet-chip-quote"], reused = app.descendants(matching: .any)["snippet-chip-reuse"]
+        let start = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 100)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        settle(1)
+        XCTAssertFalse(quote.exists || reused.exists, "a scroll across your own message put it in the box")
+        let again = try own().coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        again.press(forDuration: 0.05, thenDragTo: again.withOffset(CGVector(dx: 100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "a swipe right put no quote in the box")
+        XCTAssertTrue(quote.label.contains("Look at the index.") && !quote.label.contains("Done"), "the quote isn't your message: \(quote.label)")
+        XCTAssertFalse(reused.exists, "a swipe right put your message over the box as it is")
+        settle(1)
+        keep("own-message-quoted")
+        removeQuote()
+    }
+
     /// The queue's row says the claimed name and, whole, that nobody checked it: both inside the tray and the
     /// window, side by side or, stacked, the doubt under the name. (A row's own identifier covers its texts', so
     /// they're found by what they say.) The tray's top line stays "Sender unknown".

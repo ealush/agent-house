@@ -165,6 +165,11 @@ struct BlockRow: View {
                             session.composer.compose(text)
                             Haptics.tap()
                         }
+                        Button("Quote in Composer", systemImage: "text.quote") {
+                            session.composer.quoteOwn(text)
+                            scene.requestFocus(.composer(session.key))
+                            Haptics.tap()
+                        }
                         Button("Send Again", systemImage: "arrow.clockwise") {
                             session.composer.compose(text)
                             session.composer.submit(working: session.working)
@@ -315,13 +320,19 @@ extension BlockRow {
                 UIAction(title: "Share Link…", image: UIImage(systemName: "square.and.arrow.up")) { _ in scene.shareLink(to: place) },
             ]
             if session.isLive && block.hasText {
-                let title = block.isUser ? "Reuse in Composer" : "Quote in Composer"
-                let icon = block.isUser ? "arrow.uturn.left" : "text.quote"
-                messageItems.insert(UIAction(title: title, image: UIImage(systemName: icon)) { _ in
-                    session.composer.addSnippet(kind: block.isUser ? .reuse : .quote, body: block.text)
+                messageItems.insert(UIAction(title: "Quote in Composer", image: UIImage(systemName: "text.quote")) { _ in
+                    if block.isUser { session.composer.quoteOwn(block.text) }
+                    else { session.composer.addSnippet(kind: .quote, body: block.text) }
                     scene.requestFocus(.composer(session.key))
                     Haptics.tap()
                 }, at: 0)
+                if block.isUser {
+                    messageItems.insert(UIAction(title: "Reuse in Composer", image: UIImage(systemName: "arrow.uturn.left")) { _ in
+                        session.composer.addSnippet(kind: .reuse, body: block.text)
+                        scene.requestFocus(.composer(session.key))
+                        Haptics.tap()
+                    }, at: 1)
+                }
             }
             if session.hostReadsAloud, Spoken.hasWords(block) { messageItems.insert(ReadAloud.action(block, in: session, scene: scene), at: messageItems.count - 2) }
             items.append(UIMenu(title: "Message", image: UIImage(systemName: "text.bubble"), children: messageItems))
@@ -1661,6 +1672,11 @@ enum MessageActions {
                 })
                 items.append(reactions(to: block.text, session: session))
             } else {
+                items.append(UIAction(title: "Quote in Reply", image: UIImage(systemName: "text.quote")) { _ in
+                    session.composer.quoteOwn(block.text)
+                    scene.requestFocus(.composer(session.key))
+                    Haptics.tap()
+                })
                 items.append(UIAction(title: "Edit & Send Again", image: UIImage(systemName: "pencil")) { _ in
                     session.composer.addSnippet(kind: .reuse, body: block.text)
                     Haptics.tap()
