@@ -428,6 +428,21 @@ test('the kept page is the last one the host served, whoever answered first', { 
   }
 });
 
+test('a page that comes short is not kept over the whole one', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    // What the host sends is cut before its end, the headers as ever.
+    writeFileSync(join(dist, 'index.html'), page0.slice(0, page0.indexOf('</head>')));
+    await page.reload({ waitUntil: 'load' });
+    await new Promise((r) => setTimeout(r, 1000));
+    const kept = await page.evaluate(async () => (await caches.match('/'))!.text());
+    assert.ok(kept.trimEnd().endsWith('</html>'), 'the whole page is still the kept one');
+  } finally {
+    deploy();
+    await ctx.close();
+  }
+});
+
 test('the service worker keeps the page and its files, never what /api says', { skip, timeout: 90_000 }, async () => {
   const { ctx, page } = await installed();
   try {

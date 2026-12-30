@@ -48,6 +48,7 @@ async function keepShell() {
   const res = await fetch('/', { cache: 'no-cache', credentials: 'same-origin' });
   if (!isPage(res)) return;
   const html = await res.clone().text();
+  if (!whole(html)) return;
   await (await caches.open(SHELL)).put('/', res);
   const assets = await caches.open(ASSETS);
   const urls = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
@@ -64,6 +65,13 @@ async function keepShell() {
 const checked = (url) => new Request(url, { cache: 'no-cache' });
 
 const isPage = (res) => res.ok && res.status === 200 && (res.headers.get('content-type') || '').startsWith('text/html');
+
+/** The page to its end: a body can come short of what its headers say (`checked`). */
+const whole = (html) => html.trimEnd().endsWith('</html>');
+
+async function keepPage(res) {
+  if (whole(await res.clone().text())) await (await caches.open(SHELL)).put('/', res);
+}
 
 async function trim(cache) {
   const keys = await cache.keys();
@@ -87,7 +95,7 @@ async function page(req, event) {
     // Kept whole only when it's the page itself (the host can answer a navigation with a file).
     if (isPage(res) && !new URL(req.url).pathname.includes('.')) {
       const copy = res.clone();
-      event.waitUntil(caches.open(SHELL).then((c) => c.put('/', copy)).catch(() => {}));
+      event.waitUntil(keepPage(copy).catch(() => {}));
     }
     return res;
   });
@@ -113,7 +121,8 @@ async function asset(req) {
   if (hit) return hit;
   const res = await fetch(checked(req.url));
   // A missing file is a 404 (a deploy took it): never kept, so the page reloads for the new build.
-  if (res.ok && res.status === 200) {
+  // Nor one with nothing in it, whatever its headers say.
+  if (res.ok && res.status === 200 && (await res.clone().blob()).size) {
     await cache.put(req, res.clone()).catch(() => {});
     void trim(cache);
   }

@@ -12,6 +12,10 @@ const dist = join(root, 'dist');
 const next = join(root, `.dist-next-${process.pid}`);
 const old = join(root, `.dist-old-${process.pid}`);
 
+// Cut off between the two renames below: the page that was served goes back in its place.
+const kept = readdirSync(root).filter((f) => /^\.dist-old-\d+$/.test(f));
+if (!existsSync(dist) && kept.length) renameSync(join(root, kept[0]), dist);
+
 // What a build that was cut off left, a day on (a younger one may be another build's, still going).
 for (const f of readdirSync(root)) {
   if (/^\.dist-(next|old)-\d+$/.test(f) && Date.now() - statSync(join(root, f)).mtimeMs > 86_400_000) rmSync(join(root, f), { recursive: true, force: true });

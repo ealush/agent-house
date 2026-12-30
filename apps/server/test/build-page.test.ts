@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,13 @@ test('a build that fails leaves the page as it was, and says so', async (t) => {
   assert.deepEqual(seen, ['old']);
   assert.deepEqual(readdirSync(join(root, 'dist')).sort(), ['app.css', 'gone.js', 'index.html']);
   assert.deepEqual(readdirSync(root).filter((f) => f.startsWith('.dist-')), []);
+});
+
+test('a page put aside by a build that was cut off comes back, and stays if this one fails', async (t) => {
+  const { root, build } = project(t);
+  renameSync(join(root, 'dist'), join(root, '.dist-old-1'));
+  assert.equal((await build({ FAILS: '1' })).code, 3);
+  assert.equal(readFileSync(join(root, 'dist/index.html'), 'utf8'), 'old');
 });
 
 test('a first build, with nothing there yet', async (t) => {
