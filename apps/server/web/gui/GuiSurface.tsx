@@ -49,6 +49,7 @@ import { markJump } from './jumpMark.ts';
 import { useQuoteGo } from './useQuoteGo.ts';
 import { unfold } from './ReplyTable.tsx';
 import { installSwipeQuote } from './swipeQuote.ts';
+import { quoteOwn } from '../quoteOwn.ts';
 import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
 import { every } from '../poll.ts';
@@ -1302,7 +1303,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     for (const child of Array.from(el.children)) follow.observe(child, { box: 'border-box' });
     return () => follow.disconnect();
   }, [empty]);
-  // A finger swiping a message right quotes it (a reply's block) or reuses it (yours): a chip in the box (SES-05).
+  // A finger swiping a message right quotes it (a reply's block, or your own bubble whole): a quote in the box (SES-05).
   const uidRef = useRef(w.uid);
   uidRef.current = w.uid;
   // To the left, a reply's block reacts: the reactions over it (VIEW-5). A pointer resting on a block
@@ -1424,11 +1425,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const when = 'at' in b && b.at ? `${mine ? 'Sent' : 'Said'} at ${time(b.at)}${ended?.tookMs !== undefined ? ` · took ${took(ended.tookMs)}` : ''}` : null;
     const items: MenuEntry[] = when ? [{ section: when, id: 'when', items: [] }] : [];
     if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
-    if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
+    if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="quote" size={15} />, onAction: () => quote(text) });
     if (text && b.kind === 'agent' && readsAloud) {
       const id = `${w.uid}:${b.key}`;
       const on = readingId() === id;
       items.push({ id: 'read', label: on ? 'Stop Reading' : 'Read Aloud', icon: <Icon name={on ? 'stop' : 'speaker'} size={15} />, onAction: () => toggleReading({ id, markdown: text, client, title: w.title }) });
+    }
+    if (mine && (text || (b.kind === 'user' && b.parts.some((p) => p.type === 'media')))) {
+      // Beside Edit & Send Again, which stays as it was: this quotes yours, never bare.
+      items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="quote" size={15} />, onAction: () => quote(quoteOwn(text)) });
     }
     if (text && mine) {
       items.push({ id: 'edit', label: 'Edit & Send Again', icon: <Icon name="edit" size={15} />, onAction: () => chip('reuse', text) });
