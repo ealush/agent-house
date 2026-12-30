@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { FEATURES } from './server/features.ts';
+import { featureSum } from './web/hostBehind.ts';
 import { cleanCommit } from './cleanCommit.ts';
 
 /**
@@ -114,7 +115,7 @@ export default defineConfig({
   root: 'web',
   // What the server built beside this page announces (server/features.ts): a running server that
   // announces less is older than the page it serves (rebuilt, not restarted). web/hostBehind.ts.
-  define: { __AH_FEATURES__: JSON.stringify(FEATURES) },
+  define: { __AH_FEATURE_SUM__: String(featureSum(FEATURES)) },
   plugins: [react(), pageKeymap(), themeBoot(), fontPreload(), guiStylesAhead(), buildId()],
   build: {
     outDir: '../dist',
