@@ -1,6 +1,6 @@
 import { createContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { RunsOn, Win } from './api.ts';
+import type { HostApi, RunsOn, Win } from './api.ts';
 import { contextMenu } from './contextMenu.ts';
 import { haptic } from './haptic.ts';
 import { lazyPage } from './hostReach.ts';
@@ -41,16 +41,16 @@ function onceHere(open: () => void) {
  *   const { bind, menu } = usePressMenu();
  *   <button {...bind(() => items)}>…</button> … {menu}
  */
-export function usePressMenu(): { bind: (items: () => PressItem[]) => Partial<ReturnType<typeof contextMenu>>; menu: ReactNode } {
-  const [at, setAt] = useState<{ el: HTMLElement; items: PressItem[] } | null>(null);
-  const bind = (items: () => PressItem[]) => {
+export function usePressMenu(): { bind: (items: () => PressItem[], w?: Win | false) => Partial<ReturnType<typeof contextMenu>>; menu: ReactNode } {
+  const [at, setAt] = useState<{ el: HTMLElement; items: PressItem[]; w?: Win | false } | null>(null);
+  const bind = (items: () => PressItem[], w?: Win | false) => {
     if (!TOUCH) return {};
     let el: HTMLElement | null = null;
     const press = contextMenu(() => {
       if (!el) return;
       haptic('rigid');
       const row = el;
-      onceHere(() => row.isConnected && setAt({ el: row, items: items() }));
+      onceHere(() => row.isConnected && setAt({ el: row, items: items(), w }));
     });
     return {
       ...press,
@@ -65,7 +65,7 @@ export function usePressMenu(): { bind: (items: () => PressItem[]) => Partial<Re
     };
   };
   // In the app, not the body: the lifted copy keeps the phone's row layout (.narrow .row).
-  const menu = at && createPortal(<PressMenu anchor={at.el} items={at.items} onClose={() => setAt(null)} />, at.el.closest('.app') ?? document.body);
+  const menu = at && createPortal(<PressMenu anchor={at.el} items={at.items} session={at.w} onClose={() => setAt(null)} />, at.el.closest('.app') ?? document.body);
   return { bind, menu };
 }
 
@@ -86,6 +86,7 @@ export type SessionActions = {
   /** Whether a session of this agent, listed by this ah, can go on on another machine. */
   movable: (host: string, agent: string | null) => boolean;
   move: (w: Win) => void;
+  client?: (host: string) => HostApi;
 };
 export const SessionActionsContext = createContext<SessionActions | null>(null);
 

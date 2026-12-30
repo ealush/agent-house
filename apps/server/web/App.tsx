@@ -1914,6 +1914,7 @@ export function App({ onLock }: { onLock: () => void }) {
     find: (host, uid) => hostState(host)?.windows.find((x) => x.uid === uid) ?? hostState(host)?.history.find((x) => x.ref === uid) ?? null,
     movable: (host, agent) => movesMachine(hostState(host), agent),
     move: moveSession,
+    client: clientFor,
   };
   const settingsPart = useSectionPart();
   const sideOverRef = useRef<HTMLDivElement>(null);

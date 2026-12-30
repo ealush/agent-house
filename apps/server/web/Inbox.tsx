@@ -1097,7 +1097,7 @@ export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: N
   const api = useMemo<RowApi>(
     () => ({
       open: (w) => latest.current.onOpen(w),
-      bind: (items) => latest.current.bind(items),
+      bind: (items, w) => latest.current.bind(items, w),
       actions: {
         open: (w) => latest.current.actions?.open(w),
         pin: (w) => (latest.current.mine?.(), latest.current.actions?.pin(w)),
@@ -1167,7 +1167,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
             e.preventDefault();
             api.open(w);
           }}
-          {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff)) : {})}
+          {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff), narrow && w) : {})}
         >
           <SessionMark w={w} />
           <span className="stack">
