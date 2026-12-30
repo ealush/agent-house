@@ -658,7 +658,7 @@ Select files downloads several in one action; a device may ask to allow several 
 Only from a home screen on iPhone or iPad, Download prepares up to 50 MB for a separate tap
 that opens the system sheet (Save to Files on iPad); everywhere else, and for larger files,
 Download uses the browser's download manager. A preview keeps the file's name large with its
-path small under it, the folder cut first.
+folder small under it, cut first; the name is said once.
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 

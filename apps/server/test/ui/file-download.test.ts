@@ -34,7 +34,7 @@ after(async () => {
 });
 
 for (const [engine, type, executablePath] of engines) {
-  test(`${engine}: visible Download, selection and preview; iPad share keeps its user gesture`, { timeout: 90_000 }, async () => {
+  test(`${engine}: visible Download, selection and preview; iPad share keeps its user gesture`, { skip: executablePath && existsSync(executablePath) ? false : `no ${engine}`, timeout: 90_000 }, async () => {
     const browser = withoutWorker(await type.launch({ executablePath }));
     browsers.push(browser);
     const ctx = await browser.newContext({ viewport: { width: 1024, height: 900 }, hasTouch: true });
@@ -57,11 +57,6 @@ for (const [engine, type, executablePath] of engines) {
         close() {}
       }
       globalThis.EventSource = Events as unknown as typeof EventSource;
-      Object.defineProperty(navigator, 'standalone', { value: true });
-      Object.defineProperty(navigator, 'canShare', { value: ({ files }: ShareData) => !!files?.length });
-      Object.defineProperty(navigator, 'share', { value: async ({ files }: ShareData) => {
-        (globalThis as any).shared = { names: files!.map((f) => f.name), active: navigator.userActivation?.isActive };
-      } });
     }, { state });
     await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
@@ -93,22 +88,78 @@ for (const [engine, type, executablePath] of engines) {
         (globalThis as any).downloads.push({ name: a.download, path: new URL(a.href).searchParams.get('path') });
       }, true);
     });
-    await files.getByRole('button', { name: 'Download 2 files', exact: true }).click();
+    await files.getByText('2 selected', { exact: true }).waitFor();
+    assert.equal(await files.getByRole('button', { name: 'Save or share…', exact: true }).count(), 0);
+    await files.locator('.fs-transfer').getByRole('button', { name: 'Download', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => (globalThis as any).downloads), names.map((name) => ({ name, path: '/Atlas/' + name })));
-    await files.getByRole('button', { name: 'Save or share…', exact: true }).click();
-    await page.getByRole('button', { name: 'Share 2 files', exact: true }).click();
-    assert.deepEqual(await page.evaluate(() => (globalThis as any).shared), { names, active: true });
+    await files.locator('.fs-transfer').getByRole('button', { name: 'Cancel', exact: true }).click();
     if (process.env.AH_DOWNLOAD_SHOTS) {
       mkdirSync(process.env.AH_DOWNLOAD_SHOTS, { recursive: true });
       await files.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-files.png`) });
     }
     await files.getByRole('button', { name: names[0], exact: false }).first().click();
     await files.locator('.fs-preview').getByRole('link', { name: 'Download', exact: true }).waitFor();
-    await files.locator('.fs-preview-path').filter({ hasText: names[0] }).waitFor();
+    assert.equal(await files.locator('.fs-preview-path').innerText(), '/Atlas/');
     if (process.env.AH_DOWNLOAD_SHOTS) {
       mkdirSync(process.env.AH_DOWNLOAD_SHOTS, { recursive: true });
       await files.screenshot({ path: join(process.env.AH_DOWNLOAD_SHOTS, `${engine.toLowerCase()}-preview.png`) });
     }
+    await files.locator('.fs-preview').getByRole('button', { name: 'Close', exact: true }).click();
     await ctx.close();
+
+    // Home-screen iPad: the one Download button prepares, then a fresh tap opens the sheet.
+    const ipad = await browser.newContext({
+      viewport: { width: 834, height: 1112 }, hasTouch: true,
+      userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    });
+    const pad = await ipad.newPage();
+    pad.setDefaultTimeout(10_000);
+    await overHttp(pad);
+    await pad.addInitScript(({ state }) => {
+      localStorage.setItem('ah.view', 'gui');
+      localStorage.setItem('ah.theme', 'light');
+      localStorage.setItem('ah.panel', 'files');
+      class Events extends EventTarget {
+        readyState = 1;
+        constructor(url: string) {
+          super();
+          setTimeout(() => {
+            this.dispatchEvent(new Event('open'));
+            this.dispatchEvent(new MessageEvent(url.includes('/feed/') ? 'snapshot' : 'state', { data: JSON.stringify(url.includes('/feed/') ? { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, floor: 0, head: 0, entries: [] } : state) }));
+          }, 20);
+        }
+        close() {}
+      }
+      globalThis.EventSource = Events as unknown as typeof EventSource;
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      Object.defineProperty(navigator, 'canShare', { value: ({ files }: ShareData) => !!files?.length });
+      Object.defineProperty(navigator, 'share', { value: async ({ files }: ShareData) => {
+        (globalThis as any).shared = { names: files!.map((f) => f.name), active: navigator.userActivation?.isActive };
+      } });
+    }, { state });
+    await pad.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      const file = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+      if (existsSync(file)) return route.fulfill({ path: file });
+      const api = url.pathname;
+      if (api === '/api/fs/file') return route.fulfill({ body: 'Orbit notes\n', headers: { 'content-type': 'text/plain', 'content-length': '12' } });
+      const json = api === '/api/fs/list' ? { path: '/Atlas', parent: null, roots: ['/Atlas'], entries: names.map((name) => ({ name, type: 'file', size: 12, mtime: 0 })) } :
+        api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? { ...fixture('capabilities'), features: FEATURES } :
+        api.endsWith('/spaces') ? { ...fixture('spaces'), spaces: [] } : api.endsWith('/queue') || api.endsWith('/prompts') ? [] : { commits: [], prompts: [], snapshots: [], tasks: [], notes: [] };
+      return route.fulfill({ json }).catch(() => {});
+    });
+    await pad.goto('http://ah.test/#abba1234?view=gui&panel=files');
+    const padFiles = pad.locator('.fs');
+    await padFiles.getByRole('button', { name: 'Select files', exact: true }).click();
+    for (const name of names) await padFiles.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+    const padDownload = padFiles.locator('.fs-transfer').getByRole('button', { name: 'Download', exact: true });
+    await padDownload.click();
+    await pad.waitForFunction(() => {
+      const b = document.querySelector('.fs-transfer button:not([disabled])');
+      return b?.textContent === 'Download';
+    });
+    await padDownload.click();
+    assert.deepEqual(await pad.evaluate(() => (globalThis as any).shared), { names, active: true });
+    await ipad.close();
   });
 }

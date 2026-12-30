@@ -90,7 +90,7 @@ export function FilePreview({ fs, path: first, title, media, from, onClose }: { 
           )}
           <span className="file-preview-name">{name}</span>
         </div>
-        <span className="file-preview-path mono"><PathName path={path} /></span>
+        <span className="file-preview-path mono"><PathName path={path} folderOnly /></span>
         <div className="file-preview-actions">
           <FileDownload filled url={kind ? src : fs.url(path, true)} name={name} />
           {markdown && (

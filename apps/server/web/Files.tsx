@@ -278,7 +278,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
           <div className="fs-preview-card" onClick={(e) => e.stopPropagation()}>
             <div className="capture-head fs-preview-head">
               <h2 className="fs-preview-name">{preview.path.split('/').at(-1)}</h2>
-              <span className="fs-preview-path mono"><PathName path={preview.path} /></span>
+              <span className="fs-preview-path mono"><PathName path={preview.path} folderOnly /></span>
               <div className="fs-preview-actions">
                 <FileDownload filled url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
                 <button className="btn ghost small" onClick={() => insert(preview.path)}>
