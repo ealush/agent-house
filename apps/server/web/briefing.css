@@ -1,4 +1,5 @@
-.briefing-list { display: grid; gap: 16px; }
+.briefing-list { display: grid; gap: 16px; container-type: inline-size; }
+.briefing-hours, .briefing-lane { display: none; }
 .briefing-session { border: 1px solid var(--line); border-radius: var(--corner-block); background: var(--surface); overflow: hidden; }
 .briefing-session .list-rows { margin: 0; padding: 0; }
 .briefing-session .list-row { border-radius: 0; }
@@ -26,3 +27,21 @@
 .narrow .briefing-turn { gap: 8px; padding-inline: 12px; }
 .narrow .briefing-more { padding-inline: 12px; }
 .narrow .briefing-changes { max-width: 42%; overflow: hidden; text-overflow: ellipsis; }
+
+/* The day's lane beside each session's name, and the hours over the list:
+   only while the list itself is 900 px wide or more. The lane is laid over
+   the head row's end, so the row is as high with it as without. */
+@container (min-width: 900px) {
+  .briefing-hours { display: block; margin-bottom: -10px; }
+  .briefing-hours-lane { position: relative; display: block; width: 44%; height: 16px; margin: 0 16px 0 auto; }
+  .briefing-hour { position: absolute; top: 0; width: 24px; margin-left: -12px; text-align: center; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .briefing-session .list-row-main { position: relative; }
+  .briefing-session .list-row-text { margin-right: calc(44% + 20px); }
+  .briefing-session .list-row-trail { display: contents; }
+  .briefing-lane { display: block; position: absolute; right: 16px; top: 50%; width: 44%; height: 24px; transform: translateY(-50%); }
+  .briefing-working { position: absolute; top: 50%; height: 6px; transform: translateY(-50%); border-radius: 3px; background: var(--cyan); }
+  .briefing-mark { position: absolute; top: 50%; width: 9px; height: 24px; transform: translate(-50%, -50%); display: grid; place-items: center; }
+  .briefing-mark i { width: 2px; height: 16px; background: color-mix(in srgb, var(--text) 64%, transparent); }
+  .briefing-mark.lit i { width: 3px; height: 24px; background: var(--text); }
+  .briefing-turn.lit { background: color-mix(in srgb, var(--text) 5%, transparent); }
+}
