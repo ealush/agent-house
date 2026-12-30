@@ -869,8 +869,8 @@ test("desktop: a reply's menu quotes it into the box; yours quotes, sends again,
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${ah.port}/#${uid}?m=${seq}`);
     await mine.locator('.bubble').click({ button: 'right' });
     await yours.waitFor();
-    assert.deepEqual((await yours.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).filter((t) => !/^Share/.test(t)), ['Copy', 'Quote in Composer', 'Edit & Send Again', 'Send Again', 'Copy Link'], 'Quote in Composer beside Edit & Send Again, which stays');
-    await yours.getByRole('menuitem', { name: 'Quote in Composer' }).click();
+    assert.deepEqual((await yours.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).filter((t) => !/^Share/.test(t)), ['Copy', 'Quote in Reply', 'Edit & Send Again', 'Send Again', 'Copy Link'], 'Quote in Reply beside Edit & Send Again, which stays');
+    await yours.getByRole('menuitem', { name: 'Quote in Reply' }).click();
     await page.locator('.snippet.quote', { hasText: 'Please do step 30.' }).waitFor();
     assert.equal(await page.locator('.snippet.pill[data-kind="reuse"]').count(), 0, 'quoted, never bare as a reused prompt');
     await page.locator('.snippet.quote').getByRole('button', { name: /^Remove/ }).click();
@@ -1169,7 +1169,7 @@ test('pictures: your own message quoted, its menu beside Edit & Send Again, phon
       await mine.locator('.bubble').click({ button: 'right' });
       const menu = page.getByRole('menu', { name: 'Your message' });
       await menu.waitFor();
-      await menu.getByRole('menuitem', { name: 'Quote in Composer' }).click();
+      await menu.getByRole('menuitem', { name: 'Quote in Reply' }).click();
       await page.locator('.snippet.quote', { hasText: 'Please do step 30.' }).waitFor();
       await page.keyboard.type('again, please');
       await mine.locator('.bubble').click({ button: 'right' });

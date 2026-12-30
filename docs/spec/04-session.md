@@ -195,7 +195,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   left out, and a message of pictures alone quotes as "Picture"), never bare
   ahead of your words: putting it back to send again is its menu's **Edit &
   Send Again** / **Reuse in Composer**, which stays, with **Quote in
-  Composer** beside it quoting it the same way. A drag that travels more
+  Reply** beside it quoting it the same way. A drag that travels more
   up or down than sideways lets the swipe go and commits nothing. Selected words quote the same way (their edit
   menu's Quote in Reply). Words in a reply select as on a web page: hold on a
   word (or double tap it) and drag on, or drag a handle, and the selection runs

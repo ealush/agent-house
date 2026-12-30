@@ -1433,7 +1433,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     }
     if (mine && (text || (b.kind === 'user' && b.parts.some((p) => p.type === 'media')))) {
       // Beside Edit & Send Again, which stays as it was: this quotes yours, never bare.
-      items.push({ id: 'quote', label: 'Quote in Composer', icon: <Icon name="quote" size={15} />, onAction: () => quote(quoteOwn(text)) });
+      items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="quote" size={15} />, onAction: () => quote(quoteOwn(text)) });
     }
     if (text && mine) {
       items.push({ id: 'edit', label: 'Edit & Send Again', icon: <Icon name="edit" size={15} />, onAction: () => chip('reuse', text) });
