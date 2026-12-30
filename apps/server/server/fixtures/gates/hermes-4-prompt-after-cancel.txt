@@ -23,8 +23,8 @@ Starting Hermes login via Nous Portal...
 Portal: https://portal.nousresearch.com
 
 To continue:
-  1. Open: https://portal.nousresearch.com/manage-subscription?user_code=EP26-28KT
-  2. If prompted, enter code: EP26-28KT
+  1. Open: https://portal.nousresearch.com/manage-subscription?user_code=XXXX-XXXX
+  2. If prompted, enter code: XXXX-XXXX
   Could not open browser automatically — use the URL above.
 Waiting for approval (polling every 1s)...
 ^C
