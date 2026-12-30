@@ -611,8 +611,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 {top && (
                   <div className="inbox-col">
                     <Cards teams={pinned} {...rows} />
-                    {!only && chiefs.length > 0 && <SectionLabel first={!pinned.length} flip="h:chiefs">{chiefs.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>}
-                    <Cards teams={chiefs} {...rows} />
+                    {/* No heading over the Chiefs: the badge on the row says it, and a screen reader hears the group. */}
+                    {chiefs.length > 0 && (
+                      <div className="chiefs-group" role="group" aria-label="Chiefs">
+                        <Cards teams={chiefs} {...rows} />
+                      </div>
+                    )}
                   </div>
                 )}
                 <div className="inbox-col">

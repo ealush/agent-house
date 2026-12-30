@@ -1607,7 +1607,8 @@ a.card-title::after {
   margin-top: 0;
 }
 /* What's pinned has no heading: its first card is level with those beside it, under theirs. */
-.inbox-lists.columns .inbox-col > .rows:first-child {
+.inbox-lists.columns .inbox-col > .rows:first-child,
+.inbox-lists.columns .inbox-col > .chiefs-group:first-child {
   margin-top: calc(var(--type-13) * 20 / 14 + var(--space-8));
 }
 /* What needs you and the lists under it are apart as groups are. */
@@ -1640,11 +1641,14 @@ a.card-title::after {
   height: calc(var(--type-13) * 20 / 14);
   margin: 0 0 calc(var(--space-8) - var(--space-24));
 }
-.inbox-lists.columns > .section-row ~ .inbox-col > .rows:first-child {
+.inbox-lists.columns > .section-row ~ .inbox-col > .rows:first-child,
+.inbox-lists.columns > .section-row ~ .inbox-col > .chiefs-group:first-child {
   margin-top: 0;
 }
-/* A card for each Chief. */
-.inbox-col > .rows + .rows {
+/* A card for each Chief, and the Chiefs' cards after what's pinned: the gap between any two cards. */
+.inbox-col > .rows + .rows,
+.inbox-col > .rows + .chiefs-group,
+.chiefs-group > .rows + .rows {
   margin-top: 12px;
 }
 /* A row is always as high, whatever its session does or says: one line under its name, two in a column. */
