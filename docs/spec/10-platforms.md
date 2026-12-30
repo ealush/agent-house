@@ -172,6 +172,10 @@ with a key the host hands out per sign-in), so that screen shows none of it. An
 open page that loses the host keeps what it shows, says "Can't reach <host>" (or
 "This device is offline") until it's back, and a part of the page asked for
 meanwhile loads once the host answers, without a reload.
+A new build is made beside the page being served and takes its place once whole
+(`apps/server/scripts/build-page.mjs`), and an empty script or style is answered as
+missing: a browser keeps what it's given under `/assets/` for a year. The worker
+asks for what it keeps itself, never with the page's own request.
 Nothing waits on the worker alone: a page and its files take the first good
 answer, the host's or the worker's, and `/api` never asks it. So ah opens in a new
 tab right after one of its tabs crashed, while the browser still waits for the

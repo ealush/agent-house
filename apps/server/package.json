@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "node --watch server/main.ts & vite",
-    "build": "vite build",
+    "build": "node scripts/build-page.mjs",
     "start": "node server/main.ts",
     "serve": "node server/main.ts",
     "setup:tailscale": "node bin/ah.js setup tailscale",

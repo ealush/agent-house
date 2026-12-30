@@ -48,6 +48,19 @@ test('a chunk that is gone is a 404 nobody keeps, not the page', async () => {
   }
 });
 
+test('a script or style with nothing in it (a build writing it) is a 404 nobody keeps, and served once it is whole', async () => {
+  for (const [name, whole] of [['gui-abc123.css', '.gui { color: red }'], ['Review-abc123.js', 'export const y = 2;']]) {
+    const file = join(dist, 'assets', name);
+    writeFileSync(file, '');
+    const res = await http(ah, 'GET', `/assets/${name}`);
+    assert.equal(res.status, 404, name);
+    assert.equal(res.headers['cache-control'], 'no-store', name);
+    writeFileSync(file, whole);
+    const then = await http(ah, 'GET', `/assets/${name}`);
+    assert.deepEqual([then.status, then.body], [200, whole], name);
+  }
+});
+
 test('any other missing file by name is a 404 too; a path without one is the page', async () => {
   const icon = await http(ah, 'GET', '/favicon.ico');
   assert.equal(icon.status, 404);
