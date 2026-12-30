@@ -162,11 +162,11 @@ for (const [when, what] of [['stopping', 'while the stop lands'], ['typing', 'as
 }
 
 /** A bed for an answer meeting a handed-back prompt: the fixture hangs its first turn and hands its prompt back. */
-async function answerBed(extra?: string) {
+async function answerBed(extra?: string, late = 0) {
   const ah = await startAh({
     auth: {},
     idleAfter: 1,
-    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${boxed} --transcript --restore --late=0`, match: '^node$', feed: 'claude' }],
+    presets: [{ id: 'claude', name: 'Fixture', command: `exec ${process.execPath} ${boxed} --transcript --restore --late=${late}`, match: '^node$', feed: 'claude' }],
   }, extra);
   ah.you = await signIn(ah);
   const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } })).json();
@@ -248,7 +248,8 @@ test('an answer sent now over a handed-back prompt with a picture: the picture g
 });
 
 test('the answer removed while its stop lands: the handed-back prompt goes in by itself, once, and the answer never', { timeout: 120_000 }, async () => {
-  const b = await answerBed();
+  // Handed back late, so the stop is still landing when the answer is taken out, however fast the computer.
+  const b = await answerBed(undefined, 1500);
   try {
     assert.equal((await b.send('Paint the fence green.')).outcome, 'delivered');
     await until(() => b.received().length === 1, 10000, 'the agent took the plain prompt');
@@ -257,7 +258,8 @@ test('the answer removed while its stop lands: the handed-back prompt goes in by
     const [queued] = await until(async () => { const q = await b.queue(); return q.length && q; }, 15000, 'the answer waits behind the running turn');
     const pressed = http(b.ah, 'POST', `/api/sessions/${b.uid}/queue/${queued.id}/send-now`, {});
     await until(() => b.ah.tmux('show-options', '-wqv', '-t', b.id, '@ah-state').trim() === 'done', 20000, 'stopped');
-    assert.equal((await http(b.ah, 'DELETE', `/api/sessions/${b.uid}/queue/${queued.id}`)).status, 200);
+    const gone = await http(b.ah, 'DELETE', `/api/sessions/${b.uid}/queue/${queued.id}`);
+    assert.deepEqual([gone.status, gone.json().removed], [200, 1], 'it still waited when it was taken out');
     assert.notEqual((await pressed).status, 200);
     await until(() => b.received().length > 1, 20000, 'the handed-back prompt goes in');
     await sleep(5000);
