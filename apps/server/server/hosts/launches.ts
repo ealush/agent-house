@@ -3,12 +3,13 @@
 // answers with the first result and never starts a second one. The hub keeps these for what it
 // asks of any host; a joined host keeps its own, which is how a lost answer is settled.
 import { createHash } from 'node:crypto';
-import type { PrismaClient } from '../../generated/prisma/client.ts';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
+import type { TaskStore } from '../fleet/tasks.ts';
 import { stoppingNow } from '../stopping.ts';
 
 export type LaunchState = 'pending' | 'started' | 'failed' | 'unknown';
-export type LaunchRow = { requestId: string; uid: string; hostId: string; state: LaunchState; fingerprint: string; status: number | null; result: Record<string, unknown> };
+export type LaunchRow = { requestId: string; uid: string; hostId: string; state: LaunchState; fingerprint: string; taskId: string | null; status: number | null; result: Record<string, unknown> };
 
 /** It wasn't asked of anyone: nothing to remember, and asking again is a first time. */
 export class NotAsked extends DomainError {}
@@ -38,10 +39,12 @@ export function answerOf(row: LaunchRow): Record<string, unknown> {
 
 export class Launches {
   private db: PrismaClient;
+  private tasks?: Pick<TaskStore, 'recordStarted'>;
   private running = new Map<string, Promise<Record<string, unknown>>>();
 
-  constructor(db: PrismaClient) {
+  constructor(db: PrismaClient, tasks?: Pick<TaskStore, 'recordStarted'>) {
     this.db = db;
+    this.tasks = tasks;
   }
 
   private stopping = false;
@@ -65,7 +68,7 @@ export class Launches {
 
   async get(requestId: string): Promise<LaunchRow | null> {
     const r = await this.db.launch.findUnique({ where: { requestId } });
-    return r && { requestId: r.requestId, uid: r.uid, hostId: r.hostId, state: r.state as LaunchState, fingerprint: r.fingerprint, status: r.status, result: r.resultJson ? (JSON.parse(r.resultJson) as Record<string, unknown>) : {} };
+    return r && { requestId: r.requestId, uid: r.uid, hostId: r.hostId, state: r.state as LaunchState, fingerprint: r.fingerprint, taskId: r.taskId, status: r.status, result: r.resultJson ? (JSON.parse(r.resultJson) as Record<string, unknown>) : {} };
   }
 
   /** Launches on a host whose end isn't known. */
@@ -75,7 +78,12 @@ export class Launches {
   }
 
   async mark(requestId: string, state: LaunchState, status: number | null = null, result: Record<string, unknown> = {}): Promise<void> {
-    await this.db.launch.updateMany({ where: { requestId }, data: { state, status, resultJson: JSON.stringify(result), updatedAt: now() } });
+    const save = (tx: Prisma.TransactionClient) => tx.launch.updateMany({
+      where: { requestId },
+      data: { state, status, resultJson: JSON.stringify(result), updatedAt: now() },
+    });
+    if (state === 'started' && this.tasks) await this.tasks.recordStarted(requestId, save);
+    else await save(this.db);
   }
 
   /**

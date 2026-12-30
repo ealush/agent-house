@@ -5,7 +5,7 @@ import { actorUid, HttpError, ownerAsks, readJson, send, sessionAsking } from '.
 import { yoursOnly } from '../hosts/decision.ts';
 import { checkMailSend, hierarchyRelation, isAncestor, PERSON_ONLY, siblingGroupOf, type SupervisionGraph } from '../supervision.ts';
 import type { MailboxStore } from './mailbox.ts';
-import type { TaskStore } from './tasks.ts';
+import { mayManageTask, type TaskStore } from './tasks.ts';
 import { ahSays, type Sender } from '../envelope.ts';
 
 /** How much of a mail its wake-up note carries: the rest is a command away. */
@@ -285,11 +285,7 @@ export async function fleetApi(
       const existing = await o.tasks.get(m[1]);
       const g = supGraph();
       const actorSup = g.get(actor);
-      const ownsOrSupervises =
-        existing.ownerUid === actor ||
-        (existing.ownerUid !== null && isAncestor(actor, existing.ownerUid, g)) ||
-        (existing.assignedUid !== null && isAncestor(actor, existing.assignedUid, g)) ||
-        (actorSup?.role === 'chief' && (!actorSup.space || existing.space === actorSup.space) && existing.ownerUid === null);
+      const ownsOrSupervises = mayManageTask(actor, existing, g);
       const isAssignee = existing.assignedUid === actor;
       if (!ownsOrSupervises && !isAssignee) {
         throw new HttpError(403, `session ${actor} cannot modify task ${existing.id} it does not own or supervise`, 'upward_control_denied');

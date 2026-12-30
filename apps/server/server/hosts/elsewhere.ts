@@ -367,7 +367,7 @@ export class Elsewhere {
    * error; it's never started anywhere else. When the answer is lost it's `launch_uncertain`,
    * settled from the host's own record of it once it's back.
    */
-  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; /** One it was given already. */ uid?: string; fingerprint: string; actor: string | null; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown> }): Promise<Record<string, unknown>> {
+  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; /** One it was given already. */ uid?: string; fingerprint: string; actor: string | null; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown>; beforeStart?: (meta: Record<string, unknown>) => Promise<void> }): Promise<Record<string, unknown>> {
     const uid = o.uid ?? this.d.registry.freshId();
     return this.d.launches.once(
       { requestId: o.requestId, uid, hostId: o.hostId, fingerprint: o.fingerprint },
@@ -378,6 +378,7 @@ export class Elsewhere {
         if (no) throw new NotAsked(400, no, 'not_on_host');
         const meta = o.meta(uid);
         if (supervisionOf(meta)?.role === 'chief' && this.d.links.protocol(o.hostId) < 2) throw new NotAsked(501, `${host.name} runs an older ah, where a Chief of Staff can't work: update it`, 'unsupported_on_host');
+        if (o.beforeStart) await o.beforeStart(meta);
         const label = typeof o.body.label === 'string' && o.body.label.trim();
         this.asking.add(uid);
         let reply: Reply;

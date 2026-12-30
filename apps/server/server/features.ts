@@ -156,8 +156,8 @@ export const FEATURES: Record<string, number> = {
   supervision: 1,
   /** A Space's live Chief supervises every agent session in it, running or ended, that no live session supervises: written as their `supervision`, nothing to adopt (docs/spec/17-spaces.md). */
   spaceChief: 1,
-  /** /api/fleet/mailbox and /api/fleet/tasks: durable cross-session async mailbox and fleet task ledger. 2: live `fleet.revision` in SSE state and per-recipient broadcast acks. */
-  fleet: 2,
+  /** /api/fleet/mailbox and /api/fleet/tasks: durable cross-session async mailbox and fleet task ledger. 2: live `fleet.revision` in SSE state and per-recipient broadcast acks. 3: POST /api/windows accepts `taskId` and assigns the task when the session starts. */
+  fleet: 3,
   /** POST /api/review/stacks/:id/findings/:finding/restore and POST /api/fleet/tasks/:id/restore: Undo for one just deleted, as it was and by the same id; 404 once it's no longer kept (ten minutes, or a restart). 2: DELETE /api/sessions/:uid/queue/:id says how many were still waiting (`removed`; 0: the agent has it), and POST …/queue/:id/restore puts it back where it stood; 404 `queue_item_gone` when it can't. */
   undoDelete: 2,
   /** Windows' `scm`: files uncommitted in the session's checkout, and its branch's pull request (open, draft, merged, closed) with its checks in one word (server/scm.ts). */
