@@ -81,8 +81,10 @@ test('what each file took is written as it ends, and read back from the jobs’ 
 });
 
 test('a shard that cannot be listed stops pnpm test red, running nothing', () => {
-  const run = spawnSync('pnpm', ['test'], {
-    cwd: fileURLToPath(new URL('../', import.meta.url)),
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const cwd = fileURLToPath(new URL('../', import.meta.url));
+  const run = spawnSync('sh', ['-c', pkg.scripts.test], {
+    cwd,
     env: { ...process.env, TEST_SHARD: '8/7' },
     encoding: 'utf8',
   });
