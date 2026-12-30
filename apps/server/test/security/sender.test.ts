@@ -202,6 +202,9 @@ test('a sender without a session may say who it is; the name opens nothing and p
 
 test('a claimed message waits in the queue over a restart, and Send now keeps its name and emoji', { timeout: 120_000 }, async () => {
   await post(`/api/sessions/${two.uid}/send`, { cookie }, { text: 'SLOW 600000 rebuild the index' });
+  // Busy alone could be an earlier turn, with SLOW still queued behind it: wait until SLOW
+  // itself is in the conversation, which is when the stand-in has taken it as the running turn.
+  await entry(two.uid, 'SLOW 600000 rebuild the index');
   await until(async () => (await get('/api/state')).windows.find((w: any) => w.uid === two.uid)?.status === 'busy', 20_000, 'working');
   const words = 'Then tell the chief, after the restart';
   const queued = await post(`/api/sessions/${two.uid}/send`, { token: ah.localToken() }, { text: words, from: 'Cosmo', icon: '🪐' });
