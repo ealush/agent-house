@@ -108,7 +108,16 @@ export function FilePreview({ fs, path: first, title, media, from, onClose }: { 
         {!shown ? (
           <Loading className="muted small" />
         ) : 'image' in shown || ('media' in shown && shown.media === 'image') ? (
-          <img src={src} alt={name} />
+          <img
+            src={src}
+            alt={name}
+            onError={() => {
+              void fetch(src)
+                .then((r) => (r.status === 404 ? r.json().catch(() => null) : null))
+                .then((b) => { if (b?.code === 'upload_removed' && typeof b.error === 'string') setShown({ note: b.error }); })
+                .catch(() => {});
+            }}
+          />
         ) : 'media' in shown && shown.media === 'video' ? (
           <video src={src} controls autoPlay playsInline preload="metadata" onLoadedMetadata={(e) => trail.length === 1 && growFrom(e.currentTarget, from)} />
         ) : 'media' in shown ? (

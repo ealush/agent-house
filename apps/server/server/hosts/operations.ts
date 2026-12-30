@@ -145,6 +145,8 @@ export const HOST_ROUTES: readonly HostRoute[] = [
   { method: 'GET', path: /^\/api\/fs\/archive\/plan$/, audit: null, needs: { feature: 'fileArchives', version: 1, what: 'downloading folders' } },
   { method: 'GET', path: /^\/api\/fs\/archive$/, audit: null, stream: 'out', needs: { feature: 'fileArchives', version: 1, what: 'downloading folders' } },
   { method: 'GET', path: /^\/api\/storage(?:\/projects(?:\/[\w-]{1,40})?|\/files\/(?:archive|copies|attachments|other))?$/, audit: null, needs: { feature: 'storage', version: 1, what: 'its storage' } },
+  { method: 'GET', path: /^\/api\/storage\/attachments$/, audit: null, needs: { feature: 'storage', version: 2, what: 'removing its old attachments' } },
+  { method: 'PUT', path: /^\/api\/storage\/attachments$/, audit: 'storage.uploads.age', who: true, needs: { feature: 'storage', version: 2, what: 'removing its old attachments' } },
   { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null, needs: there(6, 'its files') },
   { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out', needs: there(6, 'its files') },
   { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir', needs: there(6, 'its files') },

@@ -101,7 +101,7 @@ GET /api/fleet/mailbox.messages: array
 GET /api/fleet/mailbox.messages[].ackedAt: null
 GET /api/fleet/mailbox.messages[].body: string
 GET /api/fleet/mailbox.messages[].createdAt: number
-GET /api/fleet/mailbox.messages[].fromUid: null
+GET /api/fleet/mailbox.messages[].fromUid: null|string
 GET /api/fleet/mailbox.messages[].id: string
 GET /api/fleet/mailbox.messages[].kind: string
 GET /api/fleet/mailbox.messages[].meta: object
@@ -609,6 +609,16 @@ GET /api/storage.state: string
 GET /api/storage.totalBytes: number
 GET /api/storage.unreadableCount: number
 GET /api/storage.unreadableParts: array
+GET /api/storage/attachments.days: null
+GET /api/storage/attachments.lastBytes: number
+GET /api/storage/attachments.lastRemoved: number
+GET /api/storage/attachments.lastRunAt: number
+GET /api/storage/attachments.preview.bytes: number
+GET /api/storage/attachments.preview.days: number
+GET /api/storage/attachments.preview.files: number
+GET /api/storage/attachments.preview.held: null
+GET /api/storage/attachments.preview: object
+GET /api/storage/attachments: object
 GET /api/storage/files/:kind.countedAt: number
 GET /api/storage/files/:kind.items: array
 GET /api/storage/files/:kind.items[].assigned: boolean
@@ -1014,6 +1024,7 @@ House GET /api/state.windows[].recovery: null
 House GET /api/state.windows[].reply.at: number
 House GET /api/state.windows[].reply.role: string
 House GET /api/state.windows[].reply.text: string
+House GET /api/state.windows[].reply.userAt: number
 House GET /api/state.windows[].reply: null|object
 House GET /api/state.windows[].scm.dirty: number
 House GET /api/state.windows[].scm.pull: null
@@ -1520,6 +1531,7 @@ SSE /api/events state.windows[].ask: null|object
 SSE /api/events state.windows[].askId: null|string
 SSE /api/events state.windows[].branch: null|string
 SSE /api/events state.windows[].busySince: number
+SSE /api/events state.windows[].chief: string
 SSE /api/events state.windows[].command: string
 SSE /api/events state.windows[].contentAt: number
 SSE /api/events state.windows[].continued: null
@@ -1564,7 +1576,6 @@ SSE /api/events state.windows[].setup: null
 SSE /api/events state.windows[].space: string
 SSE /api/events state.windows[].status: string
 SSE /api/events state.windows[].statusSource: string
-SSE /api/events state.windows[].chief: string
 SSE /api/events state.windows[].supervision.role: string
 SSE /api/events state.windows[].supervision.space: string
 SSE /api/events state.windows[].supervision.tags: array

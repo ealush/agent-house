@@ -501,6 +501,8 @@ export class Core {
   private snapshots: TurnSnapshots;
   /** Told of each snapshot capture here, as it lands (a joined host pushes it to its hub). */
   onSnapshotCaptured: ((uid: string, snapshotId: number) => void) | null = null;
+  /** Best-effort hook after a message is delivered or queued (refreshes mentioned uploads' times). */
+  onSent: ((text: string) => void) | null = null;
   private lastPrune = 0;
   private peers: Peers | null = null;
   /** Each agent CLI's current choices, and the host's hidden and added agents. */
@@ -2152,7 +2154,9 @@ export class Core {
       return { outcome: 'queued', windowId: target.windowId, resumed: target.resumed, queued: queuedCount, queueId: item.id, ...(fresh ? { starting: true } : {}), ...(held ? { held } : {}), ...(held === 'trust' ? { trust: true } : {}) };
     });
     // Out of the lock: a write under way holds up no key typed into the session.
-    return queuedForGood(this.registry, target.uid, out);
+    const res = await queuedForGood(this.registry, target.uid, out);
+    this.onSent?.(words);
+    return res;
   }
 
   private atLimit(w: WindowView): boolean {

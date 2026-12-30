@@ -27,6 +27,16 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
   const setOpen = onOpen ?? setOwn;
   const tiles = useRef<(HTMLElement | null)[]>([]);
   const look = usePictureLook();
+  // When an uploaded picture fails to load, ask its host once whether automatic age removal took it.
+  const [removed, setRemoved] = useState<Record<string, string>>({});
+  const onMissing = (src: string | undefined) => {
+    if (!src || removed[src] !== undefined || !/\/api\/fs\/(?:file|media)\?/.test(src)) return;
+    setRemoved((r) => (r[src] !== undefined ? r : { ...r, [src]: '' }));
+    void fetch(src).then(async (res) => {
+      const body = res.status === 404 ? await res.json().catch(() => null) : null;
+      if (body?.code === 'upload_removed' && typeof body.error === 'string') setRemoved((r) => ({ ...r, [src]: body.error }));
+    }).catch(() => {});
+  };
   // One whose address isn't a picture's keeps its place, as its name.
   const pictures = given.map((p) => ({ name: p.name, src: pictureUrl(p.src) ?? undefined }));
   if (!pictures.length) return null;
@@ -38,7 +48,7 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
     setOpen(i);
   };
   const gallery = open !== null && <Gallery pictures={pictures} start={open} tile={(i) => tiles.current[look === 'stack' ? 0 : i] ?? null} onClose={() => setOpen(null)} />;
-  if (look === 'stack' && pictures.length > 1) {
+  if (look === 'stack' && pictures.length > 1 && !pictures.some((p) => p.src && removed[p.src])) {
     // The first on top, two more peeking out under it, and how many there are.
     const under = pictures.slice(1, 3);
     return (
@@ -56,7 +66,7 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
             <img key={i} className={`pile-card under-${under.length - i}`} src={p.src} alt="" loading="lazy" aria-hidden />
           ))}
           <span ref={(el) => void (tiles.current[0] = el)} className="pile-card top">
-            <img src={pictures[0].src} alt="" loading="lazy" />
+            <img src={pictures[0].src} alt="" loading="lazy" onError={() => onMissing(pictures[0].src)} />
             <span className="pile-count" aria-hidden>
               <Icon name="stack" size={12} />
               {pictures.length}
@@ -69,7 +79,9 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
   }
   return (
     <>
-      {pictures.map((p, i) => (
+      {pictures.map((p, i) => (p.src && removed[p.src] ? (
+        <span key={i} className="user-file" title={p.name}><Icon name="image" size={14} /> {removed[p.src]}</span>
+      ) : (
         <a
           key={i}
           ref={(el) => void (tiles.current[i] = el)}
@@ -81,9 +93,9 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
           aria-label={pictures.length > 1 ? `${p.name}, ${i + 1} of ${pictures.length}` : p.name}
           onClick={show(i)}
         >
-          <img src={p.src} alt={p.name} loading="lazy" className={lone ? 'widget-img' : undefined} />
+          <img src={p.src} alt={p.name} loading="lazy" className={lone ? 'widget-img' : undefined} onError={() => onMissing(p.src)} />
         </a>
-      ))}
+      )))}
       {gallery}
     </>
   );

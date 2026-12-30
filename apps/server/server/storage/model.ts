@@ -13,7 +13,39 @@ export type StoredSession = { id: string; title: string; bytes: number; lastUsed
 export type Project = { id: string; name: string; bytes: number; lastUsedAt: number; worktrees: number; estimated: true; parts: Part[]; sessions: StoredSession[] };
 export type StorageView = Omit<FileCount, 'owned' | 'databaseBytes' | 'databaseId'> & { host: string; state: 'counting' | 'ready' | 'partial'; countedAt: number; freeDatabaseBytes: number; projects: Project[] };
 export type ProjectSummary = Omit<Project, 'sessions'> & { sessionCount: number };
-export type StorageSummary = Omit<StorageView, 'projects' | 'files'> & { projectCount: number; projectBytes: number; assignedParts: Part[]; automaticCleanup: false };
+export type UploadAgeDays = 7 | 14 | 30 | 180 | null;
+export type UploadAgeSetting = { days: UploadAgeDays; lastRunAt: number; lastRemoved: number; lastBytes: number };
+export type UploadAgePreview = { days: Exclude<UploadAgeDays, null>; files: number; bytes: number; held: { kind: string; title: string } | null };
+export const UPLOAD_AGE_KEY = 'storage.uploads.age';
+const AGE_LABELS: Record<Exclude<UploadAgeDays, null>, string> = { 7: 'a week', 14: 'two weeks', 30: 'a month', 180: 'six months' };
+const UPLOAD_DATE = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-/;
+const pos = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+export function parseUploadAge(raw: string | null | undefined): UploadAgeSetting {
+  try {
+    const v = raw ? (JSON.parse(raw) as Partial<UploadAgeSetting>) : {};
+    const d = Number(v.days);
+    return { days: v.days !== null && d in AGE_LABELS ? (d as Exclude<UploadAgeDays, null>) : null, lastRunAt: pos(v.lastRunAt), lastRemoved: pos(v.lastRemoved), lastBytes: pos(v.lastBytes) };
+  } catch { return { days: null, lastRunAt: 0, lastRemoved: 0, lastBytes: 0 }; }
+}
+
+/** Pure age rule: a file goes when the newest of mtime and ctime is older than `days`. A clock before the file's time keeps it. */
+export function isUploadExpired(stat: { mtimeMs: number; ctimeMs: number }, days: UploadAgeDays, nowMs: number): boolean {
+  if (!days) return false;
+  const newest = Math.max(stat.mtimeMs, stat.ctimeMs);
+  return Number.isFinite(newest) && nowMs >= newest && nowMs - newest > days * 86_400_000;
+}
+
+export const uploadAgeLabel = (days: Exclude<UploadAgeDays, null>): string => AGE_LABELS[days];
+
+export function removedAfterText(days: UploadAgeDays, fileName: string, nowMs: number): string | null {
+  const m = days ? UPLOAD_DATE.exec(fileName) : null;
+  if (!m) return null;
+  const ts = Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`);
+  return Number.isFinite(ts) && nowMs >= ts && nowMs - ts > days! * 86_400_000 ? `Removed after ${AGE_LABELS[days!]}` : null;
+}
+
+export type StorageSummary = Omit<StorageView, 'projects' | 'files'> & { projectCount: number; projectBytes: number; assignedParts: Part[]; automaticCleanup: boolean };
 export type StoragePage<T> = { items: T[]; total: number; countedAt: number; state: StorageView['state'] };
 
 const within = (path: string, root: string) => path === root || path.startsWith(root + sep);

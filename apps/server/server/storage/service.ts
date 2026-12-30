@@ -21,6 +21,10 @@ export class StorageService {
     }
     return this.snapshot;
   }
+  /** Next view() recounts promptly (called after automatic upload cleanup removes files). */
+  invalidate(): void {
+    this.triedAt = -Infinity;
+  }
   private now() { return this.deps.now?.() ?? Date.now(); }
   private async count(): Promise<void> {
     try {

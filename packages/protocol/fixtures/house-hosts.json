@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "b5fa7349-4e8b-4775-a21e-84f27b88d07b",
+      "id": "faa3ea6f-6ec3-40c2-a895-4aae1b854847",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1798336183,
+      "createdAt": 1798670814,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "c074d6e7-f4e9-4884-a66b-51ca45bf7a8b",
+      "id": "5689fc58-da3a-47c1-8b9c-9b4363cc8dcf",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -85,14 +85,15 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1798336183,
-      "version": "00531fb0a",
+      "createdAt": 1798670814,
+      "version": "5e36689e1",
       "features": {
         "briefing": 2,
-        "storage": 1,
+        "storage": 2,
         "attachedTerminal": 2,
         "capabilities": 1,
         "uploads": 3,
+        "fileArchives": 1,
         "concurrentCreate": 1,
         "portable": 1,
         "migration": 1,
@@ -158,8 +159,7 @@
         "live": 1,
         "summaryUsed": 1,
         "passkeySignIns": 1,
-        "moveWork": 1,
-        "fileArchives": 1
+        "moveWork": 1
       },
       "attention": []
     }

@@ -30,7 +30,7 @@ after(async () => { await cleanup(ah); await disconnectAll(); });
 
 test('storage is feature-gated, authenticated and initially returns without waiting for the count', async () => {
   const hello = await http(ah, 'GET', '/api/hello');
-  assert.equal(hello.json().features.storage, 1);
+  assert.equal(hello.json().features.storage, 2);
   assert.equal((await http(ah, 'GET', '/api/storage')).status, 401);
   const first = await http(ah, 'GET', '/api/storage', { cookie });
   assert.equal(first.status, 200);

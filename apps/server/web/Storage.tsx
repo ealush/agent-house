@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, onHost, type ProjectSummary, type State, type StorageKind, type StorageSummary, type StoredFile, type StoredSession } from './api.ts';
+import { api, onHost, type ProjectSummary, type State, type StorageKind, type StorageSummary, type StoredFile, type StoredSession, type UploadAgeDays, type UploadAgePreview, type UploadAgeSetting } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { dayYear } from './dates.ts';
 import { MachineSelect } from './MachineSelect.tsx';
@@ -36,6 +36,13 @@ const countedText = (at: number) => {
   const hrs = Math.floor(mins / 60);
   return `Counted ${hrs} ${hrs === 1 ? 'hr' : 'hrs'} ago`;
 };
+
+const AGE_CHOICES: Array<[string, string, string?]> = [
+  ['', 'Never'], ['7', 'After a week', 'a week'], ['14', 'After two weeks', 'two weeks'],
+  ['30', 'After a month', 'a month'], ['180', 'After six months', 'six months'],
+];
+const agePhrase = (days: Exclude<UploadAgeDays, null>) => AGE_CHOICES.find(([v]) => Number(v) === days)?.[2] ?? 'a month';
+const filesCount = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'file' : 'files'}`;
 
 const screenOf = () => location.hash.replace(/^#settings\/storage\/?/, '');
 const go = (screen = '') => { location.hash = `settings/storage${screen ? '/' + screen : ''}`; };
@@ -97,6 +104,12 @@ export default function StoragePanel({ state }: { state?: State | null }) {
   const limit = 50;
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState('');
+  const [ageInfo, setAgeInfo] = useState<(UploadAgeSetting & { preview: UploadAgePreview }) | null>(null);
+  const [ageChoice, setAgeChoice] = useState<UploadAgeDays>(30);
+  const [ageLoaded, setAgeLoaded] = useState(false);
+  const [ageBusy, setAgeBusy] = useState(false);
+  const [ageError, setAgeError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     const changed = () => {
@@ -116,6 +129,10 @@ export default function StoragePanel({ state }: { state?: State | null }) {
     setFiles([]);
     setTotal(0);
     setError('');
+    setAgeInfo(null);
+    setAgeChoice(30);
+    setAgeLoaded(false);
+    setAgeError('');
   }, [client]);
 
   useEffect(() => {
@@ -171,7 +188,28 @@ export default function StoragePanel({ state }: { state?: State | null }) {
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [client, gone, screen, q, sort, limit, offset]);
+  }, [client, gone, screen, q, sort, limit, offset, reloadTick]);
+
+  useEffect(() => {
+    if (gone || screen !== 'files/attachments') return;
+    let alive = true;
+    setAgeError('');
+    void client.storageAttachments(ageChoice ?? 30).then((res) => {
+      if (!alive) return;
+      setAgeInfo(res);
+      if (!ageLoaded) { setAgeLoaded(true); if (res.days !== null) setAgeChoice(res.days); }
+    }).catch(() => { if (alive) setAgeInfo(null); });
+    return () => { alive = false; };
+  }, [client, gone, screen, ageChoice, ageLoaded, reloadTick]);
+
+  const needsAgeConfirm = (cur: UploadAgeDays, next: UploadAgeDays) => next !== null && (cur === null || next < cur);
+  const applyAge = async (days: UploadAgeDays, confirm = false) => {
+    setAgeBusy(true);
+    setAgeError('');
+    try { await client.setStorageAttachments(days, confirm); setAgeChoice(days); setReloadTick((n) => n + 1); }
+    catch (e) { setAgeError(errorText(e)); }
+    finally { setAgeBusy(false); }
+  };
 
   const part = (kind: StorageKind) => summary?.parts.find((p) => p.kind === kind)?.bytes ?? 0;
   const assigned = (kind: StorageKind) => summary?.assignedParts.find((p) => p.kind === kind)?.bytes ?? 0;
@@ -280,6 +318,45 @@ export default function StoragePanel({ state }: { state?: State | null }) {
             <Icon name="alert" size={16} />
             Some folders in this category could not be read.
           </p>
+        )}
+        {kind === 'attachments' && ageInfo && (
+          <section className="storage-card storage-age">
+            <div className="storage-age-row">
+              <span className="storage-words">
+                <label htmlFor="storage-age-select"><strong>Remove old attachments</strong></label>
+                <small>
+                  {ageInfo.days === null
+                    ? 'Off. Files stay until you remove them.'
+                    : `On: after ${agePhrase(ageInfo.days)}.${ageInfo.lastRunAt > 0 ? ` Last time ${filesCount(ageInfo.lastRemoved)}, ${bytes(ageInfo.lastBytes)}.` : ''}`}
+                </small>
+              </span>
+              <select
+                id="storage-age-select"
+                value={ageChoice ? String(ageChoice) : ''}
+                disabled={ageBusy}
+                onChange={(e) => {
+                  const next = e.target.value ? (Number(e.target.value) as Exclude<UploadAgeDays, null>) : null;
+                  if (needsAgeConfirm(ageInfo.days, next)) setAgeChoice(next);
+                  else if (next !== ageInfo.days) void applyAge(next, false);
+                  else setAgeChoice(next);
+                }}
+              >
+                {AGE_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select>
+            </div>
+            {needsAgeConfirm(ageInfo.days, ageChoice) && ageInfo.preview.days === ageChoice && (
+              <div className="storage-age-confirm">
+                <p>
+                  {filesCount(ageInfo.preview.files)}, {bytes(ageInfo.preview.bytes)}, sent more than {agePhrase(ageChoice!)} ago.
+                  {' '}Files waiting in a draft, queue, note or job stay. The text of your conversations stays.
+                </p>
+                <button type="button" className="btn primary" disabled={ageBusy} onClick={() => void applyAge(ageChoice, true)}>
+                  {ageBusy ? 'Removing…' : 'Remove Them and Keep Doing So'}
+                </button>
+              </div>
+            )}
+            {ageError && <p className="storage-note" role="alert"><Icon name="alert" size={16} />{ageError}</p>}
+          </section>
         )}
         {search}
         <div className="storage-card storage-list">

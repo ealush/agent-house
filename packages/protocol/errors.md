@@ -142,3 +142,5 @@ Trusted folders (`server/trusted.ts`): `404 not_trusted` (you haven't trusted th
 machine: refresh the list), `400 invalid_path` (not a whole path).
 
 Briefing (`GET /api/briefing`): `400 invalid_range` means `from` and `to` were not nonnegative epoch seconds in increasing order, at most 90,000 seconds apart. Clients send the selected local day’s two midnights (end exclusive), including daylight saving changes.
+
+Old attachments (`GET /api/fs/file`, `GET /api/fs/media`): `404 upload_removed` means the upload is missing and its dated filename is older than the host's active automatic attachment removal window (`error` is e.g. `"Removed after a month"`).

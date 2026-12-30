@@ -24,6 +24,7 @@ const PINNED: Record<string, string> = {
   'storage-projects.json': 'GET /api/storage/projects',
   'storage-project.json': 'GET /api/storage/projects/:id',
   'storage-files.json': 'GET /api/storage/files/:kind',
+  'storage-attachments.json': 'GET /api/storage/attachments',
   'hello.json': 'GET /api/hello',
   'auth-status.json': 'GET /api/auth/status',
   'state.json': 'GET /api/state',

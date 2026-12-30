@@ -1,0 +1,12 @@
+{
+  "days": null,
+  "lastRunAt": 0,
+  "lastRemoved": 0,
+  "lastBytes": 0,
+  "preview": {
+    "days": 30,
+    "files": 0,
+    "bytes": 0,
+    "held": null
+  }
+}

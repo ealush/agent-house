@@ -2,7 +2,7 @@
   "parts": [
     {
       "kind": "search",
-      "bytes": 45056
+      "bytes": 49152
     },
     {
       "kind": "archive",
@@ -18,11 +18,11 @@
     },
     {
       "kind": "other",
-      "bytes": 503808
+      "bytes": 536576
     }
   ],
-  "totalBytes": 552960,
-  "availableBytes": 718986428416,
+  "totalBytes": 589824,
+  "availableBytes": 668732653568,
   "agentBytes": 0,
   "partial": false,
   "unreadableCount": 0,
@@ -30,7 +30,7 @@
   "agentPartial": false,
   "host": "host",
   "state": "ready",
-  "countedAt": 1798539791217,
+  "countedAt": 1798670811195,
   "freeDatabaseBytes": 0,
   "projectCount": 3,
   "projectBytes": 0,

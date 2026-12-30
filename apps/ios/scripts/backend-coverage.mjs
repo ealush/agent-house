@@ -62,6 +62,8 @@ const PENDING = {
   'GET /api/storage/projects': 'Storage project list follows the web page in its own native layer.',
   'GET /api/storage/projects/([\\w-]{1,40})': 'Storage project detail follows the web page in its own native layer.',
   'GET /api/storage/files/(archive|copies|attachments|other)': 'Storage file categories follow the web page in their own native layer.',
+  'GET /api/storage/attachments': 'Automatic old-attachment cleanup follows the web page in its own native layer.',
+  'PUT /api/storage/attachments': 'Automatic old-attachment cleanup follows the web page in its own native layer.',
   'GET /api/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',

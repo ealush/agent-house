@@ -282,3 +282,177 @@ test('retries automatically after an error without pressing anything and keeps p
   assert.equal(await panel.getByText('3.2 GB used by ah').count(), 1);
   await ctx.close();
 });
+
+const ageShots = process.env.AH_STORAGE_AGE_SHOTS;
+const ageWidths: Array<[string, BrowserContextOptions]> = [
+  ['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }],
+  ['computer', { viewport: { width: 1280, height: 900 } }],
+];
+const ageFiles = [
+  { id: 'f1', name: '2026-10-14T09-12-00-000Z-harbor-sketch.png', kind: 'attachments', bytes: 18_400_000, changedAt: now - 45 * 86_400_000, assigned: false },
+  { id: 'f2', name: '2026-10-20T16-40-11-000Z-layout-notes.pdf', kind: 'attachments', bytes: 9_600_000, changedAt: now - 39 * 86_400_000, assigned: false },
+  { id: 'f3', name: '2026-12-28T11-05-00-000Z-color-study.png', kind: 'attachments', bytes: 4_200_000, changedAt: now - 2 * 86_400_000, assigned: false },
+];
+for (const [width, options] of ageWidths) for (const theme of ['light', 'dark'] as const) {
+  test(`${width}, ${theme}: Storage → Attachments automatic age cleanup preview, turn-on, shorten and turn-off`, { skip, timeout: 60_000 }, async () => {
+    if (ageShots) mkdirSync(ageShots, { recursive: true });
+    const ctx = await browser.newContext({ ...options, colorScheme: theme });
+    await ctx.addInitScript((t) => { localStorage.setItem('ah.view', 'gui'); localStorage.setItem('ah.theme', t); }, theme);
+    let setting: { days: number | null; lastRunAt: number; lastRemoved: number; lastBytes: number } = { days: null, lastRunAt: 0, lastRemoved: 0, lastBytes: 0 };
+    let attachTotal = 420_000_000;
+    const puts: Array<{ days: number | null; confirm?: boolean }> = [];
+    await ctx.route('**/api/storage**', async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname === '/api/storage/attachments') {
+        if (req.method() === 'PUT') {
+          const body = req.postDataJSON() as { days: number | null; confirm?: boolean };
+          puts.push(body);
+          const tighter = body.days !== null && (setting.days === null || body.days < setting.days);
+          if (tighter && body.confirm !== true) return route.fulfill({ status: 400, json: { error: 'confirm before turning on or shortening automatic removal' } });
+          if (body.days === null) {
+            setting = { ...setting, days: null };
+            return route.fulfill({ json: { ...setting, removed: 0, bytes: 0 } });
+          }
+          if (!tighter) {
+            setting = { ...setting, days: body.days };
+            return route.fulfill({ json: { ...setting, removed: 0, bytes: 0 } });
+          }
+          const pruned = body.days === 7 && setting.days === 30 ? { files: 37, bytes: 52_000_000 } : { files: 214, bytes: 340_000_000 };
+          attachTotal = Math.max(0, attachTotal - pruned.bytes);
+          setting = { days: body.days, lastRunAt: now, lastRemoved: pruned.files, lastBytes: pruned.bytes };
+          return route.fulfill({ json: { ...setting, removed: pruned.files, bytes: pruned.bytes } });
+        }
+        const days = Number(url.searchParams.get('days')) || setting.days || 30;
+        const preview = setting.days === 30 && days === 7
+          ? { days: 7, files: 37, bytes: 52_000_000, held: null }
+          : days === 7
+            ? { days: 7, files: 251, bytes: 385_000_000, held: null }
+            : { days, files: 214, bytes: 340_000_000, held: null };
+        return route.fulfill({ json: { ...setting, preview } });
+      }
+      if (url.pathname === '/api/storage') {
+        const parts = summary.parts.map((p) => (p.kind === 'attachments' ? { ...p, bytes: attachTotal } : p));
+        return route.fulfill({ json: { ...summary, parts, automaticCleanup: setting.days !== null } });
+      }
+      if (url.pathname === '/api/storage/files/attachments') return route.fulfill({ json: { items: ageFiles, total: ageFiles.length, countedAt: now, state: 'ready' } });
+      return route.fulfill({ json: { items: projects, total: projects.length, countedAt: now, state: 'ready' } });
+    });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:${ah.port}/#settings/storage/files/attachments`, { waitUntil: 'networkidle' });
+    const panel = page.locator('.storage-panel');
+    await panel.getByText('Remove old attachments').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await panel.getByText('Off. Files stay until you remove them.').waitFor();
+    await panel.getByText(/214 files, 340 MB, sent more than a month ago\./).waitFor();
+    await panel.getByText(/Files waiting in a draft, queue, note or job stay\. The text of your conversations stays\./).waitFor();
+    const btn = panel.getByRole('button', { name: 'Remove Them and Keep Doing So' });
+    await btn.waitFor();
+    const overflow = await panel.evaluate((el) => el.scrollWidth > el.clientWidth);
+    assert.equal(overflow, false, 'no horizontal overflow before turn-on');
+    if (width === 'phone') {
+      const tiny = await panel.locator('button, select, input').evaluateAll((els) =>
+        els.filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 43.5; })
+          .map((el) => `${el.tagName}:${el.getBoundingClientRect().height.toFixed(1)}`),
+      );
+      assert.deepEqual(tiny, [], 'phone targets >= 44px');
+    }
+    if (ageShots) await page.screenshot({ path: join(ageShots, `attachments-before-${width}-${theme}.png`), fullPage: true });
+
+    // Changing choice before enabling updates the preview without saving.
+    const select = panel.locator('#storage-age-select');
+    await select.selectOption('7');
+    await panel.getByText(/251 files, 385 MB, sent more than a week ago\./).waitFor();
+    assert.deepEqual(puts, []);
+    await select.selectOption('30');
+    await panel.getByText(/214 files, 340 MB, sent more than a month ago\./).waitFor();
+
+    // Turning on saves with confirm: true and switches to the active status line.
+    await btn.click();
+    await panel.getByText('On: after a month. Last time 214 files, 340 MB.').waitFor();
+    assert.equal(await btn.count(), 0);
+    assert.deepEqual(puts, [{ days: 30, confirm: true }]);
+    if (ageShots) await page.screenshot({ path: join(ageShots, `attachments-after-${width}-${theme}.png`), fullPage: true });
+
+    // Choosing a shorter time while ON shows its preview and button without acting yet; row still says On: after a month.
+    await select.selectOption('7');
+    await panel.getByText(/37 files, 52 MB, sent more than a week ago\./).waitFor();
+    await panel.getByText('On: after a month. Last time 214 files, 340 MB.').waitFor();
+    await btn.waitFor();
+    assert.equal(puts.length, 1, 'shortening waits for confirmation');
+    if (ageShots && width === 'computer' && theme === 'light') {
+      await page.screenshot({ path: join(ageShots, 'attachments-shorten-computer-light.png'), fullPage: true });
+    }
+    await btn.click();
+    await panel.getByText('On: after a week. Last time 37 files, 52 MB.').waitFor();
+    assert.deepEqual(puts[1], { days: 7, confirm: true });
+
+    // Choosing a longer time changes immediately without confirmation.
+    await select.selectOption('30');
+    await panel.getByText('On: after a month. Last time 37 files, 52 MB.').waitFor();
+    assert.deepEqual(puts[2], { days: 30 });
+
+    // Turning off saves null immediately and shows Off.
+    await select.selectOption('');
+    await panel.getByText('Off. Files stay until you remove them.').waitFor();
+    assert.equal(await select.inputValue(), '');
+    assert.deepEqual(puts[3], { days: null });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+const convShots: Array<[string, 'light' | 'dark', BrowserContextOptions]> = [
+  ['computer', 'light', { viewport: { width: 1280, height: 900 } }],
+  ['computer', 'dark', { viewport: { width: 1280, height: 900 } }],
+  ['phone', 'light', { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }],
+  ['phone', 'dark', { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }],
+];
+for (const [width, theme, options] of convShots) {
+  test(`${width}, ${theme}: a removed upload picture in a conversation shows "Removed after a month" while other missing pictures stay unchanged`, { skip, timeout: 60_000 }, async () => {
+    if (ageShots) mkdirSync(ageShots, { recursive: true });
+    const ctx = await browser.newContext({ ...options, colorScheme: theme });
+    await ctx.addInitScript((t) => { localStorage.setItem('ah.view', 'gui'); localStorage.setItem('ah.theme', t); }, theme);
+    const gonePath = '/home/studio/.cache/ah/uploads/2026-01-01T00-00-00-000Z-harbor-sketch.png';
+    const otherPath = '/home/studio/.cache/ah/uploads/plain-missing.png';
+    const baseState = await (await fetch(`http://localhost:${ah.port}/api/state`)).json();
+    const fakeWindow = {
+      uid: 'conv-age-1', id: '@9', name: 'Harbor review', label: 'Harbor review', title: 'Harbor review',
+      preset: 'claude', agent: 'claude', launch: 'claude', feed: 'claude',
+      harness: 'claude', harnessId: 'conv-age-1', cwd: '/home/studio/atlas', status: 'idle',
+      alive: true, unread: false, pinned: false, queued: 0, activityAt: Math.floor(now / 1000),
+    };
+    const stateWithConv = { ...baseState, windows: [fakeWindow] };
+    await ctx.routeWebSocket('**/ws/live**', (ws) => ws.close());
+    await ctx.route('**/api/state**', (route) => route.fulfill({ json: stateWithConv }));
+    await ctx.route('**/api/events**', (route) =>
+      route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: `event: state\ndata: ${JSON.stringify(stateWithConv)}\n\n` }),
+    );
+    await ctx.route('**/api/sessions/*/feed/stream**', (route) => {
+      const feed = {
+        type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
+        entries: [
+          { id: 'u1', seq: 1, step: 'message', role: 'user', at: now - 40 * 86_400_000, parts: [{ type: 'text', text: `Check the spacing on the harbor header:\n${gonePath}` }] },
+          { id: 'a1', seq: 2, step: 'message', role: 'assistant', at: now - 40 * 86_400_000 + 30_000, parts: [{ type: 'text', text: 'The top margin is 4 px tighter than the sidebar cards. Tightening the header padding to 16 px brings both columns in line.' }] },
+          { id: 'u2', seq: 3, step: 'message', role: 'user', at: now - 2 * 86_400_000, parts: [{ type: 'text', text: `Another missing picture:\n${otherPath}` }] },
+        ],
+      };
+      return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: `event: snapshot\ndata: ${JSON.stringify(feed)}\n\n` });
+    });
+    await ctx.route('**/api/fs/file**', (route) => {
+      const p = new URL(route.request().url()).searchParams.get('path') ?? '';
+      if (p === gonePath) return route.fulfill({ status: 404, json: { error: 'Removed after a month', code: 'upload_removed' } });
+      return route.fulfill({ status: 404, json: { error: 'no such file' } });
+    });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#conv-age-1`, { waitUntil: 'networkidle' });
+    await page.evaluate(() => document.fonts.ready);
+    await page.getByText('Removed after a month').waitFor({ timeout: 15_000 });
+    assert.equal(await page.getByText('Removed after a month').count(), 1, 'only the aged upload shows Removed after a month');
+    assert.equal(await page.locator(`img[alt="plain-missing.png"]`).count(), 1, 'other missing picture stays unchanged');
+    if (ageShots) await page.screenshot({ path: join(ageShots, `conversation-removed-${width}-${theme}.png`) });
+    await ctx.close();
+  });
+}
