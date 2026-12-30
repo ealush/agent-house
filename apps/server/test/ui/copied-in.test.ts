@@ -59,6 +59,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       if (shots) await page.screenshot({ path: join(shots, `copied-${name}-${a.what}.png`) });
     }
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 }
@@ -82,6 +83,7 @@ test('the warning reads as one and is legible on every ground', { skip, timeout:
     for (const [what, tone] of [['heading', tones.warn], ['words', tones.note]] as const) assert.ok(contrast(tone, tones.ground) >= 4.5, `${theme}: the ${what} are ${contrast(tone, tones.ground).toFixed(2)}:1, ${tone} on ${tones.ground}`);
     if (shots) await page.screenshot({ path: join(shots, `copied-theme-${theme}.png`) });
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   }
 });

@@ -208,6 +208,7 @@ test('a joined machine shows its own numbers or says when it cannot', { skip, ti
   await picker.selectOption('far-old');
   await panel.getByText('Older laptop needs a newer ah for its storage').waitFor();
   assert.equal(await panel.getByText('Counting storage in the background…').count(), 0);
+  await ctx.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 
@@ -242,6 +243,7 @@ test('a host without the storage feature hides the page on desktop and phone', {
     assert.equal(await page.getByRole('button', { name: 'Storage', exact: true }).count(), 0, `${label}: no Storage nav button`);
     if (label === 'phone') assert.equal(await page.locator('.sheet-title', { hasText: 'Storage' }).count(), 0, 'phone: no Storage sheet title');
     assert.deepEqual(storageCalls, [], `${label}: zero /api/storage requests`);
+    await ctx.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   }
 });

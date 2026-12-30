@@ -100,6 +100,7 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       assert.equal(seen.length, 1, `Chat | Terminal moved: ${seen.join(', ')}`);
       assert.match(seen[0], /#214/);
     }
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 }
@@ -113,5 +114,6 @@ test('one only the host finds is there from the first frame once it has been, an
   assert.equal(without.length, 1, `nothing comes, and nothing moves: ${without}`);
   assert.match(without[0], /none$/);
   assert.ok(parseInt(without[0], 10) > parseInt(withOne.at(-1)!, 10) + 40, 'its room went to the header');
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });

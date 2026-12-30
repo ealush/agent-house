@@ -70,6 +70,7 @@ async function open(options: BrowserContextOptions, view: 'gui' | 'terminal', pr
   await page.locator('.queue-panel, .composer').first().waitFor();
   const close = async () => {
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   };
   return { page, close };

@@ -155,6 +155,7 @@ test('a numbered point has room for a sign only where one can come', { skip, tim
   await page.waitForTimeout(300);
   assert.deepEqual(await starts(page), [plain, plain, plain], 'an older host: every list as any');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 
