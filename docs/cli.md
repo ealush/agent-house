@@ -32,7 +32,11 @@ ah terminate "flaky login"               # end it. The conversation stays in his
 | `--args "…"` | its model, its effort, or a mode that asks. Any other argument is yours to give in ah, signed in |
 
 The agent reads `--prompt`, and what `ah send` says, as from "Sender unknown": a command line looks the same
-whoever typed it. Only words you send in ah, signed in, are [yours](../SECURITY.md).
+whoever typed it. Only words you send in ah, signed in, are [yours](../SECURITY.md). A program without a
+session may say who it is: `ah send <target> "…" --from "Cosmo" --icon 🪐` (the same on `ah mail send`, or
+`AH_FROM` / `AH_FROM_ICON` set once; an icon stands beside a name, never alone). The name is shown as said, with "name not verified": it opens nothing,
+answers nothing, and never counts as yours or a session's. In a session `--from` is refused: it has its own name.
+A default from `AH_FROM` never breaks a send: where the sender is known (a session, or sign-in off) it is dropped.
 
 ## See what's going on
 

@@ -1475,6 +1475,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     spaceOf: (uid) => core.spaceOf(uid),
     spaceNow: (name) => spaces.nameNow(name),
     wake: wakeWithMail,
+    claimed: (from, icon) => core.claimedSender(from, icon),
     audit,
   });
   if (path === '/api/notes' || path.startsWith('/api/notes/')) return notesApi(req, res, url, path, caller, {

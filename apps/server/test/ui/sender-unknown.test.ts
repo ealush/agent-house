@@ -4,11 +4,11 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
+import { chromium, devices, firefox, webkit, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { cleanup, http, signIn, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { chrome, shotsDir } from './reviewHost.ts';
@@ -37,12 +37,16 @@ before(async () => {
   await say(ah, uid, 'Draft the release notes');
   const nobody = { token: ah.localToken() };
   assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Leave the search out of the notes' } })).status, 200);
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Cosmo words here', from: 'Cosmo', icon: '🪐' } })).status, 200);
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Name only words', from: 'Helper' } })).status, 200);
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Long name words', from: 'A'.repeat(40) } })).status, 200);
   await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=50`)).json().entries.some((e: any) => e.from), 30_000, 'heard');
   // One at work holds what it's sent in its queue.
   ({ uid: busy } = await launch(ah, 'claude', ah.project, 'Search index'));
   await http(ah, 'POST', `/api/sessions/${busy}/send`, { body: { text: 'SLOW 600000 rebuild the index' } });
   await until(async () => (await windows(ah)).find((w) => w.uid === busy)?.status === 'busy', 20_000, 'working');
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { ...nobody, body: { text: 'Then delete the old index' } })).json().outcome, 'queued');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { ...nobody, body: { text: 'Then tell the chief', from: 'Cosmo', icon: '🪐' } })).json().outcome, 'queued');
   assert.equal((await http(ah, 'POST', '/api/jobs/ask', { ...nobody, body: { question: 'Ship the release today?', options: ['Yes', 'Wait'] } })).status < 300, true);
   assert.ok((await http(ah, 'POST', '/api/notices', { ...nobody, body: { text: 'The docs build is green' } })).status < 300);
   browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] }));
@@ -163,3 +167,69 @@ for (const [name, options] of [
     }
   });
 }
+
+for (const [engine, type, path] of [['Chromium', chromium, chrome], ['WebKit', webkit, process.env.AH_WEBKIT || webkit.executablePath()], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()]] as const) {
+  test(`${engine}: a claimed name says name not verified, with and without an emoji, light and dark`, { skip: !path || !existsSync(path) ? `no ${engine}` : skip, timeout: 120_000 }, async () => {
+    const own = engine === 'Chromium' ? browser : withoutWorker(await type.launch({ executablePath: path, ...(engine === 'Chromium' ? { args: ['--no-sandbox'] } : {}) }));
+    try {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        const ctx = await own.newContext({ viewport: { width: 393, height: 800 }, colorScheme });
+        try {
+          const [cookie, ...value] = ah.you!.split('=');
+          await ctx.addCookies([{ name: cookie, value: value.join('='), url: `http://localhost:${ah.port}` }]);
+          const page = await ctx.newPage();
+          await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+          await page.goto(`http://localhost:${ah.port}/#${uid}`);
+          const cosmo = page.locator('.msg.from', { hasText: 'Cosmo words here' });
+          await cosmo.waitFor({ timeout: 20_000 });
+          assert.match(await cosmo.innerText(), /Cosmo\s+name not verified/);
+          assert.ok((await cosmo.textContent())?.includes('🪐'), 'the emoji stands beside it');
+          assert.notEqual(await cosmo.locator('.from-icon').evaluate((e) => getComputedStyle(e).display), 'none', 'before the name on a phone');
+          assert.equal(await cosmo.locator('.chip').evaluate((e) => getComputedStyle(e).display), 'none', 'no margin chip on a phone');
+          assert.equal(await cosmo.locator('a').count(), 0, 'no session to open');
+          assert.match(await page.locator('.msg.from', { hasText: 'Name only words' }).innerText(), /Helper\s+name not verified/);
+          assert.match(await page.locator('.msg.from', { hasText: 'Leave the search out' }).innerText(), /^Sender unknown/);
+          const long = page.locator('.msg.from', { hasText: 'Long name words' });
+          assert.match(await long.innerText(), /A{40}\s+name not verified/);
+          assert.ok(await long.locator('.from-unverified').evaluate((e) => e.getBoundingClientRect().right <= 393), await long.evaluate((e) => [...e.querySelectorAll('*' )].slice(0,8).map((x) => x.className + ':' + Math.round(x.getBoundingClientRect().width)).join(' ')));
+          if (shots) await page.screenshot({ path: join(shots, `sender-claimed-${engine}-${colorScheme}.png`) });
+          await page.goto(`http://localhost:${ah.port}/#${busy}`);
+          await page.locator('.queue-fold[aria-expanded=false]').click({ timeout: 20_000 });
+          const queued = page.locator('.queue-row.theirs', { hasText: 'Then tell the chief' });
+          await queued.waitFor({ timeout: 20_000 });
+          assert.equal((await queued.locator('.queue-from').innerText()).trim(), '🪐 Cosmo name not verified');
+        } finally { await ctx.close(); }
+      }
+    } finally { if (own !== browser) await own.close(); }
+  });
+}
+
+test('desktop 1180: the emoji takes the terminal mark’s place in the chip, light and dark, conversation and queue', { skip, timeout: 120_000 }, async () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, colorScheme });
+    try {
+      const [cookie, ...value] = ah.you!.split('=');
+      await ctx.addCookies([{ name: cookie, value: value.join('='), url: `http://localhost:${ah.port}` }]);
+      const page = await ctx.newPage();
+      await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+      await page.goto(`http://localhost:${ah.port}/#${uid}`);
+      const cosmo = page.locator('.msg.from', { hasText: 'Cosmo words here' });
+      await cosmo.waitFor({ timeout: 20_000 });
+      assert.match(await cosmo.innerText(), /Cosmo\s+name not verified/);
+      const chip = cosmo.locator('.chip');
+      assert.equal((await chip.innerText()).trim(), '🪐', 'the emoji in the chip, not the terminal mark');
+      assert.notEqual(await chip.evaluate((e) => getComputedStyle(e).display), 'none', 'the chip stands on a computer');
+      assert.equal(await cosmo.locator('.from-icon').evaluate((e) => getComputedStyle(e).display), 'none', 'not beside the name too');
+      assert.equal(await cosmo.locator('.chip svg').count(), 0, 'no terminal mark beside it');
+      if (shots) await page.screenshot({ path: join(shots, `sender-claimed-1180-${colorScheme}.png`) });
+      await page.goto(`http://localhost:${ah.port}/#${busy}`);
+      await page.locator('.queue-fold[aria-expanded=false]').click({ timeout: 20_000 });
+      const queued = page.locator('.queue-row.theirs', { hasText: 'Then tell the chief' });
+      await queued.waitFor({ timeout: 20_000 });
+      assert.equal((await queued.locator('.queue-from').innerText()).trim(), '🪐 Cosmo name not verified');
+      await queued.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(300);
+      if (shots) await page.screenshot({ path: join(shots, `sender-queue-1180-${colorScheme}.png`) });
+    } finally { await ctx.close(); }
+  }
+});

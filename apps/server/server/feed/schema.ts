@@ -99,6 +99,10 @@ export type MessageFrom = {
   question?: string;
   /** That question's run (GET /api/jobs/runs/:id). */
   run?: string;
+  /** What a sender without a session says it is (`event: 'unknown'` only): said, never checked; `title` stays "Sender unknown". */
+  claims?: string;
+  /** One emoji that sender chose to stand beside its claimed name. */
+  icon?: string;
 };
 
 /** Server → client stream messages (SSE event name = `type`). */

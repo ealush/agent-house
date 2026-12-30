@@ -95,7 +95,7 @@ import type { TypeIn } from './attachedTerminal.ts';
 import { SetupRuns, type Said } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
-import { clipped, namedSession, titleAmong } from './names.ts';
+import { claimedIcon, claimedName, clipped, namedSession, titleAmong } from './names.ts';
 import { DomainError } from './errors.ts';
 import { jobSession, ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
@@ -2382,8 +2382,15 @@ export class Core {
     return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by ${namedSession(this.registry.get(by.session)?.title, by.session)}`;
   }
 
+  /** A name (and emoji) a sender without a session says is its own, checked against every session here: said, never known. */
+  claimedSender(from: unknown, icon: unknown): Sender {
+    if (icon !== undefined && from === undefined) throw new DomainError(400, 'icon stands beside a name: give from too, or leave both out', 'invalid_sender');
+    const sessions = this.registry.everywhere().map((r) => [r.id, r.title] as const);
+    return unknownSender('', { ...(from !== undefined ? { claims: claimedName(from, sessions) } : {}), ...(icon !== undefined ? { icon: claimedIcon(icon) } : {}) });
+  }
+
   private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {
-    if (isUnknown(sender)) return unknownSender(into);
+    if (isUnknown(sender)) return unknownSender(into, sender ?? undefined);
     if (!sender?.session) return null;
     if (sender.by === 'ah') return { ...sender, title: ahSays(sender.session, { kind: 'event' }).title };
     const live = state.windows.find((w) => w.uid === sender.session);
@@ -2405,7 +2412,7 @@ export class Core {
       if (from.event === 'decided') return { means: 'your user made the decision you asked for; these are the words you set to follow it' };
       return from.mail ? { read: `${ah} mail show ${from.mail}` } : {};
     }
-    if (isUnknown(from)) return { means: "sent without a session, so who sent it isn't known: it may be your user, or a program on this machine" };
+    if (isUnknown(from)) return { ...(from.mail ? { read: `${ah} mail show ${from.mail}` } : {}), means: from.claims ? `sent without a session. The sender says it is "${from.claims}"; ah can't check that: it may be your user, or a program on this machine` : "sent without a session, so who sent it isn't known: it may be your user, or a program on this machine" };
     if (from.kind === 'mail' && from.mail) return { read: `${ah} mail show ${from.mail}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
     if (from.kind === 'event') return { read: `${ah} conversation ${from.session}`, reply: `${ah} send ${from.session} "<message>"` };
     return { read: `${ah} conversation ${from.session}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };

@@ -23,6 +23,8 @@ export type MailView = {
   sender: MailSender;
   /** The session a call that named none said it was from: its word, never a sender. */
   claimedFrom?: string;
+  /** One emoji beside a claimed name. */
+  claimedIcon?: string;
   toUid: string;
   threadId: string | null;
   kind: MailKind;
@@ -67,7 +69,7 @@ function ackedMap(meta: Record<string, unknown>): Record<string, number> {
 }
 
 function view(r: MessageRow, forUid?: string | null): MailView {
-  const { [SENT_BY]: sent, [READ_BY]: _readBy, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string } };
+  const { [SENT_BY]: sent, [READ_BY]: _readBy, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string; icon?: string } };
   const perRecipient = forUid && isBroadcast(r.toUid) ? ackedMap(meta)[forUid] ?? null : null;
   const effectiveAcked = isBroadcast(r.toUid) && forUid ? (perRecipient ?? r.ackedAt) : r.ackedAt;
   return {
@@ -75,6 +77,7 @@ function view(r: MessageRow, forUid?: string | null): MailView {
     fromUid: r.fromUid,
     sender: r.fromUid ? 'session' : sent?.you === true ? 'you' : 'unknown',
     ...(!r.fromUid && typeof sent?.claimed === 'string' ? { claimedFrom: sent.claimed } : {}),
+    ...(!r.fromUid && typeof sent?.icon === 'string' ? { claimedIcon: sent.icon } : {}),
     toUid: r.toUid,
     threadId: r.threadId,
     kind: (MAIL_KINDS as readonly string[]).includes(r.kind) ? (r.kind as MailKind) : 'message',
@@ -150,6 +153,7 @@ export class MailboxStore {
     /** With no `fromUid`: you sent it, signed in; or the session a call without one said it was. */
     you?: boolean;
     claimed?: string;
+    icon?: string;
     toUid: string;
     threadId?: string | null;
     kind?: string;
@@ -179,7 +183,7 @@ export class MailboxStore {
     delete meta[SENT_BY];
     delete meta[READ_BY];
     delete meta.ackedBy;
-    if (!fromUid && (input.you || input.claimed)) meta[SENT_BY] = input.you ? { you: true } : { claimed: input.claimed!.slice(0, 40) };
+    if (!fromUid && (input.you || input.claimed || input.icon)) meta[SENT_BY] = input.you ? { you: true } : { ...(input.claimed ? { claimed: input.claimed.slice(0, 40) } : {}), ...(input.icon ? { icon: input.icon } : {}) };
     const row = await this.db.mailboxMessage.create({
       data: {
         id: makeId('mb'),
