@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // Breakdown 2, step 2: the capture script sanitizes a synthetic screen,
@@ -96,20 +96,80 @@ test('without --synthetic, a version, or a sized name, nothing is captured', (t)
   assert.match(wrongSize.stderr, /-80x3\.txt/);
 });
 
-test('a disposable tmux pane is captured at its own size', (t) => {
+test('a disposable tmux pane is captured at its own size, from its own server', (t) => {
   const s = scratch(t);
   const session = `ah-capture-test-${process.pid}`;
-  try {
-    execFileSync('tmux', ['new-session', '-d', '-s', session, '-x', '40', '-y', '3',
-      'printf "Which harbor?\\n  /home/someone/code\\n"; sleep 30']);
-  } catch {
-    t.skip('tmux cannot start here');
-    return;
-  }
-  t.after(() => { try { execFileSync('tmux', ['kill-session', '-t', session]); } catch { /* gone */ } });
-  const out = capture([...base(s), '--tmux', session]);
+  // Its own server, TMUX out of the environment: this row must never start
+  // or end a session in the live server, and tmux is in this suite, so a
+  // failure to start is a failure, not a skip.
+  const server = ['-L', `ah-capture-${process.pid}`];
+  const env = { ...process.env };
+  delete env.TMUX;
+  execFileSync('tmux', [...server, 'new-session', '-d', '-s', session, '-x', '40', '-y', '3',
+    'printf "Which harbor?\\n  /home/someone/code\\n"; sleep 30'], { env });
+  t.after(() => { try { execFileSync('tmux', [...server, 'kill-server'], { env }); } catch { /* gone */ } });
+  const noSocket = capture([...base(s), '--tmux', session]);
+  assert.equal(noSocket.status, 1);
+  assert.match(noSocket.stderr, /--tmux-socket is required/);
+  const out = capture([...base(s), '--tmux', session, '--tmux-socket', `ah-capture-${process.pid}`]);
   assert.equal(out.status, 0, out.stderr);
   const text = readFileSync(join(s.fixtures, 'question-dialog/claude-2.1.999-single-40x3.txt'), 'utf8');
   assert.match(text, /Which harbor\?/);
   assert.ok(!text.includes('someone'));
+});
+
+test('a credential, address or home path broken over two rows at column 80 is refused', (t) => {
+  const s = scratch(t);
+  const cut = (tail: string, rest: string) => `${'word '.repeat(20).slice(0, 79 - tail.length) + ' '}${tail}\n${rest}\n`;
+  const planted = [
+    cut('sk' + '-' + 'a'.repeat(10), 'a'.repeat(10)),
+    cut('Bear' + 'er ' + 'b'.repeat(4), 'b'.repeat(8)),
+    cut('e'.repeat(20), 'e'.repeat(20)),
+    cut('some' + 'one@exa', 'mple.org'),
+    cut('/ho' + 'me/some', 'one/code'),
+  ];
+  for (const raw of planted) {
+    assert.equal(raw.split('\n')[0].length, 80);
+    const out = capture([...base(s), '--stdin', '--width', '80', '--height', '2'], raw);
+    assert.equal(out.status, 1, raw.slice(70, 80));
+    assert.match(out.stderr, /refused:/);
+  }
+  assert.deepEqual(JSON.parse(readFileSync(s.manifest, 'utf8')).screens, []);
+});
+
+test('this machine\'s own name and a real IPv4 are refused, documentation addresses stay', (t) => {
+  const s = scratch(t);
+  const host = hostname().split('.')[0];
+  const named = capture([...base(s), '--stdin', '--width', '40', '--height', '3', '--dry-run'],
+    `on ${host} now\n`);
+  assert.equal(named.status, 1);
+  assert.match(named.stderr, /this machine's own name/);
+  assert.ok(!named.stderr.includes(host), 'the refusal does not print which name matched');
+  const tailnet = capture([...base(s), '--stdin', '--width', '40', '--height', '3', '--dry-run'],
+    'at 100.' + '64.1.2 now\n');
+  assert.equal(tailnet.status, 1);
+  assert.match(tailnet.stderr, /ipv4/);
+  const doc = capture([...base(s), '--stdin', '--width', '40', '--height', '3', '--dry-run'],
+    'at 192.0.2.1 and 127.0.0.1\n');
+  assert.equal(doc.status, 0, doc.stderr);
+});
+
+test('short home names keep their length, a one-letter name refuses, --replace errors name the pair', (t) => {
+  const s = scratch(t);
+  const three = capture([...base(s), '--stdin', '--width', '40', '--height', '3', '--dry-run'],
+    '  /home/abc/code\n');
+  assert.equal(three.status, 0, three.stderr);
+  assert.ok(three.stdout.includes('/home/me//code'), three.stdout);
+  const one = capture([...base(s), '--stdin', '--width', '40', '--height', '3', '--dry-run'],
+    '  /home/q/code\n');
+  assert.equal(one.status, 1);
+  assert.match(one.stderr, /one-letter home name/);
+  const badLength = capture([...base(s), '--stdin', '--replace', 'RealName=Short'], 'Which?\n');
+  assert.equal(badLength.status, 1);
+  assert.match(badLength.stderr, /--replace pair 1/);
+  assert.ok(!badLength.stderr.includes('RealName'));
+  const noEquals = capture([...base(s), '--stdin', '--replace', 'RealName'], 'Which?\n');
+  assert.equal(noEquals.status, 1);
+  assert.match(noEquals.stderr, /--replace pair 1/);
+  assert.ok(!noEquals.stderr.includes('RealName'));
 });

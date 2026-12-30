@@ -14,12 +14,16 @@
 // it lands; this script is not that pair.
 //
 //   node apps/server/scripts/capture-terminal-screen.mjs --synthetic \
-//     --tmux <disposable-pane> \
+//     --tmux <disposable-pane> --tmux-socket <path-or-name> \
 //     --agent claude --cli-version 2.1.999 --kind question \
 //     --file question-dialog/claude-2.1.999-single-80x24.txt \
 //     --reader server/questionDialog.test.ts \
 //     [--replace RealName=MadeUpNa] [--dry-run]
 //
+// --tmux-socket is required with --tmux and names that disposable session's
+// own tmux server (a path for -S, a name for -L): a capture can never come
+// from the live server by accident, and TMUX is taken out of the child's
+// environment so it cannot point back there either.
 // --from-file <raw-capture> or --stdin take a screen captured elsewhere
 // (ANSI is stripped either way); --width/--height then say the pane size,
 // inferred from the text when left out. --force rewrites an existing
@@ -27,6 +31,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardFinds, SCREEN_KINDS } from '../server/terminal-screen-guard.ts';
@@ -44,7 +49,7 @@ const pad = (s, n) => s + 'x'.repeat(Math.max(0, n - chars(s)));
 function homeRoot(root, name) {
   const made = `${root}/me`;
   const extra = chars(`${root}/${name}`) - chars(made) - 1;
-  return extra > 0 ? `${made}/${'x'.repeat(extra)}` : made;
+  return extra >= 0 ? `${made}/${'x'.repeat(extra)}` : made;
 }
 
 export function sanitizeScreen(raw, replacements = []) {
@@ -66,16 +71,41 @@ export function sanitizeScreen(raw, replacements = []) {
   if (credential.length) {
     throw new Error(`refused: credential-shaped text (${credential.join(', ')}); rerun the synthetic session without it`);
   }
+  // An address or home path broken over two rows cannot be rewritten
+  // same-length, and rewriting the first half would leave the rest of the
+  // real name standing. Whole ones are rewritten below; split ones refuse.
+  const drawn = guardFinds(text, { joinRows: false });
+  const split = guardFinds(text).filter((rule) => !drawn.includes(rule));
+  // A home name cut at the row end still reads as a home path drawn, so
+  // compare the names themselves: a longer one joined than drawn is split.
+  const homeNames = (t) => [...t.matchAll(/\/(?:home|Users)\/([A-Za-z0-9._-]+)/g)].map((m) => m[1]);
+  const lines = text.split('\n');
+  const joinedNames = [lines.join(''), lines.map((l, i) => (i ? l.trimStart() : l)).join('')]
+    .flatMap(homeNames);
+  if (joinedNames.some((name) => name !== 'me' && name !== 'u' && !homeNames(text).includes(name))) {
+    if (!split.includes('home-path')) split.push('home-path');
+  }
+  if (split.length) {
+    throw new Error(`refused: ${split.join(', ')} broken over two rows; rerun the synthetic session wider or without it`);
+  }
 
+  replacements.forEach(([from, to], i) => {
+    if (chars(from) !== chars(to)) throw new Error(`--replace pair ${i + 1}: the made-up text must be the same length`);
+  });
   for (const [from, to] of [...replacements].sort((a, b) => chars(b[0]) - chars(a[0]))) {
-    if (chars(from) !== chars(to)) throw new Error(`--replace ${from}=${to}: the made-up text must be the same length`);
     text = text.split(from).join(to);
   }
+  const oneLetter = () => {
+    throw new Error('refused: a one-letter home name cannot be made up at the same length; rerun synthetic');
+  };
   text = text
     .replace(/\/(home|Users)\/([A-Za-z0-9._-]+)/g, (m, root, name) =>
-      name === 'me' || name === 'u' ? m : homeRoot(`/${root}`, name))
+      name === 'me' || name === 'u' ? m : chars(name) === 1 ? oneLetter() : homeRoot(`/${root}`, name))
     .replace(/([A-Za-z]:\\Users\\)([A-Za-z0-9._-]+)/g, (m, root, name) =>
-      name === 'me' || name === 'u' ? m : `${root}me\\${'x'.repeat(Math.max(0, chars(name) - 3))}`)
+      name === 'me' || name === 'u' ? m
+        : chars(name) === 1 ? oneLetter()
+        : chars(name) === 2 ? `${root}me`
+        : `${root}me\\${'x'.repeat(chars(name) - 3)}`)
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, (m) =>
       pad('someone at example dot invalid'.slice(0, chars(m)), chars(m)))
     .replace(/\b[A-Za-z0-9-]+\.(?:tail[0-9a-f]+\.ts\.net|local)\b/g, (m) => pad('host', chars(m)));
@@ -86,10 +116,28 @@ export function sanitizeScreen(raw, replacements = []) {
   return text;
 }
 
+// The guard holds no real names, but the script can ask this machine at run
+// time: its hostname (and first part), the username and git's user.name
+// must not stand in the result as a word. Which one matched is not printed.
+function refuseMachineNames(text) {
+  const host = hostname();
+  const names = [host, host.split('.')[0], userInfo().username];
+  try {
+    names.push(execFileSync('git', ['config', '--get', 'user.name'], { encoding: 'utf8' }).trim());
+  } catch { /* no git name set */ }
+  for (const name of names) {
+    if (!name || chars(name) < 2) continue;
+    const word = new RegExp(`(?<![A-Za-z0-9._-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9._-])`, 'i');
+    if (word.test(text)) {
+      throw new Error('refused: the screen carries this machine\'s own name; name it with --replace or rerun synthetic');
+    }
+  }
+}
+
 function parseArgs(argv) {
   const opts = { readers: [], replacements: [], synthetic: false, dryRun: false, force: false };
   const value = {
-    '--tmux': 'tmux', '--from-file': 'fromFile', '--agent': 'agent', '--cli-version': 'cliVersion',
+    '--tmux': 'tmux', '--tmux-socket': 'tmuxSocket', '--from-file': 'fromFile', '--agent': 'agent', '--cli-version': 'cliVersion',
     '--kind': 'kind', '--file': 'file', '--width': 'width', '--height': 'height',
     '--fixtures-dir': 'fixturesDir', '--manifest': 'manifest',
   };
@@ -103,7 +151,7 @@ function parseArgs(argv) {
     else if (arg === '--replace') {
       const pair = argv[++i];
       const at = pair.indexOf('=');
-      if (at < 1) throw new Error(`--replace ${pair}: write it as Real=MadeUp, same length`);
+      if (at < 1) throw new Error(`--replace pair ${opts.replacements.length + 1}: write it as Real=MadeUp, same length`);
       opts.replacements.push([pair.slice(0, at), pair.slice(at + 1)]);
     } else if (value[arg]) opts[value[arg]] = argv[++i];
     else throw new Error(`unknown argument: ${arg} (see the head of this script)`);
@@ -116,12 +164,19 @@ function capture(opts) {
   if (sources !== 1) throw new Error('give exactly one source: --tmux <pane>, --from-file <raw>, or --stdin');
   if (opts.tmux) {
     if (opts.tmux.startsWith('-')) throw new Error('--tmux takes a pane target, not a flag');
-    const size = execFileSync('tmux', ['display-message', '-p', '-t', opts.tmux, '#{pane_width} #{pane_height}'], { encoding: 'utf8' });
+    if (!opts.tmuxSocket) {
+      throw new Error('--tmux-socket is required with --tmux: name the disposable session\'s own tmux server, never the live one');
+    }
+    const server = opts.tmuxSocket.includes('/') ? ['-S', opts.tmuxSocket] : ['-L', opts.tmuxSocket];
+    const env = { ...process.env };
+    delete env.TMUX;
+    const size = execFileSync('tmux', [...server, 'display-message', '-p', '-t', opts.tmux, '#{pane_width} #{pane_height}'], { encoding: 'utf8', env });
     const [width, height] = size.trim().split(/\s+/).map(Number);
     // No -e (cleaned text, as the readers consume it) and no -J (rows as drawn).
-    const raw = execFileSync('tmux', ['capture-pane', '-p', '-t', opts.tmux], { encoding: 'utf8', maxBuffer: 1 << 24 });
+    const raw = execFileSync('tmux', [...server, 'capture-pane', '-p', '-t', opts.tmux], { encoding: 'utf8', env, maxBuffer: 1 << 24 });
     return { raw, width, height };
   }
+  if (opts.tmuxSocket) throw new Error('--tmux-socket goes with --tmux');
   const raw = opts.fromFile ? readFileSync(opts.fromFile, 'utf8') : readFileSync(0, 'utf8');
   return { raw, width: opts.width && Number(opts.width), height: opts.height && Number(opts.height) };
 }
@@ -158,6 +213,7 @@ export function run(argv) {
 
   const { raw, width: paneWidth, height: paneHeight } = capture(opts);
   const text = sanitizeScreen(raw, opts.replacements);
+  refuseMachineNames(text);
   const lines = text.replace(/\n$/, '').split('\n');
   const width = paneWidth || Math.max(...lines.map(chars));
   const height = paneHeight || lines.length;

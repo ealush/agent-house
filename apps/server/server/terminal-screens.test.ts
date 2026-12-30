@@ -87,12 +87,16 @@ test('the guard goes red on planted identity and credential shapes', () => {
     ['device-code', 'code ' + 'AB12' + '-' + 'CD34'],
     ['url-code', 'https://example.org/cb?co' + 'de=' + 'd'.repeat(10)],
     ['long-hex', 'e'.repeat(40)],
+    ['ipv4', 'at 100.' + '64.1.2'],
+    // Broken over two rows, as a long token looks at 80 columns.
+    ['token-shape', 'key sk' + '-' + 'a'.repeat(10) + '\n' + 'a'.repeat(10)],
   ];
   for (const [rule, text] of planted) {
     assert.ok(guardFinds(text).includes(rule), `planted ${rule} not caught`);
   }
   // Made-up homes stay green.
   assert.deepEqual(guardFinds('/home/me/code and /home/u/code and ~/code'), []);
+  assert.deepEqual(guardFinds('at 192.0.2.1 and 127.0.0.1 and 0.0.0.0'), []);
   // Made-up codes stay green, exactly those shapes.
   assert.deepEqual(guardFinds('code XXXX-XXXX and https://example.org/cb?code=XXXX-XXXX and ' + '0'.repeat(47)), []);
   // A device-code shape inside a UUID is a UUID, not a code.

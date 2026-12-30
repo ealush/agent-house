@@ -14,13 +14,18 @@ rewriting it, and writes the fixture with its manifest entry:
 
 ```sh
 node apps/server/scripts/capture-terminal-screen.mjs --synthetic \
-  --tmux <disposable-pane> \
+  --tmux <disposable-pane> --tmux-socket <path-or-name> \
   --agent claude --cli-version 2.1.999 --kind question \
   --file question-dialog/claude-2.1.999-single-80x24.txt \
   --reader server/questionDialog.test.ts \
   --replace RealName=MadeUpNa
 ```
 
+`--tmux-socket` names the disposable session's own tmux server (a path
+for `-S`, a name for `-L`) and is required with `--tmux`, so a capture can
+never come from the live server. The script also refuses this machine's
+own hostname, username and git name, any real IPv4 address, and anything
+credential-shaped broken over two rows.
 `--from-file <raw-capture>` or `--stdin` take a screen captured elsewhere;
 `--dry-run` prints the sanitized screen and entry and writes nothing. The
 name carries the agent, the CLI version and the pane size. Then write the
