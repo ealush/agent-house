@@ -32,7 +32,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { route, type Audit, type Route } from './router.ts';
 
 /** `hidden`: removed Spaces' folders (server/spaces), short paths. */
@@ -109,14 +109,14 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
     const asked = str(body.cwd ?? '~', 'cwd', 1024).trim() || '~';
     // A new project: one new folder inside an existing one, within the file roots.
-    const created = !!body.create && (await dirStatus(asked)) === 'new';
-    const createProject = async () => {
+    let created = false;
+    if (body.create && (await dirStatus(asked)) === 'new') {
       const dir = await makeDir(asked);
+      created = true;
       if (body.git) await initRepo(dir);
       log('project.create', { path: dir, git: !!body.git });
-    };
-    if (created && !reserveTask) await createProject();
-    const cwd = created && reserveTask ? resolve(expandHome(asked)) : await resolveDir(asked);
+    }
+    const cwd = await resolveDir(asked);
     const session = t.sanitizeSessionName(str(body.session || config.defaultSession, 'session', 64));
     if (!session) throw new HttpError(400, 'invalid session');
     const name = sessionName(body.label ?? '', 'label', ownerAsks(req)) || defaultName(preset, cwd);
@@ -139,8 +139,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       : null;
     // '' puts it in no Space, even when its project is attached to one.
     const noSpace = body.space === '';
-    const projectSpace = () => created && reserveTask && body.git ? spaces.spaceFor(undefined, shortPath(cwd)) : core.spaceOfDir(cwd);
-    const effectiveTargetSpace = noSpace ? null : (explicitSpace ?? projectSpace());
+    const effectiveTargetSpace = noSpace ? null : (explicitSpace ?? core.spaceOfDir(cwd));
     const supervision = resolveSpawnSupervision({
       // Asked by the hub: whose it is, the hub keeps.
       actorUid: decision.getStore() ? null : actor,
@@ -151,10 +150,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     });
     const assignedSpace = explicitSpace ?? (supervision?.space && supervision.space !== effectiveTargetSpace ? supervision.space : undefined);
     const spaceLookup = assignedSpace ?? effectiveTargetSpace;
-    if (reserveTask) {
-      await reserveTask(spaceLookup);
-      if (created) await createProject();
-    }
+    if (reserveTask) await reserveTask(spaceLookup);
     const explicitWorktree = typeof body.worktree === 'boolean' ? body.worktree : undefined;
     const acquired = await checkouts.acquireForLaunch({
       uid,
@@ -322,6 +318,13 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
+      const taskId = body.taskId;
+      if (taskId !== undefined) {
+        if (typeof taskId !== 'string' || !/^tk-[0-9a-f]{8}$/.test(taskId)) {
+          throw new HttpError(400, 'taskId must be a task id (tk-xxxxxxxx)', 'invalid_task');
+        }
+        if (body.create) throw new HttpError(400, 'start a session for this task in an existing folder', 'task_with_new_folder');
+      }
       handsControl(req, null, body.supervision);
       // An agent takes its first message, a conversation, its settings as arguments: free ones are the owner's.
       if (body.extraArgs !== undefined && !ownerAsks(req)) {
@@ -345,10 +348,6 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         body.cwd ??= by.cwd;
       }
       const requestId = requestIdOf(body) ?? randomUUID();
-      const taskId = body.taskId;
-      if (taskId !== undefined && (typeof taskId !== 'string' || !/^tk-[0-9a-f]{8}$/.test(taskId))) {
-        throw new HttpError(400, 'taskId must be a task id (tk-xxxxxxxx)', 'invalid_task');
-      }
       const reserveTask: ReserveTask | undefined = taskId === undefined ? undefined : (space) => fleetTasks.reserveForLaunch({
         id: taskId,
         requestId,

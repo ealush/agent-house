@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { lifecycleRoutes, type LifecycleRouteDeps } from './api/lifecycle.ts';
 import { match } from './api/router.ts';
 import { getDb } from './db.ts';
 import { errorReply } from './errors.ts';
+import { setRoots } from './files.ts';
 import { TaskStore } from './fleet/tasks.ts';
 import { Launches } from './hosts/launches.ts';
 import { HttpError } from './http.ts';
@@ -135,6 +136,22 @@ test('a session cannot hand out a task it could not reassign through the fleet A
   assert.deepEqual(await h.tasks.get(task.id), task);
 });
 
+test('a launch for a task refuses to create a folder before any launch effects', async () => {
+  const h = host();
+  const parent = mkdtempSync(join(tmpdir(), 'task-project-'));
+  setRoots([parent]);
+  const cwd = join(parent, 'new-project');
+  const task = await h.tasks.create({ title: 'Set the type', space: 'Workshop' });
+  const requestId = 'new-task-project';
+  const response = await h.spawn({ create: true, cwd, taskId: task.id, requestId });
+  assert.deepEqual([response.status, response.data.code], [400, 'task_with_new_folder']);
+  assert.match(String(response.data.error), /existing folder/);
+  assert.equal(existsSync(cwd), false);
+  assert.equal(await h.launches.get(requestId), null);
+  assert.deepEqual([h.calls.checkouts, h.calls.starts], [0, 0]);
+  assert.deepEqual(await h.tasks.get(task.id), task);
+});
+
 test('a failed launch leaves the entire task unchanged and releases the reservation', async () => {
   const h = host();
   const task = await h.tasks.create({ title: 'Set the type', space: 'Workshop', assignedUid: 'ah-old' });
@@ -179,6 +196,38 @@ test('the same requestId returns the first session without reassigning the task 
   assert.deepEqual(await h.tasks.get(task.id), finished);
   assert.deepEqual([h.calls.starts, h.calls.changed], [1, 3]);
 });
+
+for (const [action, assignedUid] of [['assigning', 'ah-manual'], ['unassigning', null]] as const) {
+  test(`${action} a task by hand releases an unknown launch and survives its late receipt`, async () => {
+    const h = host();
+    const task = await h.tasks.create({ title: 'Set the type', space: 'Workshop', assignedUid: 'ah-old' });
+    const request = { requestId: `remote-${action}`, uid: 'ah-remote', hostId: 'remote', fingerprint: task.id };
+    const confirmed = { uid: request.uid };
+    const launch = () => h.launches.once(request, async () => {
+      await h.tasks.reserveForLaunch({
+        id: task.id, requestId: request.requestId, space: task.space, isLive: () => false, authorize: () => {},
+      });
+      throw new HttpError(504, 'the host did not answer', 'launch_uncertain');
+    }, async (receipt) => {
+      await h.launches.mark(receipt.requestId, 'started', 201, confirmed);
+      return confirmed;
+    });
+
+    await assert.rejects(launch(), { code: 'launch_uncertain' });
+    assert.equal((await h.launches.get(request.requestId))?.state, 'unknown');
+    const refused = await h.spawn({ taskId: task.id });
+    assert.deepEqual([refused.status, refused.data.code], [409, 'task_already_assigned']);
+
+    const manuallySet = await h.tasks.update(task.id, { assignedUid });
+    const released = await h.launches.get(request.requestId);
+    assert.deepEqual([released?.taskId, released?.state], [null, 'unknown']);
+    assert.equal(manuallySet.assignedUid, assignedUid);
+
+    assert.deepEqual(await launch(), confirmed);
+    assert.equal((await h.launches.get(request.requestId))?.state, 'started');
+    assert.deepEqual(await h.tasks.get(task.id), manuallySet);
+  });
+}
 
 test('ah new --task ID includes the task id in its start', () => {
   const script = `

@@ -288,7 +288,14 @@ export class TaskStore {
     if ('verifyCmd' in patch) data.verifyCmd = typeof patch.verifyCmd === 'string' && patch.verifyCmd.trim() ? patch.verifyCmd.trim().slice(0, 4000) : null;
     if ('lastVerify' in patch) data.lastVerifyJson = patch.lastVerify ? JSON.stringify(patch.lastVerify) : null;
     if ('result' in patch) data.result = typeof patch.result === 'string' ? patch.result.slice(0, 32_768) : null;
-    const row = await this.db.fleetTask.update({ where: { id }, data });
+    const write = this.db.fleetTask.update({ where: { id }, data });
+    // An explicit assignment or unassignment takes precedence over an unsettled launch.
+    const [row] = 'assignedUid' in patch
+      ? await this.db.$transaction([
+          write,
+          this.db.launch.updateMany({ where: { taskId: id, state: { in: ['pending', 'unknown'] } }, data: { taskId: null } }),
+        ])
+      : [await write];
     this.onChange?.();
     return view(row);
   }
