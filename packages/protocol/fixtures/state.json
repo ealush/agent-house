@@ -119,7 +119,8 @@
         "dirty": 0,
         "pull": null
       },
-      "space": "Contract"
+      "space": "Contract",
+      "yours": 1798336176
     },
     {
       "id": "@2",
@@ -193,7 +194,8 @@
       "draft": null,
       "scm": null,
       "turnSince": 1798336177,
-      "recovery": null
+      "recovery": null,
+      "yours": 1798336176
     }
   ],
   "history": [],
@@ -1786,6 +1788,7 @@
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1,
+    "yourSessions": 1,
     "live": 1,
     "summaryUsed": 1,
     "passkeySignIns": 1,

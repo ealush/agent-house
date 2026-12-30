@@ -34,6 +34,7 @@ import type { IncomingMessage } from 'node:http';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { route, type Audit, type Route } from './router.ts';
+import { markYours, withYoursMeta } from '../yours.ts';
 
 /** `hidden`: removed Spaces' folders (server/spaces), short paths. */
 export async function projectSuggestions(config: Config, windowPaths: string[], hidden: Set<string> = new Set()): Promise<string[]> {
@@ -105,7 +106,7 @@ function placementOf(body: Record<string, unknown>): string | null {
 
 export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, places, moves, launches, fleetTasks, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
   /** Starts a session on this machine: what `POST /api/windows` answers. */
-  const start = async (req: IncomingMessage, body: Record<string, unknown>, uid: string, log: Log, reserveTask?: ReserveTask): Promise<Record<string, unknown>> => {
+  const start = async (req: IncomingMessage, body: Record<string, unknown>, uid: string, log: Log, reserveTask?: ReserveTask, person = false): Promise<Record<string, unknown>> => {
     const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
     const asked = str(body.cwd ?? '~', 'cwd', 1024).trim() || '~';
     // A new project: one new folder inside an existing one, within the file roots.
@@ -211,7 +212,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         env: { ...acquired.env, ...spaceContextEnv },
         addedSpace: preparedSpace?.added,
         // "Trust the folder automatically": ah accepts the agent's folder-trust prompt, in a project you've trusted, and Claude Code's about the Space's folder in a Space you have (Core.acceptTrust, acceptSpace).
-        meta: {
+        meta: withYoursMeta(person, {
           ...launchMeta,
           ...(acquired.worktree ? { 'ah.worktree': acquired.worktree } : {}),
           ...(acquired.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
@@ -220,7 +221,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
           ...(house ? { 'ah.house': house } : {}),
           ...(reserveTask ? { 'ah.space': spaceLookup ?? '' } : assignedSpace ? { 'ah.space': assignedSpace } : noSpace ? { 'ah.space': '' } : {}),
           'ah.order': order,
-        },
+        }),
         setup: acquired.setup,
       });
     } catch (err) {
@@ -243,7 +244,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
   };
 
   /** On another host of this House (server/hosts): what's decided here is, then that host starts it. */
-  const startElsewhere = async (req: IncomingMessage, hostId: string, requestId: string, body: Record<string, unknown>, log: Log, reserveTask?: ReserveTask) => {
+  const startElsewhere = async (req: IncomingMessage, hostId: string, requestId: string, body: Record<string, unknown>, log: Log, reserveTask?: ReserveTask, person = false) => {
     const actor = actorUid(req);
     const presetId = str(body.preset, 'preset', 40);
     const requested = body.supervision && typeof body.supervision === 'object' && !Array.isArray(body.supervision) ? (body.supervision as Record<string, unknown>) : null;
@@ -257,6 +258,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       requestId,
       fingerprint: fingerprint(body),
       actor,
+      person,
       body: { ...there, preset: presetId, cwd: str(body.cwd ?? '~', 'cwd', 1024).trim() || '~' },
       ...(reserveTask ? { beforeStart: (meta) => reserveTask(typeof meta['ah.space'] === 'string' ? meta['ah.space'] || null : null) } : {}),
       meta: (uid) => {
@@ -265,7 +267,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         const inSpace = space ?? supervision?.space ?? null;
         const chief = presetId !== 'shell' && !supervision?.managedBy ? core.chiefOwning(inSpace) : null;
         const owned = chief ? { ...supervision, managedBy: chief } : supervision;
-        return { 'ah.order': core.nextOrder(), 'ah.space': inSpace ?? '', ...(owned ? { 'ah.supervision': owned } : {}) };
+        return withYoursMeta(person, { 'ah.order': core.nextOrder(), 'ah.space': inSpace ?? '', ...(owned ? { 'ah.supervision': owned } : {}) });
       },
     });
   };
@@ -316,7 +318,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         project: state === 'dir' ? await projectId(expandHome(path)) : null,
       });
     }),
-    route('POST', /^\/api\/windows$/, async ({ req, res }) => {
+    route('POST', /^\/api\/windows$/, async ({ req, res, caller }) => {
       const body = await readJson(req);
       const taskId = body.taskId;
       const startEarly = body.startEarly;
@@ -384,15 +386,16 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         if (!actor && !decision.getStore()) await places.used(hostId ?? core.registry.hostId ?? '', shortPath(expandHome(String(body.cwd ?? '~')))).catch((err) => console.error('hosts: where this started:', err));
         return send(res, 201, out);
       };
-      if (hostId && hostId !== core.registry.hostId) return await started(await startElsewhere(req, hostId, requestId, body, log, reserveTask));
+      if (hostId && hostId !== core.registry.hostId) return await started(await startElsewhere(req, hostId, requestId, body, log, reserveTask, byPerson(req, caller)));
       const uid = named ?? core.registry.freshId();
       // One without a name of its own gets one: a stop finishes what's under way, its worktree too.
-      return await started(await launches.once({ requestId, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log, reserveTask), settleHere));
+      return await started(await launches.once({ requestId, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log, reserveTask, byPerson(req, caller)), settleHere));
     }),
     // Sessions are addressed by registry id, or `harness:harnessId` for discovered history.
-    route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/resume$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/resume$/, async ({ req, res, m, caller }) => {
       core.assertControl(actorUid(req), m[1], 'resume');
       const out = await core.resume(m[1], { inPlace: true });
+      if (out.resumed && byPerson(req, caller)) markYours(core.registry, out.uid);
       if (out.resumed) audit(req, 'session.resume', { ref: m[1], window: out.windowId, ...(out.left ? { left: out.left } : {}) });
       return send(res, out.resumed ? 201 : 200, { id: out.windowId, uid: out.uid, resumed: out.resumed, ...(out.left ? { left: out.left } : {}) });
     }),
@@ -400,7 +403,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     route('GET', /^\/api\/sessions\/([\w:.-]{1,80})\/fork-info$/, async ({ res, m }) => {
       return send(res, 200, await core.forkInfo(m[1]));
     }),
-    route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/fork$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/fork$/, async ({ req, res, m, caller }) => {
       const actor = actorUid(req);
       core.assertControl(actor, m[1], 'fork');
       const body = await readJson(req, MESSAGE_BODY);
@@ -416,7 +419,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {
-        const out = await core.fork(m[1], { name: body.name === undefined ? undefined : sessionName(body.name, 'name', ownerAsks(req)) || undefined, prompt: opt('prompt', MESSAGE_MAX), by: saysWho(req), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
+        const out = await core.fork(m[1], { name: body.name === undefined ? undefined : sessionName(body.name, 'name', ownerAsks(req)) || undefined, prompt: opt('prompt', MESSAGE_MAX), by: saysWho(req), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), person: byPerson(req, caller), ...namedByHub(body), uid });
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };

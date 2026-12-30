@@ -1,6 +1,7 @@
 // A session's queued follow-ups: listing, removing, reordering, and sending one now.
 import { devlog } from '../devlog.ts';
-import { actorUid, callerTag, HttpError, ownerAsks, readJson, send } from '../http.ts';
+import { actorUid, byPerson, callerTag, HttpError, ownerAsks, readJson, send } from '../http.ts';
+import { markYours } from '../yours.ts';
 import type { Core } from '../core.ts';
 import { route, type Audit, type Route } from './router.ts';
 import { failure } from '../errors.ts';
@@ -38,7 +39,7 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
       return send(res, 200, order);
     }),
     // Urgent follow-up: deliver one queued message now, stopping the live turn.
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/send-now$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/send-now$/, async ({ req, res, m, caller }) => {
       core.assertControl(actorUid(req), m[1], 'queue');
       let out;
       try {
@@ -48,6 +49,7 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
         audit(req, 'session.send-now.failed', { uid: m[1], item: m[2], ...failure(err) });
         throw err;
       }
+      if (byPerson(req, caller)) markYours(core.registry, m[1]);
       audit(req, 'session.send-now', { uid: m[1], window: out.windowId });
       devlog.event('queue', { action: 'send-now', uid: m[1], item: m[2], window: out.windowId });
       return send(res, 200, out);

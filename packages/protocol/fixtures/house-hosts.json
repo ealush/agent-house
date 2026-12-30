@@ -153,6 +153,7 @@
         "trustOnce": 1,
         "trustList": 1,
         "replyUserAt": 1,
+        "yourSessions": 1,
         "live": 1,
         "summaryUsed": 1,
         "passkeySignIns": 1,

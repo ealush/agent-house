@@ -31,6 +31,7 @@ import { wholeQuestion } from './wholeQuestion.ts';
 import { wholeOf } from './askWords.ts';
 import { forgetWhole, withWhole } from './wholeCommand.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
+import { yoursFromMeta } from './yours.ts';
 import { waitedSince, type Request } from './waitClock.ts';
 import { limitSeen } from './limitWords.ts';
 
@@ -155,6 +156,10 @@ export type WindowView = {
   scm?: ScmView | null;
   /** Supervision role, manager uid, alert muting and tags (server/supervision.ts). Present when configured. */
   supervision?: Supervision | null;
+  /** Epoch seconds when a person first started, wrote to, or answered it (`features.yourSessions`); absent when nobody signed in ever did. */
+  yours?: number;
+  /** The Chief that manages it, by uid, said beside `yours` so a person's copy can name it without standing under it. */
+  chief?: string;
   /** Epoch seconds when the session entered `busy` (for stall watchdogs). Present while `busy`. */
   busySince?: number | null;
   /**
@@ -1581,6 +1586,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         })(),
         continued: continuedOf(rec),
         ...(supervision ? { supervision } : {}),
+        ...(yoursFromMeta(rec.meta) !== undefined ? { yours: yoursFromMeta(rec.meta) } : {}),
+        ...(supervision?.managedBy ? { chief: supervision.managedBy } : {}),
         ...(chosenSpace(rec.meta) ? { space: chosenSpace(rec.meta) } : {}),
         ...(busySince !== null ? { busySince } : {}),
         ...(waitingSince !== null ? { waitingSince } : {}),

@@ -51,7 +51,7 @@ export function unmanagedInSpace(windows: Win[], spaceName: string, host: string
       w.host === host &&
       spaceOfWin(w, spaced) === spaceName &&
       w.supervision?.role !== 'chief' &&
-      !w.supervision?.managedBy,
+      !(w.chief ?? w.supervision?.managedBy),
   );
 }
 
