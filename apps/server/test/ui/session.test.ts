@@ -1935,6 +1935,7 @@ test('what waits is in the message box, one that may not have arrived over it: a
       assert.equal(await list.locator('.queue-grip').count(), queued === 2 ? 2 : 0, 'one alone has nowhere to go');
     }
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   }
 });
