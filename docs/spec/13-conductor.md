@@ -1090,6 +1090,22 @@ words from the tag on). Other known `<ah-message>` turns read as “Message from
 snapshots are not listed as turns. Orphaned snapshots retain a group named
 “Session no longer kept” with `available=false`.
 
+On the hub, adding `house=1` merges the local turns with the finished turn rows kept
+from joined hosts. A joined host’s own address still serves its local Briefing.
+The House groups by session UID, with the current host’s `hostId` on the group and
+the capturing host’s `hostId` on each turn. It keeps the capture times and change
+counts as reported. A turn is identified by its capturing host, session and turn
+number. The group can be opened when the hub still has its session and the
+session’s current host is available.
+
+The House response includes `hosts` even for an empty day. Each machine reports
+`status` as `complete`, `offline`, `too_old`, `never_synced` or `partial`.
+`asOf` is the last completed sync on the hub’s clock, or the read time for the
+hub itself. `lastSyncedAt` includes partial syncs and `awaySince` gives the
+last known time an offline machine was present. Unknown times are null.
+`clockOffset` gives the machine’s clock minus the hub’s clock, in seconds, when
+they differ by more than five minutes.
+
 The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
 primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus
 primary key, and checks overlapping sessions via `Session(cwd,uid)` (reading

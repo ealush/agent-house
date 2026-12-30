@@ -1,10 +1,12 @@
 // A day's turns on this host, read from retained turn snapshots. Each snapshot is
 // taken before its turn starts and diffs against the previous capture, so turn i's
 // changes come from the immediately following snapshot in the same session (none
-// for the newest turn, which has no later snapshot yet).
+// for the newest turn, which has no later snapshot yet). The hub can also show
+// finished display rows kept from the other hosts of its House.
 import { basename } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { readEnvelopeStart } from './envelope.ts';
+import type { SessionRecord } from './registry.ts';
 
 export type BriefingChanges = { files: number; insertions: number; deletions: number };
 export type BriefingRetention = { days: number; turns: number };
@@ -26,6 +28,28 @@ export type BriefingSession = {
 };
 export type BriefingDay = { from: number; to: number; retention: BriefingRetention; sessions: BriefingSession[] };
 
+export type HouseBriefingTurn = BriefingTurn & { hostId: string };
+export type HouseBriefingSession = Omit<BriefingSession, 'turns'> & { hostId: string; turns: HouseBriefingTurn[] };
+export type HouseBriefingHost = {
+  id: string;
+  name: string;
+  kind: 'local' | 'runner';
+  online: boolean;
+  status: 'complete' | 'offline' | 'too_old' | 'never_synced' | 'partial';
+  asOf: number | null;
+  lastSyncedAt: number | null;
+  awaySince: number | null;
+  clockOffset: number | null;
+};
+export type HouseBriefingDay = Omit<BriefingDay, 'sessions'> & { sessions: HouseBriefingSession[]; hosts: HouseBriefingHost[] };
+
+type BriefingMachine = { id: string; name: string };
+export type BriefingHouse = {
+  local: BriefingMachine;
+  runners: (BriefingMachine & { online: boolean; lastSeenAt: number | null; briefingVersion: number | null })[];
+  session: (uid: string) => Pick<SessionRecord, 'hostId' | 'title' | 'harness' | 'lifecycle'> | undefined;
+};
+
 /** Browser-local midnights, end exclusive: also works on 23/25-hour DST days.
  * A request can never read more than one (long) day. Pure; the edge maps null to 400. */
 export function briefingRange(from: string | null, to: string | null): { from: number; to: number } | null {
@@ -42,6 +66,7 @@ const MAX_EXCERPT = 120;
 const MAX_TAIL = 30;
 /** Maximum gap (seconds) between two snapshots before a turn's folder change is left out. */
 const MAX_CHANGE_GAP = 86_400;
+const CLOCK_NOTICE_SECONDS = 300;
 
 /** Drop a trailing unclosed `<pasted_content…` / `<ah-message…` (or closing) tag ONLY when the
  * excerpt was clipped at 120 characters and the `<` stands in its last characters. */
@@ -173,5 +198,75 @@ export class Briefing {
       });
     }
     return { from, to, retention: this.retention(), sessions: [...sessions.values()] };
+  }
+
+  async houseDay(from: number, to: number, house: BriefingHouse): Promise<HouseBriefingDay> {
+    const asOf = Math.floor(Date.now() / 1000);
+    const local = await this.day(from, to);
+    const hostIds = house.runners.map((h) => h.id);
+    // Read rows and sync progress together. A completed backfill must not make
+    // the preceding read of its rows look like a complete but empty day.
+    const [mirrored, synced] = hostIds.length
+      ? await this.db.$transaction([
+          this.db.briefingMirror.findMany({ where: { hostId: { in: hostIds }, createdAt: { gte: from, lt: to } } }),
+          this.db.briefingSync.findMany({ where: { hostId: { in: hostIds } } }),
+        ])
+      : [[], []];
+    const lastSync = new Map(synced.map((row) => [row.hostId, row]));
+    const hosts: HouseBriefingHost[] = [{
+      ...house.local, kind: 'local', online: true, status: 'complete',
+      asOf, lastSyncedAt: null, awaySince: null, clockOffset: null,
+    }];
+    for (const h of house.runners) {
+      const sync = lastSync.get(h.id);
+      const lastSyncedAt = sync?.lastSyncedAt ?? null;
+      const completeAsOf = sync?.completeAsOf ?? null;
+      const offset = sync?.clockOffset ?? 0;
+      const status = h.briefingVersion !== null && h.briefingVersion < 2 ? 'too_old'
+        : lastSyncedAt === null ? 'never_synced'
+        : !h.online ? 'offline'
+        : sync?.complete && completeAsOf !== null ? 'complete'
+        : 'partial';
+      hosts.push({
+        id: h.id, name: h.name, kind: 'runner', online: h.online, status,
+        asOf: completeAsOf, lastSyncedAt, awaySince: h.online ? null : h.lastSeenAt,
+        clockOffset: Math.abs(offset) > CLOCK_NOTICE_SECONDS ? offset : null,
+      });
+    }
+
+    const turns = local.sessions.flatMap(({ uid, project, turns }) => turns.map((turn) => ({
+      uid, project, turn: { ...turn, hostId: house.local.id },
+    })));
+    for (const row of mirrored) {
+      if (!row.promptExcerpt.trim()) continue;
+      turns.push({
+        uid: row.uid, project: row.project,
+        turn: {
+          hostId: row.hostId, id: row.snapshotId, turn: row.turn, createdAt: row.createdAt, promptExcerpt: row.promptExcerpt,
+          changes: row.filesChanged === null ? null : { files: row.filesChanged, insertions: row.insertions ?? 0, deletions: row.deletions ?? 0 },
+        },
+      });
+    }
+    turns.sort((a, b) => b.turn.createdAt - a.turn.createdAt || b.turn.id - a.turn.id || a.turn.hostId.localeCompare(b.turn.hostId));
+    const machines = new Map(hosts.map((h) => [h.id, h]));
+    const sessions = new Map<string, HouseBriefingSession>();
+    for (const { uid, project, turn } of turns) {
+      let group = sessions.get(uid);
+      if (!group) {
+        const record = house.session(uid);
+        const current = record && machines.get(record.hostId ?? house.local.id);
+        group = {
+          uid, project, hostId: current?.id ?? turn.hostId,
+          title: record?.title || (record ? 'Untitled session' : 'Session no longer kept'),
+          agent: record?.harness || null,
+          ended: record?.lifecycle === 'ended',
+          available: current?.online === true && (record?.lifecycle === 'live' || record?.lifecycle === 'ended'),
+          turns: [],
+        };
+        sessions.set(uid, group);
+      }
+      group.turns.push(turn);
+    }
+    return { from, to, retention: local.retention, sessions: [...sessions.values()], hosts };
   }
 }

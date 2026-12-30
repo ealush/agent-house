@@ -42,6 +42,35 @@ model Host {
   inventoryJson String?
 }
 
+// Finished Briefing turns kept at the hub. Both the snapshot id and the turn
+// number belong to the machine that captured them, including after a move.
+model BriefingMirror {
+  hostId        String
+  uid           String
+  turn          Int
+  snapshotId    Int
+  createdAt     Int
+  promptExcerpt String
+  project       String
+  filesChanged  Int?
+  insertions    Int?
+  deletions     Int?
+
+  @@id([hostId, uid, turn])
+  @@index([hostId, createdAt])
+}
+
+// The hub's progress through a joined host's snapshots. Times of syncing are
+// by the hub's clock. clockOffset is the host's clock minus the hub's, in seconds.
+model BriefingSync {
+  hostId       String  @id
+  cursor       Int     @default(0)
+  lastSyncedAt Int?
+  completeAsOf Int?
+  complete     Boolean @default(false)
+  clockOffset  Int?
+}
+
 // A session asked for with a `requestId` (docs/spec/20-one-house.md, HSE-3), written before it's
 // started, here and on the host that starts it. Asking again answers from this row.
 model Launch {
