@@ -415,3 +415,19 @@ return (visibility). “Yesterday” at the end reads the preceding calendar day
 day-before button.
 The one count of what needs you links to the whole Inbox; no request is repeated here.
 A host without `briefing` has no navigation item and receives no Briefing query.
+
+While the list is 900 px wide or more, a lane stands beside each session's
+name, 44% of the card, and the hours stand once over the list, the same for
+every session: from the full hour before the day's first turn to the next full
+hour after now (today) or after its last turn, never less than four hours, a
+number per hour and every second one from 13 hours on. A 2 × 16 px mark in the
+text colour at 64% stands where each turn began, one colour for all. Today
+only, a working session gets a 6 px bar in the working colour from its last
+mark to now; nothing else gets a bar, since when a turn ended isn't recorded.
+Pointing at a turn's line, by pointer or keys, makes its mark 3 × 24 px in the
+full text colour, and pointing at a mark lights its turn's line; a turn behind
+“5 more” lights nothing until it is shown. Marks aren't pressed and the lane is
+hidden from screen readers, since the list says it all; the head row is as high
+with a lane as without, and narrower than 900 px there is no lane and no
+hours. A long title or project is cut with “…” before the lane, never under
+a mark.
