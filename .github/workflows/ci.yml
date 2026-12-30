@@ -66,12 +66,13 @@ jobs:
       # The landing page: its files, its links into this repository, and its install steps against README.md.
       - run: node site/build.mjs
 
-  # Shards in parallel, each file in exactly one (node's --test-shard, by its place in the list, not by
-  # what it takes: a new file moves every one after it to another shard). How many is said here alone: to
-  # add one, add its number. The slow files cluster at one place modulo 7, so one shard carries about
-  # twice the others: 18 to 19 of 20 minutes on a kind runner, cancelled at 20 on an unkind one, with
-  # nothing hung. 25 is the stopgap until the shards are balanced by measured time; the last step
-  # still warns from 15, so the imbalance stays visible. ci-ok fails if any shard does.
+  # Shards in parallel, each file in exactly one, balanced by what each file took here
+  # (scripts/server-shards.mjs, apps/server/test/server-durations.json). Node's --test-shard
+  # assigned by place in the list, and the slow files clustered at one place modulo 7: one shard
+  # carried about twice the others, 18 to 19 of 20 minutes on a kind runner, cancelled at 20 on
+  # an unkind one, with nothing hung. How many is said here alone: to add one, add its number.
+  # 25 minutes until two main runs show every shard under 15; the last step warns from 15.
+  # ci-ok fails if any shard does.
   server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
@@ -101,8 +102,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm prisma:check
-      # Unit, API, lifecycle, security, and the contract's server side (routes, wire shapes
-      # against a disposable host, fixtures, versions): this shard's part of them.
+      # Every file in exactly one shard (and which, in the log); then this shard's part of the
+      # unit, API, lifecycle, security, and contract tests, and what each file took.
+      - run: node scripts/server-shards.mjs --check ${{ strategy.job-total }}
       - run: pnpm test
         env:
           TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
