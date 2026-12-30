@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error: a plain .mjs workspace script, no types
 import { durations, MOST, PARALLEL, serverFiles } from '../../../scripts/server-shards.mjs';
@@ -77,4 +78,17 @@ test('what each file took is written as it ends, and read back from the jobs’ 
   for await (const line of times(run())) log += `2026-01-01T10:00:07.0000000Z ${line}`;
   assert.deepEqual(log.match(/took .*/g), ['took 7 s  test/a.test.ts', 'took 61 s  server/b.test.ts']);
   assert.deepEqual(measure([log, 'z took 9 s  test/a.test.ts\nz took 50 s  server/b.test.ts']), { 'server/b.test.ts': 61, 'test/a.test.ts': 9 });
+});
+
+test('a shard that cannot be listed stops pnpm test red, running nothing', () => {
+  const run = spawnSync('pnpm', ['test'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    env: { ...process.env, TEST_SHARD: '8/7' },
+    encoding: 'utf8',
+  });
+  const out = `${run.stdout}\n${run.stderr}`;
+  assert.notEqual(run.status, 0, out);
+  assert.match(out, /usage: server-shards\.mjs/);
+  assert.doesNotMatch(out, /took \d+ s {2}/, 'no file ran');
+  assert.doesNotMatch(out, /tests \d+/, 'no test summary');
 });
