@@ -59,5 +59,6 @@ test("desktop: no button on a stack's page, a layer's or New stack names keys th
   await until(async () => asked.length > 0, 10_000, 'started by the keys');
   assert.deepEqual(asked, [[3]]);
   assert.deepEqual(errors.filter((e) => !/503/.test(e)), []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });

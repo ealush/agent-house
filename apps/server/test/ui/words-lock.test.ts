@@ -85,5 +85,6 @@ test('Lock now: words the host has go without a question; words it could not tak
   assert.equal(await question.count(), 0);
   assert.equal(await kept(), 0);
   assert.equal((await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft.text, 'the host has these');
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });

@@ -165,6 +165,7 @@ test("a page newer than the server running it (rebuilt, not restarted) says so w
   await banner.waitFor({ timeout: 20_000 });
   assert.match(await banner.innerText(), /newer than the running ah server/);
   await banner.getByRole('button', { name: 'Restart' }).waitFor();
+  await older.unrouteAll({ behavior: 'wait' });
   await older.close();
 });
 
@@ -220,6 +221,8 @@ test("a hub's Version: each other machine, the commit it runs, and how its part 
     const width = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(width <= 0, 'no sideways scroll');
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
+    await ctx.close();
   }
 });
 
@@ -261,4 +264,6 @@ test('a hub up to date with machines behind it: Update every machine asks for th
   await card.getByText(`Updated to ${runs.slice(0, 8)}.`).waitFor({ timeout: 10_000 });
   assert.equal(await card.getByRole('button', { name: 'Check for updates' }).isDisabled(), false);
   await shot(page, 'house-update-followed-desktop-light.png');
+  await page.unrouteAll({ behavior: 'wait' });
+  await ctx.close();
 });

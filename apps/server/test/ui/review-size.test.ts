@@ -83,5 +83,6 @@ test('desktop: an older host that cuts its answer and names no files: it says on
   // Nothing here can bring the rest from such a host, so the button stays.
   await page.getByRole('button', { name: 'Mark reviewed', exact: true }).waitFor({ timeout: 10_000 });
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });

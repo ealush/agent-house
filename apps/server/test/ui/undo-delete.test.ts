@@ -165,6 +165,7 @@ test('an older host, which cannot put it back: deleted as ever, and nothing offe
   assert.deepEqual((await findings()).map((f) => f.title), ['First', 'Third']);
   assert.ok(!(await tasks()).some((t) => t.title === 'Older'));
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

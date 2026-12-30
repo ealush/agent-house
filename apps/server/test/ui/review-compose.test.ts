@@ -107,6 +107,7 @@ test('phone: Start review is at the bottom of the screen however short the list,
   const gap = () => page.evaluate(() => document.querySelector('.tabdock')!.getBoundingClientRect().top - document.querySelector('.review-pick .pick-bar')!.getBoundingClientRect().bottom);
   await until(async () => { const g = await gap(); return g >= 0 && g < 24; }, 10_000, 'just above the tabs').catch(async () => assert.fail(`${await gap()}px above the tabs`));
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

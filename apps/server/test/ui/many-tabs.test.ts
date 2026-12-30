@@ -185,6 +185,7 @@ test('a host from before it: the page goes on over event streams, and a new sess
     ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-older');
     assert.ok(await shows(page, 'zz-older'));
   } finally {
+    await own.unrouteAll({ behavior: 'wait' });
     await own.close();
   }
 });
@@ -223,6 +224,7 @@ test('the host is put back to one from before it while a page is open: the page 
     ah.tmux('new-window', '-d', '-t', 'it', '-n', 'zz-put-back');
     assert.ok(await shows(page, 'zz-put-back'));
   } finally {
+    await own.unrouteAll({ behavior: 'wait' });
     await own.close();
   }
 });
