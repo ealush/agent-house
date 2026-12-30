@@ -72,7 +72,7 @@ export const HELP = `usage: ah <command>
                                               an effort or a mode that asks: start it in ah
                                               --task requires its predecessors to be done, unless you use --start-early
   attach <target>                             open a session in this terminal
-  send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
+  send <target> <text…|-> [--from "Name" [--icon 🪐]] [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               type in now, queue if busy, resume if dead (also: write).
                                               --no-enter is for a shell: only you, signed in, leave words in an agent's box
   write <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
@@ -202,7 +202,7 @@ export const HELP = `usage: ah <command>
                                               supervisor for its own workers. Muting, escalation and tags: from here too
   audit [--session TARGET] [--event PREFIX] [-n LIMIT] [--json]
                                               inspect the host's audit log (including cross-session actor attribution)
-  mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
+  mail send <target|siblings|*> <body…|-> [--from "Name" [--icon 🪐]] [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
   mail broadcast <body…|-> [--fleet] [--subject "…"] [--kind message|report|blocker|handoff] [--thread ID] [--json]
   mail inbox [target=self] [--all] [--thread ID] [--json] | mail show|ack|delete <id> [--json]
                                               asynchronous durable cross-session mailbox
@@ -402,6 +402,24 @@ function currentSessionUid() {
 
 function currentSessionToken() {
   return process.env.AH_SESSION_TOKEN?.trim() || null;
+}
+
+/** Who a sender without a session says it is (`--from`, else $AH_FROM; `--icon`, else $AH_FROM_ICON): said, never checked.
+ * Only what was typed out may be refused: a default is dropped where the sender is known (a session,
+ * or sign-in off, where a caller counts as the owner), so $AH_FROM never breaks a send. */
+async function claimedFrom(args) {
+  const from = opt(args, '--from', undefined);
+  const icon = opt(args, '--icon', undefined);
+  const typed = from !== undefined || icon !== undefined;
+  if (typed && currentSessionUid())
+    fail('--from is only for a sender without a session: this session already has a name');
+  const name = from ?? (process.env.AH_FROM?.trim() || undefined);
+  let mark = icon ?? (process.env.AH_FROM_ICON?.trim() || undefined);
+  if (icon !== undefined && !name) fail('--icon stands beside a name: give --from too, or leave both out');
+  if (!typed && mark && !name) mark = undefined;
+  if (currentSessionUid()) return {};
+  if (!typed && (name || mark) && !(await signInOn())) return {};
+  return { ...(name ? { from: name } : {}), ...(mark ? { icon: mark } : {}) };
 }
 
 /** Expand a `~` path using a target host's home directory (never the local machine's when using --host). */
@@ -1675,13 +1693,14 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const shouldWait = flag(args, '--wait');
       const timeout = Number(opt(args, '--timeout', '0'));
       const id = opt(args, '--id', undefined);
+      const claimed = await claimedFrom(args);
       const target = args.shift();
       let text = args.join(' ');
       if (text === '-' || (!text && !process.stdin.isTTY)) text = readFileSync(0, 'utf8').replace(/\n$/, '');
       if (!text) fail('nothing to send');
       const found = await find(target, { history: true });
       const ref = found.live?.uid ?? found.past.ref;
-      let out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/send`, { text, enter, ...(id ? { id } : {}) });
+      let out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/send`, { text, enter, ...(id ? { id } : {}), ...claimed });
       if (urgent && out.outcome === 'queued' && out.queueId && found.live) {
         out = await call('POST', `/api/sessions/${encodeURIComponent(found.live.uid)}/queue/${encodeURIComponent(out.queueId)}/send-now`);
       }
@@ -3066,6 +3085,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const kind = opt(args, '--kind', 'message');
         const threadId = opt(args, '--thread', undefined);
         const wake = flag(args, '--wake');
+        const claimed = await claimedFrom(args);
         const rawTo = args.shift();
         if (!rawTo) fail('usage: ah mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind K] [--thread ID] [--wake]');
         const toUid = rawTo === '*' || rawTo === 'siblings' || rawTo.startsWith('siblings:') ? rawTo : await resolveRef(rawTo);
@@ -3079,6 +3099,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           body,
           ...(threadId ? { threadId } : {}),
           ...(wake ? { wake: true } : {}),
+          ...claimed,
         });
         if (json) return console.log(JSON.stringify(msg, null, 2));
         return console.log(`${msg.id}  → ${msg.toUid}  [${msg.kind}]${msg.subject ? `  ${msg.subject}` : ''}`);

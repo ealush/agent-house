@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Caller } from '../auth.ts';
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
-import { SENDER_UNKNOWN } from '../envelope.ts';
+import { isUnknown, SENDER_UNKNOWN } from '../envelope.ts';
 import { actorUid, askerOf, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
 import { namedByHub, yoursOnly } from '../hosts/decision.ts';
 import { PERSON_ONLY } from '../supervision.ts';
@@ -49,9 +49,13 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       if (id !== undefined && !/^[\w-]{1,40}$/.test(id)) throw new HttpError(400, 'invalid id');
       const text = str(body.text, 'text', MESSAGE_MAX);
       const prompt = promptSeen(body);
+      // A claimed name is read only for a caller ah can't name; known callers are refused, never silently renamed.
+      const says = saysWho(req);
+      if ((body.from !== undefined || body.icon !== undefined) && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
+      const by = isUnknown(says) && (body.from !== undefined || body.icon !== undefined) ? core.claimedSender(body.from, body.icon) : says;
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by: saysWho(req), actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });

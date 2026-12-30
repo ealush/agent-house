@@ -300,11 +300,11 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   return (
     <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
       <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>
-        {unknown ? <Icon name="terminal" size={14} /> : <AgentLogo id={from.agent ?? null} size={18} />}
+        {unknown ? (from.icon ? <span className="from-chip-icon" aria-hidden>{from.icon}</span> : <Icon name="terminal" size={14} />) : <AgentLogo id={from.agent ?? null} size={18} />}
       </span>
       <div className="from-card">
         <div className="from-head">
-          {unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
+          {unknown && from.claims ? <span className="from-claimed-label" title="Sent without a session: from the command line, or with an API token">{from.icon && <span className="from-icon" aria-hidden>{from.icon}</span>}<b className="from-claims">{from.claims}</b><span className="from-unverified">name not verified</span></span> : unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
             className="mention-chip session-chip"
             href={`#${encodeURIComponent(from.session)}`}
             title={`Open session ${name} (${from.session})`}
@@ -327,7 +327,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
             <UserParts parts={block.parts} />
           </div>
         ) : (
-          <button className="from-peek" dir="auto" onClick={() => setOpen(true)}>{peek}</button>
+          <button className="from-peek" dir="auto" aria-label={unknown && from.claims ? `${from.claims}, name not verified: ${peek}` : undefined} onClick={() => setOpen(true)}>{peek}</button>
         )}
         {open && <MsgCopy text={text} />}
       </div>

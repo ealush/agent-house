@@ -845,3 +845,57 @@ test('ah move to a peer works with an ah from before machines joined it; one tha
     old.close();
   }
 });
+
+test('a claimed name on the command line: defaults never break a send, typed-out --from is refused where the sender is known', async () => {
+  const created = await ahCli('new', 'shell', '--cwd', `${ah.dir}/files`, '--name', 'sender-defaults', '--json');
+  assert.equal(created.code, 0, created.err);
+  const { uid } = JSON.parse(created.out) as { uid: string };
+  try {
+    // Sign-in on here, no session named: a claimed name stands, typed or default.
+    const defaults = await ahCliEnv({ AH_FROM: 'Cosmo', AH_FROM_ICON: '🪐' }, 'send', uid, 'echo defaults stand', '--json');
+    assert.equal(defaults.code, 0, defaults.err);
+    const typed = await ahCli('send', uid, 'echo typed', '--from', 'Cosmo', '--icon', '🪐', '--json');
+    assert.equal(typed.code, 0, typed.err);
+    const typedIcon = await ahCli('send', uid, 'echo icon', '--icon', '🪐', '--json');
+    assert.equal(typedIcon.code, 1);
+    assert.match(typedIcon.err, /--icon stands beside a name/);
+
+    const own = await sessionEnv(uid);
+    const inSession = await ahCliEnv(own, 'send', uid, 'echo mine', '--from', 'Cosmo', '--json');
+    assert.equal(inSession.code, 1);
+    assert.match(inSession.err, /this session already has a name/);
+    const sessionDefaults = await ahCliEnv({ ...own, AH_FROM: 'Cosmo', AH_FROM_ICON: '🪐' }, 'send', uid, 'echo session defaults stand', '--json');
+    assert.equal(sessionDefaults.code, 0, sessionDefaults.err);
+  } finally {
+    await ahCli('terminate', uid);
+  }
+
+  // Sign-in off: a caller counts as the owner, so $AH_FROM is dropped, never refused;
+  // only --from typed out is refused there.
+  const open = await startAh({ auth: { mode: 'off' } });
+  try {
+    const made = await http(open, 'POST', '/api/windows', { body: { preset: 'shell', cwd: `${open.dir}/files`, label: 'sender-open' } });
+    assert.equal(made.status, 201, made.body);
+    const openUid = made.json().uid as string;
+    const cliOpen = (extraEnv: Record<string, string>, ...args: string[]) =>
+      new Promise<{ code: number; out: string; err: string }>((resolve) => {
+        execFile(process.execPath, [CLI, ...args], { env: { ...open.env, AH_PORT: String(open.port), ...extraEnv } }, (e, out, err) =>
+          resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out, err }),
+        );
+      });
+    const defaults = await cliOpen({ AH_FROM: 'Cosmo', AH_FROM_ICON: '🪐' }, 'send', openUid, 'echo defaults stand', '--json');
+    assert.equal(defaults.code, 0, defaults.err);
+    const iconAlone = await cliOpen({ AH_FROM_ICON: '🪐' }, 'send', openUid, 'echo icon default stands', '--json');
+    assert.equal(iconAlone.code, 0, iconAlone.err);
+    const mailDefaults = await cliOpen({ AH_FROM: 'Cosmo', AH_FROM_ICON: '🪐' }, 'mail', 'send', openUid, 'mail defaults stand', '--json');
+    assert.equal(mailDefaults.code, 0, mailDefaults.err);
+    const typed = await cliOpen({}, 'send', openUid, 'echo typed', '--from', 'Cosmo', '--json');
+    assert.equal(typed.code, 1);
+    assert.match(typed.err, /from is only for a sender without a session/);
+    const typedMail = await cliOpen({}, 'mail', 'send', openUid, 'typed mail', '--from', 'Cosmo', '--json');
+    assert.equal(typedMail.code, 1);
+    assert.match(typedMail.err, /from is only for a sender without a session/);
+  } finally {
+    await cleanup(open);
+  }
+});

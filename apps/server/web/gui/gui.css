@@ -338,6 +338,16 @@
   display: inline;
 }
 
+/* A claimed name's own label: ah's `.from-label` above is shared and stays as it was. */
+.gui .from-claimed-label { display: flex; flex: 1 1 0; gap: 5px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text); }
+.gui .from-icon { flex: none; }
+.gui .from-claims { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gui .from-unverified { flex: none; color: var(--muted); font-weight: 400; }
+.gui .from-chip-icon { font-size: 15px; line-height: 1; }
+/* Where the margin chip stands, the emoji is in it, not beside the name too. */
+@container feed (min-width: 828px) {
+  .gui .from-icon { display: none; }
+}
 .gui .from-what {
   color: var(--muted);
   min-width: 0;
