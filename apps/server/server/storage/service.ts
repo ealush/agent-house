@@ -12,7 +12,7 @@ export class StorageService {
   private snapshot: StorageView;
   constructor(deps: Deps) {
     this.deps = deps;
-    this.snapshot = { host: deps.host(), state: 'counting', countedAt: 0, totalBytes: 0, availableBytes: 0, agentBytes: 0, partial: false, parts: [], projects: [], files: [], freeDatabaseBytes: 0 };
+    this.snapshot = { host: deps.host(), state: 'counting', countedAt: 0, totalBytes: 0, availableBytes: 0, agentBytes: 0, partial: false, unreadableCount: 0, unreadableParts: [], agentPartial: false, parts: [], projects: [], files: [], freeDatabaseBytes: 0 };
   }
   view(): StorageView {
     if (!this.counting && this.now() - this.triedAt >= EVERY_MS) {
@@ -29,7 +29,7 @@ export class StorageService {
       const { owned, databaseBytes, databaseId, ...files } = results[0].value;
       const index = results[1].status === 'fulfilled' ? results[1].value : { searchBytes: 0, freeBytes: 0, sources: [] };
       const checkouts = results[2].status === 'fulfilled' ? results[2].value : [];
-      files.partial ||= results.some((r) => r.status === 'rejected');
+      files.partial ||= results.some((r) => r.status === 'rejected') || !!index.partial;
       const other = files.parts.find((p) => p.kind === 'other')!;
       const search = files.parts.find((p) => p.kind === 'search')!;
       // File allocation and SQLite pages are different measurements: never attribute more than the file occupies.

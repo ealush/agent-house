@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { StorageService } from './service.ts';
 import type { FileCount } from './model.ts';
 
-const files = (): FileCount => ({ databaseId: '', databaseBytes: 1000, totalBytes: 1200, availableBytes: 5000, agentBytes: 90, partial: false, parts: [{ kind: 'search', bytes: 0 }, { kind: 'other', bytes: 1200 }], owned: [], files: [] });
+const files = (): FileCount => ({ databaseId: '', databaseBytes: 1000, totalBytes: 1200, availableBytes: 5000, agentBytes: 90, partial: false, unreadableCount: 0, unreadableParts: [], agentPartial: false, parts: [{ kind: 'search', bytes: 0 }, { kind: 'other', bytes: 1200 }], owned: [], files: [] });
 
 test('the first read returns before counting, requests share one count, and the cache expires after five minutes', async () => {
   let release!: (f: FileCount) => void;

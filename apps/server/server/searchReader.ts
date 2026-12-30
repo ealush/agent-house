@@ -12,7 +12,7 @@ export type Matching = { table: Table; where: string; values: unknown[] };
 export type Passages = { table: Table; match: string; rows: number[]; marks: [string, string] };
 export type Match = { id: number; rank: number; matches: number; latest_at: number } & Record<string, unknown>;
 export type Passage = { id: number; whose: string; at: number; text: string };
-export type StorageUsage = { searchBytes: number; freeBytes: number; sources: Array<{ uid: string; ref: string; cwd: string; title: string; bytes: number; at: number }> };
+export type StorageUsage = { searchBytes: number; freeBytes: number; partial?: boolean; sources: Array<{ uid: string; ref: string; cwd: string; title: string; bytes: number; at: number }> };
 export type Reading = Matching | Passages | { storage: true };
 
 /** How long it reads on with a write waiting, at least; without letting go, at most. */

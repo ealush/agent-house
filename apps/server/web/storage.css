@@ -1,13 +1,13 @@
 .storage-panel {
   width: 100%;
   max-width: 880px;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 .storage-card {
-  padding: 20px;
+  padding: var(--space-24) var(--space-24) var(--space-16);
   border: 1px solid var(--line);
-  border-radius: var(--radius-card,12px);
+  border-radius: var(--corner-card);
   background: var(--surface);
 }
 
@@ -15,39 +15,43 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .storage-card-title h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--type-16);
   color: var(--text);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.storage-card-title>span {
-  font-size: 14px;
+.storage-card-title > span {
+  font-size: var(--type-14);
   color: var(--muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.storage-card-title>strong {
-  font-size: 28px;
-  letter-spacing: -.5px;
+.storage-card-title > strong {
+  font-size: var(--type-28);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .storage-bar {
   display: flex;
   gap: 3px;
-  height: 26px;
-  border-radius: 5px;
+  height: 24px;
+  border-radius: var(--corner-mark);
   overflow: hidden;
-  margin: 20px 0 13px;
+  margin: var(--space-16) 0 var(--space-12);
   background: var(--line);
 }
 
-.storage-bar>span {
+.storage-bar > span {
   flex-basis: 0;
   min-width: 2px;
 }
@@ -55,12 +59,13 @@
 .storage-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 17px;
-  font-size: 12px;
+  gap: var(--space-8) var(--space-16);
+  font-size: var(--type-12);
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.storage-legend>span {
+.storage-legend > span {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -71,54 +76,75 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: 50%;
+}
+
+.storage-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: var(--space-12) 0 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--corner-row);
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: var(--type-12);
+  line-height: 1.4;
+}
+
+.storage-note svg {
+  flex: none;
+  color: var(--limited);
 }
 
 .storage-card-foot {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
+  gap: var(--space-8) var(--space-16);
   justify-content: space-between;
   color: var(--muted);
-  font-size: 12px;
-  margin: 17px 0 0;
+  font-size: var(--type-12);
+  margin: var(--space-16) 0 0;
 }
 
-.storage-outside,.storage-foot {
+.storage-outside,
+.storage-foot {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
   line-height: 1.5;
-  margin: 10px 3px 18px;
+  margin: var(--space-12) var(--space-4) var(--space-16);
 }
 
 .storage-foot {
-  margin-top: 13px;
+  margin-bottom: 0;
 }
 
 .storage-list {
-  padding: 0 17px;
+  padding: 0 var(--space-16);
   overflow: hidden;
 }
 
 .storage-row {
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: var(--space-12);
   width: 100%;
-  min-height: 80px;
-  padding: 15px 0;
+  min-height: 60px;
+  padding: var(--space-12) 0;
   border: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
   text-align: start;
   color: var(--text);
+  font: inherit;
+  transition: background var(--dur-1) var(--ease);
 }
 
 .storage-row:last-child {
   border-bottom: 0;
 }
 
-.storage-row>svg {
+.storage-row > svg {
   flex: none;
   color: var(--muted);
 }
@@ -127,16 +153,16 @@ button.storage-row {
   cursor: pointer;
 }
 
-button.storage-row:hover {
-  background: color-mix(in srgb,var(--text) 3%,transparent);
+:where(:root:not([data-touch])) button.storage-row:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 
 .storage-mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--corner-row);
   background: var(--raised);
   color: var(--text-2);
   flex: none;
@@ -149,16 +175,16 @@ button.storage-row:hover {
 
 .storage-words strong {
   display: block;
-  font-size: 14px;
-  font-weight: 550;
+  font-size: var(--type-14);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
 .storage-words small {
   display: block;
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
   line-height: 1.4;
 }
 
@@ -166,25 +192,25 @@ button.storage-row:hover {
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
+  font-size: var(--type-14);
 }
 
 .storage-find {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin: 22px 0 12px;
+  gap: var(--space-12);
+  margin: var(--space-16) 0 var(--space-12);
 }
 
 .storage-find label {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
-  padding: 0 12px;
+  border-radius: var(--corner-field);
+  padding: 0 var(--space-12);
   min-height: 44px;
   color: var(--muted);
 }
@@ -192,85 +218,84 @@ button.storage-row:hover {
 .storage-find input {
   width: 100%;
   min-width: 0;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--text);
-  padding: 10px 0;
+  padding: var(--space-8) 0;
   outline: none;
   font: inherit;
 }
 
 .storage-find select {
-  background: transparent;
-  border: 0;
-  color: var(--muted);
+  background-color: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--corner-field);
+  color: var(--text-2);
   min-height: 44px;
-  padding: 8px 3px;
-  max-width: 130px;
-}
-
-.storage-auto {
-  margin-top: 18px;
-}
-
-.storage-auto .storage-row {
-  min-height: 56px;
-}
-
-.storage-auto .storage-mark {
-  background: transparent;
-  width: 24px;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: var(--space-12);
+  padding-right: 28px;
+  max-width: 140px;
+  font: inherit;
+  font-size: var(--type-13);
 }
 
 .storage-machine {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 16px;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .storage-machine select {
   min-height: 44px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
-  padding: 8px 12px;
-  background: var(--surface);
+  border-radius: var(--corner-field);
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: var(--space-12);
+  padding-right: 28px;
+  background-color: var(--surface);
   color: var(--text);
+  font: inherit;
 }
 
 .storage-back {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 5px 0 0;
-  margin: 0 0 16px;
+  gap: var(--space-4);
+  padding: 0 var(--space-8) 0 0;
+  margin: 0 0 var(--space-12);
   min-height: 44px;
   background: transparent;
   border: 0;
   color: var(--text-2);
+  font: inherit;
   cursor: pointer;
 }
 
 .storage-title {
-  font-size: 22px!important;
-  color: var(--text)!important;
-  margin: 0 0 18px!important;
+  font-size: var(--type-22);
+  color: var(--text);
+  margin: 0 0 var(--space-16);
 }
 
 .storage-list-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 22px 0 9px;
-  font-size: 12px;
+  margin: var(--space-24) var(--space-4) var(--space-8);
+  font-size: var(--type-12);
   color: var(--muted);
 }
 
 .storage-list-head h3 {
-  font-size: 13px;
+  font-size: var(--type-13);
   font-weight: 600;
   margin: 0;
 }
@@ -278,12 +303,12 @@ button.storage-row:hover {
 .storage-list-head span {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-4);
 }
 
 .storage-empty {
-  padding: 20px 0;
-  font-size: 13px;
+  padding: var(--space-16) 0;
+  font-size: var(--type-13);
   color: var(--muted);
   margin: 0;
 }
@@ -292,10 +317,10 @@ button.storage-row:hover {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--space-12);
+  margin-top: var(--space-12);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-12);
 }
 
 .storage-paging button {
@@ -303,59 +328,44 @@ button.storage-row:hover {
   min-width: 44px;
 }
 
-.storage-policy .storage-row {
-  border: 0;
-}
-
-.settings-page .storage-panel {
-  font-size: 14px;
-}
-
 .settings-page .storage-card {
-  padding: 17px 15px;
+  padding: var(--space-16);
 }
 
 .settings-page .storage-list {
-  padding: 0 14px;
+  padding: 0 var(--space-16);
 }
 
 .settings-page .storage-card-title h2 {
-  font-size: 14px;
+  font-size: var(--type-15);
 }
 
-.settings-page .storage-card-title>span {
-  font-size: 12px;
+.settings-page .storage-card-title > span {
+  font-size: var(--type-12);
 }
 
-.settings-page .storage-card-title>strong {
-  font-size: 25px;
+.settings-page .storage-card-title > strong {
+  font-size: var(--type-24);
 }
 
 .settings-page .storage-row {
-  gap: 10px;
+  min-height: 64px;
+  gap: var(--space-12);
 }
 
 .settings-page .storage-size {
-  font-size: 13px;
+  font-size: var(--type-13);
 }
 
 .settings-page .storage-find {
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .settings-page .storage-find input {
-  font-size: 13px;
+  font-size: max(16px, 1em);
 }
 
 .settings-page .storage-find select {
-  font-size: 12px;
-  max-width: 105px;
-}
-
-.settings-page .storage-foot,.settings-page .storage-outside,.settings-page .storage-legend,.settings-page .storage-card-foot,.settings-page .storage-words small {
-  font-size: 12px;
-}
-
-.settings-page .storage-outside {
-  margin-bottom: 17px;
+  font-size: var(--type-12);
+  max-width: 112px;
 }

@@ -584,6 +584,7 @@ GET /api/state.windows[].worktree: boolean
 GET /api/state.windows[]: object
 GET /api/state: object
 GET /api/storage.agentBytes: number
+GET /api/storage.agentPartial: boolean
 GET /api/storage.assignedParts: array
 GET /api/storage.assignedParts[].bytes: number
 GET /api/storage.assignedParts[].kind: string
@@ -602,6 +603,8 @@ GET /api/storage.projectBytes: number
 GET /api/storage.projectCount: number
 GET /api/storage.state: string
 GET /api/storage.totalBytes: number
+GET /api/storage.unreadableCount: number
+GET /api/storage.unreadableParts: array
 GET /api/storage/files/:kind.countedAt: number
 GET /api/storage/files/:kind.items: array
 GET /api/storage/files/:kind.items[].assigned: boolean

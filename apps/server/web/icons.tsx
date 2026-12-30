@@ -95,6 +95,7 @@ export const PATHS: Record<string, string> = {
   computer: 'M4 5h16v11H4zM9 20h6M12 16v4',
   picture: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01',
   note: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 9h7M8.5 12.5h4',
+  drive: 'M4 13h16v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4zM4 13l2.2-6.6A2 2 0 0 1 8.1 5h7.8a2 2 0 0 1 1.9 1.4L20 13M8 16h.01M11.5 16h.01',
 };
 
 export type IconName = keyof typeof PATHS;

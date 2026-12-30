@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 // One type ramp, corners by what a thing is, four weights: the stylesheets may not drift
 // back to 12.5px text or a corner of their own. Fluid sizes (em, rem, clamp) are exempt.
-const FILES = ['web/styles.css', 'web/site-theme.css', 'web/gui/gui.css', 'web/review/review.css'];
+const FILES = ['web/styles.css', 'web/site-theme.css', 'web/gui/gui.css', 'web/review/review.css', 'web/storage.css'];
 const TYPE = new Set([11, 12, 13, 14, 15, 16, 17, 20, 22, 24, 28]);
 // 14 a row under a finger and a menu, 20 a card under one, 24 the message box when it grows.
 const RADIUS = new Set([0, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 999]);
@@ -78,7 +78,7 @@ test('no easing curve is written out outside tokens.css and motion.ts', () => {
 });
 
 /** Every stylesheet but the tokens', without its comments, line by line. */
-const sheets = ['styles.css', 'site-theme.css', 'gui/gui.css', 'review/review.css'].map((f) => ({
+const sheets = ['styles.css', 'site-theme.css', 'gui/gui.css', 'review/review.css', 'storage.css'].map((f) => ({
   file: `web/${f}`,
   lines: readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, '')).split('\n'),
 }));
@@ -113,6 +113,7 @@ const RATCHET: Record<string, { durations: number; fontPx: number }> = {
   'web/site-theme.css': { durations: 0, fontPx: 0 },
   'web/gui/gui.css': { durations: 0, fontPx: 0 },
   'web/review/review.css': { durations: 0, fontPx: 0 },
+  'web/storage.css': { durations: 0, fontPx: 0 },
 };
 /** The icon sizes on the scale: the type scale's, as an icon sits beside text of its size (tokens.css --icon-*, --type-*). */
 const ICON_SCALE = new Set([12, 13, 14, 15, 16, 18, 20, 22, 24, 28]);

@@ -1916,7 +1916,8 @@ export function App({ onLock }: { onLock: () => void }) {
     move: moveSession,
     client: clientFor,
   };
-  const settingsPart = useSectionPart();
+  const rawSettingsPart = useSectionPart();
+  const settingsPart = rawSettingsPart === 'storage' && (state?.features?.storage ?? 0) < 1 ? null : rawSettingsPart;
   const sideOverRef = useRef<HTMLDivElement>(null);
   const sideScrimRef = useRef<HTMLDivElement>(null);
   // A drag in from the edge shows the sidebar before it is open: it follows the finger.

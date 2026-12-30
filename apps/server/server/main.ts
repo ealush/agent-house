@@ -1302,7 +1302,7 @@ const houseUpdate = joined
     });
 houseUpdate?.resume();
 
-const storageReader = new SearchReader(defaultDbPath(), { leastMs: 0, mostMs: 20, waitedMs: 100, heldMs: 1000 });
+const storageReader = new SearchReader(defaultDbPath(), { leastMs: 0, mostMs: 20, waitedMs: 200, heldMs: 1000 });
 const storage = new StorageService({
   host: () => hostTitle(),
   files: async () => storageFiles(STATE_DIR, UPLOAD_DIR, conversationRoots(), (await portable.storageOwners()).map((o) => ({ ...o, ref: `${o.harness}:${o.harnessId}` }))),

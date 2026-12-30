@@ -19,17 +19,17 @@ let ah: Ah;
 let browser: Browser;
 const now = Date.now();
 const projects: ProjectSummary[] = [
-  { id: 'garden', name: 'Garden', bytes: 1_440_000_000, lastUsedAt: now, worktrees: 2, estimated: true, parts: [{ kind: 'search', bytes: 1_100_000_000 }, { kind: 'copies', bytes: 340_000_000 }], sessionCount: 42 },
-  { id: 'lantern', name: 'Lantern', bytes: 620_000_000, lastUsedAt: now - 86400_000, worktrees: 0, estimated: true, parts: [{ kind: 'search', bytes: 500_000_000 }, { kind: 'copies', bytes: 120_000_000 }], sessionCount: 18 },
-  { id: 'paper', name: 'Paper Boat', bytes: 260_000_000, lastUsedAt: now, worktrees: 1, estimated: true, parts: [{ kind: 'search', bytes: 200_000_000 }, { kind: 'copies', bytes: 60_000_000 }], sessionCount: 9 },
+  { id: 'atlas', name: 'Atlas', bytes: 1_440_000_000, lastUsedAt: now, worktrees: 2, estimated: true, parts: [{ kind: 'search', bytes: 1_100_000_000 }, { kind: 'copies', bytes: 340_000_000 }], sessionCount: 42 },
+  { id: 'orbit', name: 'Orbit', bytes: 620_000_000, lastUsedAt: now - 86400_000, worktrees: 0, estimated: true, parts: [{ kind: 'search', bytes: 500_000_000 }, { kind: 'copies', bytes: 120_000_000 }], sessionCount: 18 },
+  { id: 'compass', name: 'Compass', bytes: 260_000_000, lastUsedAt: now, worktrees: 1, estimated: true, parts: [{ kind: 'search', bytes: 200_000_000 }, { kind: 'copies', bytes: 60_000_000 }], sessionCount: 9 },
 ];
 const summary: StorageSummary = {
-  host: 'Studio computer', state: 'ready', countedAt: now, partial: false, totalBytes: 3_180_000_000,
+  host: 'Studio computer', state: 'ready', countedAt: now, partial: false, unreadableCount: 0, unreadableParts: [], agentPartial: false, totalBytes: 3_180_000_000,
   availableBytes: 81_200_000_000, agentBytes: 3_200_000_000, freeDatabaseBytes: 80_000_000,
   parts: [{ kind: 'search', bytes: 1_800_000_000 }, { kind: 'archive', bytes: 0 }, { kind: 'copies', bytes: 800_000_000 }, { kind: 'attachments', bytes: 420_000_000 }, { kind: 'other', bytes: 160_000_000 }],
   projectCount: 3, projectBytes: 2_320_000_000, assignedParts: [{ kind: 'search', bytes: 1_800_000_000 }, { kind: 'copies', bytes: 520_000_000 }], automaticCleanup: false,
 };
-const sessions: StoredSession[] = ['Arrange the garden', 'A clearer welcome', 'Bring the colors together'].map((title, i) => ({ id: `session-${i}`, title, bytes: [640_000_000, 460_000_000, 340_000_000][i], lastUsedAt: now, estimated: true }));
+const sessions: StoredSession[] = ['Improve the image pipeline', 'Trace the slow import', 'Refresh the layout tokens'].map((title, i) => ({ id: `session-${i}`, title, bytes: [640_000_000, 460_000_000, 340_000_000][i], lastUsedAt: now, estimated: true }));
 
 before(async () => {
   if (skip) return;
@@ -78,15 +78,30 @@ for (const [width, options] of widths) for (const theme of ['light', 'dark'] as 
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`http://localhost:${ah.port}/#settings/storage`, { waitUntil: 'networkidle' });
     const panel = page.locator('.storage-panel');
-    await panel.getByRole('button', { name: /Garden/ }).waitFor();
+    await panel.getByRole('button', { name: /Atlas/ }).waitFor();
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.evaluate(() => document.fonts.check('14px "Rubik Variable"')), true);
     assert.equal(await panel.getByText('3.2 GB used by ah').count(), 1);
+    assert.equal(await panel.getByText('Conversations · 1.8 GB').count(), 1);
+    assert.equal(await panel.getByText(/^Search ·/).count(), 0);
+    assert.equal(await panel.getByText('Counted just now').count(), 1);
+    assert.equal(await panel.getByText('620 MB').count(), 1);
     assert.equal(await panel.getByText('Agents’ own files: 3.2 GB, not counted here').count(), 1);
+    // No dead buttons for features not built yet.
+    assert.equal(await panel.getByText(/Clean up automatically|Archive now|Remove project/).count(), 0);
     const small = await panel.locator('*').evaluateAll((elements) => elements.filter((el) => el.textContent?.trim() && getComputedStyle(el).fontSize !== '0px' && parseFloat(getComputedStyle(el).fontSize) < 12).map((el) => el.tagName));
-    assert.deepEqual(small, [], 'readable phone type');
+    assert.deepEqual(small, [], 'readable type (>= 12px)');
     const overflow = await panel.evaluate((el) => el.scrollWidth > el.clientWidth);
     assert.equal(overflow, false, 'no horizontal overflow');
+    if (width === 'phone') {
+      const tinyTargets = await panel.locator('button, select, input').evaluateAll((els) =>
+        els.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.height < 43.5;
+        }).map((el) => `${el.tagName}:${el.getBoundingClientRect().height.toFixed(1)}`),
+      );
+      assert.deepEqual(tinyTargets, [], 'phone targets >= 44px');
+    }
     if (shots) {
       await page.screenshot({ path: join(shots, `storage-${width}-${theme}.png`), fullPage: true });
       if (width === 'phone') {
@@ -97,19 +112,136 @@ for (const [width, options] of widths) for (const theme of ['light', 'dark'] as 
     const search = panel.getByRole('searchbox');
     await search.fill('Attachments');
     await panel.getByRole('button', { name: /Attachments/ }).waitFor();
-    await panel.getByRole('button', { name: /Garden/ }).waitFor({ state: 'detached' });
+    await panel.getByRole('button', { name: /Atlas/ }).waitFor({ state: 'detached' });
     assert.equal(await panel.getByText('No matching projects or categories.').count(), 0);
     await search.fill('');
     await panel.getByLabel('Sort projects').selectOption('name');
-    await panel.getByRole('button', { name: /Garden/ }).click();
-    await panel.getByText('Arrange the garden', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: /Atlas/ }).click();
+    await panel.getByText('Improve the image pipeline', { exact: true }).waitFor();
+    assert.equal(await panel.getByText('Conversations · 1.1 GB').count(), 1);
+    assert.equal(await panel.getByText('640 MB').count(), 1);
+    assert.equal(await panel.getByText(/Archive now|Remove project/).count(), 0);
     if (shots) await page.screenshot({ path: join(shots, `storage-project-${width}-${theme}.png`), fullPage: true });
     await panel.getByRole('button', { name: 'Storage', exact: true }).click();
-    await panel.getByRole('button', { name: /Clean up automatically/ }).click();
-    await panel.getByRole('heading', { name: 'Automatic cleanup' }).waitFor();
-    assert.equal(await panel.getByText('Off', { exact: true }).count(), 1);
+    await panel.getByRole('button', { name: /Orbit/ }).waitFor();
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);
     await ctx.close();
   });
 }
+
+test('unreadable folders are called out rather than shown as 0 B', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  await ctx.addInitScript(() => { localStorage.setItem('ah.view', 'gui'); });
+  const partialSummary: StorageSummary = {
+    ...summary,
+    state: 'partial',
+    partial: true,
+    unreadableCount: 2,
+    unreadableParts: ['attachments'],
+    agentPartial: true,
+    agentBytes: 0,
+    parts: [{ kind: 'search', bytes: 1_800_000_000 }, { kind: 'archive', bytes: 0 }, { kind: 'copies', bytes: 0 }, { kind: 'attachments', bytes: 0 }, { kind: 'other', bytes: 160_000_000 }],
+  };
+  await ctx.route('**/api/storage**', async (route) => {
+    const url = new URL(route.request().url());
+    const body = url.pathname === '/api/storage' ? partialSummary
+      : url.pathname === '/api/storage/projects' ? { items: [], total: 0, countedAt: now, state: 'partial' }
+      : { items: [], total: 0, countedAt: now, state: 'partial' };
+    await route.fulfill({ json: body });
+  });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#settings/storage`, { waitUntil: 'networkidle' });
+  const panel = page.locator('.storage-panel');
+  await panel.getByText('2 folders could not be read. Totals are incomplete.').waitFor();
+  assert.equal(await panel.getByText('Agents’ own files: could not be read, not counted here').count(), 1);
+  const attachBtn = panel.getByRole('button', { name: /Attachments/ });
+  assert.match(await attachBtn.innerText(), /Could not read/);
+  assert.doesNotMatch(await attachBtn.innerText(), /\b0 B\b/);
+  await ctx.close();
+});
+
+test('a joined machine shows its own numbers or says when it cannot', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  await ctx.addInitScript(() => { localStorage.setItem('ah.view', 'gui'); });
+  const baseState = await (await fetch(`http://localhost:${ah.port}/api/state`)).json();
+  const stateWithMachines = {
+    ...baseState,
+    executionHosts: [
+      { id: 'local-1', name: 'Studio computer', kind: 'local', online: true, draining: false },
+      { id: 'far-ok', name: 'Workshop Mac', kind: 'runner', online: true, draining: false },
+      { id: 'far-old', name: 'Older laptop', kind: 'runner', online: true, draining: false },
+    ],
+  };
+  await ctx.routeWebSocket('**/ws/live**', (ws) => ws.close());
+  await ctx.route('**/api/hello**', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    if (json.features) delete json.features.live;
+    await route.fulfill({ json });
+  });
+  await ctx.route('**/api/state**', (route) => route.fulfill({ json: stateWithMachines }));
+  await ctx.route('**/api/events**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: `event: state\ndata: ${JSON.stringify(stateWithMachines)}\n\n` }),
+  );
+  await ctx.route('**/api/storage**', async (route) => {
+    const url = new URL(route.request().url());
+    const host = url.searchParams.get('host');
+    if (host === 'far-old') return route.fulfill({ status: 501, json: { error: 'Older laptop needs a newer ah for its storage', code: 'unsupported_on_host' } });
+    if (host === 'far-ok') {
+      const body = url.pathname === '/api/storage'
+        ? { ...summary, host: 'Workshop Mac', totalBytes: 850_000_000, availableBytes: 240_000_000_000 }
+        : { items: [{ ...projects[1], id: 'far-orbit', name: 'Nebula', bytes: 410_000_000 }], total: 1, countedAt: now, state: 'ready' };
+      return route.fulfill({ json: body });
+    }
+    const body = url.pathname === '/api/storage' ? summary : { items: projects, total: projects.length, countedAt: now, state: 'ready' };
+    await route.fulfill({ json: body });
+  });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#settings/storage`, { waitUntil: 'networkidle' });
+  const panel = page.locator('.storage-panel');
+  await panel.getByRole('button', { name: /Atlas/ }).waitFor();
+  const picker = panel.locator('#storage-machine');
+  await picker.selectOption('far-ok');
+  await panel.getByText('850 MB used by ah').waitFor();
+  await panel.getByRole('button', { name: /Nebula/ }).waitFor();
+  await picker.selectOption('far-old');
+  await panel.getByText('Older laptop needs a newer ah for its storage').waitFor();
+  assert.equal(await panel.getByText('Counting storage in the background…').count(), 0);
+  await ctx.close();
+});
+
+test('a host without the storage feature hides the page on desktop and phone', { skip, timeout: 60_000 }, async () => {
+  const baseState = await (await fetch(`http://localhost:${ah.port}/api/state`)).json();
+  const stateWithoutStorage = { ...baseState, features: { ...baseState.features } };
+  delete stateWithoutStorage.features.storage;
+  delete stateWithoutStorage.features.live;
+  for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 } }], ['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }]] as const) {
+    const ctx = await browser.newContext({ ...opts, colorScheme: 'light' });
+    await ctx.addInitScript(() => { localStorage.setItem('ah.view', 'gui'); });
+    const storageCalls: string[] = [];
+    await ctx.routeWebSocket('**/ws/live**', (ws) => ws.close());
+  await ctx.route('**/api/hello**', async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+      if (json.features) { delete json.features.storage; delete json.features.live; }
+      await route.fulfill({ json });
+    });
+    await ctx.route('**/api/state**', (route) => route.fulfill({ json: stateWithoutStorage }));
+    await ctx.route('**/api/events**', (route) =>
+      route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: `event: state\ndata: ${JSON.stringify(stateWithoutStorage)}\n\n` }),
+    );
+    await ctx.route('**/api/storage**', async (route) => {
+      storageCalls.push(route.request().url());
+      await route.fulfill({ status: 404, json: { error: 'not found' } });
+    });
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#settings/storage`, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.storage-panel').count(), 0, `${label}: storage panel hidden`);
+    assert.equal(await page.getByRole('button', { name: 'Storage', exact: true }).count(), 0, `${label}: no Storage nav button`);
+    if (label === 'phone') assert.equal(await page.locator('.sheet-title', { hasText: 'Storage' }).count(), 0, 'phone: no Storage sheet title');
+    assert.deepEqual(storageCalls, [], `${label}: zero /api/storage requests`);
+    await ctx.close();
+  }
+});

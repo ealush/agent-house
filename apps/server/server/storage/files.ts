@@ -10,11 +10,20 @@ export async function storageFiles(stateDir: string, uploadDir: string, agentDir
   const sums: Record<StorageKind, number> = { search: 0, archive: 0, copies: 0, attachments: 0, other: 0 };
   const seen = new Set<string>();
   let partial = false;
+  let unreadableCount = 0;
+  const unreadableParts = new Set<StorageKind>();
+  let agentPartial = false;
   let databaseBytes = 0;
   const files: StoredFile[] = [];
   const owned = new Map<string, OwnedBytes>();
   const ownerDirs = new Map(owners.map((o) => [join(stateDir, 'portable', o.id), o]));
-  const walk = async (path: string, count: (bytes: number) => void, kind?: StorageKind, ancestor?: CopyOwner): Promise<void> => {
+  const noteUnreadable = (kind?: StorageKind, isAgent = false) => {
+    partial = true;
+    unreadableCount++;
+    if (kind) unreadableParts.add(kind);
+    if (isAgent) agentPartial = true;
+  };
+  const walk = async (path: string, count: (bytes: number) => void, kind?: StorageKind, ancestor?: CopyOwner, isAgent = false): Promise<void> => {
     try {
       const info = await lstat(path);
       if (info.isSymbolicLink()) return;
@@ -22,18 +31,29 @@ export async function storageFiles(stateDir: string, uploadDir: string, agentDir
       if (seen.has(key)) return;
       seen.add(key);
       const bytes = info.blocks * 512;
-      count(bytes);
       const owner = ownerDirs.get(path) ?? ancestor;
-      if (path === join(stateDir, 'ah.db')) databaseBytes = bytes;
-      if (owner && kind) {
-        const key = owner.id + ':' + kind;
-        let group = owned.get(key);
-        if (!group) owned.set(key, (group = { cwd: owner.cwd, ref: owner.ref, title: owner.title, kind, bytes: 0 }));
-        group.bytes += bytes;
+      if (info.isDirectory()) {
+        const entries = await readdir(path);
+        count(bytes);
+        if (owner && kind) {
+          const groupKey = owner.id + ':' + kind;
+          let group = owned.get(groupKey);
+          if (!group) owned.set(groupKey, (group = { cwd: owner.cwd, ref: owner.ref, title: owner.title, kind, bytes: 0 }));
+          group.bytes += bytes;
+        }
+        for (const name of entries) await walk(join(path, name), count, kind, owner, isAgent);
+      } else {
+        count(bytes);
+        if (path === join(stateDir, 'ah.db')) databaseBytes = bytes;
+        if (owner && kind) {
+          const groupKey = owner.id + ':' + kind;
+          let group = owned.get(groupKey);
+          if (!group) owned.set(groupKey, (group = { cwd: owner.cwd, ref: owner.ref, title: owner.title, kind, bytes: 0 }));
+          group.bytes += bytes;
+        }
+        if (kind) files.push({ id: createHash('sha256').update(path).digest('hex').slice(0, 24), name: basename(path), kind, bytes, changedAt: Math.floor(info.mtimeMs), assigned: !!owner });
       }
-      if (info.isDirectory()) for (const name of await readdir(path)) await walk(join(path, name), count, kind, owner);
-      else if (kind) files.push({ id: createHash('sha256').update(path).digest('hex').slice(0, 24), name: basename(path), kind, bytes, changedAt: Math.floor(info.mtimeMs), assigned: !!owner });
-    } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') partial = true; }
+    } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') noteUnreadable(kind, isAgent); }
   };
   await walk(uploadDir, (n) => { sums.attachments += n; }, 'attachments');
   try {
@@ -41,15 +61,15 @@ export async function storageFiles(stateDir: string, uploadDir: string, agentDir
       const kind: StorageKind = name === 'archives' ? 'archive' : name === 'portable' || name === 'backups' ? 'copies' : 'other';
       await walk(join(stateDir, name), (n) => { sums[kind] += n; }, kind);
     }
-  } catch { partial = true; }
-  try { for (const name of await readdir(dirname(uploadDir))) if (name !== basename(uploadDir)) await walk(join(dirname(uploadDir), name), (n) => { sums.other += n; }, 'other'); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') partial = true; }
+  } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') noteUnreadable('other'); else partial = true; }
+  try { for (const name of await readdir(dirname(uploadDir))) if (name !== basename(uploadDir)) await walk(join(dirname(uploadDir), name), (n) => { sums.other += n; }, 'other'); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') noteUnreadable('other'); }
   for (const root of [stateDir, dirname(uploadDir)]) {
-    try { const info = await lstat(root); const key = `${info.dev}:${info.ino}`; if (!seen.has(key)) { seen.add(key); sums.other += info.blocks * 512; } } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') partial = true; }
+    try { const info = await lstat(root); const key = `${info.dev}:${info.ino}`; if (!seen.has(key)) { seen.add(key); sums.other += info.blocks * 512; } } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') noteUnreadable('other'); }
   }
   const totalBytes = Object.values(sums).reduce((a, b) => a + b, 0);
   let agentBytes = 0;
-  for (const dir of agentDirs) await walk(dir, (n) => { agentBytes += n; });
+  for (const dir of agentDirs) await walk(dir, (n) => { agentBytes += n; }, undefined, undefined, true);
   let availableBytes = 0;
   try { const disk = await statfs(stateDir); availableBytes = Number(disk.bavail) * Number(disk.bsize); } catch { partial = true; }
-  return { databaseBytes, databaseId: createHash('sha256').update(join(stateDir, 'ah.db')).digest('hex').slice(0, 24), owned: [...owned.values()], files, parts: Object.entries(sums).map(([kind, bytes]) => ({ kind: kind as StorageKind, bytes })), totalBytes, availableBytes, agentBytes, partial };
+  return { databaseBytes, databaseId: createHash('sha256').update(join(stateDir, 'ah.db')).digest('hex').slice(0, 24), owned: [...owned.values()], files, parts: Object.entries(sums).map(([kind, bytes]) => ({ kind: kind as StorageKind, bytes })), totalBytes, availableBytes, agentBytes, partial, unreadableCount, unreadableParts: [...unreadableParts], agentPartial };
 }
