@@ -2,9 +2,9 @@
   Muse Code 1.4.20
 
   Sign in at this page:
-    https://auth.meta.com/oauth/device/?code=LWJG-XLXJ
+    https://auth.meta.com/oauth/device/?code=XXXX-XXXX
   confirm this code matches:
-    LWJG-XLXJ
+    XXXX-XXXX
 
   Waiting for approval…
   Esc cancel
