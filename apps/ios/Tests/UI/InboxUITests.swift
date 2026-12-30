@@ -107,6 +107,13 @@ final class InboxUITests: XCTestCase {
         try launch()
         let chief = app.buttons["session:" + team.identifier.dropFirst("team:".count)].firstMatch
         XCTAssertEqual(team.value as? String, "Collapsed", "closed until you open them")
+        // No heading over the Chiefs: the badge on the row says it, and VoiceOver hears it in the row.
+        XCTAssertFalse(app.staticTexts["Chiefs"].firstMatch.exists, "no Chiefs heading")
+        XCTAssertTrue(chief.label.contains("Chief of Staff"), chief.label)
+        // After what's pinned, its card is a card's step from that card, no hole where a heading was.
+        if let above = sessions.filter({ $0.frame.maxY <= chief.frame.minY + 1 }).max(by: { $0.frame.maxY < $1.frame.maxY }), above.label.contains("Pinned") {
+            XCTAssertEqual(chief.frame.minY - above.frame.maxY, 8, accuracy: 1, "a card's gap over the Chief")
+        }
         XCTAssertEqual(chief.frame.maxY, team.frame.minY, accuracy: 1, "its workers' line right under it")
         XCTAssertGreaterThanOrEqual(team.frame.height, 44, "a finger's height")
         let count = try XCTUnwrap(Int(team.label.prefix { $0.isNumber }), team.label)
@@ -178,6 +185,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(min(filter.frame.width, filter.frame.height), 43.5, "a finger's room")
         XCTAssertEqual(filter.value as? String, "All")
         XCTAssertFalse(app.staticTexts["Pinned"].firstMatch.exists, "a pinned one has its pin, no heading")
+        XCTAssertFalse(app.staticTexts["Chiefs"].firstMatch.exists, "a Chief has its badge, no heading")
         let before = sessions.map(\.identifier)
         filter.tap()
         XCTAssertTrue(choice.waitForExistence(timeout: 5), "its menu")
@@ -190,6 +198,7 @@ final class InboxUITests: XCTestCase {
         keep("only-working")
         XCTAssertEqual(filter.value as? String, "Working")
         XCTAssertFalse(app.staticTexts["Sessions"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Chiefs"].firstMatch.exists, "the filter brings no heading back")
         XCTAssertEqual(self.all { sessions }.count, count, "as many as it says")
         back(to: all)
         all.tap()
