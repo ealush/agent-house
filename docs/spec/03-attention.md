@@ -115,8 +115,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 
 - **Every session has one place, and only you change it.** Nothing a session does, says or asks moves a row, here, in the
   sidebar, in the switcher or on a Space's page (`standing`, sessionOrder.ts): it's a mark on the row. Under the cards of
-  what needs you stand, in this order: what's **pinned**; **Chiefs**, each a card of its own with the sessions it manages under
-  it; and **Sessions**, the rest. Pinned and Chiefs are in your arrangement, one never arranged by when it was opened, as a Chief's
+  what needs you stand, in this order: what's **pinned**; the **Chiefs**, each a card of its own with the sessions it manages under
+  it and no heading over them (the "Chief" badge on the row says it; a screen reader hears the group named); and **Sessions**, the rest. Pinned and Chiefs are in your arrangement, one never arranged by when it was opened, as a Chief's
   workers are. The rest has the one you wrote to last on top, and at its end those you never wrote to, which agents started, by when
   they were opened: one an agent starts moves nothing over it (SET-2 has two other orders). One you start on this device is yours before you've said a word. Who stands where, the first that fits: pinned
   by you, a worker too, and a pinned Chief brings its workers along; a Chief, with or without workers; a worker whose Chief is in this
@@ -129,7 +129,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   **Finished** and **Held up**, each but All with how many do it, over every session of the page; one nobody does can't be chosen. Held up is stopped by
   something other than you: a limit, or a message that hasn't gone in. While it's on it can't be missed: the button is filled as the switch's chosen half is, with an edge of 3:1,
   never pink, and the list begins with what it shows and how many, "Working 2", and **Show all** at the end of that line. The sessions stand in the same order, each Chief's workers
-  too, without the headings Chiefs and Sessions. What needs you is never filtered. One that was shown stays until you choose again, whatever it does next, and one
+  too, without the Sessions heading. What needs you is never filtered. One that was shown stays until you choose again, whatever it does next, and one
   that comes to do the same joins; the line counts the rows under it, those that do it and those that
   only stayed: "Working 1 · 2 changed", "Working 0 · 2 changed"; "Nothing working" stands over no row. Scrolled down, where the button and that line have left the screen, the bar at the top
   says it after the page's name, "Inbox · Working": a long name is cut, the filter's word never. It lasts while the Inbox is open, into another Space too; a new start shows all.
@@ -222,7 +222,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   right one under the other (3 : 2); from there Pinned and Chiefs stand beside Sessions (4 : 3 : 3), if there are any.
   Both widths are for the browser's own text size, and grow with a larger one (77.5em, 105em). What needs you moves no
   list. With nothing there it says so in a line ("Nothing needs you."). The arrows
-  and a screen reader go Needs you, Pinned, Chiefs, Sessions in both. The page's title stands where it does then in every
+  and a screen reader go Needs you, Pinned, the Chiefs, Sessions in both. The page's title stands where it does then in every
   state of that window, also with nothing running or in another grouping: only what's under it is narrower. In a narrower
   window, on a phone, in a Space and in the other groupings they stand under each other. A row in a column is laid out as on a phone: the time
   beside the name, and its marks beside the words under it.
