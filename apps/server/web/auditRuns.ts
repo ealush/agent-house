@@ -111,6 +111,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'fleet.task.update': 'Updated a task',
   'fleet.task.delete': 'Deleted a task',
   'fleet.task.restore': 'Brought back a task',
+  'fleet.task.start_early': 'Started a task before the ones it waits for',
   'note.create': 'Created a note',
   'note.delete': 'Deleted a note',
   'note.export': 'Saved a note as a file',
