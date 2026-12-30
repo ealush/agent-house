@@ -549,7 +549,7 @@ const LIES: Array<[what: string, on: string, phones: boolean[], open: (page: Pag
     ['its Copy', { press: '.ah-item', says: ['Copy'] }], ['the ground beside it', { press: '.sheet-scrim' }, true], ['Escape', 'Escape'], ['Back', 'Back', true], ['a swipe down', 'swiped down', true],
   ]],
   ['the session’s settings', '.composer-options', [true, false], settings, [['Escape', 'Escape']]],
-  ['what waits', '.queue-rows', [true, false], (page) => page.locator('.queue-fold').click(), [['Escape', 'Escape'], ['typing on', 'typing on']]],
+  ['what waits', '.queue-rows', [true, false], (page) => page.locator('button.queue-fold').click(), [['Escape', 'Escape'], ['typing on', 'typing on']]],
   // (On desktop it opens under the answers, over none.)
   ['the other ways to answer', '.action-sheet, .sheet-scrim, .ah-menu', [true], waysOut, [['the ground beside it', { press: '.sheet-scrim' }], ['a swipe down', 'swiped down']]],
 ];
@@ -639,7 +639,7 @@ const taken = async (queue: string[]) => {
   // (One line on the box is under the answers, until you read further up.)
   if (queue.length === 1) await page.mouse.move(195, 300), await page.mouse.wheel(0, -160);
   await rest(page);
-  await page.locator('.queue-fold').tap();
+  await page.locator('button.queue-fold').tap();
   await page.locator('.queue-rows > li').nth(queue.length - 1).waitFor();
   await page.waitForTimeout(600);
   const at = await page.evaluate(() => {

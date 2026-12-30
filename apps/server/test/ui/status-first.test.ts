@@ -150,7 +150,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     else await page.locator('.composer .send-btn').click();
     // It's behind the one that waits at once, before the host has answered.
     await page.locator('.queue-behind', { hasText: '+1' }).waitFor();
-    await page.locator('.queue-fold').click();
+    await page.locator('button.queue-fold').click();
     await page.locator('.queue-row.pending').waitFor();
     assert.equal(await page.locator('.queue-text').count(), 2);
     hold.resolve();

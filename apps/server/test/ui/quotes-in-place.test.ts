@@ -286,7 +286,7 @@ test('a draft with quotes: the same after a reload, on another device, from the 
   const sent = nextSend(page);
   await page.getByRole('button', { name: /^(Send|Queue)/ }).first().click();
   assert.equal(await sent, whole);
-  await page.locator('.queue-fold').click();
+  await page.locator('button.queue-fold').click();
   // The list may be open before the host has the message: its buttons come then, and take no press in their first moment.
   const change = page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first();
   await bare(change);

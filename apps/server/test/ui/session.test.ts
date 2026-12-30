@@ -797,7 +797,7 @@ test('desktop: two queued messages of two lines each stand apart, and one of one
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   const { ctx, page, errors } = await open(desktop, uid);
   const tray = page.getByRole('list', { name: 'Queued messages' });
-  await page.locator('.queue-fold').click();
+  await page.locator('button.queue-fold').click();
   await tray.getByText('ok', { exact: true }).waitFor();
   const rows = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
     const words = el.querySelector('.queue-text')!;
@@ -1778,7 +1778,7 @@ test('phone: a queued message has two lines for its words, its button beside the
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   const { ctx, page, errors } = await open(phone, uid);
   const tray = page.getByRole('list', { name: 'Queued messages' });
-  await page.locator('.queue-fold').tap();
+  await page.locator('button.queue-fold').tap();
   await tray.getByText('ok', { exact: true }).waitFor();
   await tray.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
   const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
@@ -1935,7 +1935,7 @@ test('iPad: beside an open panel a queued message has the column’s width for t
   await page.locator('.queue-behind', { hasText: '+3' }).waitFor();
   await page.getByRole('button', { name: 'Toggle panel' }).tap();
   await page.locator('.side-panel').waitFor();
-  await page.locator('.queue-fold').tap();
+  await page.locator('button.queue-fold').tap();
   const tray = page.getByRole('list', { name: 'Queued messages' });
   await tray.waitFor();
   await tray.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));

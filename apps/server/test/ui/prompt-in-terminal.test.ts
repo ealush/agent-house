@@ -85,7 +85,7 @@ for (const [engine, kind, path] of ENGINES)
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
     await page.goto(`http://localhost:${ah.port}/#${notice.uid}`, { waitUntil: 'domcontentloaded' });
-    await page.locator('.queue-fold').click();
+    await page.locator('button.queue-fold').click();
     await page.getByRole('button', { name: 'Send this now', exact: true }).click();
     const toast = page.locator('.toast').filter({ hasText: 'can’t show here' });
     await toast.waitFor({ timeout: 15_000 });
