@@ -16,7 +16,7 @@ import { tool } from './hosts-bed.ts';
 const boxed = fileURLToPath(new URL('./fixtures/boxed-agent.js', import.meta.url));
 
 /** A message in, and Send Now on the next before a word of answer: what the agent was given, and what ah shows as not sent after. */
-async function sendNow(flags: string, first = 'Paint the fence green.', urgent = 'Then water the plants', then?: string) {
+async function sendNow(flags: string, first = 'Paint the fence green.', urgent = 'Then water the plants', then?: string, terminal = false) {
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
@@ -30,7 +30,12 @@ async function sendNow(flags: string, first = 'Paint the fence green.', urgent =
     await until(async () => (await window())?.harnessId, 15000, 'its transcript adopted');
     await sleep(5500);
     const received = () => ah.tmux('capture-pane', '-pJ', '-t', id).match(/RECEIVED:.*/g)?.map((l) => l.trimEnd()) ?? [];
-    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: first } })).json().outcome, 'delivered');
+    if (terminal) {
+      ah.tmux('send-keys', '-t', id, '-l', first);
+      ah.tmux('send-keys', '-t', id, 'Enter');
+    } else {
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: first } })).json().outcome, 'delivered');
+    }
     await until(() => received().length === 1, 10000, 'the agent took the first message');
     // Queue one behind the running turn and press Send Now on it: how long its stop took.
     const press = async (text: string, before: number) => {
@@ -39,18 +44,25 @@ async function sendNow(flags: string, first = 'Paint the fence green.', urgent =
       const queued = (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json();
       assert.equal(queued.outcome, 'queued');
       const stopped = until(() => ah.tmux('show-options', '-wqv', '-t', id, '@ah-state').trim() === 'done', 20000, 'stopped').then(() => Date.now());
+      // When the urgent words land in the agent, watched closely: that is when it went in.
+      const wentIn = (async () => {
+        for (;;) {
+          if (received().length > before) return Date.now();
+          await sleep(25);
+        }
+      })();
       const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${queued.queueId}/send-now`, {});
       assert.equal(now.status, 200, now.body);
-      const took = Date.now() - (await stopped);
-      await until(() => received().length > before, 15000, 'the urgent message went in');
-      return took;
+      const stoppedAt = await stopped;
+      const took = Date.now() - stoppedAt;
+      return { took, wentIn: (await wentIn) - stoppedAt };
     };
-    let took = await press(urgent, 1);
+    let { took, wentIn } = await press(urgent, 1);
     // A second Send Now right after, on the turn the first one started.
-    if (then) took = await press(then, 2);
+    if (then) ({ took, wentIn } = await press(then, 2));
     // Its turn over, ah settles what became of it: there, or it can't tell.
     await until(async () => { const w = await window(); return w.unsent || (['idle', 'attention'].includes(w.status) && !w.delivering); }, 30000, 'settled');
-    return { received: received(), took, unsent: (await window()).unsent, left: (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length };
+    return { received: received(), took, wentIn, unsent: (await window()).unsent, left: (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length };
   } finally {
     await cleanup(ah);
   }
@@ -93,6 +105,19 @@ test('a stop that hands nothing back is not waited for: the conversation says so
   assert.deepEqual([unsent, left], [0, 0]);
   assert.ok(took < 4500, `${took} ms from its stop to the end of Send Now: it didn't sit out the wait`);
 });
+
+for (const [whose, terminal] of [["ah's own", false], ['one typed in the terminal', true]] as const) {
+  test(`a prompt of ${whose} followed by a tool step and no word: Send Now goes in at once, with no hand-back wait`, { timeout: 90_000 }, async (t) => {
+    const { received, took, wentIn, unsent, left } = await sendNow('--tool', 'Paint the fence green.', 'Then water the plants', undefined, terminal);
+    t.diagnostic(`tool step, ${whose}: went in ${wentIn} ms after its stop; Send Now ended ${took} ms after it`);
+    assert.deepEqual(received, ['RECEIVED:Paint the fence green.', 'RECEIVED:Then water the plants'], 'the urgent message alone; the kept prompt is not sent again');
+    assert.deepEqual([unsent, left], [0, 0]);
+    // The fixture drops the first Enter after a paste, as Claude Code can: recovering from that
+    // alone takes ah's 1.5 s watch, on main too (measured beside this row: about 1.51 s there and
+    // here). The line is drawn well under the 5 s hand-back wait this guards against, not on it.
+    assert.ok(wentIn < 2000, `went in ${wentIn} ms after its stop (Send Now ended ${took} ms after it): a tool step already happened, so nothing can come back to wait for`);
+  });
+}
 
 for (const [when, what] of [['stopping', 'while the stop lands'], ['typing', 'as it is being typed, and nothing of it goes in']] as const) {
   test(`the urgent message removed ${what}: the prompt its stop handed back goes in by itself, once`, { timeout: 90_000 }, async () => {

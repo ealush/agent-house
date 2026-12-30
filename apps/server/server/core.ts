@@ -43,7 +43,7 @@ import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
 import { queuedForGood, queueSaved } from './queued.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, findLanded, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { confirms, conversationAnswered, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
@@ -4032,17 +4032,28 @@ export class Core {
 
   /**
    * What a stop put back in a box that was empty before it, once it's there. Claude Code draws it a moment after
-   * its turn reads as over, on a loaded machine a second and more: waited for while the turn the stop ended, the
-   * one of `sought` (typed in last), may still come back, and no longer. `unknownPrompt`:
-   * a prompt ah didn't send may come back the same way, with nothing to ask the conversation.
+   * its turn reads as over, on a loaded machine a second and more: waited for while `mayWait` says the turn
+   * the stop ended may still come back, and no longer.
    */
-  private async handedBack(w: WindowView, sought: Sought[] | undefined, unknownPrompt = false): Promise<string | null> {
+  private async handedBack(w: WindowView, mayWait: () => Promise<boolean>): Promise<string | null> {
     const until = Date.now() + HAND_BACK_MS;
     for (;;) {
       const back = await this.inputBox(w.id);
-      if (back || Date.now() >= until || (sought ? !(await this.comesBack(w.uid, sought)) : !unknownPrompt)) return back;
+      if (back || Date.now() >= until || !(await mayWait())) return back;
       await sleep(100);
     }
+  }
+
+  /**
+   * Whether the last thing a person said in `uid`'s conversation may still be handed back by a stop:
+   * nothing of the agent's came after it. Whoever typed it, ah or somebody in the terminal. Where
+   * the conversation can't be asked, no: not waited for, as before a terminal prompt was waited on.
+   */
+  private async lastMayComeBack(uid: string): Promise<boolean> {
+    const adapter = this.feedOf(uid, this.state?.windows.find((w) => w.uid === uid)?.agent ?? null);
+    if (!confirms(adapter)) return false;
+    const file = await this.transcriptFile(uid);
+    return !!file && lastSaidMayComeBack(file, adapter).catch(() => false);
   }
 
   /** Whether the first of `sought` may still be handed back by a stop (yes when there's no conversation yet). */
@@ -4253,11 +4264,14 @@ export class Core {
         // always have. Anything else (an answer, an event, another session's or a claimed
         // sender's words) must stand alone, or it can't be told from pasted text.
         const plainOwners = (item: QueueItem) => !item.from && !item.launchChange && !unwrapMessage(item.text);
-        const takeBack = async (sought?: Sought[]): Promise<boolean> => {
-          // A prompt ah didn't send (typed in the terminal) has no sought to wait by:
-          // where the person's words are still the last in the conversation, its stop
-          // may hand them back all the same, drawn a moment after the turn reads over.
-          const back = box === '' && !held ? await this.handedBack(live, sought, !sought && this.replies.peek(uid)?.role === 'user') : null;
+        const takeBack = async (sought?: Sought[], wait = true): Promise<boolean> => {
+          // Waited for only while a prompt may still come back: one of ah's (`sought`), or the
+          // last thing a person said in the conversation, whoever typed it. Either way nothing
+          // of the agent's may stand after it: a thinking or tool step, or a word, and the stop
+          // keeps the prompt, so there is nothing to wait for. `wait` false (the look right
+          // before typing) never waits: it only looks at the box once.
+          const mayWait = async () => (sought ? await this.comesBack(uid, sought) : false) || (await this.lastMayComeBack(uid));
+          const back = box === '' && !held ? (wait ? await this.handedBack(live, mayWait) : await this.inputBox(live.id)) : null;
           if (box === '') await this.clearHandedBack(live, 0, held);
           if (!back || requeued) return !!back;
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
@@ -4294,7 +4308,7 @@ export class Core {
           beside = last.item.text;
           // Read once more right before typing: what comes first (the turn's snapshot) can take seconds.
           late = async () => {
-            if (await takeBack()) beside = undefined;
+            if (await takeBack(undefined, false)) beside = undefined;
           };
         }
         // Taken into the conversation and stopped before a word of answer (Codex keeps it and

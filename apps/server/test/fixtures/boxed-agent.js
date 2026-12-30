@@ -15,7 +15,8 @@
 // into "[Image #N]"s a moment later, as Claude Code's does; one with words among its paths
 // keeps only its first picture and loses the rest, words and all, as Claude Code 2.1.300's does.
 // --prompt=<c>: the box starts with that instead of "❯ ", one ah can't read (as Antigravity's
-// or Codex's box is to it).
+// or Codex's box is to it). --tool: a hanging turn takes a tool step and says no word; stopped
+// then, its prompt is kept (the transcript says interrupted), never handed back.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,13 +29,14 @@ function state(value) {
 }
 const restore = process.argv.includes('--restore');
 const keeps = process.argv.includes('--keeps');
+const toolStep = process.argv.includes('--tool');
 const transcribes = process.argv.includes('--transcript');
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const turnMs = Number(flag('turn') ?? 300);
 const late = flag('late');
 const hangs = flag('hangs') === undefined ? null : Number(flag('hangs'));
 let stops = 0;
-const asClaude = transcribes || keeps || late !== undefined;
+const asClaude = transcribes || keeps || toolStep || late !== undefined;
 const deafOn = Number(flag('deaf') ?? 0);
 const images = process.argv.includes('--images');
 const prompt = flag('prompt') ?? '❯';
@@ -93,7 +95,7 @@ process.stdin.on('data', (chunk) => {
         log.push('INTERRUPTED');
         const back = asked;
         asked = '';
-        if (keeps) transcript?.('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
+        if (keeps || toolStep) transcript?.('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
         else if (late === undefined) input = back;
         else {
           const over = setInterval(() => {
@@ -117,9 +119,13 @@ process.stdin.on('data', (chunk) => {
     else if (c === '\r') {
       if (!input.trim()) continue;
       log.push(`RECEIVED:${input.trim().replace(/\n/g, ' ')}`);
-      const ends = !restore || (hangs !== null ? stops >= hangs : (late !== undefined || keeps) && log.includes('INTERRUPTED'));
+      const ends = !restore || (hangs !== null ? stops >= hangs : (late !== undefined || keeps || toolStep) && log.includes('INTERRUPTED'));
       if (!ends) asked = input.trim();
       transcript?.('user', input.trim());
+      if (toolStep && !ends) {
+        transcript?.('assistant', [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'true' } }]);
+        transcript?.('user', [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }]);
+      }
       input = '';
       state('working');
       if (ends) setTimeout(() => { transcript?.('assistant', [{ type: 'text', text: 'Done.' }]); state('done'); }, turnMs);

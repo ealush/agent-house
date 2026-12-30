@@ -106,6 +106,58 @@ export async function mayComeBack(file: string, sought: Sought[]): Promise<boole
   return landed !== 'unsure' && !turns.some(({ key, entry }) => key > turn && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
 }
 
+/** An entry of the agent's own after a prompt: a word, thinking, a tool step, or the turn written down as interrupted. */
+const agentsOwn = (entry: Entry): boolean =>
+  entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted');
+
+/**
+ * Whether a stop just now may still hand back the last thing a person said in the conversation in
+ * `file`, whoever typed it (ah, or somebody in the terminal): only when nothing of the agent's
+ * came after it, as `mayComeBack` says for one of ah's. Read from the end: the first entry that
+ * settles it is the person's (it may come back) or the agent's (it can't). Where that can't be
+ * told (no such entry in the end of the transcript, or none readable), it says no: not waited for.
+ */
+export async function lastSaidMayComeBack(file: string, adapter: string): Promise<boolean> {
+  const parse = ADAPTERS[adapter];
+  if (!parse) {
+    const entries = await DOC_ADAPTERS[adapter]?.(file).catch(() => null);
+    if (!entries) return false;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (agentsOwn(entries[i])) return false;
+      if (entries[i].role === 'user') return true;
+    }
+    return false;
+  }
+  const size = (await stat(file).catch(() => null))?.size ?? 0;
+  if (!size) return false;
+  const start = Math.max(0, size - LAST_SAID_READ);
+  const fh = await open(file, 'r').catch(() => null);
+  if (!fh) return false;
+  try {
+    const buf = Buffer.alloc(size - start);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, start);
+    const lines = buf.toString('utf8', 0, bytesRead).split('\n');
+    // A read from the middle starts inside a line: that one's beginning is elsewhere.
+    if (start > 0) lines.shift();
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].trim()) continue;
+      let entry: Entry | null = null;
+      try {
+        entry = parse(JSON.parse(lines[i]), i + 1);
+      } catch {}
+      if (!entry) continue;
+      if (agentsOwn(entry)) return false;
+      if (entry.role === 'user') return true;
+    }
+    return false;
+  } finally {
+    await fh.close();
+  }
+}
+
+/** How much of a conversation's end `lastSaidMayComeBack` reads: the entry that settles it stands there, or it can't be told. */
+const LAST_SAID_READ = 1 << 20;
+
 /** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). */
 type Turn = { key: number; entry: Entry };
 
