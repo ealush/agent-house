@@ -82,7 +82,7 @@ test('handleMcpRequest initializes with listChanged, lists role-scoped tools, an
   assert.match((denied?.result as { content: Array<{ text: string }> }).content[0].text, /Forbidden/);
 });
 
-test('a spawn whose answer was lost is asked about by its requestId, and what it was told goes by the same id again', async () => {
+test('a spawn for a task is asked about by its requestId, and what it was told goes by the same id again', async () => {
   let lost = true;
   const { calls, api } = fakeApi({
     'POST /api/windows': () => (lost ? { status: 504, data: { error: "mac hasn't said whether this started.", code: 'launch_uncertain' } } : { status: 201, data: { id: '@9', uid: 'ah-wrk00002' } }),
@@ -90,7 +90,7 @@ test('a spawn whose answer was lost is asked about by its requestId, and what it
   });
   const ctx: McpContext = { role: 'chief', sessionUid: 'ah-chf00001', space: null, managedBy: null, api };
   const spawn = async (more: object = {}) => {
-    const r = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session_spawn', arguments: { preset: 'claude', cwd: '/srv/app', prompt: 'Fix the jump', ...more } } }, ctx);
+    const r = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session_spawn', arguments: { preset: 'claude', cwd: '/srv/app', taskId: 'tk-11112222', prompt: 'Fix the jump', ...more } } }, ctx);
     const { content, isError } = r?.result as { content: Array<{ text: string }>; isError?: boolean };
     return { text: content[0].text, isError };
   };
@@ -99,6 +99,9 @@ test('a spawn whose answer was lost is asked about by its requestId, and what it
   const first = await spawn();
   assert.equal(first.isError, true);
   const { requestId } = body('/api/windows', 0);
+  assert.equal(body('/api/windows', 0).taskId, 'tk-11112222');
+  const properties = toolsForRole('chief', null).find((tool) => tool.name === 'session_spawn')?.inputSchema.properties as Record<string, { type: string }>;
+  assert.equal(properties.taskId.type, 'string');
   assert.match(String(requestId), /^[\w-]{8,64}$/);
   assert.ok(first.text.includes(String(requestId)) && first.text.includes('cwd "/srv/app"'), first.text);
 
@@ -193,6 +196,38 @@ test('worker mail_report_up defaults to $AH_MANAGED_BY and blocks directives', a
   assert.equal((calls[0].body as { toUid: string; kind: string }).toUid, 'ah-chf00001');
   assert.equal((calls[0].body as { kind: string }).kind, 'report');
 });
+
+test('task_create advertises and forwards a list of prerequisite task ids', async () => {
+  const { calls, api } = fakeApi({
+    'POST /api/fleet/tasks': (body) => ({ status: 201, data: body }),
+  });
+  const chief: McpContext = { role: 'chief', sessionUid: 'ah-chief001', space: 'Launch', managedBy: null, api };
+  const properties = toolsForRole('chief', null).find((tool) => tool.name === 'task_create')?.inputSchema.properties as Record<string, { type: string; items?: { type: string } }>;
+  assert.deepEqual([properties.dependsOn.type, properties.dependsOn.items?.type], ['array', 'string']);
+  const dependsOn = ['tk-aaaa0001', 'tk-aaaa0002'];
+  const create = (deps: unknown) => handleMcpRequest({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'task_create', arguments: { title: 'Publish', dependsOn: deps } },
+  }, chief);
+  const result = (await create(dependsOn))?.result as { isError?: boolean };
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(calls[0].body, { title: 'Publish', space: 'Launch', dependsOn });
+  const refused = (await create('tk-aaaa0001'))?.result as { isError?: boolean; content: Array<{ text: string }> };
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /invalid_task/);
+  assert.equal(calls.length, 1);
+});
+
+test('the Chief playbook explains how to create and hand out each task', () => {
+  assert.match(renderRolePlaybook({ role: 'chief' }), /task_create.*taskId.*session_spawn.*ah records who has it/);
+  assert.match(renderRolePlaybook({ role: 'chief', hasMcp: false }), /ah task add.*ah new --task ID/);
+});
+
+for (const role of ['worker', 'reviewer'] as const) {
+  test(`the ${role} playbook explains how to find and update assigned tasks`, () => {
+    assert.match(renderRolePlaybook({ role }), /task_list.*assignedTo: self.*task_update.*in_review.*done.*one-line result/);
+    assert.match(renderRolePlaybook({ role, hasMcp: false }), /ah tasks --assigned self.*ah task update.*one-line result/);
+  });
+}
 
 test('ensureMcpConfigFile writes a secret-free MCP config and renderRolePlaybook adapts to role', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-mcp-test-'));

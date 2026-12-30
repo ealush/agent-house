@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import type { WebSocket } from 'ws';
 import { ensureMigrated, getDb } from './db.ts';
+import { TaskStore } from './fleet/tasks.ts';
 import { Elsewhere, type ElsewhereDeps } from './hosts/elsewhere.ts';
 import type { HostLinks } from './hosts/hub.ts';
 import { Launches } from './hosts/launches.ts';
@@ -122,6 +123,39 @@ test('a start that couldn’t be written down isn’t asked of the host', async 
   // The same press again: it starts, once.
   const out = await h.start(e, 'unkept-1');
   assert.deepEqual([asked, typeof out.uid], [1, 'string']);
+  await h.registry.settled();
+});
+
+test('a remote task launch with a lost answer is assigned only when its receipt confirms the start', async () => {
+  const h = await house();
+  const tasks = new TaskStore(h.db);
+  const launches = new Launches(h.db, tasks);
+  const e = h.make({ launches });
+  const task = await tasks.create({ title: 'Set the type', space: 'Workshop' });
+  const requestId = 'remote-typesetting';
+  let asked = 0;
+  let confirmed = false;
+  h.link.call = async (op) => {
+    if (op === 'receipt') return { status: 200, body: confirmed ? { state: 'started', result: { id: '@1' } } : { state: 'pending' } };
+    asked++;
+    // The host's response was lost after it started the session.
+    return { status: 504, body: { error: 'the answer was lost', code: 'launch_uncertain' } };
+  };
+  const start = () => e.start({
+    requestId, hostId: h.host.id, fingerprint: requestId, actor: null, log: () => {},
+    body: { preset: 'shell', cwd: '~' },
+    meta: () => ({ 'ah.space': 'Workshop' }),
+    beforeStart: () => tasks.reserveForLaunch({
+      id: task.id, requestId, space: 'Workshop', isLive: () => false, authorize: () => {},
+    }),
+  });
+  await assert.rejects(start(), { code: 'launch_uncertain' });
+  assert.deepEqual(await tasks.get(task.id), task);
+  confirmed = true;
+  const out = await start();
+  const assigned = await tasks.get(task.id);
+  assert.deepEqual([assigned.assignedUid, assigned.status, asked], [out.uid, 'in_progress', 1]);
+  assert.deepEqual(await start(), out);
   await h.registry.settled();
 });
 

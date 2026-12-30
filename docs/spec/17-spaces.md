@@ -200,6 +200,12 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
   **Context** inspector showing the live bundle injected into harnesses. One Chief of Staff
   per Space is the default, not a restriction—multiple Chiefs per Space or fleet-wide Chiefs
   work too.
+  - **Start a session for a task** with `ah new --task ID` or `session_spawn` with
+    `taskId`. Ah assigns the task when the session starts and advances `todo` to
+    `in_progress`. It refuses a missing task, a task in another Space, a done or
+    cancelled task, a task held by a live session or another launch, or a request to
+    create the working folder at launch. Setting or clearing the task's assignee by
+    hand releases any launch reservation.
   - **A task's last check** (`lastVerify`): a session runs it (`ah verify … --task`) and tells
     ah how it went, so it's shown as *reported*, with when. A task said to be done whose last
     check failed isn't settled: its state reads *Says done, check failed*, it isn't struck out,
