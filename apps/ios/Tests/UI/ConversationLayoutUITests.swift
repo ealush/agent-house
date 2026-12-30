@@ -1898,7 +1898,7 @@ final class ConversationLayoutUITests: XCTestCase {
     /// (where the doubt has a line of its own). Needs the demo host's own token too
     /// (`TEST_RUNNER_AH_DEMO_LOCAL_TOKEN=<demo.json localToken>`): only a sender ah can't
     /// name may claim one.
-    func test52AClaimedNameKeepsItsDoubtWhole() async throws {
+    func test56AClaimedNameKeepsItsDoubtWhole() async throws {
         guard let local = environment["AH_DEMO_LOCAL_TOKEN"] else {
             throw XCTSkip("Set TEST_RUNNER_AH_DEMO_LOCAL_TOKEN (demo.json localToken) and a demo host.")
         }

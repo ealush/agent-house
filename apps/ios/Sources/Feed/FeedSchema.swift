@@ -155,7 +155,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
     /// Direction and control characters could turn the line round so the doubt reads elsewhere.
     private static func turnsTheLine(_ scalar: Unicode.Scalar) -> Bool {
         (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
-            || scalar.value == 0x200E || scalar.value == 0x200F
+            || scalar.value == 0x200E || scalar.value == 0x200F || scalar.value == 0x061C
             || scalar.properties.generalCategory == .control
     }
     /// The name an unknown sender claims, where it claims one: what it says, never who it is.

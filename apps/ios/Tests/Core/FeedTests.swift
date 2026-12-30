@@ -715,7 +715,7 @@ import ImageIO
     #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo \u{1F6E1}").claimedName == nil)
     // Direction and control characters claim nothing: they could turn the line round so
     // the doubt reads elsewhere.
-    for turn in ["\u{202E}", "\u{202A}", "\u{2066}", "\u{2069}", "\u{200E}", "\u{200F}", "\u{0007}", "\u{001B}"] {
+    for turn in ["\u{202E}", "\u{202A}", "\u{2066}", "\u{2069}", "\u{200E}", "\u{200F}", "\u{061C}", "\u{0007}", "\u{001B}"] {
         #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo\(turn)name not verified").claimedName == nil)
     }
     #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "🪐🪐").claimedIcon == nil)
