@@ -1124,10 +1124,20 @@ the rows as it does a pulled page, and drops malformed rows, rows for sessions
 it does not list on that host, and frames from a replaced database or a revoked
 host. A push advances when that host was last heard from and its clock offset,
 and leaves the pull's cursor and completeness as they were. Nothing is queued
-while disconnected: the next pull heals it.
+while disconnected. A push dropped because its session wasn't listed yet, past
+the queue bound, on a failed write, or from a changed source marks the host,
+and one pull after its next inventory heals it without a reconnect: at most
+one waiting, not more often than once a minute, and an unknown session gets
+one attempt a connection, so a forged id can't make a pull loop. A malformed,
+revoked or replaced push marks nothing.
 
 The hub keeps the rows it holds by its own retention, pruned on its own clock,
-so a host asleep past its own window does not take yesterday with it. Revoking
+with the local meaning: a session's life plus that many days after it ends
+(0 takes an ended session's rows at once, a running one's not at all), and
+that many newest turns a session a host (0 keeps none), so a host asleep past
+its own window does not take yesterday with it. A day starting before the
+retention window is never called complete for a joined machine, even while a
+running session's rows from it still show. Revoking
 a host purges its rows and its sync record in the same write; a host merely
 away or draining keeps them, and joining again backfills from its retention
 window.

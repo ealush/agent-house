@@ -305,6 +305,34 @@ test('Briefing mirror pruning: the hub retention bounds age and turns a session,
   await syncer.prune({ days: 7, turns: 2 }, now);
   assert.deepEqual((await kept('prune-host')).map((r) => [r.uid, r.turn]), [['edge', 1], ['busy', 3], ['busy', 4]]);
   assert.deepEqual((await kept('prune-other')).map((r) => r.turn), [2, 3], 'the same session on another host keeps its own turns');
+
+  // Days run from a session's end, as for local snapshots: a running
+  // session's old rows stay, an ended one's go once the days have passed.
+  await db.session.createMany({ data: [
+    { uid: 'prune-running', lifecycle: 'live' },
+    { uid: 'prune-ended', lifecycle: 'ended', endedAt: now - 8 * 86_400 },
+    { uid: 'zero-running', lifecycle: 'live' },
+    { uid: 'zero-ended', lifecycle: 'ended', endedAt: now - 10 },
+  ] });
+  await db.briefingMirror.createMany({ data: [
+    mirror('prune-host', 'prune-running', 1, now - 30 * 86_400),
+    mirror('prune-host', 'prune-ended', 1, now - 30 * 86_400),
+    mirror('prune-host', 'prune-ended', 2, now - 100),
+    mirror('prune-zero', 'zero-running', 1, now - 100),
+    mirror('prune-zero', 'zero-ended', 1, now - 100),
+    mirror('prune-zero', 'zero-unknown', 1, now - 100),
+  ] });
+  await syncer.prune({ days: 7, turns: 50 }, now);
+  const after = await kept('prune-host');
+  assert.ok(after.some((r) => r.uid === 'prune-running'), "a running session's older days still show");
+  assert.ok(!after.some((r) => r.uid === 'prune-ended'), 'an ended session past the window is gone, recent rows too');
+
+  // 0 as local snapshots mean it: days 0 takes the ended and the unlisted
+  // at once and the running not at all; turns 0 keeps none.
+  await syncer.prune({ days: 0, turns: 50 }, now);
+  assert.deepEqual((await kept('prune-zero')).map((r) => r.uid), ['zero-running']);
+  await syncer.prune({ days: 7, turns: 0 }, now);
+  assert.deepEqual(await kept('prune-zero'), []);
 });
 
 test('Briefing mirror: draining and away keep it, revoking purges mirror and sync', async () => {
@@ -341,4 +369,85 @@ test('Briefing push: a flood behind a pull is bounded, and what is dropped is th
   release();
   await Promise.all([pulling, ...pushes]);
   assert.deepEqual((await kept(host)).map((r) => r.turn), Array.from({ length: 128 }, (_, i) => i + 1));
+  // The excess past the bound marked the host: one heal pull on inventory.
+  const heal = syncer.inventory(host, current, 1);
+  assert.ok(heal, 'the dropped excess is healed, not lost until a reconnect');
+  await heal;
+});
+
+test('Briefing push: a dropped push is healed by one pull after the next inventory, rate-limited', async () => {
+  const db = getDb(path);
+  const host = 'heal-host';
+  await listedHost(host);
+  await listedHost('heal-revoked', 123);
+  await listedHost('heal-source');
+  await listedHost('heal-write');
+  await db.briefingSync.create({ data: { hostId: 'heal-source', source: 'old-db', cursor: 40, complete: true, lastSyncedAt: 100 } });
+  let clock = 1_000_000_000_000;
+  const listed = new Set(['known']);
+  const asks = new Map<string, number>();
+  const syncer = new BriefingBackfill({
+    db, now: () => clock,
+    owns: (_id, uid) => listed.has(uid),
+    ask: async (id) => {
+      asks.set(id, (asks.get(id) ?? 0) + 1);
+      return reply(page(10, 10, [row(10, { uid: 'raced' })]));
+    },
+  });
+  const heal = async (id: string, connection: unknown) => {
+    const pull = syncer.inventory(id, current, connection);
+    assert.ok(pull, `a heal pull for ${id}`);
+    await pull;
+  };
+
+  // Its first turn raced the inventory: dropped, then listed, then healed
+  // on the next inventory without a reconnect.
+  await syncer.push(host, pushFrame([row(10, { uid: 'raced' })]), current, 1);
+  assert.deepEqual(await kept(host), []);
+  listed.add('raced');
+  await heal(host, 1);
+  assert.deepEqual((await kept(host)).map((r) => [r.uid, r.turn]), [['raced', 10]]);
+  assert.equal(asks.get(host), 1);
+
+  // A forged uid: one attempt a connection, and heals not more than a
+  // minute apart, the mark waiting rather than spent early.
+  await syncer.push(host, pushFrame([row(11, { uid: 'forged' })]), current, 1);
+  clock += 30_000;
+  assert.equal(syncer.inventory(host, current, 1), null, 'inside the minute');
+  clock += 31_000;
+  await heal(host, 1);
+  assert.equal(asks.get(host), 2);
+  await syncer.push(host, pushFrame([row(11, { uid: 'forged' })]), current, 1);
+  clock += 61_000;
+  assert.equal(syncer.inventory(host, current, 1), null, 'the same unknown uid again on this connection');
+  await syncer.push(host, pushFrame([row(11, { uid: 'forged' })]), current, 2);
+  await heal(host, 2);
+  assert.equal(asks.get(host), 3, 'a new connection gets its one attempt');
+
+  // Malformed, replaced and revoked mark nothing.
+  clock += 61_000;
+  await syncer.push(host, { t: 'briefing', source: 'runner-db', now: 'soon', rows: [row(12)] }, current, 2);
+  await syncer.push(host, pushFrame([row(12, { uid: 'known' })]), () => false, 2);
+  await syncer.push('heal-revoked', pushFrame([row(12, { uid: 'known' })]), current, 1);
+  assert.equal(syncer.inventory(host, current, 2), null);
+  assert.equal(syncer.inventory('heal-revoked', current, 1), null);
+  assert.deepEqual(await kept('heal-revoked'), []);
+
+  // A changed source is healed by the pull rescanning it.
+  await syncer.push('heal-source', pushFrame([row(12, { uid: 'known' })], { source: 'new-db' }), current, 1);
+  await heal('heal-source', 1);
+  assert.equal((await sync('heal-source')).source, 'runner-db');
+
+  // A failed write is healed the same way.
+  clock += 61_000;
+  const raw = new DatabaseSync(path);
+  raw.exec("CREATE TRIGGER heal_fail BEFORE INSERT ON BriefingMirror BEGIN SELECT RAISE(ABORT, 'no'); END");
+  try {
+    await assert.rejects(syncer.push('heal-write', pushFrame([row(13, { uid: 'known' })]), current, 1));
+  } finally {
+    raw.exec('DROP TRIGGER heal_fail');
+    raw.close();
+  }
+  await heal('heal-write', 1);
+  assert.deepEqual((await kept('heal-write')).map((r) => r.uid), ['raced']);
 });

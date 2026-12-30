@@ -299,10 +299,15 @@ export class Briefing {
       const lastSyncedAt = sync?.lastSyncedAt ?? null;
       const completeAsOf = sync?.completeAsOf ?? null;
       const offset = sync?.clockOffset ?? 0;
+      // A day that starts before the retention window can't be called
+      // complete for a joined machine: sessions that ended back then have
+      // been pruned there and here, even while a running session's rows
+      // from that day still show (local rows included).
+      const inWindow = from >= asOf - local.retention.days * 86_400;
       const status = h.briefingVersion !== null && h.briefingVersion < 2 ? 'too_old'
         : lastSyncedAt === null ? 'never_synced'
         : !h.online ? 'offline'
-        : sync?.complete && completeAsOf !== null ? 'complete'
+        : sync?.complete && completeAsOf !== null && inWindow ? 'complete'
         : 'partial';
       hosts.push({
         id: h.id, name: h.name, kind: 'runner', online: h.online, status,

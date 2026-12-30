@@ -418,3 +418,18 @@ test('Briefing capture: the new finished row and the previous turn, whose counts
   assert.deepEqual((await briefing.captured('pushed', blank.id)).map((r) => [r.turn, r.changes]), [[4, { files: 3, insertions: 7, deletions: 2 }]]);
   assert.equal(three.turn, 4);
 });
+
+test('House Briefing: a day older than the retention window is not complete for a joined machine', async () => {
+  const db = getDb(path);
+  const old = Math.floor(Date.now() / 1000) - 30 * 86_400;
+  await db.session.create({ data: { uid: 'old-local', title: 'Long runner', harness: 'claude', cwd: '/made-up/Press', lifecycle: 'live' } });
+  await db.snapshot.create({ data: { uid: 'old-local', turn: 1, commit: 'old', createdAt: old, promptExcerpt: 'Still running here', repoRoot: '/made-up/Press' } });
+  await db.briefingMirror.create({ data: { hostId: 'annex', uid: 'old-remote', turn: 1, snapshotId: 999, createdAt: old + 60, promptExcerpt: 'On the annex', project: 'Press' } });
+  const result = await new Briefing(db, () => ({ days: 7, turns: 50 })).houseDay(old - 60, old + 86_400, house);
+  // The running sessions' rows from that day still show, here and mirrored...
+  assert.deepEqual(result.sessions.map((s) => s.turns[0].promptExcerpt).sort(), ['On the annex', 'Still running here']);
+  // ...but the annex, synced and complete as a backfill, isn't complete for
+  // that day: what ended back then has been pruned on both machines.
+  assert.equal(result.hosts.find((h) => h.id === 'annex')?.status, 'partial');
+  assert.equal(result.hosts.find((h) => h.id === 'here')?.status, 'complete');
+});

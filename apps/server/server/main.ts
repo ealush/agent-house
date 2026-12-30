@@ -1167,9 +1167,19 @@ hostLinks.connected = (id, current) => {
 // A capture pushed as it happens, from a host new enough to send turns for
 // the House. Not waited for here: it queues behind that host's pull, in
 // hosts/briefingSync.ts, so frames behind it aren't held up by either.
-hostLinks.briefingPush = (id, frame, current) => {
+hostLinks.briefingPush = (id, frame, current, generation) => {
   if ((hosts.get(id)?.info?.features?.briefing ?? 0) < 2) return;
-  void briefingBackfill.push(id, frame, current).catch((err) => console.error('hosts: briefing push:', err));
+  void briefingBackfill.push(id, frame, current, generation).catch((err) => console.error('hosts: briefing push:', err));
+};
+// Every inventory also heals a push dropped since the last one (one pull,
+// rate-limited in hosts/briefingSync.ts); not waited for, as a pull can take
+// pages and the frames behind this inventory shouldn't wait on it.
+const hearInventory = hostLinks.inventory;
+hostLinks.inventory = async (id, said, current, generation) => {
+  await hearInventory(id, said, current, generation);
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) >= 2) {
+    void briefingBackfill.inventory(id, current, generation)?.catch((err) => console.error('hosts: briefing heal:', err));
+  }
 };
 const CUT_SHORT = { error: 'ah stopped before this started', code: 'never_started' };
 async function neverStarted(row: LaunchRow): Promise<void> {
