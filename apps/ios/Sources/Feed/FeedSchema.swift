@@ -148,23 +148,44 @@ struct MessageFrom: Codable, Equatable, Sendable {
     var isUnknown: Bool { kind == "message" && event == "unknown" }
     /// The same words everywhere, on every client.
     static let senderUnknown = "Sender unknown"
+    /// Marks that read as checked or locked, by scalar (✅ ☑ ✔ 🔒 🔐 🛡 👑): a claim may not
+    /// wear one, in its name or as its emoji, however it's dressed up with combining marks or
+    /// another variation (the host refuses them too; this holds against a host that doesn't).
+    private static let verifiedMarks: Set<UInt32> = [0x2705, 0x2611, 0x2714, 0x1F512, 0x1F510, 0x1F6E1, 0x1F451]
+    /// Direction and control characters could turn the line round so the doubt reads elsewhere.
+    private static func turnsTheLine(_ scalar: Unicode.Scalar) -> Bool {
+        (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+            || scalar.value == 0x200E || scalar.value == 0x200F
+            || scalar.properties.generalCategory == .control
+    }
     /// The name an unknown sender claims, where it claims one: what it says, never who it is.
-    /// A claim beside a named sender is not read, and an empty one claims nothing.
-    /// Marks that read as checked or locked: a claim may not wear one, in its name or as
-    /// its emoji (the host refuses them too; this holds against a host that doesn't).
-    private static let verifiedMarks = ["✅", "☑️", "☑", "✔️", "✔", "🔒", "🔐", "🛡️", "🛡", "👑"]
+    /// A claim beside a named sender is not read, and an empty one claims nothing. One line,
+    /// at most 40 scalars (one "character" can hold thousands of combining marks, so scalars
+    /// are what's counted, and never three combining marks in a row).
     var claimedName: String? {
         guard isUnknown, let claims else { return nil }
         let name = claims.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains(where: { $0.isNewline }),
-              !Self.verifiedMarks.contains(where: name.contains) else { return nil }
-        return String(name.prefix(40))
+        var combining = 0
+        for scalar in name.unicodeScalars {
+            if Self.verifiedMarks.contains(scalar.value) || Self.turnsTheLine(scalar) { return nil }
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .spacingMark, .enclosingMark:
+                combining += 1
+                if combining > 2 { return nil }
+            default:
+                combining = 0
+            }
+        }
+        guard !name.isEmpty, name.unicodeScalars.count <= 40 else { return nil }
+        return name
     }
-    /// Its chosen emoji, only beside a claimed name: exactly one, and never a verified mark.
+    /// Its chosen emoji, only beside a claimed name: exactly one, at most 16 scalars, and
+    /// never a verified mark.
     var claimedIcon: String? {
         guard claimedName != nil, let icon else { return nil }
         let mark = icon.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard mark.count == 1, !Self.verifiedMarks.contains(mark),
+        guard mark.count == 1, mark.unicodeScalars.count <= 16,
+              !mark.unicodeScalars.contains(where: { Self.verifiedMarks.contains($0.value) || Self.turnsTheLine($0) }),
               mark.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0x20E3 })
                 || (mark.unicodeScalars.contains(where: { $0.properties.isEmoji })
                     && mark.unicodeScalars.contains(where: { $0.value == 0xFE0F }))

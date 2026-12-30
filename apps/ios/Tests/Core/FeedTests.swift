@@ -692,6 +692,15 @@ import ImageIO
     // A long claimed name is kept whole for the line; the card cuts it, not the doubt.
     let long = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: String(repeating: "A", count: 40), icon: "🪐")
     #expect(long.heading == "\(String(repeating: "A", count: 40)) · name not verified")
+    // Past 40 scalars it claims nothing, however few "characters" they make: one character
+    // can hold thousands of combining marks, and three in a row already claim nothing.
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: String(repeating: "A", count: 41)).claimedName == nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: String(repeating: "A\u{301}", count: 20)).claimedName != nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: String(repeating: "A\u{301}", count: 20) + "A").claimedName == nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo\u{301}\u{301}\u{301}").claimedName == nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo\u{301}\u{301}").claimedName != nil)
+    // An icon of more than 16 scalars is no icon, one character or not.
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "🪐" + String(repeating: "\u{200D}🪐", count: 8)).claimedIcon == nil)
     // A claim of the wrong type is no claim, and the sender is not dropped with it.
     let wrong = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":7,"icon":true}"#.utf8))
     #expect(wrong.isUnknown && wrong.claimedName == nil && wrong.claimedIcon == nil && wrong.heading == "Sender unknown")
@@ -699,6 +708,16 @@ import ImageIO
     let ticked = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "✅")
     #expect(ticked.claimedName == "Cosmo" && ticked.claimedIcon == nil && ticked.line == "Cosmo · name not verified")
     #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo ✅").claimedName == nil)
+    // By scalar, not whole character: a mark dressed with a combining mark or another
+    // variation is still that mark, in the name and as the emoji.
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo \u{2705}\u{301}").claimedName == nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "\u{2714}\u{FE0E}").claimedIcon == nil)
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo \u{1F6E1}").claimedName == nil)
+    // Direction and control characters claim nothing: they could turn the line round so
+    // the doubt reads elsewhere.
+    for turn in ["\u{202E}", "\u{202A}", "\u{2066}", "\u{2069}", "\u{200E}", "\u{200F}", "\u{0007}", "\u{001B}"] {
+        #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo\(turn)name not verified").claimedName == nil)
+    }
     #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "🪐🪐").claimedIcon == nil)
     // A Hebrew claimed name reads as claimed, right to left and all.
     let hebrew = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "קוסמו", icon: "🪐")

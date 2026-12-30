@@ -1893,6 +1893,54 @@ final class ConversationLayoutUITests: XCTestCase {
         if folds, line.waitForExistence(timeout: 5) { line.tap() }
     }
 
+    /// 52. A queued message from a sender claiming a 40-character name: "name not verified"
+    /// stands whole on screen, the name giving way, at the usual text size and the largest
+    /// (where the doubt has a line of its own). Needs the demo host's own token too
+    /// (`TEST_RUNNER_AH_DEMO_LOCAL_TOKEN=<demo.json localToken>`): only a sender ah can't
+    /// name may claim one.
+    func test52AClaimedNameKeepsItsDoubtWhole() async throws {
+        guard let local = environment["AH_DEMO_LOCAL_TOKEN"] else {
+            throw XCTSkip("Set TEST_RUNNER_AH_DEMO_LOCAL_TOKEN (demo.json localToken) and a demo host.")
+        }
+        try await host.send(Self.main, ["/stream 400"])
+        try await host.sendClaimed(Self.main, name: String(repeating: "A", count: 40), icon: "🪐",
+                                   text: "Then tell the chief", localToken: local)
+        open(Self.main)
+        try assertDoubtWhole("usual text")
+        keep("claimed name queued")
+        // The largest text: the same queue, read again.
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try enroll()
+        open(Self.main)
+        try assertDoubtWhole("largest text", stacked: true)
+        keep("claimed name queued, largest text")
+    }
+
+    /// Every claimed name on screen gives way inside the screen, and every doubt beside
+    /// one stands whole inside it too; stacked, a doubt stands under a name, not beside it.
+    private func assertDoubtWhole(_ when: String, stacked: Bool = false) throws {
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue tray, \(when)")
+        let doubts = app.descendants(matching: .any).matching(identifier: "claimed-doubt")
+        XCTAssertTrue(doubts.firstMatch.waitForExistence(timeout: 15), "no doubt shown, \(when)")
+        settle()
+        let names = app.descendants(matching: .any).matching(identifier: "claimed-name").allElementsBoundByIndex
+        XCTAssertFalse(names.isEmpty, "no claimed name shown, \(when)")
+        for name in names {
+            XCTAssertTrue(window.contains(name.frame), "the claimed name runs off screen, \(when): \(name.frame) in \(window)")
+        }
+        for doubt in doubts.allElementsBoundByIndex {
+            XCTAssertEqual(doubt.label, "name not verified", "the doubt isn't whole, \(when)")
+            XCTAssertTrue(window.contains(doubt.frame), "the doubt runs off screen, \(when): \(doubt.frame) in \(window)")
+            XCTAssertGreaterThan(doubt.frame.width, 60, "the doubt is squeezed, \(when): \(doubt.frame)")
+            if stacked {
+                XCTAssertTrue(names.contains { doubt.frame.minY >= $0.frame.maxY - 1 },
+                              "the doubt has no line of its own, \(when): doubt \(doubt.frame), names \(names.map(\.frame))")
+            }
+        }
+    }
+
     private func queue(_ words: String, on line: XCUIElement) throws {
         composer.typeText(words)
         app.buttons["Queue"].firstMatch.tap()
@@ -2367,6 +2415,25 @@ struct DemoHost {
         try await viewer.send(.string("{\"t\":\"r\",\"c\":\(columns),\"r\":\(rows)}"))
         try await Task.sleep(for: .seconds(1))
         viewer.cancel(with: .normalClosure, reason: nil)
+    }
+
+    /// A message from a sender ah can't name, claiming a name: the host's own token sends
+    /// it (with an Origin, as the host's own token has to), and it waits in the queue
+    /// behind the turn that's running.
+    func sendClaimed(_ title: String, name: String, icon: String, text: String, localToken: String) async throws {
+        let uid = try await uid(title)
+        var request = URLRequest(url: origin.appendingPathComponent("/api/sessions/\(uid)/send"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(localToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("1", forHTTPHeaderField: "X-AH")
+        request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "from": name, "icon": icon])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw NSError(domain: "DemoHost", code: status, userInfo: [NSLocalizedDescriptionKey: "claimed send: \(status) \(String(decoding: data, as: UTF8.self))"])
+        }
     }
 
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.

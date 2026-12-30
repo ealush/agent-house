@@ -402,6 +402,72 @@ struct RadialTransferRing: View {
     }
 }
 
+/// A claimed name with its doubt, everywhere one is shown (the card, the queue's rows and
+/// line, the panel): the name gives way, "name not verified" is never cut. At accessibility
+/// text sizes the doubt stands on a line of its own under the name, so the name keeps some
+/// room and nothing after it is pushed out. `count`, where the line counts what's waiting,
+/// stands whole after the doubt (beside the name when the doubt has its own line).
+struct ClaimedSenderLine: View {
+    let name: String
+    let nameFont: Font
+    let nameColor: String
+    let doubtFont: Font
+    let doubtColor: String
+    var count: Int? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var claimed: some View {
+        Text(name)
+            .font(nameFont)
+            .foregroundStyle(nameColor)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .accessibilityIdentifier("claimed-name")
+    }
+    private var doubt: some View {
+        Text("name not verified")
+            .font(doubtFont)
+            .foregroundStyle(doubtColor)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            .accessibilityIdentifier("claimed-doubt")
+    }
+    @ViewBuilder private var counted: some View {
+        if let count {
+            Text("· \(count)")
+                .font(nameFont)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+                .contentTransition(.numericText(value: Double(count)))
+        }
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 5) { claimed; counted }
+                doubt
+            }
+        } else {
+            HStack(spacing: 5) { claimed; doubt; counted }
+        }
+    }
+}
+
+/// A claimed sender's card is spoken as one sentence; any other card keeps its own words.
+private struct ClaimedSpoken: ViewModifier {
+    let from: MessageFrom
+    func body(content: Content) -> some View {
+        if from.claimedName != nil {
+            content.accessibilityLabel(from.spoken)
+        } else {
+            content
+        }
+    }
+}
+
 /// What the host typed into this session for another session, or about one (`FeedBlock.from`,
 /// the host's `server/envelope.ts`): theirs, on the left, under its agent's mark and its name,
 /// which opens it. Never your bubble. The host's events about a session ("finished its turn")
@@ -435,18 +501,8 @@ struct FromCard: View {
             HStack(spacing: 8) {
                 FromMark(from: from, size: 18)
                 if let claimed = from.claimedName {
-                    // What it says it is, bold, with the doubt kept quiet beside it and never
-                    // cut: a long claimed name gives way first.
-                    Text(claimed)
-                        .font(.ah(.subheadline).weight(.semibold))
-                        .foregroundStyle(theme.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text("name not verified")
-                        .font(.ah(.footnote))
-                        .foregroundStyle(theme.muted)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    ClaimedSenderLine(name: claimed, nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
+                                      doubtFont: .ah(.footnote), doubtColor: theme.muted)
                 } else if from.isUnknown {
                     Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
@@ -504,7 +560,8 @@ struct FromCard: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .modifier(FromEdge())
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(from.spoken)
+        // Only a claimed name is spoken as one sentence; the others stay as they were.
+        .modifier(ClaimedSpoken(from: from))
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
         .accessibilityIdentifier("from-card")
     }

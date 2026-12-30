@@ -2795,6 +2795,14 @@ struct QueueTrayView: View {
         let headings = Set(queue.items.compactMap { $0.from?.heading })
         return headings.count == 1 ? headings.first! : MessageFrom.senderUnknown
     }
+    /// That one claimed name, where the line's title is one: shown with its doubt uncut,
+    /// the name giving way (`ClaimedSenderLine`); `lineTitle` stays what's spoken.
+    private var lineClaimed: String? {
+        guard onlyTheirs, !queue.items.isEmpty,
+              queue.items.allSatisfy({ $0.from?.isUnknown == true }) else { return nil }
+        let names = Set(queue.items.compactMap { $0.from?.claimedName })
+        return names.count == 1 && queue.items.allSatisfy({ $0.from?.claimedName != nil }) ? names.first : nil
+    }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
@@ -2813,20 +2821,32 @@ struct QueueTrayView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(spacing: 5) {
                                     // The count rolls as messages join and leave, as the tray already moves.
-                                    Text("\(lineTitle) · \(lineCount)").font(.ah(.footnote).weight(.semibold))
-                                        .contentTransition(.numericText(value: Double(lineCount)))
+                                    // A claimed name gives way; its doubt and the count stand whole.
+                                    if let claimed = lineClaimed {
+                                        ClaimedSenderLine(name: claimed, nameFont: .ah(.footnote).weight(.semibold), nameColor: theme.text,
+                                                          doubtFont: .ah(.footnote), doubtColor: theme.muted, count: lineCount)
+                                    } else {
+                                        Text("\(lineTitle) · \(lineCount)").font(.ah(.footnote).weight(.semibold))
+                                            .contentTransition(.numericText(value: Double(lineCount)))
+                                    }
                                     Image(systemName: "chevron.down")
                                         .font(.ah(.caption2).weight(.bold))
                                         .foregroundStyle(theme.faint)
                                         .rotationEffect(.degrees(shut ? -90 : 0))
                                 }
-                                // Folded, it still says what goes next.
-                                Text(lineDetail(shut: shut))
-                                    .font(.ah(.caption2)).foregroundStyle(theme.muted)
-                                    // What to do about one that may have arrived is read whole.
-                                    .lineLimit(onlyUnsent && !shut ? nil : 1)
-                                    .fixedSize(horizontal: false, vertical: onlyUnsent && !shut)
-                                    .multilineTextAlignment(.leading)
+                                // Folded, it still says what goes next. A claimed sender there
+                                // keeps its doubt whole, as in the title over it.
+                                if shut, queue.added == nil, let claimed = queue.items.first?.from?.claimedName {
+                                    ClaimedSenderLine(name: claimed, nameFont: .ah(.caption2), nameColor: theme.muted,
+                                                      doubtFont: .ah(.caption2), doubtColor: theme.muted)
+                                } else {
+                                    Text(lineDetail(shut: shut))
+                                        .font(.ah(.caption2)).foregroundStyle(theme.muted)
+                                        // What to do about one that may have arrived is read whole.
+                                        .lineLimit(onlyUnsent && !shut ? nil : 1)
+                                        .fixedSize(horizontal: false, vertical: onlyUnsent && !shut)
+                                        .multilineTextAlignment(.leading)
+                                }
                             }
                         }
                         .contentShape(Rectangle())
@@ -3017,7 +3037,12 @@ struct QueueTrayView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     FromMark(from: item.from, size: 14)
-                    Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                    if let claimed = item.from?.claimedName {
+                        ClaimedSenderLine(name: claimed, nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
+                                          doubtFont: .ah(.caption), doubtColor: theme.muted)
+                    } else {
+                        Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                    }
                 }
                 Text(item.from?.peek(item.text) ?? item.text).font(.ah(.callout)).foregroundStyle(theme.muted).lineLimit(1)
             }
