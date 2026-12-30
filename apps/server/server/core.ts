@@ -57,6 +57,7 @@ import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import type { PushRelay } from './pushRelay.ts';
 import { StateStream } from './stateStream.ts';
+import { effectiveYours, markYours, personState, withYoursMeta, yoursFromMeta } from './yours.ts';
 import { AnswerGuard } from './answers.ts';
 import { fileURLToPath } from 'node:url';
 import { renderRolePlaybook, type McpRole } from './mcp.ts';
@@ -464,6 +465,13 @@ export class Core {
   });
   /** Subscribers get the whole state once, then what each pass changed (stateStream.ts). */
   private stream = new StateStream();
+  /**
+   * The signed-in person's own copy (yours.ts), shared by all their devices: one
+   * stream, so its full, patch and slim frames are diffed against its own last state
+   * and never mix with the shared view, also when a session becomes theirs between
+   * two patches.
+   */
+  private personStream = new StateStream();
   private tmuxPath = process.env.PATH ?? '';
   /** What the user's own shell adds to it in a session (server/shellPath.ts), once it has said. */
   private shellPath: string | null = null;
@@ -724,6 +732,16 @@ export class Core {
     return this.onTheirWay(this.everywhere(this.withHosts(await this.current())));
   }
 
+  /** The same, as the signed-in person's devices get it (yours.ts). */
+  async publishedForPerson(): Promise<State> {
+    return personState(await this.published());
+  }
+
+  private publishBoth(state: State): void {
+    this.stream.publish(state);
+    this.personStream.publish(personState(state));
+  }
+
   /** The hosts as they are now, not as of the last pass. */
   private withHosts(state: State): State {
     const executionHosts = this.views.executionHosts?.();
@@ -749,7 +767,7 @@ export class Core {
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */
   republish(): void {
     if (!this.state) return;
-    this.stream.publish(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
+    this.publishBoth(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
   }
 
   /** A running session on any host, as clients see it. */
@@ -765,6 +783,11 @@ export class Core {
    */
   subscribe(fn: (json: string, patch: string | null, slim: string | null) => void): () => void {
     return this.stream.subscribe(fn);
+  }
+
+  /** The person's copy of the stream: every device of theirs shares this one. */
+  subscribePerson(fn: (json: string, patch: string | null, slim: string | null) => void): () => void {
+    return this.personStream.subscribe(fn);
   }
 
   /**
@@ -909,6 +932,17 @@ export class Core {
         return placed.get(k)!;
       };
       this.claimForChiefs(windows, placeDir);
+      // Yours, and whose: the record, else when the person last wrote in it, written down
+      // then so a cleared conversation or a restart moves nothing (server/yours.ts).
+      for (const w of windows) {
+        const yours = effectiveYours(this.registry.get(w.uid)?.meta['ah.yours'], w);
+        if (yours !== undefined) {
+          if (yoursFromMeta(this.registry.get(w.uid)?.meta) === undefined) markYours(this.registry, w.uid, yours);
+          w.yours = yours;
+        } else delete w.yours;
+        if (w.supervision?.managedBy) w.chief = w.supervision.managedBy;
+        else delete w.chief;
+      }
       const inSpace = this.views.historyFilter(windows);
       const history = await buildHistory(this.registry, windows, (h) => !this.hidden.has(h.ref) && inSpace(h), 150, placeDir);
       for (const h of history) if (h.cwd) h.project = this.views.ownSpace?.(shortPath(h.cwd)) ?? h.project;
@@ -945,7 +979,7 @@ export class Core {
         ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;
-      this.stream.publish(this.onTheirWay(this.everywhere(state)));
+      this.publishBoth(this.onTheirWay(this.everywhere(state)));
       for (const fn of this.afterTick) {
         try {
           void Promise.resolve(fn(state)).catch((err) => console.error('after-tick hook failed:', err));
@@ -1692,7 +1726,7 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean; /** A person signed in forks it (`byPerson`, http.ts): the fork is theirs. */ person?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const of = o.mode && !o.owner ? this.config.presets.find((p) => p.id === parent.harness) : undefined;
@@ -1787,7 +1821,7 @@ export class Core {
       : null;
     const inherited = parent.rec ? resumeSelection(parent.rec.meta as Record<string, unknown>) : {};
     const sel = { mode: o.mode ?? inherited.mode, model: o.model ?? inherited.model, effort: o.effort ?? inherited.effort };
-    const forked = this.forkedMeta(parent);
+    const forked = withYoursMeta(o.person === true, this.forkedMeta(parent));
     const forkPointer = this.composeLaunchPointer({
       spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : this.housePointer({ 'ah.house': o.house }),
       supervision: o.house ?? supervisionOf(forked),

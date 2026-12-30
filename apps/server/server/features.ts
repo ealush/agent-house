@@ -189,6 +189,8 @@ export const FEATURES: Record<string, number> = {
   trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
+  /** Windows' `yours` (epoch seconds when a person first started, wrote to, or answered the session) and `chief` (the uid of the Chief that manages it): a person's own state leaves `supervision.managedBy` out of a session that is theirs, so it stands in their list once and not under its Chief, while every other reader keeps the real field (server/yours.ts). */
+  yourSessions: 1,
   /** WebSocket /ws/live: a page's event streams (/api/events, a session's /feed/stream, and a linked machine's as `/h/<host>/…`), all over one connection (server/live.ts, frames in server/mux/frames.ts). The same streams stay at their own addresses. */
   live: 1,
   /** GET /api/summarize/used `{ used }`: what wrote Send to…'s summaries, the last used first: ids of subscriptions a summary came from (POST /api/summarize, asked by a person), and "none" for "No summary", which PUT there `{ id: "none" }` says. Without it each device keeps its own. */

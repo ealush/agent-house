@@ -292,6 +292,7 @@ test('the shapes clients read are still all there', async () => {
   const supRes = await http(ah, 'PUT', `/api/sessions/${uid}/supervision`, { cookie, body: { role: 'chief', space: 'Contract', tags: ['space-chief'] } });
   assert.equal(supRes.status, 200, supRes.body);
   take('supervision.json', 'PUT /api/sessions/:uid/supervision', supRes.json());
+  assert.equal((await http(ah, 'PUT', `/api/sessions/${asking}/supervision`, { cookie, body: { managedBy: uid } })).status, 200);
   const fwdRes = await http(ah, 'POST', `/api/sessions/${asking}/forward`, { cookie, body: { note: 'Needs human review' } });
   assert.equal(fwdRes.status, 200, fwdRes.body);
   take('forward.json', 'POST /api/sessions/:uid/forward', fwdRes.json());

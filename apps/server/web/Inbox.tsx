@@ -47,7 +47,7 @@ import { incidentIn, needsBy, reviewIn, saidIn } from './needsPlace.ts';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, placedSpace, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
-import { chiefsInSpace, workersOf } from './spaceWins.ts';
+import { chiefsInSpace } from './spaceWins.ts';
 import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 
 // After a crash only. Its first line stands there until it's here, once the page has nothing else to do: with its answers it grows, and none under it moves (stay.ts).
@@ -611,8 +611,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 {top && (
                   <div className="inbox-col">
                     <Cards teams={pinned} {...rows} />
-                    {!only && chiefs.length > 0 && <SectionLabel first={!pinned.length} flip="h:chiefs">{chiefs.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>}
-                    <Cards teams={chiefs} {...rows} />
+                    {/* No heading over the Chiefs: the badge on the row says it, and a screen reader hears the group. */}
+                    {chiefs.length > 0 && (
+                      <div className="chiefs-group" role="group" aria-label="Chiefs">
+                        <Cards teams={chiefs} {...rows} />
+                      </div>
+                    )}
                   </div>
                 )}
                 <div className="inbox-col">
@@ -1117,9 +1121,9 @@ export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: N
     <ul className="rows">
       {menu}
       {teams.map(({ w, workers }) => {
-        const chief = w.supervision?.managedBy;
+        const chief = w.chief ?? w.supervision?.managedBy;
         const shown = open || kept.has(`team:${w.key}`);
-        return <SessionRow key={w.key} w={w} workers={workers} team={workers.length && !open ? teamLine(workersOf(allWindows, w.uid, w.host), shown) : ''} open={shown} asked={!!mine} manager={(chief && allWindows.find((x) => x.host === w.host && x.uid === chief)) || null} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={!!actions} api={api} box={box} />;
+        return <SessionRow key={w.key} w={w} workers={workers} team={workers.length && !open ? teamLine(workers, shown) : ''} open={shown} asked={!!mine} manager={(chief && allWindows.find((x) => x.host === w.host && x.uid === chief)) || null} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={!!actions} api={api} box={box} />;
       })}
     </ul>
   );

@@ -355,4 +355,44 @@ for (const engine of ENGINES) describe(engine[0], { concurrency: 3, skip: !engin
       await end();
     }
   });
+  for (const width of [1440, 393]) test(`${width}: at home no heading over the Chiefs; the badge says it, and the cards keep a card's gap`, async () => {
+    const pinned = session(40, 'Pinned note', 'idle', { pinned: true });
+    const second = { ...session(30, 'Newsletter', 'idle', { supervision: { role: 'chief', space: 'Launch' } }), order: 1 };
+    const { page, end } = await at(engine, [pinned, { ...chief, order: 2 }, ...workers, second, ...others], { width, home: true });
+    await page.locator('.chiefs-group > .rows').first().waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('heading', { name: /^Chiefs?$/ }).count(), 0, 'no Chiefs heading');
+    assert.equal(await page.getByRole('group', { name: 'Chiefs' }).count(), 1, 'a screen reader hears the group');
+    assert.deepEqual(await page.locator('.chiefs-group .chief-badge').allInnerTexts(), ['Chief', 'Chief']);
+    assert.equal(await page.getByRole('heading', { name: 'Sessions' }).count(), 1, 'Sessions keeps its heading');
+    const gaps = await page.evaluate(() => {
+      const pinnedCard = document.querySelector('.inbox-col > .rows')!.getBoundingClientRect();
+      const chiefCards = [...document.querySelectorAll('.chiefs-group > .rows')].map((e) => e.getBoundingClientRect());
+      return [Math.round(chiefCards[0].top - pinnedCard.bottom), Math.round(chiefCards[1].top - chiefCards[0].bottom)];
+    });
+    assert.deepEqual(gaps, [12, 12], 'a card above and a card below, the same gap');
+    await end();
+  });
+
+  test('only Chiefs, a pinned Chief, and the filter on: still no heading, the badge always there', async () => {
+    const second = session(30, 'Newsletter', 'busy', { supervision: { role: 'chief', space: 'Launch' } });
+    const only = await at(engine, [{ ...chief, status: 'busy' }, second], { width: 393, home: true });
+    await only.page.locator('.chiefs-group > .rows').first().waitFor();
+    assert.equal(await only.page.getByRole('heading', { name: /^Chiefs?$/ }).count(), 0);
+    assert.equal(await only.page.getByRole('heading', { name: 'Sessions' }).count(), 0, 'no sessions, no Sessions heading');
+    assert.deepEqual(await only.page.locator('.chiefs-group .chief-badge').allInnerTexts(), ['Chief', 'Chief']);
+    await filterTo(only.page, 'Working');
+    assert.equal(await only.page.getByRole('heading', { name: /^Chiefs?$/ }).count(), 0, 'the filter brings no heading back');
+    assert.equal(await only.page.getByRole('group', { name: 'Chiefs' }).count(), 1);
+    assert.deepEqual(await only.page.locator('.chiefs-group .chief-badge').allInnerTexts(), ['Chief', 'Chief']);
+    await only.end();
+
+    const pinnedChief = await at(engine, [{ ...chief, pinned: true }, ...others], { width: 393, home: true });
+    await row(pinnedChief.page).waitFor();
+    assert.equal(await pinnedChief.page.locator('.chiefs-group').count(), 0, 'a pinned Chief stands with what is pinned');
+    assert.equal(await pinnedChief.page.getByRole('heading', { name: /^Chiefs?$/ }).count(), 0);
+    assert.deepEqual(await pinnedChief.page.locator('.chief-badge').allInnerTexts(), ['Chief']);
+    await pinnedChief.end();
+  });
+
 });
