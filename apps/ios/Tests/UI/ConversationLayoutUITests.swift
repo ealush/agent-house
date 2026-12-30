@@ -1918,26 +1918,34 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("claimed name queued, largest text")
     }
 
-    /// Every claimed name on screen gives way inside the screen, and every doubt beside
-    /// one stands whole inside it too; stacked, a doubt stands under a name, not beside it.
+    /// The queue's row says the claimed name and, whole, that nobody checked it: both inside the tray and the
+    /// window, side by side or, stacked, the doubt under the name. (A row's own identifier covers its texts', so
+    /// they're found by what they say.) The tray's top line stays "Sender unknown".
     private func assertDoubtWhole(_ when: String, stacked: Bool = false) throws {
         XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue tray, \(when)")
-        let doubts = app.descendants(matching: .any).matching(identifier: "claimed-doubt")
-        XCTAssertTrue(doubts.firstMatch.waitForExistence(timeout: 15), "no doubt shown, \(when)")
-        settle()
-        let names = app.descendants(matching: .any).matching(identifier: "claimed-name").allElementsBoundByIndex
-        XCTAssertFalse(names.isEmpty, "no claimed name shown, \(when)")
-        for name in names {
-            XCTAssertTrue(window.contains(name.frame), "the claimed name runs off screen, \(when): \(name.frame) in \(window)")
+        // A test before may have left the queue folded, which the app remembers: its rows are shown open.
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sender unknown'")).firstMatch
+        if (line.value as? String)?.hasPrefix("Folded") == true {
+            line.tap()
+            settle()
         }
-        for doubt in doubts.allElementsBoundByIndex {
-            XCTAssertEqual(doubt.label, "name not verified", "the doubt isn't whole, \(when)")
-            XCTAssertTrue(window.contains(doubt.frame), "the doubt runs off screen, \(when): \(doubt.frame) in \(window)")
-            XCTAssertGreaterThan(doubt.frame.width, 60, "the doubt is squeezed, \(when): \(doubt.frame)")
-            if stacked {
-                XCTAssertTrue(names.contains { doubt.frame.minY >= $0.frame.maxY - 1 },
-                              "the doubt has no line of its own, \(when): doubt \(doubt.frame), names \(names.map(\.frame))")
+        let doubt = tray.staticTexts["name not verified"].firstMatch
+        XCTAssertTrue(doubt.waitForExistence(timeout: 15), "no doubt shown, \(when)")
+        settle()
+        let name = tray.staticTexts[String(repeating: "A", count: 40)].firstMatch
+        XCTAssertTrue(name.exists, "no claimed name shown, \(when)")
+        XCTAssertTrue(tray.staticTexts["Sender unknown · 1"].exists || tray.buttons["Sender unknown, 1"].exists, "the top line names nobody, \(when)")
+        for (what, frame) in [("name", name.frame), ("doubt", doubt.frame)] {
+            for (where_, box) in [("tray", tray.frame), ("window", window)] {
+                XCTAssertGreaterThanOrEqual(frame.minX, box.minX, "the \(what) starts outside the \(where_), \(when): \(frame) in \(box)")
+                XCTAssertLessThanOrEqual(frame.maxX, box.maxX, "the \(what) ends outside the \(where_), \(when): \(frame) in \(box)")
             }
+            XCTAssertGreaterThan(frame.width, 40, "the \(what) is squeezed, \(when): \(frame)")
+        }
+        if stacked {
+            XCTAssertGreaterThanOrEqual(doubt.frame.minY, name.frame.maxY - 1, "the doubt has no line of its own, \(when)")
+        } else {
+            XCTAssertGreaterThanOrEqual(doubt.frame.minX, name.frame.maxX, "the doubt is not beside the name, \(when)")
         }
     }
 
@@ -2293,6 +2301,8 @@ final class ConversationLayoutUITests: XCTestCase {
         let field = app.textFields["setupCode"]
         field.tap()
         field.typeText(code)
+        // On a phone it stands below the fold, and a list makes only the rows in sight.
+        if !app.buttons["connectHost"].waitForExistence(timeout: 2) { app.swipeUp() }
         app.buttons["connectHost"].tap()
         XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
     }

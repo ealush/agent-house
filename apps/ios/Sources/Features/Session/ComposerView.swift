@@ -2786,23 +2786,7 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String {
-        if onlyUnsent { return QueueUnconfirmed.title }
-        guard onlyTheirs else { return "Up next" }
-        if queue.items.allSatisfy({ $0.from?.isAh == true }) { return "From Agent House" }
-        guard queue.items.allSatisfy({ $0.from?.isUnknown == true }) else { return "From other sessions" }
-        // One unknown sender waiting, claiming one name: the line says it, doubt and all.
-        let headings = Set(queue.items.compactMap { $0.from?.heading })
-        return headings.count == 1 ? headings.first! : MessageFrom.senderUnknown
-    }
-    /// That one claimed name, where the line's title is one: shown with its doubt uncut,
-    /// the name giving way (`ClaimedSenderLine`); `lineTitle` stays what's spoken.
-    private var lineClaimed: String? {
-        guard onlyTheirs, !queue.items.isEmpty,
-              queue.items.allSatisfy({ $0.from?.isUnknown == true }) else { return nil }
-        let names = Set(queue.items.compactMap { $0.from?.claimedName })
-        return names.count == 1 && queue.items.allSatisfy({ $0.from?.claimedName != nil }) ? names.first : nil
-    }
+    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : queue.items.allSatisfy { $0.from?.isUnknown == true } ? MessageFrom.senderUnknown : "From other sessions" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
@@ -2821,32 +2805,20 @@ struct QueueTrayView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(spacing: 5) {
                                     // The count rolls as messages join and leave, as the tray already moves.
-                                    // A claimed name gives way; its doubt and the count stand whole.
-                                    if let claimed = lineClaimed {
-                                        ClaimedSenderLine(name: claimed, nameFont: .ah(.footnote).weight(.semibold), nameColor: theme.text,
-                                                          doubtFont: .ah(.footnote), doubtColor: theme.muted, count: lineCount)
-                                    } else {
-                                        Text("\(lineTitle) · \(lineCount)").font(.ah(.footnote).weight(.semibold))
-                                            .contentTransition(.numericText(value: Double(lineCount)))
-                                    }
+                                    Text("\(lineTitle) · \(lineCount)").font(.ah(.footnote).weight(.semibold))
+                                        .contentTransition(.numericText(value: Double(lineCount)))
                                     Image(systemName: "chevron.down")
                                         .font(.ah(.caption2).weight(.bold))
                                         .foregroundStyle(theme.faint)
                                         .rotationEffect(.degrees(shut ? -90 : 0))
                                 }
-                                // Folded, it still says what goes next. A claimed sender there
-                                // keeps its doubt whole, as in the title over it.
-                                if shut, queue.added == nil, let claimed = queue.items.first?.from?.claimedName {
-                                    ClaimedSenderLine(name: claimed, nameFont: .ah(.caption2), nameColor: theme.muted,
-                                                      doubtFont: .ah(.caption2), doubtColor: theme.muted)
-                                } else {
-                                    Text(lineDetail(shut: shut))
-                                        .font(.ah(.caption2)).foregroundStyle(theme.muted)
-                                        // What to do about one that may have arrived is read whole.
-                                        .lineLimit(onlyUnsent && !shut ? nil : 1)
-                                        .fixedSize(horizontal: false, vertical: onlyUnsent && !shut)
-                                        .multilineTextAlignment(.leading)
-                                }
+                                // Folded, it still says what goes next.
+                                Text(lineDetail(shut: shut))
+                                    .font(.ah(.caption2)).foregroundStyle(theme.muted)
+                                    // What to do about one that may have arrived is read whole.
+                                    .lineLimit(onlyUnsent && !shut ? nil : 1)
+                                    .fixedSize(horizontal: false, vertical: onlyUnsent && !shut)
+                                    .multilineTextAlignment(.leading)
                             }
                         }
                         .contentShape(Rectangle())
@@ -3022,7 +2994,8 @@ struct QueueTrayView: View {
     /// "Chips padding finished its turn": whom a row of theirs is from.
     private func theirLine(_ item: QueueItem) -> String {
         guard let from = item.from else { return Uploads.summary(item.text) }
-        return from.heading
+        // Beside the tray's buttons there's no room for a claimed name with its doubt whole: its row names it.
+        return from.isUnknown ? MessageFrom.senderUnknown : from.heading
     }
 
     /// What another session sent, or the host about one, in its place in the queue: whom it's from

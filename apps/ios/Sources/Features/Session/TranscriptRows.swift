@@ -402,18 +402,16 @@ struct RadialTransferRing: View {
     }
 }
 
-/// A claimed name with its doubt, everywhere one is shown (the card, the queue's rows and
-/// line, the panel): the name gives way, "name not verified" is never cut. At accessibility
-/// text sizes the doubt stands on a line of its own under the name, so the name keeps some
-/// room and nothing after it is pushed out. `count`, where the line counts what's waiting,
-/// stands whole after the doubt (beside the name when the doubt has its own line).
+/// A claimed name with its doubt, everywhere one is shown (the card, the queue's rows, the
+/// panel): the name gives way, "name not verified" is never cut. At accessibility
+/// text sizes the doubt stands on a line of its own under the name, and wraps, so the name keeps
+/// some room and nothing after it is pushed out.
 struct ClaimedSenderLine: View {
     let name: String
     let nameFont: Font
     let nameColor: Color
     let doubtFont: Font
     let doubtColor: Color
-    var count: Int? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var claimed: some View {
@@ -428,30 +426,22 @@ struct ClaimedSenderLine: View {
         Text("name not verified")
             .font(doubtFont)
             .foregroundStyle(doubtColor)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            // On its own line at the largest sizes it wraps: never cut, and never wider than what holds it.
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+            .multilineTextAlignment(.leading)
             .layoutPriority(1)
             .accessibilityIdentifier("claimed-doubt")
-    }
-    @ViewBuilder private var counted: some View {
-        if let count {
-            Text("· \(count)")
-                .font(nameFont)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(1)
-                .contentTransition(.numericText(value: Double(count)))
-        }
     }
 
     var body: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 5) { claimed; counted }
+                claimed
                 doubt
             }
         } else {
-            HStack(spacing: 5) { claimed; doubt; counted }
+            HStack(spacing: 5) { claimed; doubt }
         }
     }
 }
