@@ -253,3 +253,13 @@ test('one an agent started comes in at the end, by when it was opened; one you s
   startedHere('by-late');
   assert.deepEqual(keys(standing(windows).rest), ['by-late', 'by-mine', 'by-old', 'by-early']);
 });
+
+test('a Chief worker that is yours stands in the rest once, and the Chief line counts those left under it', () => {
+  const chief = win({ key: 'chief', project: 'ah', host: 'local', status: 'idle', activity: 1, createdAt: 1, supervision: { role: 'chief' } as Win['supervision'] });
+  const left = win({ key: 'left', project: 'ah', host: 'local', status: 'idle', activity: 2, createdAt: 2, chief: 'chief', supervision: { role: 'worker', managedBy: 'chief' } as Win['supervision'] });
+  // The person's copy of a worker that is theirs: no managedBy, chief still names it.
+  const mine = win({ key: 'mine', project: 'ah', host: 'local', status: 'idle', activity: 3, createdAt: 3, yours: 100, chief: 'chief', supervision: { role: 'worker' } as Win['supervision'] });
+  const { chiefs, rest } = standing([chief, left, mine]);
+  assert.deepEqual(keys(chiefs[0].workers), ['left'], 'only those left under the Chief');
+  assert.deepEqual(keys(rest), ['mine'], 'yours stands in the rest, once, with no heading of its own');
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectiveYours, markYours, withYoursMeta, YOURS_KEY } from './yours.ts';
+import { effectiveYours, markYours, personState, withYoursMeta, YOURS_KEY } from './yours.ts';
 
 test('yours is the first time a person started, wrote to, or answered a session, and never moves', () => {
   const meta: Record<string, unknown> = {};
@@ -24,4 +24,17 @@ test('a session from before the record counts from when the person last wrote in
   assert.equal(effectiveYours(100, { reply: { userAt: 123_456 } }), 100, 'the record is first once it exists');
   assert.equal(effectiveYours(undefined, { reply: null }), undefined);
   assert.equal(effectiveYours('100', { reply: { userAt: Number.NaN } }), undefined);
+});
+
+test("the person's copy leaves the Chief out of a session that is yours, and touches nothing else", () => {
+  const mine = { yours: 100, chief: 'chief', supervision: { role: 'worker', managedBy: 'chief', muteAlerts: true } };
+  const theirs = { chief: 'chief', supervision: { role: 'worker', managedBy: 'chief', muteAlerts: true } };
+  const legacy = { reply: { userAt: 123_456 }, supervision: { managedBy: 'chief' } };
+  const state = { windows: [mine, theirs, legacy] };
+  const copy = personState(state);
+  assert.deepEqual(copy.windows[0], { yours: 100, chief: 'chief', supervision: { role: 'worker', muteAlerts: true } });
+  assert.equal(copy.windows[1], theirs, 'not yours: the same window, Chief and all');
+  assert.deepEqual(copy.windows[2], { reply: { userAt: 123_456 }, yours: 123, chief: 'chief' }, 'from before the record, by when the person last wrote');
+  assert.equal(mine.supervision.managedBy, 'chief', 'the shared state keeps the real field');
+  assert.equal(personState({ windows: [theirs] }).windows[0], theirs);
 });

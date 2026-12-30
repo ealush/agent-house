@@ -57,7 +57,7 @@ import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import type { PushRelay } from './pushRelay.ts';
 import { StateStream } from './stateStream.ts';
-import { effectiveYours, markYours, withYoursMeta, yoursFromMeta } from './yours.ts';
+import { effectiveYours, markYours, personState, withYoursMeta, yoursFromMeta } from './yours.ts';
 import { AnswerGuard } from './answers.ts';
 import { fileURLToPath } from 'node:url';
 import { renderRolePlaybook, type McpRole } from './mcp.ts';
@@ -465,6 +465,13 @@ export class Core {
   });
   /** Subscribers get the whole state once, then what each pass changed (stateStream.ts). */
   private stream = new StateStream();
+  /**
+   * The signed-in person's own copy (yours.ts), shared by all their devices: one
+   * stream, so its full, patch and slim frames are diffed against its own last state
+   * and never mix with the shared view, also when a session becomes theirs between
+   * two patches.
+   */
+  private personStream = new StateStream();
   private tmuxPath = process.env.PATH ?? '';
   /** What the user's own shell adds to it in a session (server/shellPath.ts), once it has said. */
   private shellPath: string | null = null;
@@ -725,6 +732,16 @@ export class Core {
     return this.onTheirWay(this.everywhere(this.withHosts(await this.current())));
   }
 
+  /** The same, as the signed-in person's devices get it (yours.ts). */
+  async publishedForPerson(): Promise<State> {
+    return personState(await this.published());
+  }
+
+  private publishBoth(state: State): void {
+    this.stream.publish(state);
+    this.personStream.publish(personState(state));
+  }
+
   /** The hosts as they are now, not as of the last pass. */
   private withHosts(state: State): State {
     const executionHosts = this.views.executionHosts?.();
@@ -750,7 +767,7 @@ export class Core {
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */
   republish(): void {
     if (!this.state) return;
-    this.stream.publish(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
+    this.publishBoth(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
   }
 
   /** A running session on any host, as clients see it. */
@@ -766,6 +783,11 @@ export class Core {
    */
   subscribe(fn: (json: string, patch: string | null, slim: string | null) => void): () => void {
     return this.stream.subscribe(fn);
+  }
+
+  /** The person's copy of the stream: every device of theirs shares this one. */
+  subscribePerson(fn: (json: string, patch: string | null, slim: string | null) => void): () => void {
+    return this.personStream.subscribe(fn);
   }
 
   /**
@@ -957,7 +979,7 @@ export class Core {
         ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;
-      this.stream.publish(this.onTheirWay(this.everywhere(state)));
+      this.publishBoth(this.onTheirWay(this.everywhere(state)));
       for (const fn of this.afterTick) {
         try {
           void Promise.resolve(fn(state)).catch((err) => console.error('after-tick hook failed:', err));

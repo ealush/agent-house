@@ -337,7 +337,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // Where the session works, on a phone's second line: the machine when it's another, the Space (or project), its branch.
   const place = [w.runsOn?.name, spaceName ?? w.project, w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ');
   const chiefWorkers = w.supervision?.role === 'chief' ? workersOf(windows, w.uid, w.host) : [];
-  const chiefManager = w.supervision?.managedBy ? windows.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null : null;
+  const chiefUid = w.chief ?? w.supervision?.managedBy;
+  const chiefManager = chiefUid ? windows.find((x) => x.host === w.host && x.uid === chiefUid) ?? null : null;
   const jumpToSpace = () => {
     if (!spaceName) return;
     window.dispatchEvent(new CustomEvent('ah:open-space', { detail: { name: spaceName, host: w.host } }));
@@ -1586,7 +1587,8 @@ function ChiefSubsessions({ w, hostWindows, onOpenKey, onMention }: { w: Win; ho
           .sort((a, b) => (WORKER_RANK[a.x.status] ?? 3) - (WORKER_RANK[b.x.status] ?? 3) || a.i - b.i)
           .map(({ x }) => x)
       : [];
-  const manager = w.supervision?.managedBy ? hostWindows.find((x) => x.uid === w.supervision!.managedBy) : undefined;
+  const managerUid = w.chief ?? w.supervision?.managedBy;
+  const manager = managerUid ? hostWindows.find((x) => x.uid === managerUid) : undefined;
   if (!subSessions.length && !manager) return null;
   return (
     <div className={`chief-subsessions-bar${all ? ' all' : ''}${subSessions.length ? '' : ' manager-only'}`} aria-label={subSessions.length ? 'Managed sub-sessions' : 'Supervisor'}>

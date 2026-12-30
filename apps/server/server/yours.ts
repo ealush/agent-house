@@ -43,3 +43,38 @@ export function markYours(registry: YoursRegistry, uid: string, at = Math.floor(
   registry.setMeta(uid, YOURS_KEY, when);
   return when;
 }
+
+type PersonWindow = {
+  yours?: number;
+  chief?: string;
+  reply?: { userAt?: number } | null;
+  supervision?: { managedBy?: string | null; [key: string]: unknown } | null;
+};
+
+/**
+ * The copy a signed-in person's devices get: a session that is theirs stands in the
+ * normal list once, so `supervision.managedBy` is left out of it there and only there.
+ * `chief` still names its Chief for the page. Everything else (the Chief's own tools,
+ * `ah list`, MCP, alerts, jobs, what a linked machine tells the hub) keeps the real
+ * field, because this copy is made at the edge and the shared state is never touched.
+ */
+export function personState<S extends { windows: PersonWindow[] }>(state: S): S {
+  let windows: PersonWindow[] | null = null;
+  state.windows.forEach((w, i) => {
+    const yours = effectiveYours(w.yours, w);
+    if (yours === undefined) return;
+    const managedBy = w.supervision?.managedBy;
+    if (!managedBy && w.yours === yours) return;
+    windows ??= [...state.windows];
+    const copy: PersonWindow = { ...w, yours };
+    if (managedBy) {
+      copy.chief = managedBy;
+      const supervision = { ...w.supervision };
+      delete supervision.managedBy;
+      if (Object.keys(supervision).length) copy.supervision = supervision;
+      else delete copy.supervision;
+    }
+    windows[i] = copy;
+  });
+  return windows ? { ...state, windows } : state;
+}

@@ -203,3 +203,11 @@ test('a check says how it went, when, and that it was reported', () => {
   assert.match(said(5 * 86400), /^Check passed, reported \S+ \S+$/);
   assert.equal(checkWords({ at: 0, command: 'x', exitCode: 1, ok: false }, now), 'Check failed (exit\u00a01), reported');
 });
+
+test('a worker that is yours is still its Chief worker where the page names or manages it, and never unmanaged', () => {
+  const chief = win({ uid: 'chief', host: 'desk', project: 'Trips', space: 'Trips', supervision: { role: 'chief', space: 'Trips' } as Win['supervision'] });
+  const mine = win({ uid: 'mine', host: 'desk', project: 'Trips', space: 'Trips', yours: 100, chief: 'chief', supervision: { role: 'worker', space: 'Trips' } as Win['supervision'] });
+  const ws = [chief, mine];
+  assert.deepEqual(workersOf(ws, 'chief', 'desk').map((w) => w.uid), ['mine']);
+  assert.deepEqual(unmanagedInSpace(ws, 'Trips', 'desk').map((w) => w.uid), []);
+});

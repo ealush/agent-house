@@ -1486,7 +1486,6 @@ SSE /api/events state.windows[].status: string
 SSE /api/events state.windows[].statusSource: string
 SSE /api/events state.windows[].chief: string
 SSE /api/events state.windows[].supervision.role: string
-SSE /api/events state.windows[].supervision.managedBy: string
 SSE /api/events state.windows[].supervision.space: string
 SSE /api/events state.windows[].supervision.tags: array
 SSE /api/events state.windows[].supervision.tags[]: string

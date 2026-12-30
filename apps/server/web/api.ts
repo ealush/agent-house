@@ -153,6 +153,10 @@ export type Win = {
   setup?: RowSetup | null;
   /** Supervision role, owner, Space scope, alert muting and tags (server/supervision.ts). */
   supervision?: Supervision | null;
+  /** When a person first made it theirs (server/yours.ts). */
+  yours?: number;
+  /** Its Chief, named even where the person copy leaves managedBy out. */
+  chief?: string;
   /** Epoch seconds when the session entered `busy` (null/absent when not busy). */
   busySince?: number | null;
   /** Epoch seconds when the turn that runs began (`features.turnClock`); null between turns. */
