@@ -1109,6 +1109,20 @@ a.card-title::after {
   font-weight: 600;
   color: var(--accent);
 }
+/* The one that waits, named: its name is cut, "needs you" never is. */
+.side-more .one {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+.side-more .one-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-more .one-needs {
+  flex: none;
+}
 [data-touch] .side-more {
   height: 44px;
 }
