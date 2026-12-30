@@ -14425,6 +14425,206 @@ a:active {
   border-bottom: 0;
 }
 
+/* Held-finger session preview card (PressMenuView.tsx, PLT-3): grows from the row to a fixed-size card. */
+.press-lift.press-peek {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 17px 16px;
+  border-radius: 26px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--elev-2);
+  cursor: pointer;
+  transform-origin: top left;
+  animation: press-peek var(--dur-rise) var(--ease-sheet) forwards;
+}
+
+.press-menu.closing .press-lift.press-peek {
+  animation: press-peek-out var(--dur-fade) var(--ease) forwards;
+}
+
+.press-peek-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  flex: none;
+}
+
+.press-peek-head .session-disc {
+  width: 44px;
+  height: 44px;
+}
+
+.press-peek-title {
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.press-peek-age {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.press-peek-said {
+  display: grid;
+  gap: 3px;
+  flex: none;
+}
+
+.press-peek-by {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.press-peek-words {
+  font-size: 15px;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.press-peek-words.you {
+  -webkit-line-clamp: 2;
+}
+
+.press-peek-wants {
+  display: grid;
+  gap: 4px;
+  flex: none;
+  padding: 10px 13px 11px;
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+}
+
+.press-peek-wants .press-peek-by {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.press-peek-wants code {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.press-peek-wants-text {
+  font-size: 14px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.press-peek-shell {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.press-peek-shell pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre;
+  overflow: hidden;
+}
+
+.press-peek-foot {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.25;
+  margin-top: auto;
+  flex: none;
+}
+
+.press-peek-empty {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.press-peek-bones {
+  gap: 7px;
+  padding: 2px 0;
+}
+
+.press-peek-bone {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+@keyframes press-peek {
+  from {
+    transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(var(--from-sx, 1), var(--from-sy, 0.25));
+  }
+  to {
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes press-peek-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(var(--from-sx, 1), var(--from-sy, 0.25));
+  }
+}
+
+@media (max-height: 460px) {
+  .press-lift.press-peek {
+    gap: 5px;
+    padding: 10px 14px;
+  }
+  .press-peek-head {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .press-peek-head .session-disc {
+    width: 32px;
+    height: 32px;
+  }
+  .press-peek-words,
+  .press-peek-words.you {
+    -webkit-line-clamp: 1;
+  }
+  .press-peek-wants {
+    gap: 2px;
+    padding: 6px 10px 7px;
+  }
+  .press-peek-wants code,
+  .press-peek-wants-text {
+    -webkit-line-clamp: 1;
+  }
+}
+
 .press-list {
   position: fixed;
   overflow-y: auto;
@@ -14512,9 +14712,11 @@ a:active {
 @media (prefers-reduced-motion: reduce) {
   .press-menu,
   .press-lift,
+  .press-lift.press-peek,
   .press-list,
   .press-menu.closing,
-  .press-menu.closing .press-lift {
+  .press-menu.closing .press-lift,
+  .press-menu.closing .press-lift.press-peek {
     animation: none;
   }
 }

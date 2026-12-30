@@ -80,13 +80,23 @@ what's under the finger would move as it comes down.
   opens goes back from where it's seen.
 - **Action sheet** for the session menu (VIEW-3).
 - **Context menus**, as iOS lists have: a finger held on a session row
-  (Inbox, its search) or a History row (the Inbox's search) lifts it out over the blurred page with
-  its actions in a menu under it (over it near the bottom; the row moves up
-  when neither fits). A session row offers Open, Rename, Pin/Unpin, Send to,
-  Fork and Terminate (the desktop row menu's choices); pin, fork and
-  terminate act in place. History offers Resume, Fork and Hide. The lift
-  opens nothing; a tap elsewhere or Escape puts it back. Touch screens only
-  (an iPad's Inbox rows too).
+  (Inbox, its search) grows the row into a fixed-size preview card over the
+  blurred page (screen width less 14 px a side, 348 px high; lowered only when
+  card and menu don't fit, never under 200 px, never resizing once up), with its
+  actions in a menu under it. The card shows the row's mark, name and age, your
+  last message (two lines, loaded from the feed; three grey lines stand in its
+  place until it answers), the agent's last words (three lines, from the list at
+  once and then the feed), any waiting request in an accent-bordered box (never
+  with answer buttons) and the queued count; a shell shows its last terminal
+  lines from the bottom up. A slow or failed feed leaves the card as it is with
+  no error words. Pressing the card opens the session; the menu offers Open,
+  Rename, Pin/Unpin, Send to, Fork and Terminate (the desktop row menu's
+  choices), where pin, fork and terminate act in place. Holding a History row
+  (the Inbox's search) or a note keeps the lifted row over the blurred page with
+  its actions under it (over it near the bottom; the row moves up when neither
+  fits); History offers Resume, Fork and Hide. The lift opens nothing; a tap
+  elsewhere or Escape puts it back. Touch screens only (an iPad's Inbox rows
+  too).
 - **Swipe actions**, as Mail's: a session row swipes left to **Pin** and
   **Terminate**, a History row to **Fork** and **Hide**. Past half the
   actions it stays open; past 60% of the row, letting go runs the outermost
