@@ -237,6 +237,15 @@ export const sessionToken = (pid: string) => {
   throw new Error(`no session token under process ${pid}`);
 };
 
+/** `sessionToken` of an agent just started: on macOS nothing shows it until its shell has started the agent. */
+export const agentToken = (pid: string) => until(async () => {
+  try {
+    return sessionToken(pid);
+  } catch {
+    return null;
+  }
+}, 10_000, `the session token under process ${pid}`);
+
 /** What a session proves it is with: read from its own process, on the machine it runs on. */
 export async function identityOf(ah: Ah, uid: string, cookie?: string): Promise<Record<string, string>> {
   const w = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);

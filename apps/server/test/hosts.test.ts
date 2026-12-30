@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { asOwner, cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
 import { enrollPasskey, signInWith } from './passkey.ts';
-import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, sessionToken, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
+import { agentToken, ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
 
@@ -388,7 +388,7 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
     const other = await launch({ preset: 'claude', cwd: project, label: 'other', worktree: false });
     const as = async (uid: string) => {
       const secret = hub.tmux('list-panes', '-a', '-F', '#{window_id} #{pane_pid}').split('\n').map((l) => l.split(' ')).find(([id]) => id === windows.get(uid));
-      return { 'x-ah-session': uid, 'x-ah-session-token': sessionToken(secret![1]) };
+      return { 'x-ah-session': uid, 'x-ah-session-token': await agentToken(secret![1]) };
     };
     const windows = new Map<string, string>((await state(hub)).windows.map((w: any) => [w.uid, w.id]));
     const worker = await launch({ preset: 'claude', cwd: farProject, label: 'worker', placement: { hostId: farId }, supervision: { role: 'worker', managedBy: chief } }, await as(chief));
@@ -453,7 +453,7 @@ test('Run on: a prompt there is answered from the hub, and the guardrail reads t
     const { uid } = asker.json();
     const w = await until(async () => { const x = await windowOf(hub, uid); return x?.status === 'waiting' && x.ask?.options?.length && x; }, 15_000, 'it asks');
     const pid = hub.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim();
-    const secret = sessionToken(pid);
+    const secret = await agentToken(pid);
     const asChief = { 'x-ah-session': chief.uid, 'x-ah-session-token': secret };
     // A forced push: its Chief may answer for it, but not this.
     const blocked = await http(hub, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve' }, headers: asChief });
@@ -551,7 +551,7 @@ test('Run on: what’s decided on the hub can’t be got around, there or here',
     // The far ah doesn't know who supervises whom: what a session there asks is the hub's to answer, as for any.
     const there = (await state(house.far)).windows.find((w: any) => w.uid === worker);
     const pid = house.far.tmux('display-message', '-p', '-t', there.id, '#{pane_pid}').trim();
-    const asWorker = { 'x-ah-session': worker, 'x-ah-session-token': sessionToken(pid) };
+    const asWorker = { 'x-ah-session': worker, 'x-ah-session-token': await agentToken(pid) };
     for (const [path, body, refused] of [
       ['/api/auth/signout-all', {}, [501, 'unsupported_on_host']],
       [`/api/sessions/${other}/terminate`, {}, [403, 'not_managed_by_caller']],
