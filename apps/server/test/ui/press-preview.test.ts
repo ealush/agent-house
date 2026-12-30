@@ -9,6 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
+import { plain } from '../../server/said.ts';
 import { overHttp } from './overHttp.ts';
 import { chrome } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -151,26 +152,130 @@ const EMPTY = session(6, 'Harbor scratch', 'idle', {
   reply: null,
 });
 
+const MD_RAW = [
+  'Updated **starred** rows in [Atlas docs](https://example.com/atlas):',
+  '',
+  '- first price tier',
+  '- second price tier',
+  '',
+  '```ts',
+  'export const hiddenCode = 42;',
+  '```',
+].join('\n');
+
+const MD_SESSION = session(7, 'Compass markdown', 'attention', {
+  activity: NOW_S - 5 * 60,
+  reply: {
+    role: 'assistant',
+    text: plain(MD_RAW),
+    at: minsAgo(5),
+    userAt: minsAgo(8),
+  },
+});
+
+const ONE_LINE_USER = session(8, 'Solstice check', 'busy', {
+  activity: NOW_S - 4 * 60,
+  reply: {
+    role: 'assistant',
+    text: 'Checking the Solstice layout spacing.',
+    at: minsAgo(4),
+    userAt: minsAgo(6),
+  },
+});
+
+const LONG_TURN_FOUND = session(9, 'Meridian build', 'busy', {
+  activity: NOW_S - 7 * 60,
+  reply: {
+    role: 'assistant',
+    text: 'Finished sixty checks in Meridian.',
+    at: minsAgo(7),
+    userAt: minsAgo(25),
+  },
+});
+
+const LONG_TURN_NONE = session(10, 'Meridian silent', 'busy', {
+  activity: NOW_S - 8 * 60,
+  reply: {
+    role: 'assistant',
+    text: 'Still running Meridian tools.',
+    at: minsAgo(8),
+  },
+});
+
 const CASES = [NEEDS_YOU, WORKING, FINISHED, SHELL, LONG_ONE, EMPTY];
 
-const FEEDS: Record<string, FeedEntry[]> = {
-  [NEEDS_YOU.uid]: [
-    entry(1, 'user', minsAgo(13), 'Run the Atlas checks against the new Orbit prices and tell me what breaks.'),
-    entry(2, 'assistant', minsAgo(12), 'The suite needs the test database first. I will start it, then run the Atlas checks.'),
+const toolEntry = (seq: number) => ({
+  seq,
+  id: `t-${seq}`,
+  role: 'tool' as const,
+  step: 'tool_execution' as const,
+  at: minsAgo(10) + seq * 1000,
+  parts: [{ type: 'tool_result' as const, result: { callId: `c-${seq}`, text: 'ok', isError: false } }],
+});
+
+const FEEDS: Record<string, { entries: unknown[]; hasOlder?: boolean }> = {
+  [NEEDS_YOU.uid]: {
+    entries: [
+      entry(1, 'user', minsAgo(13), 'Run the Atlas checks against the new Orbit prices and tell me what breaks.'),
+      entry(2, 'assistant', minsAgo(12), 'The suite needs the test database first. I will start it, then run the Atlas checks.'),
+    ],
+  },
+  [WORKING.uid]: {
+    entries: [
+      entry(1, 'user', minsAgo(4), 'Move the yearly rows into the Orbit table and keep the totals aligned.'),
+      entry(2, 'assistant', minsAgo(2), 'Moving the yearly plan rows into the new Orbit table.'),
+    ],
+  },
+  [FINISHED.uid]: {
+    entries: [
+      entry(1, 'user', minsAgo(9), 'Check every link in the Beacon handbook and fix any stale targets.'),
+      entry(2, 'assistant', minsAgo(6), 'All fourteen broken links are updated and verified against the sitemap.'),
+    ],
+  },
+  [LONG_ONE.uid]: {
+    entries: [
+      entry(1, 'user', minsAgo(39), 'Before you touch anything in the Atlas database make a copy of the prices table, and show me the exact command first so I can read every flag. Then apply the yearly rows, then team seats, and leave the regional catalog for last.'),
+      entry(2, 'assistant', minsAgo(3), 'The backup copy is done and the yearly and team rows are in. For the regional catalog I need to update the live table in one transaction so nobody reads half a catalog while switching plans.'),
+    ],
+  },
+  [EMPTY.uid]: { entries: [] },
+  [MD_SESSION.uid]: {
+    entries: [
+      entry(1, 'user', minsAgo(8), 'Review **Orbit** [pricing](https://example.com/orbit) and list changes.'),
+      entry(2, 'assistant', minsAgo(5), MD_RAW),
+      entry(3, 'user', minsAgo(4), '<local-command-stdout>Set model to sonnet</local-command-stdout>'),
+      entry(4, 'user', minsAgo(3), '<system-reminder>Internal reminder</system-reminder>'),
+    ],
+  },
+  [ONE_LINE_USER.uid]: {
+    entries: [
+      entry(1, 'user', minsAgo(6), 'Ship Solstice.'),
+      entry(2, 'assistant', minsAgo(4), 'Checking the Solstice layout spacing.'),
+    ],
+  },
+  // 60 tool entries after the user's message: the 40-entry tail holds only tools and the agent's reply.
+  [LONG_TURN_FOUND.uid]: {
+    hasOlder: true,
+    entries: [
+      ...Array.from({ length: 60 }, (_, i) => toolEntry(10 + i)),
+      entry(70, 'assistant', minsAgo(7), 'Finished sixty checks in Meridian.'),
+    ].slice(-40),
+  },
+  [LONG_TURN_NONE.uid]: {
+    hasOlder: true,
+    entries: [
+      ...Array.from({ length: 60 }, (_, i) => toolEntry(10 + i)),
+      entry(70, 'assistant', minsAgo(8), 'Still running Meridian tools.'),
+    ].slice(-40),
+  },
+};
+
+const PROMPTS: Record<string, Array<{ seq: number; at: number; text: string }>> = {
+  [LONG_TURN_FOUND.uid]: [
+    { seq: 1, at: minsAgo(25), text: 'Run all sixty Meridian build checks and report back.' },
+    { seq: 2, at: minsAgo(24), text: '<local-command-stdout>Ignored wrapper</local-command-stdout>' },
   ],
-  [WORKING.uid]: [
-    entry(1, 'user', minsAgo(4), 'Move the yearly rows into the Orbit table and keep the totals aligned.'),
-    entry(2, 'assistant', minsAgo(2), 'Moving the yearly plan rows into the new Orbit table.'),
-  ],
-  [FINISHED.uid]: [
-    entry(1, 'user', minsAgo(9), 'Check every link in the Beacon handbook and fix any stale targets.'),
-    entry(2, 'assistant', minsAgo(6), 'All fourteen broken links are updated and verified against the sitemap.'),
-  ],
-  [LONG_ONE.uid]: [
-    entry(1, 'user', minsAgo(39), 'Before you touch anything in the Atlas database make a copy of the prices table, and show me the exact command first so I can read every flag. Then apply the yearly rows, then team seats, and leave the regional catalog for last.'),
-    entry(2, 'assistant', minsAgo(3), 'The backup copy is done and the yearly and team rows are in. For the regional catalog I need to update the live table in one transaction so nobody reads half a catalog while switching plans.'),
-  ],
-  [EMPTY.uid]: [],
+  [LONG_TURN_NONE.uid]: [],
 };
 
 const SHELL_CAPTURE = [
@@ -300,13 +405,21 @@ async function open([name, type, path]: (typeof ENGINES)[number], ws: W[], opts:
     const file = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
     if (existsSync(file)) return route.fulfill({ path: file });
     const api = url.pathname;
+    const promptsMatch = /^\/api\/sessions\/([^/]+)\/feed\/prompts$/.exec(api);
+    if (promptsMatch) {
+      await feedGate;
+      if (failFeed) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'prompts unavailable' }) }).catch(() => {});
+      const uid = decodeURIComponent(promptsMatch[1]);
+      return route.fulfill({ json: { prompts: PROMPTS[uid] ?? [] } }).catch(() => {});
+    }
     const feedMatch = /^\/api\/sessions\/([^/]+)\/feed$/.exec(api);
     if (feedMatch) {
       feedCalls++;
       await feedGate;
       if (failFeed) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'feed unavailable' }) }).catch(() => {});
       const uid = decodeURIComponent(feedMatch[1]);
-      return route.fulfill({ json: { entries: FEEDS[uid] ?? [], hasOlder: false, harness: 'claude' } }).catch(() => {});
+      const data = FEEDS[uid] ?? { entries: [] };
+      return route.fulfill({ json: { entries: data.entries, hasOlder: !!data.hasOlder, harness: 'claude' } }).catch(() => {});
     }
     const capMatch = /^\/api\/sessions\/([^/]+)\/capture$/.exec(api);
     if (capMatch) {
@@ -433,32 +546,96 @@ for (const engine of ENGINES) {
       await end();
     });
 
-    test('the card box is identical before and after the feed answers', async () => {
-      const { page, ctx, release, end } = await open(engine, [LONG_ONE], { holdFeed: true });
-      assert.equal(await page.evaluate(() => (window as unknown as { __holdPeekFeed?: boolean }).__holdPeekFeed), true);
-      await holdRow(engine[0], ctx, page, rowFor(page, 'Atlas migration'));
+    test('the card box and agent block top are identical before and after the feed answers (1-line and 2-line message)', async () => {
+      for (const [label, target, title, expectedUser] of [
+        ['one-line', ONE_LINE_USER, 'Solstice check', /Ship Solstice\./],
+        ['two-line', LONG_ONE, 'Atlas migration', /Before you touch anything/],
+      ] as const) {
+        const { page, ctx, release, end } = await open(engine, [target], { holdFeed: true });
+        assert.equal(await page.evaluate(() => (window as unknown as { __holdPeekFeed?: boolean }).__holdPeekFeed), true);
+        await holdRow(engine[0], ctx, page, rowFor(page, title));
+        const card = page.locator('.press-peek');
+        await card.waitFor();
+
+        // First moment: 3 grey lines for your message and agent words already up.
+        assert.equal(await card.locator('.press-peek-bone').count(), 3);
+        const measure = () =>
+          card.evaluate((e) => {
+            const cr = e.getBoundingClientRect();
+            const ar = e.querySelector<HTMLElement>('.press-peek-said.agent')!.getBoundingClientRect();
+            return {
+              card: { x: Math.round(cr.x), y: Math.round(cr.y), width: Math.round(cr.width), height: Math.round(cr.height) },
+              agentTop: Math.round(ar.top),
+            };
+          });
+        const before = await measure();
+
+        release();
+        await card.locator('.press-peek-words.you').waitFor();
+        assert.equal(await card.locator('.press-peek-bone').count(), 0);
+        assert.match(await card.innerText(), expectedUser);
+        const after = await measure();
+        assert.deepEqual(after, before, `${label}: card box and agent top stay identical when feed answers`);
+        await closeOverlay(page);
+        await end();
+      }
+    });
+
+    test('Markdown is flattened and harness wrappers are skipped: agent words match before and after feed answers', async () => {
+      const { page, ctx, release, end } = await open(engine, [MD_SESSION], { holdFeed: true });
+      await holdRow(engine[0], ctx, page, rowFor(page, 'Compass markdown'));
       const card = page.locator('.press-peek');
       await card.waitFor();
-
-      // First moment: 3 grey lines for your message, agent words, request and queued count already up.
-      assert.equal(await card.locator('.press-peek-bone').count(), 3);
-      assert.match(await card.innerText(), /The backup copy is done/);
-      assert.match(await card.innerText(), /Wants to run a command/);
-      assert.match(await card.innerText(), /2 messages wait to be sent/);
-      const before = await card.evaluate((e) => {
-        const r = e.getBoundingClientRect();
-        return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
-      });
+      const agentWords = card.locator('.press-peek-said.agent .press-peek-words');
+      const before = await agentWords.innerText();
+      assert.equal(before, plain(MD_RAW));
+      assert.doesNotMatch(before, /\*\*|\[Atlas docs\]|```|hiddenCode/);
 
       release();
       await card.locator('.press-peek-words.you').waitFor();
-      assert.equal(await card.locator('.press-peek-bone').count(), 0);
-      assert.match(await card.innerText(), /Before you touch anything/);
-      const after = await card.evaluate((e) => {
-        const r = e.getBoundingClientRect();
-        return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
-      });
-      assert.deepEqual(after, before, 'card box never moves or resizes when feed answers');
+      const after = await agentWords.innerText();
+      assert.equal(after, before, 'agent words do not regress to raw Markdown when feed answers');
+      const userText = await card.locator('.press-peek-words.you').innerText();
+      assert.equal(userText, 'Review Orbit pricing and list changes.');
+      assert.doesNotMatch(await card.innerText(), /local-command-stdout|system-reminder|Set model/);
+      await closeOverlay(page);
+      await end();
+    });
+
+    test('60 tool entries after your message: prompts fallback finds yours when present, and missing prompts leaves no You and nothing broken', async () => {
+      // With /feed/prompts returning your earlier prompt (past 60 tool entries)
+      const withPrompts = await open(engine, [LONG_TURN_FOUND]);
+      await holdRow(engine[0], withPrompts.ctx, withPrompts.page, rowFor(withPrompts.page, 'Meridian build'));
+      const foundCard = withPrompts.page.locator('.press-peek');
+      await foundCard.locator('.press-peek-words.you').waitFor();
+      assert.match(await foundCard.innerText(), /Run all sixty Meridian build checks/);
+      assert.doesNotMatch(await foundCard.innerText(), /Ignored wrapper/);
+      assert.match(await foundCard.innerText(), /Finished sixty checks in Meridian\./);
+      await closeOverlay(withPrompts.page);
+      await withPrompts.end();
+
+      // With 60 tool entries and no prompts returned: no You, no skeleton stuck, agent words intact.
+      const withoutPrompts = await open(engine, [LONG_TURN_NONE]);
+      await holdRow(engine[0], withoutPrompts.ctx, withoutPrompts.page, rowFor(withoutPrompts.page, 'Meridian silent'));
+      const silentCard = withoutPrompts.page.locator('.press-peek');
+      await silentCard.waitFor();
+      await silentCard.locator('.press-peek-bone').first().waitFor({ state: 'detached' });
+      assert.equal(await silentCard.locator('.press-peek-said.you').count(), 0);
+      assert.doesNotMatch(await silentCard.innerText(), /You · /);
+      assert.match(await silentCard.innerText(), /Still running Meridian tools\./);
+      await closeOverlay(withoutPrompts.page);
+      await withoutPrompts.end();
+    });
+
+    test('a touch page 1024 wide keeps today’s lifted row instead of the phone preview card', async () => {
+      const { page, ctx, end } = await open(engine, [NEEDS_YOU], { width: 1024, height: 768 });
+      const row = page.locator('.inbox-lists a.row, .side-session').filter({ hasText: 'Atlas checks' }).first();
+      await holdRow(engine[0], ctx, page, row);
+      assert.equal(await page.locator('.press-lift').count(), 1);
+      assert.equal(await page.locator('.press-peek').count(), 0, 'tablet width keeps today’s lift');
+      assert.match(await page.locator('.press-lift').innerText(), /Atlas checks/);
+      assert.equal(await page.locator('.press-lift > *').evaluate((e) => getComputedStyle(e).visibility), 'visible');
+      assert.ok(await page.locator('.press-list').getByRole('menuitem', { name: 'Open', exact: true }).isVisible());
       await closeOverlay(page);
       await end();
     });
@@ -540,6 +717,8 @@ for (const engine of ENGINES) {
       await holdRow(engine[0], ctx, page, histRow);
       assert.equal(await page.locator('.press-lift').count(), 1);
       assert.equal(await page.locator('.press-peek').count(), 0, 'History keeps today’s lift');
+      assert.match(await page.locator('.press-lift').innerText(), /Orbit archive/);
+      assert.equal(await page.locator('.press-lift > *').evaluate((e) => getComputedStyle(e).visibility), 'visible');
       assert.ok(await page.locator('.press-list').getByRole('menuitem', { name: 'Resume' }).isVisible());
       await closeOverlay(page);
       await end();

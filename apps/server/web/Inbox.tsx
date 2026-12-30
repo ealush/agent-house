@@ -1167,7 +1167,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
             e.preventDefault();
             api.open(w);
           }}
-          {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff), w) : {})}
+          {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff), narrow && w) : {})}
         >
           <SessionMark w={w} />
           <span className="stack">

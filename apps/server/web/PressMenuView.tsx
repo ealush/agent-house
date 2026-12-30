@@ -1,5 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { Entry, FeedPage } from '../server/feed/schema.ts';
+import type { Entry, FeedPage, FeedPrompt } from '../server/feed/schema.ts';
+import { plain, wordsOf, WRAPPER } from '../server/said.ts';
 import type { Win } from './api.ts';
 import { age, look } from './agents.ts';
 import { CUT_LINE, readAsk } from './askView.ts';
@@ -35,27 +36,33 @@ type PeekAsk = { title: string; text: string; mono: boolean };
 const who = (agent: string | null) => (agent === 'claude' ? 'Claude' : look(agent).name);
 const byLine = (name: string, at?: number) => (at ? `${name} · ${clock(at)}` : name);
 
-function entryText(e: Entry): string {
-  return e.parts
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
-    .join('\n')
-    .trim();
-}
-
-/** The last message you wrote and the last words the agent said, read backwards from the feed tail. */
+/** The last message you wrote and the last words the agent said, using the server's own plain/wrapper rules. */
 function lastTurns(entries: Entry[]): { user: Turn | null; agent: Turn | null } {
   let user: Turn | null = null;
   let agent: Turn | null = null;
   for (let i = entries.length - 1; i >= 0 && (!user || !agent); i--) {
     const e = entries[i];
-    if (!e || !Array.isArray(e.parts)) continue;
-    const text = entryText(e);
+    const raw = e && wordsOf(e);
+    if (raw === null || raw === undefined) continue;
+    const text = plain(raw);
     if (!text) continue;
-    if (!user && e.role === 'user' && !e.from) user = { text, at: e.at };
+    if (!user && e.role === 'user') user = { text, at: e.at };
     else if (!agent && e.role === 'assistant') agent = { text, at: e.at };
   }
   return { user, agent };
+}
+
+/** The newest non-wrapper prompt from `/api/sessions/:uid/feed/prompts`, when a long turn pushed yours past the 40-entry tail. */
+function lastPrompt(prompts: FeedPrompt[]): Turn | null {
+  for (let i = prompts.length - 1; i >= 0; i--) {
+    const p = prompts[i];
+    if (!p || typeof p.text !== 'string') continue;
+    const raw = p.text.trim();
+    if (!raw || WRAPPER.test(raw)) continue;
+    const text = plain(raw);
+    if (text) return { text, at: p.at };
+  }
+  return null;
 }
 
 /** Trailing whitespace trimmed from a shell capture while preserving indentation of the lines shown. */
@@ -82,11 +89,23 @@ function previewAsk(w: Win): PeekAsk | null {
   return w.ask ? { title: 'Waiting for you', text: '', mono: false } : null;
 }
 
+function Bones() {
+  return (
+    <div className="press-peek-said press-peek-bones" aria-hidden="true">
+      <span className="press-peek-bone" style={{ width: '26%' }} />
+      <span className="press-peek-bones-lines">
+        <span className="press-peek-bone" style={{ width: '88%' }} />
+        <span className="press-peek-bone" style={{ width: '61%' }} />
+      </span>
+    </div>
+  );
+}
+
 function SessionPeek({ w, loaded }: { w: Win; loaded: Loaded | null }) {
   const when = age(lastActive(w));
   const isShell = !w.agent;
-  const initUser = !isShell && w.reply?.role === 'user' && w.reply.text.trim() ? { text: w.reply.text.trim(), at: w.reply.at } : null;
-  const initAgent = !isShell && w.reply?.role === 'assistant' && w.reply.text.trim() ? { text: w.reply.text.trim(), at: w.reply.at } : null;
+  const initUser = !isShell && w.reply?.role === 'user' && w.reply.text.trim() ? { text: plain(w.reply.text), at: w.reply.at } : null;
+  const initAgent = !isShell && w.reply?.role === 'assistant' && w.reply.text.trim() ? { text: plain(w.reply.text), at: w.reply.at } : null;
   const user = loaded?.kind === 'agent' ? loaded.user : initUser;
   const agent = loaded?.kind === 'agent' ? (loaded.agent ?? initAgent) : initAgent;
   const ask = !isShell ? previewAsk(w) : null;
@@ -102,11 +121,7 @@ function SessionPeek({ w, loaded }: { w: Win; loaded: Loaded | null }) {
       </div>
       {isShell ? (
         showBones ? (
-          <div className="press-peek-said press-peek-bones" aria-hidden="true">
-            <span className="press-peek-bone" style={{ width: '26%' }} />
-            <span className="press-peek-bone" style={{ width: '88%' }} />
-            <span className="press-peek-bone" style={{ width: '61%' }} />
-          </div>
+          <Bones />
         ) : loaded?.kind === 'shell' && loaded.text ? (
           <div className="press-peek-shell">
             <pre>{loaded.text}</pre>
@@ -117,21 +132,17 @@ function SessionPeek({ w, loaded }: { w: Win; loaded: Loaded | null }) {
       ) : (
         <>
           {showBones ? (
-            <div className="press-peek-said press-peek-bones" aria-hidden="true">
-              <span className="press-peek-bone" style={{ width: '26%' }} />
-              <span className="press-peek-bone" style={{ width: '88%' }} />
-              <span className="press-peek-bone" style={{ width: '61%' }} />
-            </div>
+            <Bones />
           ) : (
             user && (
-              <div className="press-peek-said">
+              <div className="press-peek-said you">
                 <span className="press-peek-by">{byLine('You', user.at)}</span>
                 <span className="press-peek-words you" dir="auto">{user.text}</span>
               </div>
             )
           )}
           {agent && (
-            <div className="press-peek-said">
+            <div className="press-peek-said agent">
               <span className="press-peek-by">{byLine(who(w.agent), agent.at)}</span>
               <span className="press-peek-words" dir="auto">{agent.text}</span>
             </div>
@@ -150,12 +161,13 @@ function SessionPeek({ w, loaded }: { w: Win; loaded: Loaded | null }) {
   );
 }
 
-export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLElement; items: PressItem[]; session?: Win; onClose: () => void }) {
+export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLElement; items: PressItem[]; session?: Win | false; onClose: () => void }) {
   const actions = useContext(SessionActionsContext);
   const lift = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const win = session || null;
   // The finger that opened it lifts onto the page: that lift's click isn't a tap to close.
   const armed = useRef(false);
   const close = (then?: () => void) => {
@@ -168,20 +180,20 @@ export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLEle
   };
 
   const openSession = () => {
-    if (!session) return;
-    if (actions) actions.open(session);
+    if (!win) return;
+    if (actions) actions.open(win);
     else items.find((i) => i.label === 'Open')?.run();
   };
 
   // Fetch the session's feed (agent) or terminal capture (shell) while the preview is open.
   // Slow or failed answers leave the card untouched with no error words; closing aborts in flight.
   useEffect(() => {
-    if (!session) return;
+    if (!win) return;
     setLoaded(null);
     const ctrl = new AbortController();
-    const base = actions?.client?.(session.host)?.base ?? '';
-    const uid = encodeURIComponent(session.uid);
-    if (!session.agent) {
+    const base = actions?.client?.(win.host)?.base ?? '';
+    const uid = encodeURIComponent(win.uid);
+    if (!win.agent) {
       fetch(`${base}/api/sessions/${uid}/capture?lines=${CAPTURE_LINES}`, { signal: ctrl.signal })
         .then((r) => (r.ok ? r.text() : null))
         .then((text) => {
@@ -192,22 +204,30 @@ export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLEle
     } else {
       fetch(`${base}/api/sessions/${uid}/feed?limit=${FEED_LIMIT}`, { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
-        .then((page: Partial<FeedPage> | null) => {
+        .then(async (page: Partial<FeedPage> | null) => {
           if (!page || !Array.isArray(page.entries) || ctrl.signal.aborted) return;
-          setLoaded({ kind: 'agent', ...lastTurns(page.entries) });
+          const turns = lastTurns(page.entries);
+          if (!turns.user && page.hasOlder) {
+            // A long turn can put >40 tool entries after your message; ask the already-warm prompts list.
+            const got = await fetch(`${base}/api/sessions/${uid}/feed/prompts`, { signal: ctrl.signal })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null);
+            if (ctrl.signal.aborted) return;
+            if (Array.isArray(got?.prompts)) turns.user = lastPrompt(got.prompts);
+          }
+          if (!ctrl.signal.aborted) setLoaded({ kind: 'agent', ...turns });
         })
         .catch(() => {});
     }
     return () => ctrl.abort();
-  }, [session?.uid, session?.host, session?.agent]);
+  }, [win?.uid, win?.host, win?.agent]);
 
-  const peek = !!session;
+  const peek = !!win;
   useLayoutEffect(() => {
     const box = lift.current;
     const menu = list.current;
     if (!box || !menu) return;
     const r = anchor.getBoundingClientRect();
-    anchor.style.visibility = 'hidden';
 
     const vh = window.visualViewport?.height ?? window.innerHeight;
     const vw = window.innerWidth;
@@ -264,6 +284,7 @@ export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLEle
       const w = Math.min(260, vw - 2 * EDGE);
       Object.assign(menu.style, { top: `${menuTop}px`, left: `${Math.min(Math.max(EDGE, r.left), vw - EDGE - w)}px`, width: `${w}px` });
     }
+    anchor.style.visibility = 'hidden';
     return () => {
       anchor.style.visibility = '';
     };
@@ -290,14 +311,14 @@ export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLEle
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {session ? (
+      {win ? (
         <div
           className="press-lift press-peek"
           ref={lift}
           role="button"
           tabIndex={0}
-          aria-label={`Open ${session.title}`}
-          style={{ '--agent': look(session.agent).color } as CSSProperties}
+          aria-label={`Open ${win.title}`}
+          style={{ '--agent': look(win.agent).color } as CSSProperties}
           onClick={(e) => {
             e.stopPropagation();
             if (armed.current || e.detail === 0) close(openSession);
@@ -309,7 +330,7 @@ export function PressMenu({ anchor, items, session, onClose }: { anchor: HTMLEle
             }
           }}
         >
-          <SessionPeek w={session} loaded={loaded} />
+          <SessionPeek w={win} loaded={loaded} />
         </div>
       ) : (
         <div className="press-lift" ref={lift} />

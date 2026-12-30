@@ -41,9 +41,9 @@ function onceHere(open: () => void) {
  *   const { bind, menu } = usePressMenu();
  *   <button {...bind(() => items)}>…</button> … {menu}
  */
-export function usePressMenu(): { bind: (items: () => PressItem[], w?: Win) => Partial<ReturnType<typeof contextMenu>>; menu: ReactNode } {
-  const [at, setAt] = useState<{ el: HTMLElement; items: PressItem[]; w?: Win } | null>(null);
-  const bind = (items: () => PressItem[], w?: Win) => {
+export function usePressMenu(): { bind: (items: () => PressItem[], w?: Win | false) => Partial<ReturnType<typeof contextMenu>>; menu: ReactNode } {
+  const [at, setAt] = useState<{ el: HTMLElement; items: PressItem[]; w?: Win | false } | null>(null);
+  const bind = (items: () => PressItem[], w?: Win | false) => {
     if (!TOUCH) return {};
     let el: HTMLElement | null = null;
     const press = contextMenu(() => {

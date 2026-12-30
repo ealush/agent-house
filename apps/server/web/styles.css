@@ -14430,8 +14430,8 @@ a:active {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 15px 17px 16px;
+  gap: 9px;
+  padding: 14px 16px;
   border-radius: 26px;
   background: var(--surface);
   color: var(--text);
@@ -14479,15 +14479,21 @@ a:active {
   flex: none;
 }
 
+/* Exact height of label (16px) + gap (3px) + 2 lines (40px) = 59px, matching .press-peek-bones so the agent block never moves when the feed answers. */
+.press-peek-said.you {
+  min-height: 59px;
+  align-content: start;
+}
+
 .press-peek-by {
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.25;
+  line-height: 16px;
 }
 
 .press-peek-words {
   font-size: 15px;
-  line-height: 1.38;
+  line-height: 20px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -14503,7 +14509,7 @@ a:active {
   display: grid;
   gap: 4px;
   flex: none;
-  padding: 10px 13px 11px;
+  padding: 9px 12px 10px;
   border: 1px solid var(--accent);
   border-radius: 16px;
 }
@@ -14516,7 +14522,7 @@ a:active {
 .press-peek-wants code {
   font-family: var(--mono);
   font-size: 13.5px;
-  line-height: 1.4;
+  line-height: 18px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -14526,7 +14532,7 @@ a:active {
 
 .press-peek-wants-text {
   font-size: 14px;
-  line-height: 1.4;
+  line-height: 18px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -14556,7 +14562,7 @@ a:active {
 .press-peek-foot {
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.25;
+  line-height: 16px;
   margin-top: auto;
   flex: none;
 }
@@ -14564,12 +14570,21 @@ a:active {
 .press-peek-empty {
   color: var(--muted);
   font-size: 15px;
-  line-height: 1.4;
+  line-height: 20px;
 }
 
 .press-peek-bones {
-  gap: 7px;
-  padding: 2px 0;
+  height: 59px;
+  grid-template-rows: 16px 40px;
+  align-items: center;
+}
+
+.press-peek-bones-lines {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
 }
 
 .press-peek-bone {
@@ -14610,6 +14625,19 @@ a:active {
   .press-peek-head .session-disc {
     width: 32px;
     height: 32px;
+  }
+  .press-peek-said.you {
+    min-height: 39px;
+  }
+  .press-peek-bones {
+    height: 39px;
+    grid-template-rows: 16px 20px;
+  }
+  .press-peek-bones-lines {
+    height: 20px;
+  }
+  .press-peek-bones-lines .press-peek-bone:nth-child(2) {
+    display: none;
   }
   .press-peek-words,
   .press-peek-words.you {
