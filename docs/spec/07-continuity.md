@@ -103,7 +103,7 @@ What you write is never lost with its page (web; the app's rules are below):
 - A message is known by its id, never by its words and a time from two clocks: said twice, it's two messages. One
   the page never saw answered is asked after by that id (`GET /api/sessions/:uid/sent/:id`, `sendId` 2; an older
   host's queue and conversation are searched for its words, as before). There, it's gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known): in a session's
-  conversation, with **Send again**, **Change it** and a cross. Send again keeps its id, so the host never types it twice. It never goes by itself: the agent
+  conversation, with **Send again**, **Change it** and a cross; where the host never answered or answered 500 and above, **Copy details** stands with them, copying a small block (what, when in UTC, the host's code, the page's commit) that never carries the words, a name, or a path. Send again keeps its id, so the host never types it twice. It never goes by itself: the agent
   may be asking something by now. On the page that sent it, a lost answer is asked for again under its id for
   a few seconds, unless the session asks something meanwhile.
 - Taken to change (**Change it**, **Edit**), a message is still the one it is as long as its words say the same, wherever

@@ -5,6 +5,7 @@ import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { offerUndo, showError } from './ask.tsx';
+import { refusalOf } from './refusal.ts';
 import { surfaceFor } from './surface.ts';
 import { cameWith } from './askGuard.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
@@ -166,7 +167,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
       dropWords('send', hub.base, item.ref, id);
       setText('');
     } catch (e) {
-      failSend(hub.base, item.ref, { id, text: msg, named, maybe: !(e instanceof ApiError), on });
+      failSend(hub.base, item.ref, { id, text: msg, named, maybe: !(e instanceof ApiError), on, refusal: refusalOf(e) });
       setShown(id);
       setText(msg);
       throw e;

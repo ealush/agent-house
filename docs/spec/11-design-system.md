@@ -279,7 +279,10 @@ The parts every page is made of, one component each:
   open until what it asked for is done. A failure is one line in it, above its buttons (*Couldn't pin
   it*, and why), and the same button tries again. For one line of text that's `askText`'s `save`
   and `failed` (`ask.tsx`), which it can't be called without. Put away while it was still going, a
-  failure is a toast.
+  failure is a toast. A failure the host never answered, or answered 500 and above, offers **Copy
+  details** on that toast (inside **Details** where the reason is long): a small block of what, when
+  in UTC, the host's code and the page's commit, never the host's words, a name, or a path, safe to
+  paste into a public issue; a refusal with a reason explains itself and has none.
 - **Menu** (`AhMenu`): lines up with what opened it (a title's with its start, a row's
   ··· with its end), near solid, the current item a neutral tint, what can't be undone
   last and after a line. About ten entries at most, the usual ones first; a button right

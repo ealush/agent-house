@@ -8,6 +8,10 @@ import { Icon } from './icons.tsx';
 import './menuGlide.ts';
 import './pressLight.ts';
 import './rollDigits.ts';
+// "Copy details" and its builder come with it too, fetched ahead while the host is up:
+// a failure is exactly when a late part may not be fetchable, and where it hasn't
+// arrived there is no button at all, never one that does nothing.
+import './CopyDetails.tsx';
 
 // AhMenu's behaviour, on React Aria's Menu (loaded on its own, AhMenu.tsx). Styled by the
 // stylesheet's .menu rules, as the hand-built menus were.

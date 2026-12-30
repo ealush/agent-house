@@ -4480,6 +4480,13 @@ a.btn {
   font-size: var(--type-12);
 }
 
+/* "Copy details" says "Copied" in its own place, as wide as the longer words all
+   along, so the reason beside it doesn't wrap anew under the reader. */
+.toast-act.copy {
+  min-width: 7.4em;
+  text-align: center;
+}
+
 .toast-act {
   position: relative;
   flex: none;
@@ -8052,6 +8059,18 @@ ul.queue-items {
   padding: 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* On a phone "Copy details" goes under the row's old controls, which keep their line
+   with the cross, instead of squeezing the words or leaving the cross alone. */
+@media (max-width: 640px) {
+  .composer.message-box .failed-draft {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .composer.message-box .failed-draft > [data-room] {
+    grid-area: 3 / 2 / 4 / 5;
+    justify-self: end;
+  }
 }
 
 /* A phone on its side: one line of them, so your own words and Send are in sight. */
