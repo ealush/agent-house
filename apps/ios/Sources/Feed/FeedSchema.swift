@@ -93,8 +93,13 @@ struct MessageFrom: Codable, Equatable, Sendable {
     let question: String?
     /// That question's run (`JobRunDTO.id`).
     let run: String?
+    /// What a sender without a session says it is (`messageFrom` 4, `event: "unknown"` only):
+    /// said, never checked; `title` stays "Sender unknown".
+    let claims: String?
+    /// One emoji that sender chose to stand beside its claimed name.
+    let icon: String?
 
-    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil) {
+    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil, claims: String? = nil, icon: String? = nil) {
         self.kind = kind
         self.session = session
         self.title = title
@@ -107,6 +112,32 @@ struct MessageFrom: Codable, Equatable, Sendable {
         self.by = by
         self.question = question
         self.run = run
+        self.claims = claims
+        self.icon = icon
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, session, title, agent, role, space, event, subject, mail, by, question, run, claims, icon
+    }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        session = try c.decode(String.self, forKey: .session)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        agent = try c.decodeIfPresent(String.self, forKey: .agent)
+        role = try c.decodeIfPresent(String.self, forKey: .role)
+        space = try c.decodeIfPresent(String.self, forKey: .space)
+        event = try c.decodeIfPresent(String.self, forKey: .event)
+        subject = try c.decodeIfPresent(String.self, forKey: .subject)
+        mail = try c.decodeIfPresent(String.self, forKey: .mail)
+        by = try c.decodeIfPresent(String.self, forKey: .by)
+        question = try c.decodeIfPresent(String.self, forKey: .question)
+        run = try c.decodeIfPresent(String.self, forKey: .run)
+        // A claim of the wrong type is no claim, not a lost sender: the message stays
+        // "Sender unknown", never yours.
+        claims = try? c.decodeIfPresent(String.self, forKey: .claims)
+        icon = try? c.decodeIfPresent(String.self, forKey: .icon)
     }
 
     var isEvent: Bool { kind == "event" }
@@ -117,6 +148,55 @@ struct MessageFrom: Codable, Equatable, Sendable {
     var isUnknown: Bool { kind == "message" && event == "unknown" }
     /// The same words everywhere, on every client.
     static let senderUnknown = "Sender unknown"
+    /// Marks that read as checked or locked, by scalar (✅ ☑ ✔ 🔒 🔐 🛡 👑): a claim may not
+    /// wear one, in its name or as its emoji, however it's dressed up with combining marks or
+    /// another variation (the host refuses them too; this holds against a host that doesn't).
+    private static let verifiedMarks: Set<UInt32> = [0x2705, 0x2611, 0x2714, 0x1F512, 0x1F510, 0x1F6E1, 0x1F451]
+    /// Direction and control characters could turn the line round so the doubt reads elsewhere.
+    private static func turnsTheLine(_ scalar: Unicode.Scalar) -> Bool {
+        (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+            || scalar.value == 0x200E || scalar.value == 0x200F || scalar.value == 0x061C
+            || scalar.properties.generalCategory == .control
+    }
+    /// The name an unknown sender claims, where it claims one: what it says, never who it is.
+    /// A claim beside a named sender is not read, and an empty one claims nothing. One line,
+    /// at most 40 scalars (one "character" can hold thousands of combining marks, so scalars
+    /// are what's counted, and never three combining marks in a row).
+    var claimedName: String? {
+        guard isUnknown, let claims else { return nil }
+        let name = claims.trimmingCharacters(in: .whitespacesAndNewlines)
+        var combining = 0
+        for scalar in name.unicodeScalars {
+            if Self.verifiedMarks.contains(scalar.value) || Self.turnsTheLine(scalar) { return nil }
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .spacingMark, .enclosingMark:
+                combining += 1
+                if combining > 2 { return nil }
+            default:
+                combining = 0
+            }
+        }
+        guard !name.isEmpty, name.unicodeScalars.count <= 40 else { return nil }
+        return name
+    }
+    /// Its chosen emoji, only beside a claimed name: exactly one, at most 16 scalars, and
+    /// never a verified mark.
+    var claimedIcon: String? {
+        guard claimedName != nil, let icon else { return nil }
+        let mark = icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard mark.count == 1, mark.unicodeScalars.count <= 16,
+              !mark.unicodeScalars.contains(where: { Self.verifiedMarks.contains($0.value) || Self.turnsTheLine($0) }),
+              mark.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0x20E3 })
+                || (mark.unicodeScalars.contains(where: { $0.properties.isEmoji })
+                    && mark.unicodeScalars.contains(where: { $0.value == 0xFE0F }))
+        else { return nil }
+        return mark
+    }
+    /// As VoiceOver says it, one sentence: the claim and the doubt together.
+    var spoken: String {
+        if let claimedName { return "Message from \(claimedName), name not verified." }
+        return heading
+    }
     /// What you answered, which is your word whoever typed it.
     var isAnswer: Bool { isAh && kind == "answer" }
 
@@ -143,6 +223,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
     /// Who and what, over its words in the queue: "Chips padding finished its turn", "You answered
     /// Which version?".
     var heading: String {
+        if let claimedName { return "\(claimedName) · name not verified" }
         if isUnknown { return Self.senderUnknown }
         guard isAh else { return "\(title ?? session) \(what)" }
         return isAnswer ? [ahLabel, asked].compactMap(\.self).joined(separator: " ") : ahLabel
@@ -178,6 +259,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
 
     /// As one line names it: "Chips padding finished its turn", "Mail from Chips padding · Tests".
     var line: String {
+        if claimedName != nil { return claimedIcon.map { "\($0) \(heading)" } ?? heading }
         if isUnknown { return Self.senderUnknown }
         let who = title ?? session
         if isAnswer { return asked.map { "User, answering “\($0)”" } ?? "User, answering a question" }

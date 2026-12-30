@@ -402,6 +402,62 @@ struct RadialTransferRing: View {
     }
 }
 
+/// A claimed name with its doubt, everywhere one is shown (the card, the queue's rows, the
+/// panel): the name gives way, "name not verified" is never cut. At accessibility
+/// text sizes the doubt stands on a line of its own under the name, and wraps, so the name keeps
+/// some room and nothing after it is pushed out.
+struct ClaimedSenderLine: View {
+    let name: String
+    let nameFont: Font
+    let nameColor: Color
+    let doubtFont: Font
+    let doubtColor: Color
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var claimed: some View {
+        Text(name)
+            .font(nameFont)
+            .foregroundStyle(nameColor)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .accessibilityIdentifier("claimed-name")
+    }
+    private var doubt: some View {
+        Text("name not verified")
+            .font(doubtFont)
+            .foregroundStyle(doubtColor)
+            // On its own line at the largest sizes it wraps: never cut, and never wider than what holds it.
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+            .multilineTextAlignment(.leading)
+            .layoutPriority(1)
+            .accessibilityIdentifier("claimed-doubt")
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 0) {
+                claimed
+                doubt
+            }
+        } else {
+            HStack(spacing: 5) { claimed; doubt }
+        }
+    }
+}
+
+/// A claimed sender's card is spoken as one sentence; any other card keeps its own words.
+private struct ClaimedSpoken: ViewModifier {
+    let from: MessageFrom
+    func body(content: Content) -> some View {
+        if from.claimedName != nil {
+            content.accessibilityLabel(from.spoken)
+        } else {
+            content
+        }
+    }
+}
+
 /// What the host typed into this session for another session, or about one (`FeedBlock.from`,
 /// the host's `server/envelope.ts`): theirs, on the left, under its agent's mark and its name,
 /// which opens it. Never your bubble. The host's events about a session ("finished its turn")
@@ -434,7 +490,10 @@ struct FromCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 FromMark(from: from, size: 18)
-                if from.isUnknown {
+                if let claimed = from.claimedName {
+                    ClaimedSenderLine(name: claimed, nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
+                                      doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                } else if from.isUnknown {
                     Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
                         .foregroundStyle(theme.text2)
@@ -491,6 +550,8 @@ struct FromCard: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .modifier(FromEdge())
         .accessibilityElement(children: .contain)
+        // Only a claimed name is spoken as one sentence; the others stay as they were.
+        .modifier(ClaimedSpoken(from: from))
         .accessibilityAction(named: isOpen ? "Fold" : "Unfold") { toggle() }
         .accessibilityIdentifier("from-card")
     }
@@ -690,6 +751,9 @@ struct FromMark: View {
     var body: some View {
         if from?.isAh == true {
             AhGlyph(size: size)
+        } else if let icon = from?.claimedIcon {
+            // Its chosen emoji stands where the terminal mark was.
+            Text(icon).font(.system(size: size * 0.9)).frame(width: size, height: size).accessibilityHidden(true)
         } else if from?.isUnknown == true {
             Image(systemName: "terminal").font(.system(size: size * 0.75)).frame(width: size, height: size).accessibilityHidden(true)
         } else {

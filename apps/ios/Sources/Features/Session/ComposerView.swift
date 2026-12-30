@@ -2994,7 +2994,8 @@ struct QueueTrayView: View {
     /// "Chips padding finished its turn": whom a row of theirs is from.
     private func theirLine(_ item: QueueItem) -> String {
         guard let from = item.from else { return Uploads.summary(item.text) }
-        return from.heading
+        // Beside the tray's buttons there's no room for a claimed name with its doubt whole: its row names it.
+        return from.isUnknown ? MessageFrom.senderUnknown : from.heading
     }
 
     /// What another session sent, or the host about one, in its place in the queue: whom it's from
@@ -3009,7 +3010,12 @@ struct QueueTrayView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     FromMark(from: item.from, size: 14)
-                    Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                    if let claimed = item.from?.claimedName {
+                        ClaimedSenderLine(name: claimed, nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
+                                          doubtFont: .ah(.caption), doubtColor: theme.muted)
+                    } else {
+                        Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                    }
                 }
                 Text(item.from?.peek(item.text) ?? item.text).font(.ah(.callout)).foregroundStyle(theme.muted).lineLimit(1)
             }
