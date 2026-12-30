@@ -80,9 +80,15 @@ export class HostLinks {
   /** Told when a host comes, goes or changes. */
   changed: () => void = () => {};
   /** What a host says it runs. Later frames wait for it. */
-  inventory: (hostId: string, said: Inventory, current: () => boolean) => Promise<void> = async () => {};
+  inventory: (hostId: string, said: Inventory, current: () => boolean, generation: number) => Promise<void> = async () => {};
   /** A host is connected and has said what it runs: what was left open with it can be settled. */
   connected: (hostId: string, current: () => boolean) => void = () => {};
+  /**
+   * A capture it pushed for the House Briefing (hosts/briefingSync.ts), heard
+   * under this socket's host id and no other. In frame order, after what it
+   * said it runs; the handler itself need not be waited for.
+   */
+  briefingPush: (hostId: string, frame: Record<string, unknown>, current: () => boolean, generation: number) => void = () => {};
 
   /** Answers what one of its sessions asks (asks.ts). */
   asked: (hostId: string, ask: Ask, signal: AbortSignal) => Promise<Response> = async () => {
@@ -200,6 +206,12 @@ export class HostLinks {
         });
         return;
       }
+      if (f?.t === 'briefing') {
+        then(() => {
+          if (this.links.get(host.id) === link) this.briefingPush(host.id, f, () => this.links.get(host.id) === link && link.ws.readyState === link.ws.OPEN, link.generation);
+        });
+        return;
+      }
       const result = f?.t === 'result' ? parseResult(f) : null;
       if (result) {
         // Once: a repeat would keep its place in line too, and what's said between them.
@@ -226,7 +238,7 @@ export class HostLinks {
   private async hear(hostId: string, link: Link, f: Record<string, unknown>): Promise<void> {
     const said = this.links.get(hostId) === link ? parseInventory(f) : null;
     if (!said) return;
-    await this.inventory(hostId, said, () => this.links.get(hostId) === link);
+    await this.inventory(hostId, said, () => this.links.get(hostId) === link, link.generation);
     if (link.told || this.links.get(hostId) !== link) return;
     link.told = true;
     this.connected(hostId, () => this.links.get(hostId) === link && link.ws.readyState === link.ws.OPEN);

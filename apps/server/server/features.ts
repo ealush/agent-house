@@ -11,7 +11,7 @@
 
 /** Feature name → contract version. Each feature module adds itself when it ships. */
 export const FEATURES: Record<string, number> = {
-  /** GET /api/briefing?from=&to=: a day's turns on this host, end exclusive (at most 25 hours); each turn's changes come from the next snapshot in its session. 2: `house=1` reads kept turns from joined hosts, backfilled when they connect. */
+  /** GET /api/briefing?from=&to=: a day's turns on this host, end exclusive (at most 25 hours); each turn's changes come from the next snapshot in its session. 2: `house=1` reads kept turns from joined hosts, backfilled when they connect and pushed as each turn is captured there. */
   briefing: 2,
   /** Per-session companion shells: /api/sessions/:uid/terminal, windows' terminal status. 2: GET …/terminal/text, POST's `run: false`. */
   attachedTerminal: 2,

@@ -1149,7 +1149,8 @@ const moves = new Moves({
 });
 core.moving = (uid) => moves.moving(uid);
 core.movingTo = (uid) => moves.to(uid);
-const briefing = new Briefing(getDb(), () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 }));
+const briefingRetention = () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 });
+const briefing = new Briefing(getDb(), briefingRetention);
 const briefingBackfill = new BriefingBackfill({
   db: getDb(),
   ask: (id, request) => hostLinks.call(id, 'briefing', request, 5000),
@@ -1161,6 +1162,23 @@ hostLinks.connected = (id, current) => {
   houseUpdate?.connected(id);
   if ((hosts.get(id)?.info?.features?.briefing ?? 0) >= 2) {
     void briefingBackfill.pull(id, current).catch((err) => console.error('hosts: briefing backfill:', err));
+  }
+};
+// A capture pushed as it happens, from a host new enough to send turns for
+// the House. Not waited for here: it queues behind that host's pull, in
+// hosts/briefingSync.ts, so frames behind it aren't held up by either.
+hostLinks.briefingPush = (id, frame, current, generation) => {
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) < 2) return;
+  void briefingBackfill.push(id, frame, current, generation).catch((err) => console.error('hosts: briefing push:', err));
+};
+// Every inventory also heals a push dropped since the last one (one pull,
+// rate-limited in hosts/briefingSync.ts); not waited for, as a pull can take
+// pages and the frames behind this inventory shouldn't wait on it.
+const hearInventory = hostLinks.inventory;
+hostLinks.inventory = async (id, said, current, generation) => {
+  await hearInventory(id, said, current, generation);
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) >= 2) {
+    void briefingBackfill.inventory(id, current, generation)?.catch((err) => console.error('hosts: briefing heal:', err));
   }
 };
 const CUT_SHORT = { error: 'ah stopped before this started', code: 'never_started' };
@@ -1910,6 +1928,14 @@ await notices.load().catch((err) => console.error('notices: reading what is open
 const pruneNotices = () => notices.prune().catch((err) => console.error('notices: forgetting old ones failed:', err));
 await pruneNotices();
 setInterval(() => void pruneNotices(), 3600_000).unref();
+// The Briefing mirror is kept by this hub's own retention, pruned on its own
+// clock: a joined host asleep past its window, or pruning its own snapshots,
+// does not take yesterday with it. Revoking a host purges its rows (hosts/store.ts).
+if (!joined) {
+  const pruneMirror = () => void briefingBackfill.prune(briefingRetention()).catch((err) => console.error('hosts: briefing prune:', err));
+  pruneMirror();
+  setInterval(pruneMirror, 3600_000).unref();
+}
 await spaces.load().catch((err) => console.error('spaces: reading spaces.json failed:', err));
 // Continuations a restart interrupted: watched again, or marked failed if nothing launched.
 await portable.recover().then(
@@ -2076,6 +2102,24 @@ function tellHub(state: State): void {
 async function tellHubNow(): Promise<void> {
   await core.tick();
   await telling;
+}
+// Each capture here, pushed to the hub as it happens: the new turn's row and
+// the previous turn's, whose counts it just made known. One session's pushes
+// go in capture order, so an older frame can't land after a newer one and
+// undo its counts. Not connected, or nothing to show: nothing is queued, and
+// the hub's pull on the next connection heals it.
+if (runner) {
+  const pushing = new Map<string, Promise<void>>();
+  core.onSnapshotCaptured = (uid, snapshotId) => {
+    const before = pushing.get(uid) ?? Promise.resolve();
+    const next = before.catch(() => {}).then(async () => {
+      const source = core.registry.hostId;
+      if (!source || !runner.connected) return;
+      runner.tellBriefing(source, await briefing.captured(uid, snapshotId));
+    }).catch((err) => console.error('hub: briefing push:', err));
+    pushing.set(uid, next);
+    void next.then(() => { if (pushing.get(uid) === next) pushing.delete(uid); });
+  };
 }
 if (runner) core.afterTick.add((state) => tellHub(state));
 if (runner) core.afterTick.add((state) => runner.tellOffers(hostOffers(state)));

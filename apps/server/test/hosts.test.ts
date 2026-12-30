@@ -581,6 +581,55 @@ test('the House Briefing backfills a hand-started session after inventory and ke
   }
 });
 
+test('the House Briefing: a turn on the joined machine shows at the hub as it happens, and goes when it is revoked', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { hub, farId, farProject } = house;
+    const made = await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, label: 'Print run', worktree: false, placement: { hostId: farId } } });
+    assert.equal(made.status, 201, made.body);
+    const { uid } = made.json();
+    await until(async () => {
+      const w = await windowOf(hub, uid);
+      return w?.agent === 'claude' && ['idle', 'attention'].includes(w.status) && w;
+    }, 15_000, 'the agent up on the joined machine');
+    const connection = (await hostNamed(hub, 'far')).connection;
+    const at = Math.floor(Date.now() / 1000);
+    const read = async () => (await http(hub, 'GET', `/api/briefing?house=1&from=${at - 60}&to=${at + 3600}`)).json();
+    const shown = async () => (await read()).sessions.find((s: { uid: string }) => s.uid === uid);
+
+    // One real turn there, pushed as it is captured: no reconnect, the same
+    // connection throughout, and its counts not known until the next turn.
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Set the type' } })).status, 200);
+    const first = await until(async () => {
+      const s = await shown();
+      return s?.turns.some((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type') && s;
+    }, 15_000, 'the turn in the hub Briefing without a reconnect');
+    assert.equal(first.hostId, farId);
+    assert.equal(first.turns.find((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type').changes, null);
+    assert.deepEqual([(await hostNamed(hub, 'far')).online, (await hostNamed(hub, 'far')).connection], [true, connection]);
+
+    // Work lands between turns; the next capture pushes the first turn's
+    // counts with its own row.
+    writeFileSync(join(farProject, 'README.md'), 'hi\nmore\n');
+    writeFileSync(join(farProject, 'proof.txt'), 'proof\n');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Check the proof' } })).status, 200);
+    const counted = await until(async () => {
+      const s = await shown();
+      const turn = s?.turns.find((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type');
+      return turn?.changes && s;
+    }, 30_000, "the first turn's counts after the next turn");
+    assert.equal(counted.turns.find((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type').changes.files, 2);
+    assert.ok(counted.turns.some((t: { promptExcerpt: string }) => t.promptExcerpt === 'Check the proof'));
+
+    // Revoked: its rows go with it.
+    assert.equal((await http(hub, 'DELETE', `/api/hosts/${farId}`)).status, 200);
+    await until(async () => !(await shown()), 10_000, 'gone from the Briefing when revoked');
+    assert.ok(!(await read()).hosts.some((h: { id: string }) => h.id === farId));
+  } finally {
+    await house.close();
+  }
+});
+
 test('Run on: what’s decided on the hub can’t be got around, there or here', async () => {
   const house = await startHouse();
   try {

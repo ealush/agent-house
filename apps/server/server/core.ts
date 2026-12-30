@@ -491,6 +491,8 @@ export class Core {
   /** Text that ah typed into a sign-in's field, its Enter withheld (`typeAtGate`), by session, and the screen it went into. In memory alone, for ten minutes: it's a code or a key. */
   private unsentAtGate = new Map<string, { text: string; before: string[] }>();
   private snapshots: TurnSnapshots;
+  /** Told of each snapshot capture here, as it lands (a joined host pushes it to its hub). */
+  onSnapshotCaptured: ((uid: string, snapshotId: number) => void) | null = null;
   private lastPrune = 0;
   private peers: Peers | null = null;
   /** Each agent CLI's current choices, and the host's hidden and added agents. */
@@ -622,6 +624,7 @@ export class Core {
     this.clocks = new TurnClocks(registry);
     this.promptStore = prompts;
     this.snapshots = new TurnSnapshots(registry, snapshots, () => this.config, STATE_DIR);
+    this.snapshots.captured = (uid, info) => this.onSnapshotCaptured?.(uid, info.id);
     this.config = config;
     this.basePresets = config.presets;
     this.viewers = viewers;
