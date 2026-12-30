@@ -162,8 +162,20 @@ private func type(_ words: String, in composer: ComposerModel) {
     let quote = composer.quoteOwn("old words [Image #1415]\nsecond line")
     #expect(quote?.kind == .quote && quote?.source == "You")
     #expect(composer.message == "new words\n\n> old words\n> second line")
+    let code = makeComposer()
+    code.quoteOwn("[Image #7] Run this:\n\n    if ok {\n        go()\n    }")
+    #expect(code.message == "> Run this:\n>\n>     if ok {\n>         go()\n>     }")
     let pictures = makeComposer()
     pictures.quoteOwn("[Image #1415]")
     #expect(pictures.message == "> Picture")
     #expect(pictures.snippets.first?.source == "You")
+}
+
+/// A swipe that turns into a scroll lets go, up or down; one that wavers, or comes back, doesn't.
+@Test func aSwipeThatTurnsIntoAScrollLetsGo() {
+    #expect(SwipeTravel.isScroll(sideways: 70, upDown: 90))
+    #expect(SwipeTravel.isScroll(sideways: 70, upDown: -90))
+    #expect(!SwipeTravel.isScroll(sideways: 70, upDown: 50))
+    #expect(!SwipeTravel.isScroll(sideways: 5, upDown: 9))
+    #expect(!SwipeTravel.isScroll(sideways: 0, upDown: 20))
 }

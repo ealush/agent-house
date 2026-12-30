@@ -1927,14 +1927,10 @@ final class ComposerModel {
     /// quote as "Picture". The source is "You", as an answer's quote carries its own.
     @discardableResult
     func quoteOwn(_ text: String) -> Snippet? {
-        let pattern = try! NSRegularExpression(pattern: #"\[Image #\d+\]"#)
-        let range = NSRange(text.startIndex..., in: text)
-        var body = pattern.stringByReplacingMatches(in: text, range: range, withTemplate: "")
-        body = body.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
-        if body.isEmpty { body = "Picture" }
+        // The marker and the spaces it leaves; the rest stands as written, empty lines and a code's indents too.
+        let words = text.replacingOccurrences(of: #"[ \t]*\[Image #\d+\](?=[ \t]*(\n|$))"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[Image #\d+\][ \t]*"#, with: "", options: .regularExpression)
+        let body = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Picture" : words
         return addSnippet(kind: .quote, body: body, source: "You")
     }
 

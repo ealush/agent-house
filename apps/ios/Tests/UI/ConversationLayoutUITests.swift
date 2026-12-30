@@ -1918,29 +1918,32 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("claimed name queued, largest text")
     }
 
-    /// 57. Earlier words: a diagonal drag on your own bubble (more up or down than
-    /// sideways, past the mark sideways) lets the swipe go and puts nothing in the
-    /// box; a true swipe right then quotes it, a quote chip and never a reuse one.
-    func test57DiagonalDragOnYourOwnBubbleQuotesNothing() async throws {
-        try await host.send(Self.main, ["/long 2"])
+    /// 57. A swipe right on your own message quotes it, as on an answer: a quote in the box, never its bare
+    /// words over it. A drag across it that scrolls puts nothing there (what turns into one: `SwipeTravel`).
+    func test57ASwipeOnYourOwnMessageQuotesIt() async throws {
+        try await host.send(Self.main, ["Look at the index."])
         open(Self.main)
         settle(1.5)
-        let own = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '/long 2'")).allElementsBoundByIndex
-            .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
-        let bubble = try XCTUnwrap(own, "no bubble of your own on screen")
+        // The answer says the words again: yours is the one with nothing before them, on the right.
+        func own() throws -> XCUIElement {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Look at the index.' AND NOT label CONTAINS 'Done' AND NOT label CONTAINS 'request'"))
+            return try XCTUnwrap(said.allElementsBoundByIndex.last {
+                $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.maxX > window.maxX - 60
+            }, "no message of your own on screen")
+        }
+        let bubble = try own()
+        let quote = app.descendants(matching: .any)["snippet-chip-quote"], reused = app.descendants(matching: .any)["snippet-chip-reuse"]
         let start = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-        // Sideways past the 58 pt mark, but farther down: a scroll that began sideways.
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 90, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 100)), withVelocity: .slow, thenHoldForDuration: 0.2)
         settle(1)
-        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-quote"].exists, "a diagonal drag quoted your own message")
-        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-reuse"].exists, "a diagonal drag reused your own message")
-        // A true swipe right on the same bubble quotes it.
-        let again = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-        again.press(forDuration: 0.05, thenDragTo: again.withOffset(CGVector(dx: window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertFalse(quote.exists || reused.exists, "a scroll across your own message put it in the box")
+        let again = try own().coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        again.press(forDuration: 0.05, thenDragTo: again.withOffset(CGVector(dx: 100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "a swipe right put no quote in the box")
+        XCTAssertTrue(quote.label.contains("Look at the index.") && !quote.label.contains("Done"), "the quote isn't your message: \(quote.label)")
+        XCTAssertFalse(reused.exists, "a swipe right put your message over the box as it is")
         settle(1)
-        XCTAssertTrue(app.descendants(matching: .any)["snippet-chip-quote"].waitForExistence(timeout: 5), "a true swipe right put no quote in the box")
-        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-reuse"].exists, "a swipe right reused your own message instead of quoting it")
-        keep("own-bubble-quoted")
+        keep("own-message-quoted")
         removeQuote()
     }
 

@@ -2031,7 +2031,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private var idleInk: UIColor = .secondaryLabel
     private var swipeArmed = false
     /// A diagonal drag let the swipe go: more travel up or down than sideways, so it's a
-    /// scroll that began sideways. Letting go then commits nothing.
+    /// scroll that began sideways. Letting go then commits nothing. `SwipeTravel`.
     private var swipeLetGo = false
     private var swipeInstalled = false
     /// The height the badge is held at: the dragged block's middle (nil: the message's), kept
@@ -2523,7 +2523,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         case .changed:
             let travel = pan.translation(in: self)
             let raw = max(0, travel.x * swipeWay)
-            if !swipeLetGo && abs(travel.y) > raw {
+            if !swipeLetGo && SwipeTravel.isScroll(sideways: raw, upDown: travel.y) {
                 swipeLetGo = true
                 swipeArmed = false
                 settleBadge()
