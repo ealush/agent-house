@@ -4760,6 +4760,8 @@ a.btn {
   .fs-row > .btn.fs-insert { display: none; }
   .fs-row .fs-size { display: none; }
 }
+.folder-download-body { padding: 20px; }
+.folder-download-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .fs-foot {
   flex-wrap: wrap;
@@ -6417,7 +6419,7 @@ label:has(> input[type='checkbox'][switch]) small {
 .narrow .fs-row:has(.fs-row-menu) > .fs-act {
   display: none;
 }
-.narrow .fs-row-menu {
+.narrow .fs-row-menu, .fs-row-menu-always {
   display: inline-flex;
 }
 /* In a Space's sheet the browser keeps to the screen: a long path scrolls in its bar. */

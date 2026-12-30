@@ -56,6 +56,8 @@ ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (
 // neither a call, a reason nor an entry here does.
 const PENDING = {
   'GET /api/briefing': 'Briefing: the web page ships first; the native Briefing page is pending.',
+  'GET /api/fs/archive/plan': 'Folder zip downloads: the native client follows the server and web stack (fileArchives 1).',
+  'GET /api/fs/archive': 'Folder zip downloads: the native client follows the server and web stack (fileArchives 1).',
   'GET /api/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'GET /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',
   'POST /api/sessions/([\\w-]{1,40})/recovery': 'Recovery from limits and crashes: the session header and its menu.',

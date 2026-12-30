@@ -12,6 +12,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config.ts';
 import { route, type Audit, type Route } from './router.ts';
+import { planArchive, sendArchive } from '../fileArchive.ts';
 
 export type FilesRouteDeps = {
   audit: Audit;
@@ -33,6 +34,11 @@ export function filesRoutes({ audit, config, uploadDir }: FilesRouteDeps): Route
       return send(res, 200, await projectFiles(dir, (url.searchParams.get('q') ?? '').slice(0, 200)));
     }),
     route('GET', /^\/api\/fs\/file$/, ({ res, url }) => sendFile(res, url.searchParams.get('path') ?? '', url.searchParams.get('download') === '1')),
+    route('GET', /^\/api\/fs\/archive\/plan$/, async ({ res, url }) => {
+      const { entries: _, ...summary } = await planArchive(url.searchParams.get('path') ?? '', url.searchParams.get('includeDependencies') === '1');
+      return send(res, 200, summary);
+    }),
+    route('GET', /^\/api\/fs\/archive$/, ({ res, url }) => sendArchive(res, url.searchParams.get('path') ?? '', url.searchParams.get('includeDependencies') === '1', url.searchParams.get('revision'))),
     // Pictures, video and sound for the media viewers, in byte ranges (files.ts sendMedia).
     route('GET', /^\/api\/fs\/media$/, ({ req, res, url }) => sendMedia(res, url.searchParams.get('path') ?? '', req.headers.range)),
     route('POST', /^\/api\/fs\/upload$/, async ({ req, res, url }) => {

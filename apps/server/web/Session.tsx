@@ -978,6 +978,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       <FilesPanel
         key={client.machine}
         fs={client.fs}
+        archives={(features?.fileArchives ?? 0) >= 1}
         start={abs(w.cwd)}
         cwd={abs(w.cwd)}
         agent={w.agent}

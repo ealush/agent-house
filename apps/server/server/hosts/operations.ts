@@ -142,6 +142,8 @@ function agentsAway(body: unknown): unknown {
 }
 
 export const HOST_ROUTES: readonly HostRoute[] = [
+  { method: 'GET', path: /^\/api\/fs\/archive\/plan$/, audit: null, needs: { feature: 'fileArchives', version: 1, what: 'downloading folders' } },
+  { method: 'GET', path: /^\/api\/fs\/archive$/, audit: null, stream: 'out', needs: { feature: 'fileArchives', version: 1, what: 'downloading folders' } },
   { method: 'GET', path: /^\/api\/fs\/(?:list|complete)$/, audit: null, needs: there(6, 'its files') },
   { method: 'GET', path: /^\/api\/fs\/(?:file|media)$/, audit: null, stream: 'out', needs: there(6, 'its files') },
   { method: 'POST', path: /^\/api\/fs\/mkdir$/, audit: 'file.mkdir', needs: there(6, 'its files') },

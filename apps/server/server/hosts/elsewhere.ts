@@ -757,7 +757,7 @@ export class Elsewhere {
       if ('refused' in got) return send(res, got.refused.status, got.refused.body), true;
       far = got.ws;
       if (out || req.destroyed) far.terminate();
-      if (r.stream === 'out') return await toResponse(far, res), true;
+      if (r.stream === 'out') return await toResponse(far, res, { archive: path === '/api/fs/archive' }), true;
       // Hung up on: what was sent so far is dropped there.
       req.on('close', () => !req.complete && far?.terminate());
       const said = await deliver(req, far).catch(() => null);

@@ -163,6 +163,8 @@ GET    ^\/api\/spaces\/([^/]{1,600})\/brief$
 GET    ^\/api\/fs\/list$
 GET    ^\/api\/fs\/complete$
 GET    ^\/api\/fs\/file$
+GET    ^\/api\/fs\/archive\/plan$
+GET    ^\/api\/fs\/archive$
 GET    ^\/api\/fs\/media$
 POST   ^\/api\/fs\/upload$
 POST   ^\/api\/fs\/mkdir$

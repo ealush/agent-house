@@ -6,13 +6,28 @@ export type DownloadFile = { name: string; url: string };
 // through the browser's download manager, including files much larger than device RAM.
 const SHARE_MAX = 50 * 1024 * 1024;
 
-export function downloadFiles(files: DownloadFile[]) {
+export function downloadFiles(files: DownloadFile[], inPlace = false) {
+  // After an await, no new tab and no page change: Chromium and WebKit do
+  // not take a programmatic download link then, so one file goes through a
+  // hidden frame. An attachment downloads; a refusal lands in the frame,
+  // not over the app as location.href would put it.
+  if (inPlace && files.length === 1) {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.onload = () => setTimeout(() => frame.remove(), 1000);
+    document.body.append(frame);
+    frame.src = files[0].url;
+    setTimeout(() => frame.remove(), 30_000);
+    return;
+  }
   for (const file of files) {
     const a = document.createElement('a');
     a.href = file.url;
     a.download = file.name;
     a.rel = 'noopener';
-    a.target = '_blank';
+    // After an await the press may no longer count, and a new tab can be
+    // refused as a pop-up; an attachment from this origin stays on the page.
+    if (!inPlace) a.target = '_blank';
     document.body.append(a);
     a.click();
     a.remove();
@@ -37,8 +52,10 @@ export function needsShareDownload(): boolean {
 /** The Download button on a home-screen iPhone/iPad: prepare with progress first,
  * then a fresh tap opens the system sheet (Save to Files). Never await a network
  * read inside that final tap. */
-function ShareDownload({ files, className, ariaLabel, disabled }: {
+function ShareDownload({ files, className, ariaLabel, disabled, resolve, onError }: {
   files: DownloadFile[]; className: string; ariaLabel?: string; disabled?: boolean;
+  /** Asked again on the press (a folder's fresh plan); its refusal is said where the press was. */
+  resolve?: () => Promise<DownloadFile[]>; onError?: (message: string) => void;
 }) {
   const [ready, setReady] = useState<File[] | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -61,8 +78,9 @@ function ShareDownload({ files, className, ariaLabel, disabled }: {
     let done = 0;
     let total = 0;
     try {
+      const asked = resolve ? await resolve() : files;
       const copied: File[] = [];
-      for (const file of files) {
+      for (const file of asked) {
         const res = await fetch(file.url, { signal: ask.signal });
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Couldn't read ${file.name} (${res.status})`);
         const reader = res.body?.getReader();
@@ -88,7 +106,7 @@ function ShareDownload({ files, className, ariaLabel, disabled }: {
       if (!navigator.canShare({ files: copied })) throw new Error('This device cannot save these files.');
       if (!ask.signal.aborted) setReady(copied);
     } catch (e) {
-      if (!ask.signal.aborted) setError(errorText(e));
+      if (!ask.signal.aborted) { setError(errorText(e)); onError?.(errorText(e)); }
     } finally {
       if (!ask.signal.aborted) setProgress(null);
     }
@@ -119,11 +137,15 @@ function ShareDownload({ files, className, ariaLabel, disabled }: {
 /** One file's Download: the filled ink button where the Chief asked for it
  * (`filled`), a quiet row action elsewhere. On a home-screen iPhone/iPad the
  * same button prepares, then opens the sheet. */
-export function FileDownload({ url, name, label = 'Download', ariaLabel, filled }: DownloadFile & {
+export function FileDownload({ url, name, label = 'Download', ariaLabel, filled, resolve, onError }: DownloadFile & {
   label?: string; ariaLabel?: string; filled?: boolean;
+  resolve?: () => Promise<DownloadFile[]>; onError?: (message: string) => void;
 }) {
   const className = filled ? 'btn light small fs-download' : 'btn ghost small fs-download';
-  if (needsShareDownload()) return <ShareDownload files={[{ url, name }]} className={className} ariaLabel={ariaLabel} />;
+  if (needsShareDownload()) return <ShareDownload files={[{ url, name }]} className={className} ariaLabel={ariaLabel} resolve={resolve} onError={onError} />;
+  if (resolve) return <button type="button" className={className} aria-label={ariaLabel} onClick={() => {
+    void resolve().then((files) => downloadFiles(files, true), (e) => onError?.(errorText(e)));
+  }}>{label}</button>;
   return <a className={className} href={url} download={name} target="_blank" rel="noopener" aria-label={ariaLabel}>{label}</a>;
 }
 
