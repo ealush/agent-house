@@ -41,7 +41,16 @@ for (const at of ['hub', 'far'] as const) {
       assert.deepEqual((await taskAtHub()).dependsOn, dependsOn);
 
       // Its own tools: both machines' sessions, one started on each, and a prompt to it.
-      const spawned = await tool(home, chief, 'session_spawn', { preset: 'claude', taskId, name: 'afar', host: otherName, cwd: folder, space: 'Alpha', worktree: false, prompt: 'first task' });
+      const launch = { preset: 'claude', taskId, name: 'afar', host: otherName, cwd: folder, space: 'Alpha', worktree: false, prompt: 'first task', requestId: 'chief-measure-it' };
+      const before = await taskAtHub();
+      const refused = await tool(home, chief, 'session_spawn', launch);
+      assert.ok(refused.error, refused.text);
+      assert.match(refused.text, /task_waiting/);
+      assert.ok(refused.text.includes(`${dependsOn[0]} "Prepare the gauge" (todo)`), refused.text);
+      assert.deepEqual(await taskAtHub(), before);
+      const done = await tool(home, chief, 'task_update', { id: dependsOn[0], status: 'done' });
+      assert.ok(!done.error, done.text);
+      const spawned = await tool(home, chief, 'session_spawn', launch);
       assert.ok(!spawned.error, spawned.text);
       const afar = JSON.parse(spawned.text).uid as string;
       const assigned = await taskAtHub();

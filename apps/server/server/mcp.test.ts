@@ -197,13 +197,31 @@ test('worker mail_report_up defaults to $AH_MANAGED_BY and blocks directives', a
   assert.equal((calls[0].body as { kind: string }).kind, 'report');
 });
 
+test('task order: session_spawn advertises and forwards an explicit early start', async () => {
+  const { calls, api } = fakeApi({
+    'POST /api/windows': () => ({ status: 201, data: { id: '@9', uid: 'ah-worker' } }),
+  });
+  const chief: McpContext = { role: 'chief', sessionUid: 'ah-chief001', space: 'Launch', managedBy: null, api };
+  const properties = toolsForRole('chief', null).find((tool) => tool.name === 'session_spawn')?.inputSchema.properties as Record<string, { type: string; description: string }>;
+  const result = await handleMcpRequest({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+      name: 'session_spawn', arguments: { preset: 'claude', cwd: '/srv/app', taskId: 'tk-aaaa0001', startEarly: true },
+    },
+  }, chief);
+  assert.equal((result?.result as { isError?: boolean }).isError, undefined);
+  assert.equal((calls[0].body as { startEarly?: boolean }).startEarly, true);
+  assert.equal(properties.startEarly?.type, 'boolean');
+  assert.match(properties.taskId.description, /done.*startEarly/);
+});
+
 test('task_create advertises and forwards a list of prerequisite task ids', async () => {
   const { calls, api } = fakeApi({
     'POST /api/fleet/tasks': (body) => ({ status: 201, data: body }),
   });
   const chief: McpContext = { role: 'chief', sessionUid: 'ah-chief001', space: 'Launch', managedBy: null, api };
-  const properties = toolsForRole('chief', null).find((tool) => tool.name === 'task_create')?.inputSchema.properties as Record<string, { type: string; items?: { type: string } }>;
+  const properties = toolsForRole('chief', null).find((tool) => tool.name === 'task_create')?.inputSchema.properties as Record<string, { type: string; items?: { type: string }; description: string }>;
   assert.deepEqual([properties.dependsOn.type, properties.dependsOn.items?.type], ['array', 'string']);
+  assert.match(properties.dependsOn.description, /launch.*refused.*done/);
   const dependsOn = ['tk-aaaa0001', 'tk-aaaa0002'];
   const create = (deps: unknown) => handleMcpRequest({
     jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'task_create', arguments: { title: 'Publish', dependsOn: deps } },
@@ -220,6 +238,8 @@ test('task_create advertises and forwards a list of prerequisite task ids', asyn
 test('the Chief playbook explains how to create and hand out each task', () => {
   assert.match(renderRolePlaybook({ role: 'chief' }), /task_create.*taskId.*session_spawn.*ah records who has it/);
   assert.match(renderRolePlaybook({ role: 'chief', hasMcp: false }), /ah task add.*ah new --task ID/);
+  assert.match(renderRolePlaybook({ role: 'chief' }), /dependsOn.*done.*startEarly/);
+  assert.match(renderRolePlaybook({ role: 'chief', hasMcp: false }), /--depends.*done.*--start-early/);
 });
 
 for (const role of ['worker', 'reviewer'] as const) {

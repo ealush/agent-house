@@ -108,12 +108,46 @@ function checkPriority(val: unknown): number {
   return val;
 }
 
+const MAX_DEPENDENCIES = 50;
+
 function checkDepends(val: unknown): string[] {
   if (val === undefined || val === null) return [];
-  if (!Array.isArray(val) || val.length > 50 || val.some((x) => typeof x !== 'string' || !/^tk-[0-9a-f]{8}$/.test(x))) {
+  if (!Array.isArray(val) || val.length > MAX_DEPENDENCIES || val.some((x) => typeof x !== 'string' || !/^tk-[0-9a-f]{8}$/.test(x))) {
     throw new FleetError(400, 'invalid_task', 'dependsOn must be a list of task ids (tk-xxxxxxxx)');
   }
   return [...new Set(val)];
+}
+
+/** Check the proposed edges in the same transaction that saves them. */
+async function checkDependencyGraph(tx: Prisma.TransactionClient, id: string, dependsOn: string[]): Promise<void> {
+  if (dependsOn.includes(id)) throw new FleetError(400, 'invalid_task', `task ${id} cannot depend on itself`);
+  const pending = [...dependsOn];
+  // A task reached by two paths only needs visiting once. Keep the first path for the error.
+  const parents = new Map(dependsOn.map((predecessor) => [predecessor, id]));
+  for (let offset = 0; offset < pending.length;) {
+    const batch = pending.slice(offset, offset + MAX_DEPENDENCIES);
+    const rows = await tx.fleetTask.findMany({ where: { id: { in: batch } }, select: { id: true, dependsOnJson: true } });
+    if (offset === 0 && rows.length !== batch.length) {
+      const found = new Set(rows.map((row) => row.id));
+      const missing = batch.find((predecessor) => !found.has(predecessor));
+      throw new FleetError(400, 'invalid_task', `predecessor task ${missing} does not exist`);
+    }
+    offset += batch.length;
+    for (const row of rows) {
+      for (const predecessor of parseList(row.dependsOnJson)) {
+        if (predecessor === id) {
+          const circle = [id];
+          for (let at = row.id; at !== id; at = parents.get(at)!) circle.push(at);
+          circle.push(id);
+          throw new FleetError(400, 'invalid_task', `task dependency circle: ${circle.reverse().join(' -> ')}`);
+        }
+        if (parents.has(predecessor)) continue;
+        if (pending.length >= 1000) throw new FleetError(400, 'invalid_task', 'task dependencies reach more than 1,000 predecessors');
+        parents.set(predecessor, row.id);
+        pending.push(predecessor);
+      }
+    }
+  }
 }
 
 export class TaskStore {
@@ -160,24 +194,28 @@ export class TaskStore {
     const dependsOn = checkDepends(input.dependsOn);
     const verifyCmd = typeof input.verifyCmd === 'string' && input.verifyCmd.trim() ? input.verifyCmd.trim().slice(0, 4000) : null;
     const ts = now();
-    const row = await this.db.fleetTask.create({
-      data: {
-        id: makeId(),
-        title,
-        description,
-        status,
-        priority,
-        ownerUid,
-        claimedOwner: checkUid(input.claimedOwner, 'ownerUid'),
-        assignedUid,
-        space,
-        checkoutId,
-        dependsOnJson: JSON.stringify(dependsOn),
-        verifyCmd,
-        createdAt: ts,
-        updatedAt: ts,
-      },
-    });
+    const data = {
+      id: makeId(),
+      title,
+      description,
+      status,
+      priority,
+      ownerUid,
+      claimedOwner: checkUid(input.claimedOwner, 'ownerUid'),
+      assignedUid,
+      space,
+      checkoutId,
+      dependsOnJson: JSON.stringify(dependsOn),
+      verifyCmd,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    const row = dependsOn.length
+      ? await this.db.$transaction(async (tx) => {
+          await checkDependencyGraph(tx, data.id, dependsOn);
+          return tx.fleetTask.create({ data });
+        })
+      : await this.db.fleetTask.create({ data });
     this.onChange?.();
     return view(row);
   }
@@ -212,6 +250,7 @@ export class TaskStore {
     id: string;
     requestId: string;
     space: string | null;
+    startEarly?: boolean;
     isLive: (uid: string) => boolean;
     authorize: (task: TaskView) => void;
   }): Promise<void> {
@@ -224,6 +263,17 @@ export class TaskStore {
       if (task.assignedUid && o.isLive(task.assignedUid)) throw new FleetError(409, 'task_already_assigned', `this task is assigned to live session ${task.assignedUid}`);
       const pending = await tx.launch.findFirst({ where: { taskId: o.id, state: { in: ['pending', 'unknown'] } } });
       if (pending) throw new FleetError(409, 'task_already_assigned', 'a session is already starting for this task');
+      const dependsOn = o.startEarly ? [] : parseList(task.dependsOnJson);
+      if (dependsOn.length) {
+        const rows = await tx.fleetTask.findMany({ where: { id: { in: dependsOn } }, select: { id: true, title: true, status: true } });
+        const predecessors = new Map(rows.map((row) => [row.id, row]));
+        const waiting = dependsOn.flatMap((id) => {
+          const predecessor = predecessors.get(id);
+          if (!predecessor) return [`${id} (missing)`];
+          return predecessor.status === 'done' ? [] : [`${id} ${JSON.stringify(predecessor.title)} (${predecessor.status})`];
+        });
+        if (waiting.length) throw new FleetError(409, 'task_waiting', `Waiting on ${waiting.join(', ')}. Start again when the predecessors are done.`);
+      }
       await tx.launch.update({ where: { requestId: o.requestId }, data: { taskId: o.id } });
     });
   }
@@ -264,38 +314,48 @@ export class TaskStore {
       result?: string | null;
     },
   ): Promise<TaskView> {
-    const existing = await this.db.fleetTask.findUnique({ where: { id } });
-    if (!existing) throw new FleetError(404, 'task_not_found', 'no such task');
-    const data: Record<string, unknown> = { updatedAt: now() };
-    if (patch.title !== undefined) {
-      const t = typeof patch.title === 'string' ? patch.title.trim() : '';
-      if (!t || t.length > 200) throw new FleetError(400, 'invalid_task', 'title must be 1..200 characters');
-      data.title = t;
-    }
-    if (patch.description !== undefined) data.description = typeof patch.description === 'string' ? patch.description.slice(0, 32_768) : '';
-    if (patch.status !== undefined) {
-      if (!(TASK_STATUSES as readonly string[]).includes(patch.status)) {
-        throw new FleetError(400, 'invalid_task', `status must be one of: ${TASK_STATUSES.join(', ')}`);
+    const write = async (db: Prisma.TransactionClient) => {
+      const existing = await db.fleetTask.findUnique({ where: { id } });
+      if (!existing) throw new FleetError(404, 'task_not_found', 'no such task');
+      const data: Record<string, unknown> = { updatedAt: now() };
+      if (patch.title !== undefined) {
+        const t = typeof patch.title === 'string' ? patch.title.trim() : '';
+        if (!t || t.length > 200) throw new FleetError(400, 'invalid_task', 'title must be 1..200 characters');
+        data.title = t;
       }
-      data.status = patch.status;
-    }
-    if (patch.priority !== undefined) data.priority = checkPriority(patch.priority);
-    if ('ownerUid' in patch) data.ownerUid = checkUid(patch.ownerUid, 'ownerUid');
-    if ('assignedUid' in patch) data.assignedUid = checkUid(patch.assignedUid, 'assignedUid');
-    if ('space' in patch) data.space = typeof patch.space === 'string' && patch.space.trim() ? patch.space.trim().slice(0, 120) : null;
-    if ('checkoutId' in patch) data.checkoutId = typeof patch.checkoutId === 'string' && patch.checkoutId.trim() ? patch.checkoutId.trim().slice(0, 40) : null;
-    if (patch.dependsOn !== undefined) data.dependsOnJson = JSON.stringify(checkDepends(patch.dependsOn));
-    if ('verifyCmd' in patch) data.verifyCmd = typeof patch.verifyCmd === 'string' && patch.verifyCmd.trim() ? patch.verifyCmd.trim().slice(0, 4000) : null;
-    if ('lastVerify' in patch) data.lastVerifyJson = patch.lastVerify ? JSON.stringify(patch.lastVerify) : null;
-    if ('result' in patch) data.result = typeof patch.result === 'string' ? patch.result.slice(0, 32_768) : null;
-    const write = this.db.fleetTask.update({ where: { id }, data });
-    // An explicit assignment or unassignment takes precedence over an unsettled launch.
-    const [row] = 'assignedUid' in patch
-      ? await this.db.$transaction([
-          write,
-          this.db.launch.updateMany({ where: { taskId: id, state: { in: ['pending', 'unknown'] } }, data: { taskId: null } }),
-        ])
-      : [await write];
+      if (patch.description !== undefined) data.description = typeof patch.description === 'string' ? patch.description.slice(0, 32_768) : '';
+      if (patch.status !== undefined) {
+        if (!(TASK_STATUSES as readonly string[]).includes(patch.status)) {
+          throw new FleetError(400, 'invalid_task', `status must be one of: ${TASK_STATUSES.join(', ')}`);
+        }
+        data.status = patch.status;
+      }
+      if (patch.priority !== undefined) data.priority = checkPriority(patch.priority);
+      if ('ownerUid' in patch) data.ownerUid = checkUid(patch.ownerUid, 'ownerUid');
+      if ('assignedUid' in patch) data.assignedUid = checkUid(patch.assignedUid, 'assignedUid');
+      if ('space' in patch) data.space = typeof patch.space === 'string' && patch.space.trim() ? patch.space.trim().slice(0, 120) : null;
+      if ('checkoutId' in patch) data.checkoutId = typeof patch.checkoutId === 'string' && patch.checkoutId.trim() ? patch.checkoutId.trim().slice(0, 40) : null;
+      if (patch.dependsOn !== undefined) {
+        const dependsOn = checkDepends(patch.dependsOn);
+        const serialized = JSON.stringify(dependsOn);
+        if (serialized !== JSON.stringify(parseList(existing.dependsOnJson))) {
+          await checkDependencyGraph(db, id, dependsOn);
+          data.dependsOnJson = serialized;
+        }
+      }
+      if ('verifyCmd' in patch) data.verifyCmd = typeof patch.verifyCmd === 'string' && patch.verifyCmd.trim() ? patch.verifyCmd.trim().slice(0, 4000) : null;
+      if ('lastVerify' in patch) data.lastVerifyJson = patch.lastVerify ? JSON.stringify(patch.lastVerify) : null;
+      if ('result' in patch) data.result = typeof patch.result === 'string' ? patch.result.slice(0, 32_768) : null;
+      const updated = await db.fleetTask.update({ where: { id }, data });
+      // An explicit assignment or unassignment takes precedence over an unsettled launch.
+      if ('assignedUid' in patch) {
+        await db.launch.updateMany({ where: { taskId: id, state: { in: ['pending', 'unknown'] } }, data: { taskId: null } });
+      }
+      return updated;
+    };
+    const row = patch.dependsOn !== undefined || 'assignedUid' in patch
+      ? await this.db.$transaction(write)
+      : await write(this.db);
     this.onChange?.();
     return view(row);
   }

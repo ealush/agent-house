@@ -259,7 +259,8 @@ const ALL_TOOLS: readonly McpToolDef[] = [
         host: { type: 'string', description: 'The machine of this House to run it on, by name (`ah hosts`); yours by default. Never moved: unavailable is an error.' },
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
         role: { type: 'string', enum: ['worker', 'reviewer'], description: 'Supervision role (default: worker).' },
-        taskId: { type: 'string', description: 'Id of the task to assign to the new session.' },
+        taskId: { type: 'string', description: 'Id of the task to assign to the new session. Its direct predecessors must be done unless you set startEarly.' },
+        startEarly: { type: 'boolean', description: 'With taskId, explicitly start before its predecessors are done. Requires permission to manage the task and is recorded in the audit log.' },
         mode: { type: 'string', description: 'Permission mode (e.g. default, edits, auto, plan).' },
         model: { type: 'string', description: 'Optional model id.' },
         effort: { type: 'string', description: 'Optional reasoning effort.' },
@@ -366,7 +367,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
         assignedUid: { type: 'string', description: 'Optional worker session uid.' },
         priority: { type: 'string', enum: ['low', 'normal', 'high', 'urgent'] },
-        dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids of the tasks that must come before this one.' },
+        dependsOn: { type: 'array', items: { type: 'string' }, description: 'Ids of the tasks that must come before this one. A launch for this task is refused until they are done unless you explicitly start early.' },
       },
     },
   },
@@ -440,6 +441,9 @@ export function renderRolePlaybook(o: {
       o.hasMcp !== false
         ? '- Give each piece of work a task with `task_create` and start its session with that `taskId` in `session_spawn` so ah records who has it.'
         : '- Give each piece of work a task with `ah task add` and start its session with `ah new --task ID` so ah records who has it.',
+      o.hasMcp !== false
+        ? '- List the tasks that come first in `dependsOn`. Start the session when they are `done`, or set `startEarly: true` to start early on purpose.'
+        : '- List the tasks that come first with `ah task add --depends ID,ID`. Start the session when they are `done`, or use `--start-early` to start early on purpose.',
       '- Space event wakes are subscribed automatically: when a worker waits or finishes, inspect it, approve routine safe steps, or escalate destructive/sign-in/product decisions via `session_forward` (`ah forward`).',
       ASK_NOTE,
       '- Keep continuity durable: save deliverables in Space `artifacts/`, promote lasting decisions into Space memory (`space_promote_knowledge`), and keep Space tasks/notes current.',
@@ -769,6 +773,9 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       if (!preset) return errText('preset is required.');
       const taskId = asStr(args.taskId);
       if (args.taskId !== undefined && !taskId) return errText('taskId must be a task id (tk-xxxxxxxx) (invalid_task)');
+      const { startEarly } = args;
+      if (startEarly !== undefined && typeof startEarly !== 'boolean') return errText('startEarly must be a boolean (invalid_task)');
+      if (startEarly && !taskId) return errText('startEarly requires a taskId (invalid_task)');
       let cwd = asStr(args.cwd);
       const host = asStr(args.host);
       let hostId: string | null = null;
@@ -801,6 +808,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
         cwd: cwd ?? '~',
         requestId,
         ...(taskId ? { taskId } : {}),
+        ...(startEarly === true ? { startEarly } : {}),
         ...(hostId ? { placement: { hostId } } : {}),
         ...(asStr(args.name) ? { label: asStr(args.name) } : {}),
         ...(space ? { space } : {}),

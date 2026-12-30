@@ -250,7 +250,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     if (actor) refuseForAgent(actor, config.presets.find((p) => p.id === presetId) ?? null, body, hostId);
     const space = typeof body.space === 'string' && body.space.trim() ? spaces.nameNow(spaceName(body.space.trim())) : null;
     if (space && !(await spaces.has(space))) throw new HttpError(404, `no Space called ${space} on this host`, 'space_not_found');
-    const { taskId: _, ...there } = body;
+    const { taskId: _, startEarly: _early, ...there } = body;
     return elsewhere.start({
       log,
       hostId,
@@ -319,6 +319,9 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
       const taskId = body.taskId;
+      const startEarly = body.startEarly;
+      if (startEarly !== undefined && typeof startEarly !== 'boolean') throw new HttpError(400, 'startEarly must be a boolean', 'invalid_task');
+      if (startEarly && taskId === undefined) throw new HttpError(400, 'startEarly requires a taskId', 'invalid_task');
       if (taskId !== undefined) {
         if (typeof taskId !== 'string' || !/^tk-[0-9a-f]{8}$/.test(taskId)) {
           throw new HttpError(400, 'taskId must be a task id (tk-xxxxxxxx)', 'invalid_task');
@@ -348,23 +351,34 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         body.cwd ??= by.cwd;
       }
       const requestId = requestIdOf(body) ?? randomUUID();
-      const reserveTask: ReserveTask | undefined = taskId === undefined ? undefined : (space) => fleetTasks.reserveForLaunch({
-        id: taskId,
-        requestId,
-        space,
-        isLive: (uid) => {
-          const lifecycle = core.registry.get(uid)?.lifecycle;
-          return lifecycle === 'live' || lifecycle === 'starting';
-        },
-        authorize: (task) => {
-          if (actor && !mayManageTask(actor, task, core.supervisionGraph())) {
-            throw new HttpError(403, 'you cannot assign a task you do not own or supervise', 'upward_control_denied');
-          }
-        },
-      });
+      const reserveTask: ReserveTask | undefined = taskId === undefined ? undefined : async (space) => {
+        await fleetTasks.reserveForLaunch({
+          id: taskId,
+          requestId,
+          space,
+          startEarly,
+          isLive: (uid) => {
+            const lifecycle = core.registry.get(uid)?.lifecycle;
+            return lifecycle === 'live' || lifecycle === 'starting';
+          },
+          authorize: (task) => {
+            if (actor && !mayManageTask(actor, task, core.supervisionGraph())) {
+              throw new HttpError(403, 'you cannot assign a task you do not own or supervise', 'upward_control_denied');
+            }
+          },
+        }).catch((err) => {
+          // No host was asked. Retry under the same id, checking permissions and predecessors again.
+          if (err instanceof DomainError && err.code === 'task_waiting') throw new NotAsked(err.status, err.message, err.code);
+          throw err;
+        });
+        // Keep the early-start decision even if the host's answer is lost.
+        if (startEarly) audit(req, 'fleet.task.start_early', { taskId, requestId });
+      };
       // From this host's hub: it named the session, and has decided about its Space and supervision.
       const named = namedByHub(body).uid ?? null;
-      const log: Log = (event, detail) => audit(req, event, taskId && event === 'session.create' ? { ...detail, taskId } : detail);
+      const log: Log = (event, detail) => audit(req, event, taskId && event === 'session.create'
+        ? { ...detail, taskId, ...(startEarly ? { startEarly, requestId } : {}) }
+        : detail);
       // Yours only: where an agent starts its workers says nothing about where you work.
       const started = async (out: Record<string, unknown>) => {
         if (!actor && !decision.getStore()) await places.used(hostId ?? core.registry.hostId ?? '', shortPath(expandHome(String(body.cwd ?? '~')))).catch((err) => console.error('hosts: where this started:', err));
