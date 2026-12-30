@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { guardFinds, SCREEN_KINDS } from './terminal-screen-guard.ts';
 
 // Breakdown 2, step 1: every terminal-screen fixture is inventoried in
 // fixtures-manifest.json, and no fixture carries a credential, address or
-// real home path. The guard works by pattern only: it holds no real name, host or
-// path to compare against, and a failure names the file and the rule, never
-// the matched text.
+// real home path. The guard (terminal-screen-guard.ts, shared with the capture script) works by
+// pattern only: it holds no real name, host or path to compare against,
+// and a failure names the file and the rule, never the matched text.
 
 const FIXTURES = join(import.meta.dirname, 'fixtures');
 const MANIFEST = join(import.meta.dirname, 'fixtures-manifest.json');
@@ -23,47 +24,15 @@ type Screen = {
   legacy?: boolean;
 };
 
-const KINDS = new Set(['question', 'menu', 'permission', 'plan', 'limit', 'gate', 'half-drawn', 'ordinary', 'transcript']);
-
-// No exceptions: a code in a fixture is written made-up, same length
-// (XXXX-XXXX, a run of zeros), and the rules pass exactly those shapes. An
-// exception would hold for the whole file, so a live code put into that file
-// later would pass with it.
-
-const RULES: { name: string; pattern: RegExp }[] = [
-  { name: 'token-shape', pattern: /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/ },
-  { name: 'bearer', pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/ },
-  { name: 'key-assign', pattern: /\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret)\s*[:=]\s*\S+/i },
-  { name: 'email', pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/ },
-  { name: 'tailnet-host', pattern: /\b[A-Za-z0-9-]+\.tail[0-9a-f]+\.ts\.net\b/ },
-  { name: 'local-host', pattern: /\b[A-Za-z0-9-]+\.local\b/ },
-  { name: 'url-code', pattern: /https?:\/\/\S*[?&](?:code|token|key)=(?![0X-]{6,}(?![A-Za-z0-9_-]))[^\s&]{6,}/ },
-  { name: 'device-code', pattern: /(?<![0-9A-Fa-f-])(?!XXXX-XXXX(?![0-9A-Fa-f-]))[A-Z0-9]{4}-[A-Z0-9]{4}(?![0-9A-Fa-f-])/ },
-  { name: 'long-hex', pattern: /\b(?!0+\b)[0-9a-f]{32,}\b/ },
-];
-
-// Made-up home roots only. A denylist of real paths would put those paths in
-// the repo, which is the thing being prevented.
-const HOME_OK = new Set(['me', 'u']);
-
-function guardFinds(text: string): string[] {
-  const found: string[] = [];
-  for (const rule of RULES) if (rule.pattern.test(text)) found.push(rule.name);
-  for (const m of text.matchAll(/\/(?:home|Users)\/([A-Za-z0-9._-]+)/g)) {
-    if (!HOME_OK.has(m[1])) { found.push('home-path'); break; }
-  }
-  for (const m of text.matchAll(/[A-Za-z]:\\Users\\([A-Za-z0-9._-]+)/g)) {
-    if (!HOME_OK.has(m[1])) { found.push('home-path'); break; }
-  }
-  return found;
-}
+const KINDS = SCREEN_KINDS;
 
 function fixtureFiles(dir = FIXTURES): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) out.push(...fixtureFiles(path));
-    else out.push(relative(FIXTURES, path));
+    // The how-to is not a screen; everything else here is inventoried.
+    else if (relative(FIXTURES, path) !== 'README.md') out.push(relative(FIXTURES, path));
   }
   return out.sort();
 }
@@ -118,12 +87,16 @@ test('the guard goes red on planted identity and credential shapes', () => {
     ['device-code', 'code ' + 'AB12' + '-' + 'CD34'],
     ['url-code', 'https://example.org/cb?co' + 'de=' + 'd'.repeat(10)],
     ['long-hex', 'e'.repeat(40)],
+    ['ipv4', 'at 100.' + '64.1.2'],
+    // Broken over two rows, as a long token looks at 80 columns.
+    ['token-shape', 'key sk' + '-' + 'a'.repeat(10) + '\n' + 'a'.repeat(10)],
   ];
   for (const [rule, text] of planted) {
     assert.ok(guardFinds(text).includes(rule), `planted ${rule} not caught`);
   }
   // Made-up homes stay green.
   assert.deepEqual(guardFinds('/home/me/code and /home/u/code and ~/code'), []);
+  assert.deepEqual(guardFinds('at 192.0.2.1 and 127.0.0.1 and 0.0.0.0'), []);
   // Made-up codes stay green, exactly those shapes.
   assert.deepEqual(guardFinds('code XXXX-XXXX and https://example.org/cb?code=XXXX-XXXX and ' + '0'.repeat(47)), []);
   // A device-code shape inside a UUID is a UUID, not a code.
