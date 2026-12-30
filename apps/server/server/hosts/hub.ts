@@ -82,7 +82,7 @@ export class HostLinks {
   /** What a host says it runs. Later frames wait for it. */
   inventory: (hostId: string, said: Inventory, current: () => boolean) => Promise<void> = async () => {};
   /** A host is connected and has said what it runs: what was left open with it can be settled. */
-  connected: (hostId: string) => void = () => {};
+  connected: (hostId: string, current: () => boolean) => void = () => {};
 
   /** Answers what one of its sessions asks (asks.ts). */
   asked: (hostId: string, ask: Ask, signal: AbortSignal) => Promise<Response> = async () => {
@@ -229,7 +229,7 @@ export class HostLinks {
     await this.inventory(hostId, said, () => this.links.get(hostId) === link);
     if (link.told || this.links.get(hostId) !== link) return;
     link.told = true;
-    this.connected(hostId);
+    this.connected(hostId, () => this.links.get(hostId) === link && link.ws.readyState === link.ws.OPEN);
   }
 
   /** This run of the hub. Random, not a time or a pid: what it's compared with is another machine's word, read whenever this one gets to it. */

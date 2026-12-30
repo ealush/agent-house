@@ -12,6 +12,26 @@ import { match, type Ctx } from './api/router.ts';
 const dir = mkdtempSync(join(tmpdir(), 'ah-briefing-'));
 const path = join(dir, 'ah.db');
 const from = 1_800_000_000, to = from + 86400;
+const houseFrom = to + 5 * 86400, houseTo = houseFrom + 86400;
+const houseSessions = new Map([
+  ['moved', { title: 'Print run', harness: 'codex', cwd: '/made-up/Press', lifecycle: 'live' as const, hostId: 'here' }],
+  ['by-hand', { title: 'Proofread', harness: 'claude', cwd: '/made-up/Press', lifecycle: 'ended' as const, hostId: 'annex' }],
+  ['asleep', { title: 'Bind copies', harness: 'codex', cwd: '/made-up/Bindery', lifecycle: 'live' as const, hostId: 'loft' }],
+]);
+
+const house = {
+  local: { id: 'here', name: 'Studio' },
+  runners: [
+    { id: 'annex', name: 'Annex', online: true, lastSeenAt: null, briefingVersion: 2 },
+    { id: 'loft', name: 'Loft', online: false, lastSeenAt: houseFrom + 250, briefingVersion: 2 },
+    { id: 'old', name: 'Old host', online: true, lastSeenAt: null, briefingVersion: 1 },
+    { id: 'new', name: 'New host', online: false, lastSeenAt: null, briefingVersion: null },
+    { id: 'waiting', name: 'Waiting host', online: true, lastSeenAt: null, briefingVersion: 2 },
+    { id: 'part', name: 'Partial host', online: true, lastSeenAt: null, briefingVersion: 2 },
+  ],
+  session: (uid: string) => houseSessions.get(uid),
+};
+
 before(async () => {
   // Exercise the real committed schema without starting a host or a migration
   // subprocess: this suite tests a read query, not migration crash recovery.
@@ -70,6 +90,25 @@ before(async () => {
     { uid: 'stale', turn: 2, commit: 'st2', createdAt: from + 300 + 86401, promptExcerpt: 'Later week', filesChanged: 5, insertions: 50, deletions: 2, repoRoot: '/made-up/Stale' },
     { uid: 'forgotten', turn: 1, commit: 'g', createdAt: from + 1, promptExcerpt: 'Old task' },
     { uid: 'forgotten', turn: 2, commit: 'g2', createdAt: from + 20, promptExcerpt: 'Old follow-up', filesChanged: 2, insertions: 9, deletions: 1 },
+  ] });
+  await db.session.createMany({ data: [...houseSessions].map(([uid, session]) => ({ uid, ...session })) });
+  await db.snapshot.createMany({ data: [
+    { id: 700, uid: 'moved', turn: 1, commit: 'local-1', createdAt: houseFrom + 100, promptExcerpt: 'Set the type', repoRoot: '/made-up/Press' },
+    { id: 701, uid: 'moved', turn: 2, commit: 'local-2', createdAt: houseFrom + 180, promptExcerpt: '', filesChanged: 2, insertions: 10, deletions: 1 },
+  ] });
+  await db.briefingMirror.createMany({ data: [
+    { hostId: 'annex', uid: 'moved', turn: 1, snapshotId: 700, createdAt: houseFrom + 115, promptExcerpt: 'Move the press', project: 'Press' },
+    { hostId: 'loft', uid: 'moved', turn: 1, snapshotId: 700, createdAt: houseFrom + 110, promptExcerpt: 'Pack the type', project: 'Press' },
+    { hostId: 'annex', uid: 'by-hand', turn: 1, snapshotId: 701, createdAt: houseFrom + 140, promptExcerpt: 'Read <pasted_content id="example"> literally', project: 'Press', filesChanged: 5, insertions: 9, deletions: 4 },
+    { hostId: 'loft', uid: 'asleep', turn: 1, snapshotId: 701, createdAt: houseFrom + 130, promptExcerpt: 'Fold the sheets', project: 'Bindery' },
+    { hostId: 'annex', uid: 'gone', turn: 1, snapshotId: 702, createdAt: houseFrom + 129, promptExcerpt: 'Old print order', project: 'Press' },
+    { hostId: 'annex', uid: 'by-hand', turn: 2, snapshotId: 703, createdAt: houseTo, promptExcerpt: 'Tomorrow', project: 'Press' },
+    { hostId: 'removed', uid: 'removed', turn: 1, snapshotId: 701, createdAt: houseFrom + 160, promptExcerpt: 'From a revoked host', project: 'Press' },
+  ] });
+  await db.briefingSync.createMany({ data: [
+    { hostId: 'annex', cursor: 703, lastSyncedAt: houseFrom + 200, completeAsOf: houseFrom + 200, complete: true, clockOffset: 600 },
+    { hostId: 'loft', cursor: 701, lastSyncedAt: houseFrom + 215, completeAsOf: houseFrom + 215, complete: true, clockOffset: -75 },
+    { hostId: 'part', cursor: 42, lastSyncedAt: houseFrom + 230, completeAsOf: houseFrom + 170, complete: false },
   ] });
 });
 after(async () => { await disconnectAll(); rmSync(dir, { recursive: true, force: true }); });
@@ -216,4 +255,137 @@ test('GET /api/briefing is private, validates before querying, and returns the r
   assert.deepEqual(asked, []);
   assert.deepEqual(await run(`from=${from}&to=${to}`), { status: 200, body: { from, to, retention: { days: 7, turns: 50 }, sessions: [] } });
   assert.deepEqual(asked, [[from, to]]);
+});
+
+async function houseBriefing(query: string, briefingHouse: (() => typeof house | null) = () => house) {
+  const briefing = new Briefing(getDb(path), () => ({ days: 14, turns: 30 }));
+  const found = match(apiRoutes({ briefing, briefingHouse } as unknown as ApiDeps).routes, 'GET', '/api/briefing')!;
+  let status = 0, body = '';
+  const res = { writeHead: (s: number) => { status = s; }, end: (s: string) => { body = s; } };
+  await found.route.run({ url: new URL(`http://ah.test/api/briefing?${query}`), res } as unknown as Ctx);
+  assert.equal(status, 200);
+  return body;
+}
+
+const houseDay = `from=${houseFrom}&to=${houseTo}`;
+
+test('House Briefing: merges both joined hosts newest first and keeps their finished rows', async () => {
+  const raw = await houseBriefing(`${houseDay}&house=1`);
+  const result = JSON.parse(raw);
+  assert.deepEqual(result.retention, { days: 14, turns: 30 });
+  assert.deepEqual(result.sessions.map(({ uid }: { uid: string }) => uid), ['by-hand', 'asleep', 'gone', 'moved']);
+  const [byHand] = result.sessions;
+  assert.deepEqual([byHand.title, byHand.agent, byHand.ended, byHand.available, byHand.hostId], ['Proofread', 'claude', true, true, 'annex']);
+  assert.deepEqual(byHand.turns, [{
+    id: 701, turn: 1, hostId: 'annex', createdAt: houseFrom + 140,
+    promptExcerpt: 'Read <pasted_content id="example"> literally',
+    changes: { files: 5, insertions: 9, deletions: 4 },
+  }]);
+  assert.doesNotMatch(raw, /made-up|repoRoot|snapshotId|commit/);
+});
+
+test('House Briefing: a moved session has one group with its own machine on each turn', async () => {
+  const { sessions } = JSON.parse(await houseBriefing(`${houseDay}&house=1`));
+  const moved = sessions.filter(({ uid }: { uid: string }) => uid === 'moved');
+  assert.equal(moved.length, 1);
+  assert.deepEqual([moved[0].hostId, moved[0].available], ['here', true]);
+  assert.deepEqual(moved[0].turns.map(({ hostId, id, turn, changes }: { hostId: string; id: number; turn: number; changes: unknown }) => [hostId, id, turn, changes]), [
+    ['annex', 700, 1, null],
+    ['loft', 700, 1, null],
+    ['here', 700, 1, { files: 2, insertions: 10, deletions: 1 }],
+  ]);
+});
+
+test('House Briefing: the last rows from an away host stay visible and unavailable to open', async () => {
+  const { sessions } = JSON.parse(await houseBriefing(`${houseDay}&house=1`));
+  const asleep = sessions.find(({ uid }: { uid: string }) => uid === 'asleep');
+  assert.deepEqual([asleep.hostId, asleep.available, asleep.turns[0].promptExcerpt], ['loft', false, 'Fold the sheets']);
+  const orphan = sessions.find(({ uid }: { uid: string }) => uid === 'gone');
+  assert.deepEqual([orphan.hostId, orphan.available, orphan.title], ['annex', false, 'Session no longer kept']);
+});
+
+test('House Briefing: an empty day still says what each machine has reported', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const result = JSON.parse(await houseBriefing(`from=${houseTo + 1}&to=${houseTo + 86401}&house=1`));
+  assert.deepEqual(result.sessions, []);
+  const [local, ...joined] = result.hosts;
+  assert.deepEqual([local.id, local.kind, local.status], ['here', 'local', 'complete']);
+  assert.ok(local.asOf >= now);
+  const summaries = joined.map(({ id, status, asOf, lastSyncedAt, awaySince, clockOffset }: Record<string, unknown>) => [id, status, asOf, lastSyncedAt, awaySince, clockOffset]);
+  assert.deepEqual(summaries, [
+    ['annex', 'complete', houseFrom + 200, houseFrom + 200, null, 600],
+    ['loft', 'offline', houseFrom + 215, houseFrom + 215, houseFrom + 250, null],
+    ['old', 'too_old', null, null, null, null],
+    ['new', 'never_synced', null, null, null, null],
+    ['waiting', 'never_synced', null, null, null, null],
+    ['part', 'partial', houseFrom + 170, houseFrom + 230, null, null],
+  ]);
+});
+
+test('House Briefing: the unqualified and joined-host requests return the exact local answer', async () => {
+  const expected = JSON.stringify({
+    from: houseFrom, to: houseTo, retention: { days: 14, turns: 30 },
+    sessions: [{
+      uid: 'moved', title: 'Print run', agent: 'codex', project: 'Press', ended: false, available: true,
+      turns: [{ id: 700, turn: 1, createdAt: houseFrom + 100, promptExcerpt: 'Set the type', changes: { files: 2, insertions: 10, deletions: 1 } }],
+    }],
+  });
+  assert.equal(await houseBriefing(houseDay, () => assert.fail('a local query needs no House state')), expected);
+  assert.equal(await houseBriefing(`${houseDay}&house=0`, () => assert.fail('house=0 stays local')), expected);
+  assert.equal(await houseBriefing(`${houseDay}&house=1`, () => null), expected);
+});
+
+test('Briefing pull: each session rewinds one turn, using counts and omissions from the capturing host', async () => {
+  const briefing = new Briefing(getDb(path));
+  const db = getDb(path);
+  const atlas = await db.snapshot.findUniqueOrThrow({ where: { uid_turn: { uid: 'atlas', turn: 4 } } });
+  const shared = await db.snapshot.findUniqueOrThrow({ where: { uid_turn: { uid: 'shared-a', turn: 1 } } });
+  const first = await briefing.page('runner-db', { cursor: shared.id, after: 0 });
+  assert.deepEqual(first.rows.filter((r) => r.uid === 'atlas').map((r) => [r.turn, r.project, r.changes]), [
+    [5, 'Atlas', null],
+  ], 'only the last turn at or below the cursor is replayed');
+  assert.equal(first.rows.find((r) => r.uid === 'shared-a' && r.turn === 1)?.changes, null);
+  const second = await briefing.page('runner-db', { cursor: atlas.id, after: 0 });
+  assert.deepEqual(second.rows.filter((r) => r.uid === 'atlas').map((r) => [r.turn, r.createdAt, r.changes]), [
+    [4, to - 10, { files: 2, insertions: 10, deletions: 4 }],
+    [5, to, null],
+  ]);
+  assert.deepEqual(second.rows.find((r) => r.uid === 'messenger')?.changes, { files: 2, insertions: 15, deletions: 1 });
+  assert.doesNotMatch(JSON.stringify(second), /made-up|repoRoot|branch|commit|lifecycle/);
+  assert.equal(second.rows.some((r) => r.uid === 'events-only' || r.uid === 'blank'), false);
+});
+
+test('Briefing pull: a bounded scan advances across hidden captures and recomputes the prior turn across pages', async () => {
+  const db = getDb(path);
+  const briefing = new Briefing(db);
+  await db.snapshot.createMany({ data: Array.from({ length: 251 }, (_, i) => ({
+    uid: 'moved', turn: i + 3, promptExcerpt: i === 249 ? 'The last visible turn on the first page' : '',
+    commit: 'capture', createdAt: houseFrom + 200 + i, filesChanged: 4, insertions: 9, deletions: 2,
+  })) });
+  const first = await briefing.page('runner-db', { cursor: 701, after: 701 });
+  assert.ok(first.next < first.high);
+  assert.equal(first.rows.filter((r) => r.turn > 2).length, 1);
+  const second = await briefing.page('runner-db', { cursor: 701, after: first.next });
+  assert.equal(second.next, second.high);
+  assert.deepEqual(second.rows.map((r) => [r.id, r.changes]), [[first.next, { files: 4, insertions: 9, deletions: 2 }]]);
+  await db.snapshot.deleteMany({ where: { id: { gt: 701 } } });
+  const pruned = await briefing.page('runner-db', { cursor: second.high, after: 0 });
+  assert.equal(pruned.high, second.high, 'ordinary pruning does not look like a replacement');
+});
+
+test('Briefing pull: a turn sent before its next capture is updated on the next connection', async () => {
+  const db = getDb(path);
+  const briefing = new Briefing(db);
+  const source = 'runner-db';
+  await db.snapshot.create({ data: { uid: 'moved', turn: 3, commit: 'one', createdAt: houseFrom + 200, promptExcerpt: 'Check the type' } });
+  const initial = await briefing.page(source, { cursor: 701, after: 0 });
+  const shown = initial.rows.find((r) => r.uid === 'moved' && r.turn === 3);
+  assert.equal(shown?.changes, null);
+  await db.snapshot.create({
+    data: { uid: 'moved', turn: 4, commit: 'two', kind: 'safety', createdAt: houseFrom + 201, filesChanged: 2, insertions: 4, deletions: 1 },
+  });
+  const next = await briefing.page(source, { cursor: initial.high, after: 0 });
+  assert.deepEqual(next.rows.filter((r) => r.uid === 'moved'), [
+    { ...shown, changes: { files: 2, insertions: 4, deletions: 1 } },
+  ]);
 });

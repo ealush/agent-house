@@ -1,4 +1,5 @@
 import { Briefing } from './briefing.ts';
+import { BriefingBackfill, ranOn } from './hosts/briefingSync.ts';
 import { SharedSettings } from './sharedSettings.ts';
 // ah's HTTP/WebSocket front door.
 //
@@ -1148,10 +1149,19 @@ const moves = new Moves({
 });
 core.moving = (uid) => moves.moving(uid);
 core.movingTo = (uid) => moves.to(uid);
-hostLinks.connected = (id) => {
+const briefing = new Briefing(getDb(), () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 }));
+const briefingBackfill = new BriefingBackfill({
+  db: getDb(),
+  ask: (id, request) => hostLinks.call(id, 'briefing', request, 5000),
+  owns: (id, uid) => ranOn(core.registry.get(uid), id),
+});
+hostLinks.connected = (id, current) => {
   void moves.settle(id).catch((err) => console.error('hosts: what moved off one:', err));
   void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
   houseUpdate?.connected(id);
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) >= 2) {
+    void briefingBackfill.pull(id, current).catch((err) => console.error('hosts: briefing backfill:', err));
+  }
 };
 const CUT_SHORT = { error: 'ah stopped before this started', code: 'never_started' };
 async function neverStarted(row: LaunchRow): Promise<void> {
@@ -1273,7 +1283,19 @@ houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  briefing: new Briefing(getDb(), () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 })),
+  briefing,
+  briefingHouse: () => {
+    const id = core.registry.hostId;
+    if (joined || !id) return null;
+    return {
+      local: { id, name: hosts.get(id)?.name ?? hostName() },
+      runners: hosts.list().filter((h) => h.kind === 'runner').map((h) => ({
+        id: h.id, name: h.name, online: hostLinks.online(h.id), lastSeenAt: h.lastSeenAt,
+        briefingVersion: h.info ? (h.info.features?.briefing ?? 0) : null,
+      })),
+      session: (uid) => core.registry.get(uid),
+    };
+  },
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
@@ -1994,6 +2016,7 @@ const runner: Runner | null = joined
           const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
           return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs }, AbortSignal.timeout(HUB_WAITS_MS));
         },
+        briefing: (request) => briefing.page(core.registry.hostId!, request),
         said: saidHere,
         transcript: transcriptHere,
         offered: (offer) => offers.get(offer) ?? null,

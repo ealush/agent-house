@@ -17,6 +17,7 @@ import { dial, type Listener } from '../procs.ts';
 import { shortPath } from '../sessions.ts';
 import { changeContext, repoToolEnv, runRepoTool } from '../sidechat.ts';
 import { houseRole } from '../supervision.ts';
+import { parseBriefingRequest, type BriefingPage, type BriefingPageRequest } from './briefingProtocol.ts';
 import { decision } from './decision.ts';
 import type { End } from './move.ts';
 import { moveFile, moveOp } from './moveEnds.ts';
@@ -58,6 +59,7 @@ export type ExecuteDeps = {
   offered: (offer: string) => string | null;
   /** Through these conversations; with `lineage`, only those of it. */
   search: (params: SearchParams, lineage: string | null) => Promise<SearchResponse>;
+  briefing: (request: BriefingPageRequest) => Promise<BriefingPage>;
   /** The ref of that session's subagent with this id; null when it has none. */
   subagentOf: (rec: SessionRecord, id: string) => Promise<string | null>;
   attach: (ws: WebSocket, windowId: string, o: { cols: number; rows: number; device: string; client: string | null }) => Promise<void>;
@@ -343,6 +345,12 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       if (!Array.isArray(p.refs) || !p.refs.every((r) => typeof r === 'string')) throw bad();
       const params: SearchParams = { q: str('q') ?? '', scope: 'transcripts', role: str('role'), project: str('project'), model: str('model'), from: num('from'), to: num('to'), limit: num('limit'), offset: num('offset'), order: p.order === 'recent' ? 'recent' : undefined, scored: p.scored === true, refs: p.refs.slice(0, 2000) as string[] };
       return { status: 200, body: await d.search(params, typeof a.lineage === 'string' ? a.lineage : null) };
+    },
+
+    briefing: async (a) => {
+      const request = parseBriefingRequest(a);
+      if (!request) throw bad();
+      return { status: 200, body: await d.briefing(request) };
     },
 
     ports: async (a) => {
