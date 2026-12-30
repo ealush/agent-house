@@ -347,7 +347,7 @@ test('desktop: a waiting message, changed, that couldn’t go: sent again it goe
   for (const text of ['first', 'second', 'third']) await say(uid, text);
   const { ctx, page, errors, box, words } = await open(desktop, uid);
   await box.locator('.queue-behind', { hasText: '+2' }).waitFor();
-  await box.locator('.queue-fold').click();
+  await box.locator('button.queue-fold').click();
   await box.getByRole('button', { name: 'Change: second' }).click();
   await until(async () => (await words.inputValue()) === 'second', 5000, 'in the box');
   await page.route('**/api/sessions/*/send', refuse);
@@ -732,7 +732,7 @@ test('desktop: a waiting message’s place is its own: another taken to change d
   for (const text of ['first', 'second', 'third']) await say(uid, text);
   const { ctx, page, errors, box, words } = await open(desktop, uid);
   await box.locator('.queue-behind', { hasText: '+2' }).waitFor();
-  await box.locator('.queue-fold').click();
+  await box.locator('button.queue-fold').click();
   await box.getByRole('button', { name: 'Change: second' }).click();
   await until(async () => (await words.inputValue()) === 'second', 5000, 'in the box');
   await page.route('**/api/sessions/*/send', refuse);
