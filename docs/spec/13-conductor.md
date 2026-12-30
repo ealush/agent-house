@@ -1115,6 +1115,23 @@ changes can be filled in when a later snapshot exists. Interrupted pulls keep
 the rows they received and resume from the last saved page. A replaced database
 starts scanning again while the hub keeps the rows it already holds.
 
+A joined host also pushes each capture as it happens, in one additive frame a
+hub too old to know ignores: the new turn's finished row and the previous
+turn's, whose counts that capture has just made known (either may be absent
+when it has no words to show; a safety capture pushes the previous turn alone).
+The hub takes the host from the socket, never from the frame, checks and bounds
+the rows as it does a pulled page, and drops malformed rows, rows for sessions
+it does not list on that host, and frames from a replaced database or a revoked
+host. A push advances when that host was last heard from and its clock offset,
+and leaves the pull's cursor and completeness as they were. Nothing is queued
+while disconnected: the next pull heals it.
+
+The hub keeps the rows it holds by its own retention, pruned on its own clock,
+so a host asleep past its own window does not take yesterday with it. Revoking
+a host purges its rows and its sync record in the same write; a host merely
+away or draining keeps them, and joining again backfills from its retention
+window.
+
 The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
 primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus
 primary key, and checks overlapping sessions via `Session(cwd,uid)` (reading

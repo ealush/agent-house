@@ -83,6 +83,12 @@ export class HostLinks {
   inventory: (hostId: string, said: Inventory, current: () => boolean) => Promise<void> = async () => {};
   /** A host is connected and has said what it runs: what was left open with it can be settled. */
   connected: (hostId: string, current: () => boolean) => void = () => {};
+  /**
+   * A capture it pushed for the House Briefing (hosts/briefingSync.ts), heard
+   * under this socket's host id and no other. In frame order, after what it
+   * said it runs; the handler itself need not be waited for.
+   */
+  briefingPush: (hostId: string, frame: Record<string, unknown>, current: () => boolean) => void = () => {};
 
   /** Answers what one of its sessions asks (asks.ts). */
   asked: (hostId: string, ask: Ask, signal: AbortSignal) => Promise<Response> = async () => {
@@ -197,6 +203,12 @@ export class HostLinks {
           const info = parseInfo(link.unreadInfo!);
           link.unreadInfo = null;
           if (this.links.get(host.id) === link && (await this.store.described(host.id, link.generation, info))) this.changed();
+        });
+        return;
+      }
+      if (f?.t === 'briefing') {
+        then(() => {
+          if (this.links.get(host.id) === link) this.briefingPush(host.id, f, () => this.links.get(host.id) === link && link.ws.readyState === link.ws.OPEN);
         });
         return;
       }

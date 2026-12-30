@@ -6,7 +6,7 @@
 import { basename } from 'node:path';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.ts';
 import { readEnvelopeStart } from './envelope.ts';
-import { BRIEFING_EXCERPT_MAX, BRIEFING_PAGE_SIZE, BRIEFING_PROJECT_MAX, type BriefingPage, type BriefingPageRequest } from './hosts/briefingProtocol.ts';
+import { BRIEFING_EXCERPT_MAX, BRIEFING_PAGE_SIZE, BRIEFING_PROJECT_MAX, type BriefingPage, type BriefingPageRequest, type BriefingRow } from './hosts/briefingProtocol.ts';
 import type { SessionRecord } from './registry.ts';
 
 export type BriefingChanges = { files: number; insertions: number; deletions: number };
@@ -178,6 +178,16 @@ function readTurns(db: Prisma.TransactionClient, where: Prisma.Sql, order: Prism
   `;
 }
 
+/** A snapshot as the finished display row that crosses to the hub, or nothing when it has no words to show. */
+function finishedRow(row: SnapshotTurn): BriefingRow[] {
+  const turn = displayTurn(row);
+  if (!turn) return [];
+  const promptExcerpt = turn.promptExcerpt.replaceAll('\0', '').trim().slice(0, BRIEFING_EXCERPT_MAX);
+  if (!promptExcerpt) return [];
+  const project = basename((row.repoRoot || row.cwd || '').replaceAll('\\', '/').replaceAll('\0', '')).slice(0, BRIEFING_PROJECT_MAX);
+  return [{ ...turn, uid: row.uid, project: project === '.' || project === '..' ? '' : project, promptExcerpt }];
+}
+
 export class Briefing {
   private db: PrismaClient;
   private retention: () => BriefingRetention;
@@ -246,18 +256,25 @@ export class Briefing {
       ` : [];
       const ids = [...prior, ...scanned].map(({ id }) => Number(id));
       const rows = ids.length ? await readTurns(tx, Prisma.sql`p.id IN (${Prisma.join(ids)})`, Prisma.sql`p.id ASC`) : [];
-      return {
-        source, high, next, now,
-        rows: rows.flatMap((row) => {
-          const turn = displayTurn(row);
-          if (!turn) return [];
-          const promptExcerpt = turn.promptExcerpt.replaceAll('\0', '').trim().slice(0, BRIEFING_EXCERPT_MAX);
-          if (!promptExcerpt) return [];
-          const project = basename((row.repoRoot || row.cwd || '').replaceAll('\\', '/').replaceAll('\0', '')).slice(0, BRIEFING_PROJECT_MAX);
-          return [{ ...turn, uid: row.uid, project: project === '.' || project === '..' ? '' : project, promptExcerpt }];
-        }),
-      };
+      return { source, high, next, now, rows: rows.flatMap(finishedRow) };
     });
+  }
+
+  /**
+   * What one capture says, for pushing to the hub as it happens: the captured
+   * turn's finished row and the previous turn's, whose change counts this
+   * capture has just made known. A capture with no words to show (a turn
+   * typed in the terminal, a safety snapshot) contributes no row of its own,
+   * but still finishes the turn before it.
+   */
+  async captured(uid: string, snapshotId: number): Promise<BriefingRow[]> {
+    const [previous] = await this.db.$queryRaw<Array<{ id: number }>>`
+      SELECT MAX(id) AS id FROM Snapshot
+      WHERE uid = ${uid} AND kind = 'turn' AND id < ${snapshotId}
+    `;
+    const ids = [previous?.id == null ? null : Number(previous.id), snapshotId].filter((id): id is number => id !== null);
+    const rows = await readTurns(this.db, Prisma.sql`p.uid = ${uid} AND p.id IN (${Prisma.join(ids)})`, Prisma.sql`p.id ASC`);
+    return rows.flatMap(finishedRow);
   }
 
   async houseDay(from: number, to: number, house: BriefingHouse): Promise<HouseBriefingDay> {

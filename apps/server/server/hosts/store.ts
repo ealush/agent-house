@@ -165,6 +165,9 @@ export class HostStore {
   /**
    * Its credential stops working at once (only `hashes` lets one in). The row stays: its sessions'
    * history names it, and the credential's hash tells the same machine if you let it join again.
+   * Its Briefing rows and sync record go with it, in the same write: revoking is the owner
+   * saying that machine is out of the House, and its prompt words go too. Away or draining
+   * keeps them; joining again backfills from its retention window.
    */
   async revoke(id: string): Promise<HostRow> {
     const h = this.runner(id);
@@ -174,7 +177,11 @@ export class HostStore {
     await this.inTurn(async () => {
       const at = now();
       this.hashes.delete(id);
-      await this.db.host.update({ where: { id }, data: { revokedAt: at } });
+      await this.db.$transaction(async (tx) => {
+        await tx.host.update({ where: { id }, data: { revokedAt: at } });
+        await tx.briefingMirror.deleteMany({ where: { hostId: id } });
+        await tx.briefingSync.deleteMany({ where: { hostId: id } });
+      });
       h.revokedAt = at;
     });
     return h;

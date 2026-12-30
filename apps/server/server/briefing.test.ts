@@ -389,3 +389,32 @@ test('Briefing pull: a turn sent before its next capture is updated on the next 
     { ...shown, changes: { files: 2, insertions: 4, deletions: 1 } },
   ]);
 });
+
+test('Briefing capture: the new finished row and the previous turn, whose counts are just known', async () => {
+  const db = getDb(path);
+  const briefing = new Briefing(db);
+  await db.session.createMany({ data: [
+    { uid: 'pushed', title: 'Pushed', harness: 'claude', cwd: '/made-up/Pushed', lifecycle: 'live' },
+    { uid: 'first-only', title: 'First', harness: 'claude', cwd: '/made-up/First', lifecycle: 'live' },
+  ] });
+  const snap = async (data: Record<string, unknown>) => db.snapshot.create({ data: { commit: 'c', repoRoot: '/made-up/Pushed', ...data } as never });
+  const first = await snap({ uid: 'first-only', turn: 1, createdAt: houseTo + 10, promptExcerpt: 'Only turn', repoRoot: '/made-up/First' });
+  assert.deepEqual((await briefing.captured('first-only', first.id)).map((r) => [r.uid, r.turn, r.changes]), [['first-only', 1, null]]);
+
+  const one = await snap({ uid: 'pushed', turn: 1, createdAt: houseTo + 100, promptExcerpt: 'Set the type' });
+  const two = await snap({ uid: 'pushed', turn: 2, createdAt: houseTo + 160, promptExcerpt: 'Check the proof', filesChanged: 2, insertions: 9, deletions: 3 });
+  assert.deepEqual(await briefing.captured('pushed', two.id), [
+    { uid: 'pushed', id: one.id, turn: 1, createdAt: houseTo + 100, promptExcerpt: 'Set the type', project: 'Pushed', changes: { files: 2, insertions: 9, deletions: 3 } },
+    { uid: 'pushed', id: two.id, turn: 2, createdAt: houseTo + 160, promptExcerpt: 'Check the proof', project: 'Pushed', changes: null },
+  ]);
+
+  // A safety capture is not a turn to show, but it finishes the previous turn.
+  const safety = await snap({ uid: 'pushed', turn: 3, kind: 'safety', createdAt: houseTo + 200, promptExcerpt: 'Before restoring turn 1', filesChanged: 1, insertions: 4, deletions: 1 });
+  assert.deepEqual((await briefing.captured('pushed', safety.id)).map((r) => [r.turn, r.changes]), [[2, { files: 1, insertions: 4, deletions: 1 }]]);
+
+  // A turn typed in the terminal has no words to show; the turn before it does.
+  const three = await snap({ uid: 'pushed', turn: 4, createdAt: houseTo + 240, promptExcerpt: 'Bind it' });
+  const blank = await snap({ uid: 'pushed', turn: 5, createdAt: houseTo + 300, promptExcerpt: '', filesChanged: 3, insertions: 7, deletions: 2 });
+  assert.deepEqual((await briefing.captured('pushed', blank.id)).map((r) => [r.turn, r.changes]), [[4, { files: 3, insertions: 7, deletions: 2 }]]);
+  assert.equal(three.turn, 4);
+});
