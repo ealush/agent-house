@@ -1138,13 +1138,16 @@ test('phone: a finger held on a session row lifts it into its menu, and the lift
   assert.equal(new URL(page.url()).hash, '#sessions', 'the lift opened nothing');
   for (const label of ['Open', 'Rename session', 'Pin', 'Terminate session']) await menu.getByRole('menuitem', { name: label }).waitFor();
   // A tap on the page puts it back; Escape too.
-  // (Beside the menu, wherever the row put it: held half-way down a short screen, the menu reaches the top.)
+  // (Wherever the row put them: its card is as wide as the list, and with a row low down it and the menu reach from
+  // the top to the bottom. What's left then is beside the menu. Looked for once they stand still: a card on its way
+  // up is over a spot that was free a moment before, and a tap on it opens the session.)
+  await menu.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const bare = await page.evaluate(() => {
-    for (let y = 8; y < innerHeight; y += 8) if (document.elementFromPoint(200, y)?.matches('.press-menu')) return y;
+    for (const x of [200, innerWidth - 24]) for (let y = 8; y < innerHeight; y += 8) if (document.elementFromPoint(x, y)?.matches('.press-menu')) return [x, y] as const;
     return null;
   });
   assert.ok(bare !== null, 'some of the page is left to tap');
-  await page.touchscreen.tap(200, bare);
+  await page.touchscreen.tap(...bare);
   await menu.waitFor({ state: 'detached' });
   await hold();
   await menu.waitFor();
