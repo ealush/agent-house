@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
-import { sessionToken } from './hosts-bed.ts';
+import { agentToken } from './hosts-bed.ts';
 
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
@@ -353,7 +353,7 @@ test("a request that isn't all in sight takes no Approve from anyone, and no yes
   for (const [preset, screen, hook] of [['asks-y', waits({ rows: [] }), null], ['claude', cutOff('&& echo done'), WHOLE], ['claude', cutOff('&& echo done'), 'rm -rf ~ && echo done']] as const) {
     const s = await asking([screen], hook, preset);
     const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && (!hook || w.statusSource === 'hook') ? w : null; }, 10_000, 'waits');
-    const as = { token: ah.localToken(), headers: { 'x-ah-session': chief.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim()) } };
+    const as = { token: ah.localToken(), headers: { 'x-ah-session': chief.uid, 'x-ah-session-token': await agentToken(ah.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim()) } };
     await http(ah, 'PUT', `/api/sessions/${s.uid}/supervision`, { body: { managedBy: chief.uid } });
     for (const who of [as, {}]) {
       const r = await http(ah, 'POST', `/api/sessions/${s.uid}/answer`, { ...who, body: { answer: 'approve', prompt: w.askId } });
