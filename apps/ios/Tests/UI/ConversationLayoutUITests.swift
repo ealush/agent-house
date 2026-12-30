@@ -1918,6 +1918,32 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("claimed name queued, largest text")
     }
 
+    /// 57. Earlier words: a diagonal drag on your own bubble (more up or down than
+    /// sideways, past the mark sideways) lets the swipe go and puts nothing in the
+    /// box; a true swipe right then quotes it, a quote chip and never a reuse one.
+    func test57DiagonalDragOnYourOwnBubbleQuotesNothing() async throws {
+        try await host.send(Self.main, ["/long 2"])
+        open(Self.main)
+        settle(1.5)
+        let own = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '/long 2'")).allElementsBoundByIndex
+            .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
+        let bubble = try XCTUnwrap(own, "no bubble of your own on screen")
+        let start = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        // Sideways past the 58 pt mark, but farther down: a scroll that began sideways.
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 90, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        settle(1)
+        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-quote"].exists, "a diagonal drag quoted your own message")
+        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-reuse"].exists, "a diagonal drag reused your own message")
+        // A true swipe right on the same bubble quotes it.
+        let again = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        again.press(forDuration: 0.05, thenDragTo: again.withOffset(CGVector(dx: window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        settle(1)
+        XCTAssertTrue(app.descendants(matching: .any)["snippet-chip-quote"].waitForExistence(timeout: 5), "a true swipe right put no quote in the box")
+        XCTAssertFalse(app.descendants(matching: .any)["snippet-chip-reuse"].exists, "a swipe right reused your own message instead of quoting it")
+        keep("own-bubble-quoted")
+        removeQuote()
+    }
+
     /// The queue's row says the claimed name and, whole, that nobody checked it: both inside the tray and the
     /// window, side by side or, stacked, the doubt under the name. (A row's own identifier covers its texts', so
     /// they're found by what they say.) The tray's top line stays "Sender unknown".

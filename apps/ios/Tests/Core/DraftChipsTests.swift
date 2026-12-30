@@ -14,6 +14,8 @@ private actor DraftHost {
     /// The draft as JSON, or none.
     var draft: Data?
     func set(_ json: Data?) { draft = json }
+    var refuses = false
+    func refuse(_ on: Bool) { refuses = on }
     /// The draft as an object, for the tests to read.
     var saved: [String: String] {
         guard let draft, let object = try? JSONSerialization.jsonObject(with: draft) as? [String: Any] else { return [:] }
@@ -29,6 +31,7 @@ private struct DraftTransport: HTTPTransport {
         let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         if url.path == "/api/prompts" { return (Data("[]".utf8), ok) }
         if url.path.hasSuffix("/draft"), request.httpMethod == "PUT" {
+            if await host.refuses { throw URLError(.networkConnectionLost) }
             let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any] ?? [:]
             var draft = body
             draft["at"] = 1
@@ -133,4 +136,28 @@ private func box(_ host: DraftHost, keepsParts: Bool) -> ComposerModel {
     #expect(read.chips == [old[0]] && read.words == "\u{FFFC}\na log\n\nlook")
     // In a shell `> ` is the shell's.
     #expect(ComposerModel.chips(nil, in: "> out.txt", reads: false).words == "> out.txt")
+}
+
+/// Earlier words, as a guard: typed, saved, a reuse chip saved, sent through the box
+/// itself (once with its clear lost), and back in the foreground: the box stays empty.
+@MainActor
+@Test(arguments: [false, true])
+func chiefSentThenForeground(clearLost: Bool) async {
+    let host = DraftHost()
+    let composer = box(host, keepsParts: true)
+    await composer.open()
+    composer.insert("old words")
+    await composer.background()
+    composer.addSnippet(kind: .reuse, body: "older")
+    await composer.background()
+    #expect(await host.saved["text"]?.contains("older") == true)
+    await host.refuse(clearLost)
+    composer.submit(working: false)
+    await composer.foreground()
+    #expect(composer.isEmpty)
+    await host.refuse(false)
+    await composer.foreground()
+    await composer.foreground()
+    #expect(composer.isEmpty)
+    #expect(composer.snippets.isEmpty)
 }

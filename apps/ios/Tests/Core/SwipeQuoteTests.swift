@@ -152,3 +152,18 @@ private func type(_ words: String, in composer: ComposerModel) {
     other.take(composer)
     #expect(other.message == composer.message && other.text == composer.text)
 }
+
+/// Earlier words: a swipe right on your own message quotes it, never bare ahead of
+/// the new words; a picture's marker goes, pictures alone quote as "Picture".
+@MainActor
+@Test func aSwipeOnYourOwnMessageQuotesItNeverBare() {
+    let composer = makeComposer()
+    composer.text = "new words"
+    let quote = composer.quoteOwn("old words [Image #1415]\nsecond line")
+    #expect(quote?.kind == .quote && quote?.source == "You")
+    #expect(composer.message == "new words\n\n> old words\n> second line")
+    let pictures = makeComposer()
+    pictures.quoteOwn("[Image #1415]")
+    #expect(pictures.message == "> Picture")
+    #expect(pictures.snippets.first?.source == "You")
+}
