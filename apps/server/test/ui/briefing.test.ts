@@ -44,7 +44,7 @@ before(async () => {
 });
 after(async () => { for (const b of browsers.values()) await b.close(); if (made) rmSync(made, { recursive: true, force: true }); });
 
-async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], yesterday = [] as Recorded[], feature = true, start = 'briefing', needs = 0, now = date, hang = false } = {}) {
+async function at(engine: (typeof engines)[number], { width = 1440, theme = 'light', sessions = [record(0, 7)], yesterday = [] as Recorded[], feature = true, start = 'briefing', needs = 0, now = date, hang = false, working = [] as string[] } = {}) {
   const [name, type, path] = engine;
   if (!browsers.has(name)) browsers.set(name, withoutWorker(await type.launch({ executablePath: path })));
   const context = await browsers.get(name)!.newContext({ viewport: { width, height: 860 }, timezoneId: 'UTC', colorScheme: theme as 'light' | 'dark' });
@@ -55,7 +55,8 @@ async function at(engine: (typeof engines)[number], { width = 1440, theme = 'lig
   page.on('pageerror', (e) => errors.push(e.message));
   const base = fixture('state');
   const features = { ...base.features, briefing: feature ? 1 : 0 };
-  const windows = Array.from({ length: needs }, (_, n) => ({ ...base.windows[0], uid: `orbit-needs-${n}`, title: `Orbit ${n}`, status: 'waiting', agent: 'claude', project: 'Orbit', detail: 'A question stays in the Inbox' }));
+  const windows = [...Array.from({ length: needs }, (_, n) => ({ ...base.windows[0], uid: `orbit-needs-${n}`, title: `Orbit ${n}`, status: 'waiting', agent: 'claude', project: 'Orbit', detail: 'A question stays in the Inbox' })),
+    ...working.map((uid) => ({ ...base.windows[0], uid, title: uid, status: 'busy', agent: 'claude', project: 'Atlas', detail: null }))];
   const state = { ...base, features, windows, jobs: null, review: null, interruptions: null };
   let current: Recorded[] = sessions;
   let failNext = false;
@@ -274,8 +275,150 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     await end();
   });
 
+
+  // A session whose turns began at the given minutes past midnight UTC, newest first.
+  const sess = (uid: string, title: string, base: number, minutes: number[]) => ({
+    uid, title, agent: 'claude', project: 'Atlas', ended: false, available: true,
+    turns: minutes.map((m, i) => ({ id: base + i, turn: minutes.length - i, createdAt: from + m * 60, promptExcerpt: PROMPTS[i % PROMPTS.length], changes: null })),
+  });
+
+  test('lane and hours only while the list is 900 px wide or more; the head row keeps its height', async () => {
+    const { page, end } = await at(engine, { width: 1440, sessions: [sess('atlas-0', 'Atlas 0', 100, [14 * 60 + 40])] });
+    const seen: Array<{ list: number; lane: string; hours: string; head: number }> = [];
+    for (const width of [899, 900]) {
+      await page.evaluate((w) => { (document.querySelector('.briefing-list') as HTMLElement).style.width = `${w}px`; }, width);
+      await page.waitForTimeout(50);
+      seen.push(await page.evaluate(() => ({
+        list: document.querySelector('.briefing-list')!.getBoundingClientRect().width,
+        lane: getComputedStyle(document.querySelector('.briefing-lane')!).display,
+        hours: getComputedStyle(document.querySelector('.briefing-hours')!).display,
+        head: document.querySelector('.briefing-session .list-row-main')!.getBoundingClientRect().height,
+      })));
+    }
+    assert.deepEqual(seen.map((r) => Math.round(r.list)), [899, 900]);
+    assert.deepEqual([seen[0].lane, seen[0].hours], ['none', 'none'], 'no lane or hours at 899');
+    assert.ok(seen[1].lane !== 'none' && seen[1].hours !== 'none', `lane and hours at 900: ${seen[1].lane}, ${seen[1].hours}`);
+    assert.equal(seen[0].head, seen[1].head, 'head row as high with a lane as without');
+    await end();
+  });
+
+  test('a long title or project beside the lane at 920 is cut with an ellipsis, never under a mark', async () => {
+    const long = 'A very long name that keeps going well past the room beside the lane '.repeat(3).trim();
+    const { page, end } = await at(engine, { width: 1440, sessions: [
+      { ...sess('atlas-0', long, 100, [14 * 60 + 40]), project: 'Atlas' },
+      { ...sess('orbit-1', 'Orbit 1', 200, [14 * 60 + 10]), project: long },
+    ] });
+    assert.equal(Math.round((await page.locator('.briefing-list').boundingBox())!.width), 920, 'the list keeps its normal measure');
+    for (const [i, cut] of [[0, '.list-row-title'], [1, '.list-row-sub']] as const) {
+      const row = await page.locator('.briefing-session').nth(i).evaluate((el, sel) => {
+        const lane = el.querySelector('.briefing-lane')!.getBoundingClientRect();
+        const title = el.querySelector('.list-row-title')!.getBoundingClientRect();
+        const sub = el.querySelector('.list-row-sub')!.getBoundingClientRect();
+        const cutEl = el.querySelector(sel) as HTMLElement;
+        const style = getComputedStyle(cutEl);
+        return { laneLeft: lane.left, titleRight: title.right, subRight: sub.right, titleHeight: title.height,
+          scroll: cutEl.scrollWidth, client: cutEl.clientWidth,
+          overflow: style.overflow, ellipsis: style.textOverflow, wrap: style.whiteSpace };
+      }, cut);
+      assert.ok(row.scroll > row.client, `${cut} is cut: ${row.scroll} into ${row.client}`);
+      assert.deepEqual([row.overflow, row.ellipsis, row.wrap], ['hidden', 'ellipsis', 'nowrap']);
+      assert.ok(row.titleRight <= row.laneLeft + 1 && row.subRight <= row.laneLeft + 1,
+        `title and project end before the lane: ${row.titleRight}, ${row.subRight} vs ${row.laneLeft}`);
+      assert.ok(row.titleHeight < 30, `title stays on one row: ${row.titleHeight}`);
+    }
+    await end();
+  });
+
+  test('marks and hour numbers stand where their times are, to a pixel', async () => {
+    // First turn 08:04, now 16:00: the scale is 8 to 17.
+    const { page, end } = await at(engine, { width: 1700, sessions: [
+      sess('atlas-0', 'Atlas 0', 100, [13 * 60 + 55, 11 * 60 + 30, 9 * 60 + 10]),
+      sess('orbit-1', 'Orbit 1', 200, [8 * 60 + 4]),
+    ] });
+    const lane = await page.locator('.briefing-lane').first().boundingBox();
+    const card = await page.locator('.briefing-session').first().boundingBox();
+    assert.ok(lane && card && Math.abs(lane.width - card.width * 0.44) <= 1, `lane ${lane?.width} of card ${card?.width}`);
+    const marks = page.locator('.briefing-session').first().locator('.briefing-mark i');
+    assert.equal(await marks.count(), 3);
+    for (const [i, minutes] of [13 * 60 + 55, 11 * 60 + 30, 9 * 60 + 10].entries()) {
+      const box = await marks.nth(i).boundingBox();
+      const want = lane!.x + ((minutes - 8 * 60) / (9 * 60)) * lane!.width;
+      assert.ok(box && Math.abs(box.x + box.width / 2 - want) <= 1, `mark ${i} centre ${box && box.x + box.width / 2}, want ${want}`);
+      assert.deepEqual([Math.round(box!.width), Math.round(box!.height)], [2, 16]);
+    }
+    const hours = page.locator('.briefing-hour');
+    assert.deepEqual(await hours.allTextContents(), ['8', '9', '10', '11', '12', '13', '14', '15', '16', '17']);
+    for (const [i, hour] of [8, 12, 17].entries()) {
+      const box = await hours.nth([0, 4, 9][i]).boundingBox();
+      const want = lane!.x + ((hour - 8) / 9) * lane!.width;
+      assert.ok(box && Math.abs(box.x + box.width / 2 - want) <= 1, `hour ${hour} centre ${box && box.x + box.width / 2}, want ${want}`);
+    }
+    await end();
+  });
+
+  test('today ends at the next hour after now, yesterday after its last turn, one turn still gets four hours', async () => {
+    const one = await at(engine, { width: 1700, sessions: [sess('atlas-0', 'Atlas 0', 100, [14 * 60 + 40])],
+      yesterday: [sess('atlas-0', 'Atlas 0', 300, [10 * 60 + 20, 9 * 60 + 5])] });
+    // 14:40 to the next hour after 16:00 is three hours; four are shown.
+    assert.deepEqual(await one.page.locator('.briefing-hour').allTextContents(), ['14', '15', '16', '17', '18']);
+    await one.page.getByRole('button', { name: 'Yesterday', exact: true }).click();
+    await one.page.locator('.briefing-turn').first().waitFor();
+    // Yesterday's last turn 10:20 ends the scale at 11, stretched to four hours from 9.
+    assert.deepEqual(await one.page.locator('.briefing-hour').allTextContents(), ['9', '10', '11', '12', '13']);
+    await one.end();
+  });
+
+  test('a working session today has its bar to now; idle and past days have none', async () => {
+    const { page, end } = await at(engine, { width: 1700, working: ['atlas-0'],
+      sessions: [sess('atlas-0', 'Atlas 0', 100, [14 * 60 + 40]), sess('orbit-1', 'Orbit 1', 200, [14 * 60 + 10])],
+      yesterday: [sess('atlas-0', 'Atlas 0', 300, [10 * 60 + 20])] });
+    const bar = page.locator('.briefing-working');
+    assert.equal(await bar.count(), 1, 'only the working session has a bar');
+    const lane = await page.locator('.briefing-lane').first().boundingBox();
+    const box = await bar.boundingBox();
+    // Scale 14 to 18: the bar runs from 14:40 to now, 16:00.
+    assert.ok(lane && box && Math.abs(box.x - (lane.x + (40 / 240) * lane.width)) <= 1, `bar starts ${box?.x}`);
+    assert.ok(box && Math.abs(box.width - (80 / 240) * lane!.width) <= 1, `bar width ${box?.width}`);
+    assert.equal(Math.round(box!.height), 6);
+    await page.getByRole('button', { name: 'Yesterday', exact: true }).click();
+    await page.locator('.briefing-turn').first().waitFor();
+    assert.equal(await page.locator('.briefing-working').count(), 0, 'no bar on a past day');
+    await end();
+  });
+
+  test('pointing lights both ways; a turn behind "5 more" lights nothing until shown', async () => {
+    const minutes = [15 * 60 + 50, 15 * 60, 14 * 60, 13 * 60, 12 * 60, 11 * 60, 10 * 60];
+    const { page, end } = await at(engine, { width: 1700, sessions: [sess('atlas-0', 'Atlas 0', 100, minutes)] });
+    const group = page.locator('.briefing-session').first();
+    const markBox = async (i: number) => (await group.locator('.briefing-mark i').nth(i).boundingBox())!;
+    // The line under the pointer lights its mark, 3 by 24 in the full text colour.
+    await group.locator('.briefing-turn').nth(1).hover();
+    let box = await markBox(1);
+    assert.deepEqual([Math.round(box.width), Math.round(box.height)], [3, 24]);
+    // Keys: focusing a line lights its mark too.
+    await group.locator('.briefing-turn').nth(2).focus();
+    box = await markBox(2);
+    assert.deepEqual([Math.round(box.width), Math.round(box.height)], [3, 24]);
+    // A mark under the pointer lights its line.
+    const shown = await markBox(0);
+    await page.mouse.move(shown.x + shown.width / 2, shown.y + shown.height / 2);
+    await page.waitForFunction(() => document.querySelectorAll('.briefing-turn.lit').length === 1);
+    assert.equal(await group.locator('.briefing-turn').first().evaluate((el) => el.classList.contains('lit')), true);
+    // The sixth turn is behind "2 more": its mark lights nothing.
+    const hidden = await markBox(5);
+    await page.mouse.move(hidden.x + hidden.width / 2, hidden.y + hidden.height / 2);
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator('.briefing-turn.lit').count(), 0, 'hidden turn lights nothing');
+    await group.getByRole('button', { name: '2 more' }).click();
+    const nowShown = await markBox(5);
+    await page.mouse.move(nowShown.x + nowShown.width / 2, nowShown.y + nowShown.height / 2);
+    await page.waitForFunction(() => document.querySelectorAll('.briefing-turn.lit').length === 1);
+    assert.equal(await group.locator('.briefing-turn').nth(5).evaluate((el) => el.classList.contains('lit')), true);
+    await end();
+  });
+
   if (engine[0] === 'Chromium') for (const width of [393, 1440]) for (const theme of ['light', 'dark']) for (const count of [0, 1, 12]) test(`picture: ${width}, ${theme}, ${count} sessions`, async () => {
-    const { page, end } = await at(engine, { width, theme, sessions: Array.from({ length: count }, (_, n) => record(n, n === 0 ? 7 : n === 1 ? 3 : 2)) });
+    const { page, end } = await at(engine, { width, theme, sessions: Array.from({ length: count }, (_, n) => record(n, n === 0 ? 7 : n === 1 ? 3 : 2)), working: count ? ['atlas-0'] : [] });
     assert.equal(await page.locator('.briefing-session').count(), count);
     if (!count) await page.getByText('Nothing yet today.', { exact: true }).waitFor();
     else {
@@ -290,6 +433,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     const nav = page.locator(width < 500 ? '.tabbar' : '.side-nav');
     assert.deepEqual((await nav.locator(':scope > button').allTextContents()).slice(0, 2).map((s) => s.trim()), ['Inbox', 'Briefing']);
     await page.addStyleTag({ content: '.side-host { visibility: hidden !important; }' });
+    if (count) await page.locator('.briefing-turn').first().hover();
     await page.evaluate(() => document.fonts.ready);
     if (process.env.AH_BRIEFING_SHOTS) {
       mkdirSync(process.env.AH_BRIEFING_SHOTS, { recursive: true });

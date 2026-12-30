@@ -92,6 +92,13 @@ for (const [name, options] of [
       // An answer: which question, and what you said, readable as it stands.
       const [chosen, written, closed, longest] = [said.nth(0), said.nth(1), said.nth(2), said.nth(3)];
       assert.deepEqual(await Promise.all(['.from-label', '.from-question', '.from-body'].map(async (c) => (await chosen.locator(c).innerText()).trim())), ['You answered', 'Which version is this?', '2.0']);
+      // The head measures as on main (393 on a phone, 1180 on a computer): ah's own label
+      // keeps its own width and doesn't stretch across the head.
+      if (name === 'phone') await page.setViewportSize({ width: 393, height: 844 });
+      const headLabel = chosen.locator('.from-label');
+      assert.equal(await headLabel.evaluate((e) => getComputedStyle(e).flexGrow), '0', 'the label does not grow');
+      const [labelBox, headBox] = await Promise.all([headLabel.boundingBox(), chosen.locator('.from-head').first().boundingBox()]);
+      assert.ok(labelBox && headBox && labelBox.width < 150 && labelBox.width < headBox.width / 2, `label ${labelBox?.width} of head ${headBox?.width}`);
       assert.equal((await written.locator('.from-body').innerText()).trim(), WRITTEN);
       // The question reads whole, under its head, with nothing to press; your answer under it is the stronger.
       const whole = (l: typeof said) => l.locator('.from-question').evaluate((el) => el.scrollHeight <= el.clientHeight + 1);

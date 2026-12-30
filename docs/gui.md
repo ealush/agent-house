@@ -71,7 +71,10 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   API token, is your terminal's or any program's: ah can't tell which. It's typed in with
   `title="Sender unknown"` (`messageFrom` v3, `event: "unknown"`) and drawn on the left, never as your
   bubble or among your recent prompts. Your own `ah send` reads that way too, and so does what you send
-  from a linked computer.
+  from a linked computer. Such a sender may say a name and one emoji (`messageFrom` v4, `claims`/`icon`):
+  the card keeps its dashed frame and reads the name with "name not verified" beside it, in the queue too.
+  On a computer the emoji stands in the margin chip where the terminal mark was; on a phone, before the name.
+  The name is what the sender says, never who it is.
 - **What ah says itself is ah's.** The same tag with `by="ah"` (`messageFrom` v2, title "Agent
   House"), drawn on the left under ah's own mark, with no session to open:
   - `kind="answer"`: your answer to the session's question (`question`, `run`). A card reads "You

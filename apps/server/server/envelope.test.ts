@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ahSays, forOlderHost, isEnvelopeLine, setEnvelopeKey, unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
+import { ahSays, forOlderHost, unknownSender, isEnvelopeLine, setEnvelopeKey, unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
 import { linesFor } from './feed/landed.ts';
 import { ADAPTERS } from './feed/feed.ts';
 import { lastSaid } from './replies.ts';
@@ -121,4 +121,14 @@ test('a one-word answer is still looked for in the conversation, by its question
 test('a host that doesn’t know answers is told whose it is in words, as an event it can sign', () => {
   assert.deepEqual(forOlderHost(answer, 'SQLite'), { from: { kind: 'event', event: 'answered', session: 'ef4a94b9', title: 'Agent House' }, text: 'The user answered your question jr-0a1b2c3d ("Which "database"?"):\nSQLite' });
   assert.deepEqual(forOlderHost(event, 'x'), { from: event, text: 'x' });
+});
+
+test('a sender without a session may say a name and an emoji, signed as said and never as known', () => {
+  const from = unknownSender('ef4a94b9', { claims: 'Cosmo', icon: '🪐' });
+  const sent = wrapMessage(from, 'Chief, Cosmo: ready', { means: 'sent without a session. The sender says it is "Cosmo"; ah can\'t check that' });
+  assert.match(sent, /event="unknown" session="ef4a94b9" title="Sender unknown" claims="Cosmo" icon="🪐"/);
+  assert.deepEqual(unwrapMessage(sent), { from, body: 'Chief, Cosmo: ready' });
+  assert.equal(unwrapMessage(sent.replace('Cosmo', 'Owner')), null, 'changed claim');
+  assert.equal(unwrapMessage(sent.replace(' claims="Cosmo"', '')), null, 'claim taken off');
+  assert.deepEqual(forOlderHost(from, 'hi').from, from, 'not stripped here: an older host picks only the fields it knows, and signs with its own key');
 });

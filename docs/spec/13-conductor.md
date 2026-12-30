@@ -1058,7 +1058,7 @@ you say `all`. Restores and dismissals are in the audit log.
 
 
 
-## CND-9 Briefing (`briefing` v1)
+## CND-9 Briefing (`briefing`)
 
 `GET /api/briefing?from=<epoch seconds>&to=<epoch seconds>` reads only this host’s
 retained `kind=turn` snapshots within `[from,to)`. Both bounds are required, integral
@@ -1089,6 +1089,58 @@ words from the tag on). Other known `<ah-message>` turns read as “Message from
 120-character boundary. Sessions whose every turn falls away are omitted. Safety
 snapshots are not listed as turns. Orphaned snapshots retain a group named
 “Session no longer kept” with `available=false`.
+
+On a hub with `briefing` v2, adding `house=1` merges the local turns with the finished turn rows kept
+from joined hosts. A joined host’s own address still serves its local Briefing.
+The House groups by session UID, with the current host’s `hostId` on the group and
+the capturing host’s `hostId` on each turn. It keeps the capture times and change
+counts as reported. A turn is identified by its capturing host, session and turn
+number. The group can be opened when the hub still has its session and the
+session’s current host is available.
+
+The House response includes `hosts` even for an empty day. Each machine reports
+`status` as `complete`, `offline`, `too_old`, `never_synced` or `partial`.
+`asOf` is the last completed sync on the hub’s clock, or the read time for the
+hub itself. `lastSyncedAt` includes partial syncs and `awaySince` gives the
+last known time an offline machine was present. Unknown times are null.
+`clockOffset` gives the machine’s clock minus the hub’s clock, in seconds, when
+they differ by more than five minutes.
+
+After a joined host sends its first inventory on a connection, the hub pulls
+bounded pages of its retained turns. The joined host calculates the changes and
+sends the display excerpt, project name and counts. The hub accepts rows for
+sessions it lists on that host, including sessions started there by hand.
+Each pull revisits the last turn at the previous cursor in each session so its
+changes can be filled in when a later snapshot exists. Interrupted pulls keep
+the rows they received and resume from the last saved page. A replaced database
+starts scanning again while the hub keeps the rows it already holds.
+
+A joined host also pushes each capture as it happens, in one additive frame a
+hub too old to know ignores: the new turn's finished row and the previous
+turn's, whose counts that capture has just made known (either may be absent
+when it has no words to show; a safety capture pushes the previous turn alone).
+The hub takes the host from the socket, never from the frame, checks and bounds
+the rows as it does a pulled page, and drops malformed rows, rows for sessions
+it does not list on that host, and frames from a replaced database or a revoked
+host. A push advances when that host was last heard from and its clock offset,
+and leaves the pull's cursor and completeness as they were. Nothing is queued
+while disconnected. A push dropped because its session wasn't listed yet, past
+the queue bound, on a failed write, or from a changed source marks the host,
+and one pull after its next inventory heals it without a reconnect: at most
+one waiting, not more often than once a minute, and an unknown session gets
+one attempt a connection, so a forged id can't make a pull loop. A malformed,
+revoked or replaced push marks nothing.
+
+The hub keeps the rows it holds by its own retention, pruned on its own clock,
+with the local meaning: a session's life plus that many days after it ends
+(0 takes an ended session's rows at once, a running one's not at all), and
+that many newest turns a session a host (0 keeps none), so a host asleep past
+its own window does not take yesterday with it. A day starting before the
+retention window is never called complete for a joined machine, even while a
+running session's rows from it still show. Revoking
+a host purges its rows and its sync record in the same write; a host merely
+away or draining keeps them, and joining again backfills from its retention
+window.
 
 The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
 primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus

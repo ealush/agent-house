@@ -44,6 +44,7 @@ const THERE: Record<string, string> = {
   sourceControl: 'a session’s changes and pull request',
   houseUpdate: 'updating with this House',
   messageFrom: 'who a message is from',
+  briefing: 'sending turns for the House Briefing',
 };
 
 /** What a host doesn't have of what it's asked for here, each once. */

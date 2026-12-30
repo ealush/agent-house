@@ -105,3 +105,20 @@ test('a safety snapshot taken while the host has snapshots off leaves the sessio
     await rm(b.dir, { recursive: true, force: true });
   }
 });
+
+test('a capture is told of, turn and safety, and a listener cannot break it', async () => {
+  const b = await bed();
+  try {
+    const told: Array<[string, number, string]> = [];
+    b.snaps.captured = (uid, info) => told.push([uid, info.turn, info.kind]);
+    await b.snaps.turnStart('u1', 'fix the bug');
+    b.snaps.turnOver('u1');
+    await b.snaps.safety('u1', 'Before restoring turn 1');
+    assert.deepEqual(told, [['u1', 1, 'turn'], ['u1', 2, 'safety']]);
+    b.snaps.captured = () => { throw new Error('the hub is not listening'); };
+    assert.equal((await b.snaps.turnStart('u1', 'next'))?.turn, 3);
+  } finally {
+    await b.registry.settled();
+    await rm(b.dir, { recursive: true, force: true });
+  }
+});

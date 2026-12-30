@@ -15,7 +15,7 @@
 
  ● Waiting for authorization...
 
- Enter one-time code: 14CA-A892 at https://github.com/login/device
+ Enter one-time code: XXXX-XXXX at https://github.com/login/device
 
  Press any key to copy to clipboard and open browser...
 

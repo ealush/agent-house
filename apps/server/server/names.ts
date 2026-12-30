@@ -97,3 +97,30 @@ export function sessionName(v: unknown, field: string, yours = false): string {
   if (posesAs(name, yours)) throw new DomainError(400, `a session can't be called "${name.replace(/\p{Cf}/gu, '')}": it would read as someone else's word`, 'invalid_name');
   return name;
 }
+
+/** Marks that say "verified" beside a name: a claimed name or icon may not carry one. */
+const VERIFIED = /[\u2705\u2611\u2714\u{1F512}\u{1F510}\u{1F6E1}\u{1F451}]/u;
+
+/** A name a sender without a session says is its own: one line, at most 40 characters, nobody else's to the eye. */
+export function claimedName(v: unknown, sessions: Iterable<readonly [string, string | null | undefined]> = []): string {
+  if (typeof v !== 'string') throw new DomainError(400, 'invalid from', 'invalid_sender');
+  const name = titleLine(v);
+  if (!name) throw new DomainError(400, 'from says a name, or is left out', 'invalid_sender');
+  if ([...name].length > 40) throw new DomainError(400, `from is at most 40 characters`, 'invalid_sender');
+  if (VERIFIED.test(v)) throw new DomainError(400, `a sender can't say it is "${name}": a mark beside it would read as verified`, 'invalid_sender');
+  if (/\p{M}{3,}/u.test(v)) throw new DomainError(400, 'from carries no tower of combining marks: at most two in a row', 'invalid_sender');
+  if (posesAs(v) || posesAs(name)) throw new DomainError(400, `a sender can't say it is "${name}": that would read as someone else's word`, 'invalid_sender');
+  const own = seen(name);
+  for (const [id, title] of sessions) if (own === seen(id) || (title && own === seen(titleLine(title)))) throw new DomainError(400, `a sender can't say it is "${name}": a session here is called that`, 'invalid_sender');
+  return name;
+}
+
+/** One emoji, exactly as emoji are drawn (RGI): no combining tower, no endless ZWJ chain, no verified mark. */
+export function claimedIcon(v: unknown): string {
+  if (typeof v !== 'string') throw new DomainError(400, 'invalid icon', 'invalid_sender');
+  const icon = v.trim();
+  // Exactly /^\p{RGI_Emoji}$/v; the constructor, as tsc's target predates the v flag.
+  if (VERIFIED.test(icon)) throw new DomainError(400, 'icon may not be a mark that reads as verified', 'invalid_sender');
+  if (!new RegExp('^\\p{RGI_Emoji}$', 'v').test(icon)) throw new DomainError(400, 'icon is exactly one emoji', 'invalid_sender');
+  return icon;
+}

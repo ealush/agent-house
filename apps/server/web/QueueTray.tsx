@@ -393,7 +393,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             // Another session's, or the host's: who it's from and its line. It isn't yours to change or move, though yours move past it.
             <span className="queue-body">
               <span className="queue-from">
-                {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <><b>{q.from.title || q.from.session}</b> {fromWhat(q.from)}</>}
+                {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <><b>{q.from.claims ? `${q.from.icon ? `${q.from.icon} ` : ''}${q.from.claims}` : q.from.title || q.from.session}</b> {q.from.claims ? 'name not verified' : fromWhat(q.from)}</>}
               </span>
               <span className="queue-text" dir="auto" title={q.text}>{fromPeek(q.from, q.text)}</span>
             </span>
