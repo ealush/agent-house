@@ -1,6 +1,6 @@
 import type { QueueHold } from './queueHeld.ts';
-import type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind } from '../server/storage/model.ts';
-export type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind };
+import type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind, UploadAgeDays, UploadAgeSetting, UploadAgePreview } from '../server/storage/model.ts';
+export type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind, UploadAgeDays, UploadAgeSetting, UploadAgePreview };
 import type { FeedPage, FeedPrompt, MessageFrom } from '../server/feed/schema.ts';
 import type { DraftPart } from './snippets.ts';
 import { watchStream } from './streamWatch.ts';
@@ -1028,6 +1028,10 @@ export function hostApi(base: string, machine = '') {
     storageProjects: (q = '', sort = 'size', limit = 50, offset = 0) => r<StoragePage<ProjectSummary>>('GET', on(`/api/storage/projects?q=${enc(q)}&sort=${enc(sort)}&limit=${limit}&offset=${offset}`)),
     storageProject: (id: string, limit = 50, offset = 0) => r<StoragePage<StoredSession> & { project: ProjectSummary }>('GET', on(`/api/storage/projects/${enc(id)}?limit=${limit}&offset=${offset}`)),
     storageFiles: (kind: StorageKind, q = '', limit = 50, offset = 0) => r<StoragePage<StoredFile>>('GET', on(`/api/storage/files/${kind}?q=${enc(q)}&limit=${limit}&offset=${offset}`)),
+    storageAttachments: (days?: Exclude<UploadAgeDays, null>) =>
+      r<UploadAgeSetting & { preview: UploadAgePreview }>('GET', on(`/api/storage/attachments${days ? `?days=${days}` : ''}`)),
+    setStorageAttachments: (days: UploadAgeDays, confirm?: boolean) =>
+      r<UploadAgeSetting & { removed: number; bytes: number; held?: { kind: string; title: string } }>('PUT', on('/api/storage/attachments'), confirm ? { days, confirm: true } : { days }),
     searchRebuild: () => r<SearchStatus>('POST', '/api/search/rebuild', {}),
     searchSetEnabled: (enabled: boolean) => r<SearchStatus>('POST', '/api/search/enabled', { enabled }),
     /** Settings → System: bounce the daemon on this host (systemd brings it back). */

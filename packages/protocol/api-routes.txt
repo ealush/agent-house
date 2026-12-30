@@ -213,5 +213,7 @@ GET    ^\/api\/storage$
 GET    ^\/api\/storage\/projects$
 GET    ^\/api\/storage\/projects\/([\w-]{1,40})$
 GET    ^\/api\/storage\/files\/(archive|copies|attachments|other)$
+GET    ^\/api\/storage\/attachments$
+PUT    ^\/api\/storage\/attachments$
 GET    ^\/api\/trust$
 DELETE ^\/api\/trust$

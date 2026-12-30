@@ -46,6 +46,8 @@ export const EVENT_TEXT: Record<string, string> = {
   'system.restart': 'Restarted the server',
   'system.rebuild': 'Rebuilt and restarted',
   'system.uploads.clear': 'Cleared old uploads that nothing still needs',
+  'storage.uploads.age': 'Changed automatic removal of old attachments',
+  'storage.uploads.prune': 'Removed old attachments automatically',
   'system.hooks.install': 'Installed agent hooks',
   'system.hooks.uninstall': 'Removed agent hooks',
   'system.desktop.install': 'Added ah to the app launcher',

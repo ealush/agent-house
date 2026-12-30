@@ -1,10 +1,10 @@
 {
   "items": [
     {
-      "id": "2433556cf8a2f196d1b95245",
+      "id": "f449eecad3467820b7db5e7c",
       "name": "home",
       "bytes": 0,
-      "lastUsedAt": 1798539782000,
+      "lastUsedAt": 1798670804000,
       "worktrees": 0,
       "estimated": true,
       "parts": [
@@ -16,10 +16,10 @@
       "sessionCount": 1
     },
     {
-      "id": "093efce3907cb203e86c3b84",
+      "id": "ac9553ee795626f6d51906a2",
       "name": "repo",
       "bytes": 0,
-      "lastUsedAt": 1798539790000,
+      "lastUsedAt": 1798670810000,
       "worktrees": 0,
       "estimated": true,
       "parts": [
@@ -31,10 +31,10 @@
       "sessionCount": 1
     },
     {
-      "id": "443a5bf2c9ba56b3df16073c",
+      "id": "e03011b751917989a39ae430",
       "name": "files",
       "bytes": 0,
-      "lastUsedAt": 1798539787000,
+      "lastUsedAt": 1798670808000,
       "worktrees": 0,
       "estimated": true,
       "parts": [
@@ -47,6 +47,6 @@
     }
   ],
   "total": 3,
-  "countedAt": 1798539791217,
+  "countedAt": 1798670811195,
   "state": "ready"
 }

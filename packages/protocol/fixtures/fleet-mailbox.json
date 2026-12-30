@@ -1,10 +1,24 @@
 {
   "messages": [
     {
-      "id": "mb-7f7b96b8",
+      "id": "mb-7986e131",
+      "fromUid": "f9b45a42",
+      "sender": "session",
+      "toUid": "7ebc7d02",
+      "threadId": null,
+      "kind": "message",
+      "subject": "Told the user: The nightly build is red.",
+      "body": "I told the user (info): The nightly build is red.",
+      "meta": {},
+      "readAt": null,
+      "ackedAt": null,
+      "createdAt": 1798670811
+    },
+    {
+      "id": "mb-ef7030d0",
       "fromUid": null,
       "sender": "you",
-      "toUid": "7c3232b3",
+      "toUid": "7ebc7d02",
       "threadId": null,
       "kind": "report",
       "subject": "Ready",
@@ -12,7 +26,7 @@
       "meta": {},
       "readAt": null,
       "ackedAt": null,
-      "createdAt": 1798336179
+      "createdAt": 1798670811
     }
   ]
 }

@@ -48,7 +48,7 @@ import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
 import { hostLastUpdate, lastUpdate, updateFailedAtStartup } from './update.ts';
 import { HouseUpdate } from './houseUpdate.ts';
 import { importLegacyJson } from './migrate.ts';
-import { list, setArtifactRoots, setMediaRoots, setRoots, roots, safePath } from './files.ts';
+import { list, setArtifactRoots, setMediaRoots, setRemovedUploadMessage, setRoots, touchMentionedUploads, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
 import { SearchIndexer } from './search.ts';
 import { Auth, type Caller, safeEqual } from './auth.ts';
@@ -137,6 +137,7 @@ import { written } from './uploadReferences.ts';
 import { SearchReader } from './searchReader.ts';
 import { StorageService } from './storage/service.ts';
 import { storageFiles } from './storage/files.ts';
+import { UploadAgeService } from './storage/uploadsAge.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -1303,6 +1304,27 @@ const houseUpdate = joined
 houseUpdate?.resume();
 
 const storageReader = new SearchReader(defaultDbPath(), { leastMs: 0, mostMs: 20, waitedMs: 200, heldMs: 1000 });
+const pendingUploads = async (keep: (content: unknown[]) => void) => {
+  await checkouts.uploadContent(keep);
+  await portable.uploadContent(keep);
+  await spaces.uploadContent(keep);
+  await envStore.uploadContent(keep);
+  await storedSettings.uploadContent(keep);
+  await setups.uploadContent(keep);
+  await review.uploadContent(keep);
+  await notices.uploadContent(keep);
+  await notes.uploadContent(keep);
+  await fleetTasks.uploadContent(keep);
+  await core.pendingUploadContent(keep);
+  await scheduler.uploadContent(keep);
+  await migrations.uploadContent(keep);
+  await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })), keep);
+  // A conversation still being copied to another agent hasn't named all its attachments yet: until it has, nothing goes.
+  return { content: [], held: (await portable.usesUploads()) ? { kind: 'copy' as const, title: '' } : null };
+};
+const currentUploadContent = () => [...drafts.uploadContent((uid) => core.titleOf(uid)), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets];
+const watchUploadWrites = (add: (content: unknown[]) => void) => gateOf(defaultDbPath()).watchWrites((content) => add(written(content)));
+
 const storage = new StorageService({
   host: () => hostTitle(),
   files: async () => storageFiles(STATE_DIR, UPLOAD_DIR, conversationRoots(), (await portable.storageOwners()).map((o) => ({ ...o, ref: `${o.harness}:${o.harnessId}` }))),
@@ -1310,6 +1332,17 @@ const storage = new StorageService({
   checkouts: () => checkouts.storageRoots(core.registry.all().map((r) => r.cwd)),
   sessions: () => core.registry.all().map((r) => ({ uid: r.id, ref: r.harnessId ? `${r.harness}:${r.harnessId}` : r.id, title: r.title, cwd: r.cwd, at: Math.max(r.lastActivityAt, r.endedAt ?? 0) * 1000 })),
 });
+const uploadAge = new UploadAgeService({
+  db: getDb(),
+  uploadDir: UPLOAD_DIR,
+  pendingUploads,
+  currentUploadContent,
+  watchUploadWrites,
+  auditPrune: (detail) => auth.audit('storage.uploads.prune', { ...detail, from: 'local' }),
+  onChanged: () => storage.invalidate(),
+});
+core.onSent = (text) => void touchMentionedUploads(UPLOAD_DIR, text).catch(() => {});
+setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
@@ -1327,7 +1360,7 @@ const { auth: authTable, routes } = apiRoutes({
     };
   },
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
-  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks, storage,
+  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks, storage, uploadAge,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
   trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await knownProjects.forget(project); await setups.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
@@ -1347,26 +1380,9 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
-  pendingUploads: async (keep) => {
-    await checkouts.uploadContent(keep);
-    await portable.uploadContent(keep);
-    await spaces.uploadContent(keep);
-    await envStore.uploadContent(keep);
-    await storedSettings.uploadContent(keep);
-    await setups.uploadContent(keep);
-    await review.uploadContent(keep);
-    await notices.uploadContent(keep);
-    await notes.uploadContent(keep);
-    await fleetTasks.uploadContent(keep);
-    await core.pendingUploadContent(keep);
-    await scheduler.uploadContent(keep);
-    await migrations.uploadContent(keep);
-    await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })), keep);
-    // A conversation still being copied to another agent hasn't named all its attachments yet: until it has, nothing goes.
-    return { content: [], held: (await portable.usesUploads()) ? { kind: 'copy', title: '' } : null };
-  },
-  currentUploadContent: () => [...drafts.uploadContent((uid) => core.titleOf(uid)), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets],
-  watchUploadWrites: (add) => gateOf(defaultDbPath()).watchWrites((content) => add(written(content))),
+  pendingUploads,
+  currentUploadContent,
+  watchUploadWrites,
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,
@@ -1970,9 +1986,11 @@ for (const row of await launches.open(core.registry.hostId ?? '').catch((err) =>
     if (!(err instanceof HttpError && err.code === CUT_SHORT.code)) console.error('settling task launch:', err);
   });
 }
+await uploadAge.load().catch(() => {});
 checkouts.start();
 review.start();
 search.start();
+uploadAge.start();
 peers.start();
 if (process.env.AH_USAGE !== '0') usage.start();
 
@@ -2162,6 +2180,7 @@ async function shutdown(sig: string) {
   launches.stop();
   core.stopStarting();
   scheduler.stop();
+  uploadAge.stop();
   search.stop();
   storageReader.close();
   await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);

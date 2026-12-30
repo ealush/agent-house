@@ -284,6 +284,7 @@ test('the shapes clients read are still all there', async () => {
   assert.ok(storageProjects.items.length);
   take('storage-project.json', 'GET /api/storage/projects/:id', (await http(ah, 'GET', `/api/storage/projects/${storageProjects.items[0].id}`, { cookie })).json());
   take('storage-files.json', 'GET /api/storage/files/:kind', (await http(ah, 'GET', '/api/storage/files/attachments', { cookie })).json());
+  take('storage-attachments.json', 'GET /api/storage/attachments', (await http(ah, 'GET', '/api/storage/attachments', { cookie })).json());
   // The Spaces: only the ones made, each with its projects (docs/spec/17-spaces.md).
   take('spaces.json', 'GET /api/spaces', (await http(ah, 'GET', '/api/spaces', { cookie })).json());
   take('space-brief.json', 'GET /api/spaces/:name/brief', (await http(ah, 'GET', '/api/spaces/Contract/brief', { cookie })).json());

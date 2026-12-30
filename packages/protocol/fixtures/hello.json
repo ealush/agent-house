@@ -4,10 +4,11 @@
   "auth": true,
   "features": {
     "briefing": 2,
-    "storage": 1,
+    "storage": 2,
     "attachedTerminal": 2,
     "capabilities": 1,
     "uploads": 3,
+    "fileArchives": 1,
     "concurrentCreate": 1,
     "portable": 1,
     "migration": 1,
@@ -73,7 +74,6 @@
     "live": 1,
     "summaryUsed": 1,
     "passkeySignIns": 1,
-    "moveWork": 1,
-    "fileArchives": 1
+    "moveWork": 1
   }
 }
