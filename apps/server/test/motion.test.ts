@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { COMPUTER, DUR, GO_MS, spring, SPRINGS, transition } from '../web/motion.ts';
 import { crossing, detent, Drag, project } from '../web/gesture.ts';
+import { swipeIsScroll } from '../web/gui/swipeTravel.ts';
 
 const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
 const token = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(css)?.[1] ?? '';
@@ -143,4 +144,14 @@ test('a view transition the browser gives up on still navigates, and leaves no u
     g.document = saved;
     process.off('unhandledRejection', onUnhandled);
   }
+});
+
+test('a swipe that travels more up or down than sideways lets go; one that wavers does not', () => {
+  assert.equal(swipeIsScroll(70, 90), true);
+  assert.equal(swipeIsScroll(70, -90), true);
+  assert.equal(swipeIsScroll(70, 50), false, 'a true swipe still arms');
+  assert.equal(swipeIsScroll(58, 58), false, 'as far sideways as up or down: still a swipe');
+  assert.equal(swipeIsScroll(5, 9), false, 'a waver as it sets off says nothing');
+  assert.equal(swipeIsScroll(0, 20), false);
+  assert.equal(swipeIsScroll(0, 25), true, 'past the waver, straight down is a scroll');
 });

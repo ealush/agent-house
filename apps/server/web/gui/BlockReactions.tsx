@@ -273,7 +273,7 @@ function BlockActs({ at, open, onEnter, onLeave, onQuote, onReact }: { at: { lef
     <div className="block-acts" style={{ left: at.left, top: at.top }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
       {/* The words under the pointer stay selected while a button is pressed. */}
       <button className="block-act" aria-label="Quote in Reply" title="Quote in reply" onMouseDown={(e) => e.preventDefault()} onClick={onQuote}>
-        <Icon name="reply" size={13} />
+        <Icon name="quote" size={13} />
       </button>
       <button className="block-act" aria-label="React" title="React" aria-haspopup="true" aria-expanded={open} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onReact(e.detail === 0)}>
         <Icon name="smile" size={13} />
