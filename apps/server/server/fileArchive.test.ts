@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
-import { appendFile, chmod, mkdtemp, mkdir, writeFile, symlink, rm, open, rename } from 'node:fs/promises';
+import { appendFile, chmod, mkdtemp, mkdir, readFile, writeFile, symlink, rm, open, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -36,10 +36,19 @@ test('a folder is a real ZIP64, including empty folders and Unicode names, witho
   assert.equal(plan.other, 0);
   const zip = join(root, 'test.zip');
   await writeFile(zip, await bytes(plan));
-  const names = (await promisify(execFile)('unzip', ['-Z1', zip], { encoding: 'utf8', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })).stdout;
-  assert.match(names, /Atlas\/empty\//);
-  assert.match(names, /Orbit 🌍 "notes"\.txt/);
-  assert.doesNotMatch(names, /private|escape|inside-link/);
+  // Names from the central directory bytes: macOS unzip prints emoji as �???.
+  const zipBytes = await readFile(zip);
+  const ending = zipBytes.length - 98; // ZIP64 end record, then locator, then end record
+  assert.equal(zipBytes.readUInt32LE(ending), 0x06064b50);
+  const names: string[] = [];
+  let at = Number(zipBytes.readBigUInt64LE(ending + 48));
+  for (let i = 0, n = Number(zipBytes.readBigUInt64LE(ending + 24)); i < n; i++) {
+    assert.equal(zipBytes.readUInt32LE(at), 0x02014b50);
+    const nameLength = zipBytes.readUInt16LE(at + 28);
+    names.push(zipBytes.subarray(at + 46, at + 46 + nameLength).toString('utf8'));
+    at += 46 + nameLength + zipBytes.readUInt16LE(at + 30) + zipBytes.readUInt16LE(at + 32);
+  }
+  assert.deepEqual(names.sort(), ['Atlas/', 'Atlas/Orbit 🌍 "notes".txt', 'Atlas/empty/']);
   assert.equal((await promisify(execFile)('unzip', ['-p', zip, '*notes*'], { encoding: 'utf8', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })).stdout, 'hello');
   assert.equal((await planArchive(folder, true)).files, 3);
 });

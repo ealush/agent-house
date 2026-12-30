@@ -182,7 +182,10 @@ export async function sendArchive(res: ServerResponse, input: string, includeDep
   res.writeHead(200, {
     'content-type': 'application/zip',
     'content-disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodedFileName(plan.name)}`,
-    'content-security-policy': "sandbox; default-src 'none'",
+    // WebKit refuses a framed DENY / frame-ancestors 'none' answer before it
+    // sees the attachment; this zip alone may be framed by its own page.
+    'x-frame-options': 'SAMEORIGIN',
+    'content-security-policy': "sandbox; default-src 'none'; frame-ancestors 'self'",
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
   });

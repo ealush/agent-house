@@ -68,7 +68,7 @@ export function joinSockets(client: WebSocket, far: WebSocket): void {
 }
 
 /** A host's socket carrying one HTTP answer: its head as JSON, then its bytes; closed with 1000 when that was all of it. */
-export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
+export function toResponse(far: WebSocket, res: ServerResponse, o: { archive?: boolean } = {}): Promise<void> {
   return new Promise((resolve) => {
     let begun = false;
     /** What it said is still to come; more or less than that isn't this answer. */
@@ -85,7 +85,10 @@ export function toResponse(far: WebSocket, res: ServerResponse): Promise<void> {
         const said = head.headers?.['content-length'];
         left = said === undefined || res.req.method === 'HEAD' || head.status === 204 || head.status === 304 ? null : Number(said);
         const events = head.type.startsWith('text/event-stream');
-        res.writeHead(head.status, { ...head.headers, 'content-type': head.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
+        // The folder zip alone may be framed by its own page (WebKit otherwise
+        // refuses it unseen); only a real attachment, never a refusal.
+        const archive = !!o.archive && head.status === 200 && /^attachment\b/.test(head.headers?.['content-disposition'] ?? '');
+        res.writeHead(head.status, { ...head.headers, 'content-type': archive ? 'application/zip' : head.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'content-security-policy': archive ? "default-src 'none'; sandbox; frame-ancestors 'self'" : "default-src 'none'; sandbox", ...(archive ? { 'x-frame-options': 'SAMEORIGIN' } : {}), ...(events ? { connection: 'keep-alive', 'x-accel-buffering': 'no' } : {}) });
         res.flushHeaders();
         return;
       }

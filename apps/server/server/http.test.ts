@@ -63,6 +63,32 @@ test('a peer proxy relays a compressed answer whole, not cut at its compressed l
   }
 });
 
+test('a peer proxy lets only the folder zip be framed by its own page', async () => {
+  const { proxyHttp } = await import('./peers.ts');
+  const peer = createServer((req, res) => {
+    if (req.url?.startsWith('/api/fs/archive?')) {
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="Atlas.zip"', 'content-security-policy': "sandbox; default-src 'none'" });
+      return res.end('zip');
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{}');
+  });
+  await new Promise<void>((r) => peer.listen(0, '127.0.0.1', r));
+  const peerPort = (peer.address() as AddressInfo).port;
+  const hub = createServer((req, res) => void proxyHttp({ name: 'p', url: `http://127.0.0.1:${peerPort}`, token: '' } as never, req.url ?? '/', req, res));
+  await new Promise<void>((r) => hub.listen(0, '127.0.0.1', r));
+  try {
+    const zip = await get((hub.address() as AddressInfo).port, '/api/fs/archive?path=%2FAtlas');
+    assert.equal(zip.headers['x-frame-options'], 'SAMEORIGIN');
+    assert.match(String(zip.headers['content-security-policy']), /frame-ancestors 'self'/);
+    const other = await get((hub.address() as AddressInfo).port, '/api/state');
+    assert.equal(other.headers['x-frame-options'], undefined, 'the hub global DENY stands for everything else');
+  } finally {
+    peer.close();
+    hub.close();
+  }
+});
+
 test('a string over its length is refused as too long, saying by how much', () => {
   assert.equal(str('abc', 'name', 3), 'abc');
   assert.throws(() => str('abcd', 'name', 3), (err: HttpError) => err.status === 400 && err.code === 'too_long' && err.message === 'name too long: 4 characters, at most 3');

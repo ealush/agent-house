@@ -157,6 +157,12 @@ export async function proxyHttp(peer: Peer, path: string, req: IncomingMessage, 
     const v = upstream.headers.get(h);
     if (v && !(decoded && h === 'content-length')) out[h] = v;
   }
+  // The folder zip alone may be framed by its own page (WebKit otherwise
+  // refuses it unseen); a refusal or any other answer keeps DENY.
+  if (target.pathname === '/api/fs/archive' && upstream.status === 200 && /^application\/zip\b/.test(out['content-type'] ?? '') && /^attachment\b/.test(out['content-disposition'] ?? '')) {
+    out['x-frame-options'] = 'SAMEORIGIN';
+    out['content-security-policy'] = "sandbox; default-src 'none'; frame-ancestors 'self'";
+  }
   res.writeHead(upstream.status, out);
   if (!upstream.body) return res.end();
   Readable.fromWeb(upstream.body as never)

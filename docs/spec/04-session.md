@@ -667,7 +667,9 @@ files keep their mark. Download asks for the plan again on the press and goes on
 changed; a refusal is said in the sheet. The plan's revision binds the download to what was
 shown (409 if it changed) for clients that send it; the page doesn't send it. A file that grew while being sent goes in at its
 announced length; a replaced or shorter file may end the transfer incomplete. Each joined
-machine uses its own file roots.
+machine uses its own file roots. The zip answer alone may be framed by its own page
+(`SAMEORIGIN`, `frame-ancestors 'self'`), so Safari starts it; every other answer keeps
+`DENY` / `frame-ancestors 'none'`.
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 
