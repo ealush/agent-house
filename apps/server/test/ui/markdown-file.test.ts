@@ -179,7 +179,8 @@ test('desktop: a linked review opens rendered, its picture drawn, its links foll
 
   await viewer.getByRole('link', { name: 'the notes' }).click();
   await viewer.getByRole('heading', { name: 'Notes' }).waitFor();
-  assert.match((await viewer.locator('.file-preview-path').textContent()) ?? '', /c0ffee\/notes\.md$/);
+  assert.equal(await viewer.locator('.file-preview-name').textContent(), 'notes.md', 'the title says which file');
+  assert.match((await viewer.locator('.file-preview-path').textContent()) ?? '', /c0ffee\/$/, 'the path under it ends with the folder');
   await viewer.getByRole('button', { name: 'Back' }).click();
   await viewer.getByRole('heading', { name: 'Polish review' }).waitFor();
   assert.equal(await viewer.getByRole('button', { name: 'Back' }).count(), 0, 'nothing further back');
@@ -212,17 +213,17 @@ test('phone: the review reads in the sheet, in the dark too', { skip, timeout: 9
   assert.equal(await loaded(viewer.locator('img.md-picture')), 48);
   await viewer.locator('.mermaid-diagram svg').waitFor({ timeout: 20_000 });
   if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: join(shots, 'phone-review-dark.png') }));
-  // Which file it is, on a line too short for its path: the folder is cut, not the name.
-  const over = await viewer.locator('.file-preview-path').evaluate((line) => {
-    const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-    let last = walk.nextNode()!;
-    for (let n = walk.nextNode(); n; n = walk.nextNode()) last = n;
+  await viewer.getByRole('link', { name: 'the notes' }).tap();
+  await viewer.getByRole('heading', { name: 'Notes', exact: true }).waitFor();
+  // Which file it is: the title says the name whole, the path under it ends with the folder.
+  assert.equal(await viewer.locator('.file-preview-name').textContent(), 'notes.md', 'the title says which file');
+  assert.match((await viewer.locator('.file-preview-path').textContent()) ?? '', /c0ffee\/$/, 'the path under it ends with the folder');
+  const over = await viewer.locator('.file-preview-name').evaluate((title) => {
     const range = document.createRange();
-    range.setStart(last, last.textContent!.indexOf('review.md'));
-    range.setEnd(last, last.textContent!.length);
-    return Math.round(range.getBoundingClientRect().right - line.getBoundingClientRect().right);
+    range.selectNodeContents(title);
+    return Math.round(range.getBoundingClientRect().right - title.closest('.file-preview-head')!.getBoundingClientRect().right);
   });
-  assert.ok(over <= 0, `the name ends ${over} px past its line`);
+  assert.ok(over <= 0, `the name ends ${over} px past its title`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

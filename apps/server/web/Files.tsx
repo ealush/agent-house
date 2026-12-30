@@ -6,6 +6,7 @@ import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
+import { FileDownload, FilesDownload, downloadFiles } from './FileDownload.tsx';
 import { PathName } from './PathName.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
@@ -54,6 +55,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
   const [dragging, setDragging] = useState(false);
   const [mention, setMention] = useState(() => MENTION_AGENTS.has(agent ?? ''));
   const [rootList, setRootList] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const crumbsRef = useRef<HTMLElement>(null);
 
   const load = (p = path) => {
@@ -71,6 +74,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       });
   };
   useEffect(() => load(path), [path, hidden]);
+  useEffect(() => setSelected(new Set()), [path, hidden]);
+  const chosen = (listing?.entries ?? []).filter((e) => e.type === 'file' && selected.has(e.name)).map((e) => ({ name: e.name, url: fs.url(`${listing!.path}/${e.name}`.replace(/\/+/g, '/'), true) }));
 
   function insert(abs: string) {
     const rel = relativeTo(cwd, abs);
@@ -191,6 +196,14 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
         </button>
       </div>
 
+      <div className="fs-transfer">
+        {selecting ? <>
+          <span className="fs-selected" role="status">{chosen.length} selected</span>
+          <FilesDownload files={chosen} filled disabled={!chosen.length} />
+          <button className="btn ghost small" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Cancel</button>
+        </> : <button className="btn ghost small" aria-pressed={selecting} onClick={() => setSelecting(true)}>Select files</button>}
+      </div>
+
       <div className="fs-list">
         {error && <p className="form-error" role="alert">{error}</p>}
         {listing && listing.entries.length === 0 && <p className="hint">Empty folder. Drop files here to upload them.</p>}
@@ -199,6 +212,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
             const abs = `${listing.path}/${e.name}`.replace(/\/+/g, '/');
             return (
               <li key={e.name} className={`fs-row ${e.type}`}>
+                {selecting && e.type === 'file' && <label className="fs-select"><input type="checkbox" aria-label={`Select ${e.name}`} checked={selected.has(e.name)} onChange={(ev) => setSelected((s) => { const next = new Set(s); if (ev.target.checked) next.add(e.name); else next.delete(e.name); return next; })} /></label>}
                 <button className="fs-name" onClick={() => open(e)}>
                   <span aria-hidden className="fs-icon">
                     {e.type === 'dir' ? '▸' : isImage(e.name) ? '▣' : ''}
@@ -221,14 +235,12 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
                     <RowMenu name={e.name} actions={rowActions(abs, e.name)} download={e.type === 'file' ? fs.url(abs, true) : null} />
                   </>
                 ) : (
-                  <button className="btn ghost small" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
+                  <button className="btn ghost small fs-insert" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
                     Insert
                   </button>
                 )}
                 {e.type === 'file' && (
-                  <a className="btn ghost small fs-act" href={fs.url(abs, true)} download={e.name} title="Download to this device" aria-label={`Download ${e.name}`}>
-                    ↓
-                  </a>
+                  <FileDownload url={fs.url(abs, true)} name={e.name} ariaLabel={`Download ${e.name}`} />
                 )}
               </li>
             );
@@ -264,17 +276,19 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       {preview && (
         <div className="fs-preview" onClick={() => setPreview(null)}>
           <div className="fs-preview-card" onClick={(e) => e.stopPropagation()}>
-            <div className="capture-head">
-              <h2 className="hint"><PathName path={preview.path} /></h2>
-              <button className="btn small" onClick={() => insert(preview.path)}>
-                Insert
-              </button>
-              <a className="btn ghost small" href={fs.url(preview.path, true)} download>
-                Download
-              </a>
-              <button className="btn ghost small" onClick={() => setPreview(null)}>
-                Close
-              </button>
+            <div className="capture-head fs-preview-head">
+              <h2 className="fs-preview-name">{preview.path.split('/').at(-1)}</h2>
+              <span className="fs-preview-path mono"><PathName path={preview.path} folderOnly /></span>
+              <div className="fs-preview-actions">
+                <FileDownload filled url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
+                <button className="btn ghost small" onClick={() => insert(preview.path)}>
+                  Insert
+                </button>
+                <span className="spacer" />
+                <button className="icon-btn small" aria-label="Close" onClick={() => setPreview(null)}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
             </div>
             {preview.text !== undefined ? <pre>{preview.text}</pre> : <img src={fs.url(preview.path)} alt="" />}
           </div>
@@ -296,10 +310,7 @@ function RowMenu({ name, actions, download }: { name: string; actions: Array<{ l
             id: 'download',
             label: 'Download',
             onAction: () => {
-              const a = document.createElement('a');
-              a.href = download;
-              a.download = name;
-              a.click();
+              downloadFiles([{ url: download, name }]);
             },
           },
         ]
