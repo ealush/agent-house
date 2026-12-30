@@ -1,0 +1,2 @@
+ALTER TABLE "BriefingSync" ADD COLUMN "source" TEXT;
+ALTER TABLE "BriefingSync" ADD COLUMN "after" INTEGER NOT NULL DEFAULT 0;

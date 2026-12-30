@@ -64,7 +64,9 @@ model BriefingMirror {
 // by the hub's clock. clockOffset is the host's clock minus the hub's, in seconds.
 model BriefingSync {
   hostId       String  @id
+  source       String?
   cursor       Int     @default(0)
+  after        Int     @default(0)
   lastSyncedAt Int?
   completeAsOf Int?
   complete     Boolean @default(false)

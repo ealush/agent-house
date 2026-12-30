@@ -334,3 +334,58 @@ test('House Briefing: the unqualified and joined-host requests return the exact 
   assert.equal(await houseBriefing(`${houseDay}&house=0`, () => assert.fail('house=0 stays local')), expected);
   assert.equal(await houseBriefing(`${houseDay}&house=1`, () => null), expected);
 });
+
+test('Briefing pull: each session rewinds one turn, using counts and omissions from the capturing host', async () => {
+  const briefing = new Briefing(getDb(path));
+  const db = getDb(path);
+  const atlas = await db.snapshot.findUniqueOrThrow({ where: { uid_turn: { uid: 'atlas', turn: 4 } } });
+  const shared = await db.snapshot.findUniqueOrThrow({ where: { uid_turn: { uid: 'shared-a', turn: 1 } } });
+  const first = await briefing.page('runner-db', { cursor: shared.id, after: 0 });
+  assert.deepEqual(first.rows.filter((r) => r.uid === 'atlas').map((r) => [r.turn, r.project, r.changes]), [
+    [5, 'Atlas', null],
+  ], 'only the last turn at or below the cursor is replayed');
+  assert.equal(first.rows.find((r) => r.uid === 'shared-a' && r.turn === 1)?.changes, null);
+  const second = await briefing.page('runner-db', { cursor: atlas.id, after: 0 });
+  assert.deepEqual(second.rows.filter((r) => r.uid === 'atlas').map((r) => [r.turn, r.createdAt, r.changes]), [
+    [4, to - 10, { files: 2, insertions: 10, deletions: 4 }],
+    [5, to, null],
+  ]);
+  assert.deepEqual(second.rows.find((r) => r.uid === 'messenger')?.changes, { files: 2, insertions: 15, deletions: 1 });
+  assert.doesNotMatch(JSON.stringify(second), /made-up|repoRoot|branch|commit|lifecycle/);
+  assert.equal(second.rows.some((r) => r.uid === 'events-only' || r.uid === 'blank'), false);
+});
+
+test('Briefing pull: a bounded scan advances across hidden captures and recomputes the prior turn across pages', async () => {
+  const db = getDb(path);
+  const briefing = new Briefing(db);
+  await db.snapshot.createMany({ data: Array.from({ length: 251 }, (_, i) => ({
+    uid: 'moved', turn: i + 3, promptExcerpt: i === 249 ? 'The last visible turn on the first page' : '',
+    commit: 'capture', createdAt: houseFrom + 200 + i, filesChanged: 4, insertions: 9, deletions: 2,
+  })) });
+  const first = await briefing.page('runner-db', { cursor: 701, after: 701 });
+  assert.ok(first.next < first.high);
+  assert.equal(first.rows.filter((r) => r.turn > 2).length, 1);
+  const second = await briefing.page('runner-db', { cursor: 701, after: first.next });
+  assert.equal(second.next, second.high);
+  assert.deepEqual(second.rows.map((r) => [r.id, r.changes]), [[first.next, { files: 4, insertions: 9, deletions: 2 }]]);
+  await db.snapshot.deleteMany({ where: { id: { gt: 701 } } });
+  const pruned = await briefing.page('runner-db', { cursor: second.high, after: 0 });
+  assert.equal(pruned.high, second.high, 'ordinary pruning does not look like a replacement');
+});
+
+test('Briefing pull: a turn sent before its next capture is updated on the next connection', async () => {
+  const db = getDb(path);
+  const briefing = new Briefing(db);
+  const source = 'runner-db';
+  await db.snapshot.create({ data: { uid: 'moved', turn: 3, commit: 'one', createdAt: houseFrom + 200, promptExcerpt: 'Check the type' } });
+  const initial = await briefing.page(source, { cursor: 701, after: 0 });
+  const shown = initial.rows.find((r) => r.uid === 'moved' && r.turn === 3);
+  assert.equal(shown?.changes, null);
+  await db.snapshot.create({
+    data: { uid: 'moved', turn: 4, commit: 'two', kind: 'safety', createdAt: houseFrom + 201, filesChanged: 2, insertions: 4, deletions: 1 },
+  });
+  const next = await briefing.page(source, { cursor: initial.high, after: 0 });
+  assert.deepEqual(next.rows.filter((r) => r.uid === 'moved'), [
+    { ...shown, changes: { files: 2, insertions: 4, deletions: 1 } },
+  ]);
+});

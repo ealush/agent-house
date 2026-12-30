@@ -1058,7 +1058,7 @@ you say `all`. Restores and dismissals are in the audit log.
 
 
 
-## CND-9 Briefing (`briefing` v1)
+## CND-9 Briefing (`briefing`)
 
 `GET /api/briefing?from=<epoch seconds>&to=<epoch seconds>` reads only this host’s
 retained `kind=turn` snapshots within `[from,to)`. Both bounds are required, integral
@@ -1090,7 +1090,7 @@ words from the tag on). Other known `<ah-message>` turns read as “Message from
 snapshots are not listed as turns. Orphaned snapshots retain a group named
 “Session no longer kept” with `available=false`.
 
-On the hub, adding `house=1` merges the local turns with the finished turn rows kept
+On a hub with `briefing` v2, adding `house=1` merges the local turns with the finished turn rows kept
 from joined hosts. A joined host’s own address still serves its local Briefing.
 The House groups by session UID, with the current host’s `hostId` on the group and
 the capturing host’s `hostId` on each turn. It keeps the capture times and change
@@ -1105,6 +1105,15 @@ hub itself. `lastSyncedAt` includes partial syncs and `awaySince` gives the
 last known time an offline machine was present. Unknown times are null.
 `clockOffset` gives the machine’s clock minus the hub’s clock, in seconds, when
 they differ by more than five minutes.
+
+After a joined host sends its first inventory on a connection, the hub pulls
+bounded pages of its retained turns. The joined host calculates the changes and
+sends the display excerpt, project name and counts. The hub accepts rows for
+sessions it lists on that host, including sessions started there by hand.
+Each pull revisits the last turn at the previous cursor in each session so its
+changes can be filled in when a later snapshot exists. Interrupted pulls keep
+the rows they received and resume from the last saved page. A replaced database
+starts scanning again while the hub keeps the rows it already holds.
 
 The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
 primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus

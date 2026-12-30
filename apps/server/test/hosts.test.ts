@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { asOwner, cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
@@ -533,6 +534,48 @@ test('Run on: a machine’s first session and its last, and what’s kept of it 
     const hub = await house.restartHub();
     const kept = await windowOf(hub, second.uid);
     assert.deepEqual([kept?.id, kept?.host.online], [second.id, false]);
+  } finally {
+    await house.close();
+  }
+});
+
+test('the House Briefing backfills a hand-started session after inventory and keeps it while its host is away', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { hub, far, farId, farProject } = house;
+    const made = await http(far, 'POST', '/api/windows', { body: { preset: 'shell', cwd: farProject, label: 'Print run' } });
+    assert.equal(made.status, 201, made.body);
+    const { uid } = made.json();
+    await until(async () => (await windowOf(hub, uid))?.host?.id === farId, 10_000, 'the session in the hub inventory');
+
+    const at = Math.floor(Date.now() / 1000);
+    const db = new DatabaseSync(join(far.dir, 'state', 'ah', 'ah.db'), { timeout: 5000 });
+    try {
+      const put = db.prepare('INSERT INTO Snapshot (uid, turn, "commit", createdAt, promptExcerpt, repoRoot, filesChanged, insertions, deletions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      put.run(uid, 1, 'first-capture', at, 'Set the type', farProject, 0, 0, 0);
+      put.run(uid, 2, 'later-capture', at + 1, '', farProject, 2, 8, 1);
+    } finally {
+      db.close();
+    }
+
+    await house.restartFar();
+    const read = async () => (await http(hub, 'GET', `/api/briefing?house=1&from=${at - 60}&to=${at + 60}`)).json();
+    const ready = await until(async () => {
+      const answer = await read();
+      const session = answer.sessions.find((s: { uid: string }) => s.uid === uid);
+      return session && answer.hosts.some((h: { id: string; status: string }) => h.id === farId && h.status === 'complete') && session;
+    }, 10_000, 'Briefing backfill');
+    assert.equal(ready.hostId, farId);
+    assert.deepEqual(ready.turns.map((t: { promptExcerpt: string; changes: unknown }) => [t.promptExcerpt, t.changes]), [
+      ['Set the type', { files: 2, insertions: 8, deletions: 1 }],
+    ]);
+
+    house.wire.cut();
+    await until(async () => !(await hostNamed(hub, 'far')).online, 10_000, 'the joined host is away');
+    const away = await read();
+    assert.equal(away.hosts.find((h: { id: string }) => h.id === farId)?.status, 'offline');
+    const kept = away.sessions.find((s: { uid: string }) => s.uid === uid);
+    assert.deepEqual([kept.available, kept.turns], [false, ready.turns]);
   } finally {
     await house.close();
   }
