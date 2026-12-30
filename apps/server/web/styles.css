@@ -14461,7 +14461,7 @@ a:active {
   flex-direction: column;
   gap: 9px;
   padding: 14px 16px;
-  border-radius: 26px;
+  border-radius: var(--corner-group);
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--elev-2);
@@ -14489,7 +14489,7 @@ a:active {
 
 .press-peek-title {
   font-weight: 600;
-  font-size: 17px;
+  font-size: var(--type-17);
   line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -14498,7 +14498,7 @@ a:active {
 
 .press-peek-age {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-13);
   white-space: nowrap;
 }
 
@@ -14508,21 +14508,21 @@ a:active {
   flex: none;
 }
 
-/* Exact height of label (16px) + gap (3px) + 2 lines (40px) = 59px, matching .press-peek-bones so the agent block never moves when the feed answers. */
+/* Exact height of label (16) + gap (3px) + 2 lines (40), matching .press-peek-bones so the agent block never moves when the feed answers. */
 .press-peek-said.you {
-  min-height: 59px;
+  min-height: calc(56rem / 14 + 3px);
   align-content: start;
 }
 
 .press-peek-by {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 16px;
+  font-size: var(--type-13);
+  line-height: calc(16rem / 14);
 }
 
 .press-peek-words {
-  font-size: 15px;
-  line-height: 20px;
+  font-size: var(--type-15);
+  line-height: calc(20rem / 14);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -14540,7 +14540,7 @@ a:active {
   flex: none;
   padding: 9px 12px 10px;
   border: 1px solid var(--accent);
-  border-radius: 16px;
+  border-radius: calc(var(--corner-group) - var(--space-8));
 }
 
 .press-peek-wants .press-peek-by {
@@ -14550,8 +14550,8 @@ a:active {
 
 .press-peek-wants code {
   font-family: var(--mono);
-  font-size: 13.5px;
-  line-height: 18px;
+  font-size: var(--type-14);
+  line-height: calc(18rem / 14);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -14560,8 +14560,8 @@ a:active {
 }
 
 .press-peek-wants-text {
-  font-size: 14px;
-  line-height: 18px;
+  font-size: var(--type-14);
+  line-height: calc(18rem / 14);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -14581,7 +14581,7 @@ a:active {
 .press-peek-shell pre {
   margin: 0;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--type-13);
   line-height: 1.5;
   color: var(--text);
   white-space: pre;
@@ -14590,21 +14590,21 @@ a:active {
 
 .press-peek-foot {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 16px;
+  font-size: var(--type-13);
+  line-height: calc(16rem / 14);
   margin-top: auto;
   flex: none;
 }
 
 .press-peek-empty {
   color: var(--muted);
-  font-size: 15px;
-  line-height: 20px;
+  font-size: var(--type-15);
+  line-height: calc(20rem / 14);
 }
 
 .press-peek-bones {
-  height: 59px;
-  grid-template-rows: 16px 40px;
+  height: calc(56rem / 14 + 3px);
+  grid-template-rows: calc(16rem / 14) calc(40rem / 14);
   align-items: center;
 }
 
@@ -14613,13 +14613,13 @@ a:active {
   flex-direction: column;
   justify-content: center;
   gap: 8px;
-  height: 40px;
+  height: calc(40rem / 14);
 }
 
 .press-peek-bone {
   display: block;
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
@@ -14656,14 +14656,14 @@ a:active {
     height: 32px;
   }
   .press-peek-said.you {
-    min-height: 39px;
+    min-height: calc(36rem / 14 + 3px);
   }
   .press-peek-bones {
-    height: 39px;
-    grid-template-rows: 16px 20px;
+    height: calc(36rem / 14 + 3px);
+    grid-template-rows: calc(16rem / 14) calc(20rem / 14);
   }
   .press-peek-bones-lines {
-    height: 20px;
+    height: calc(20rem / 14);
   }
   .press-peek-bones-lines .press-peek-bone:nth-child(2) {
     display: none;
