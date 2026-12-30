@@ -123,6 +123,7 @@ for (const [name, engine, path] of ENGINES) {
         }
         await more.waitFor();
         assert.equal(await says(), 'Checkout tests needs you', `${where}: one waits, named`);
+        assert.equal(await page.getByRole('button', { name: 'Checkout tests needs you', exact: true }).count(), 1, `${where}: a screen reader hears the name whole`);
         const lineBox = (await more.boundingBox())!;
         const arrow = (await more.locator('svg').first().boundingBox())!;
         assert.equal(Math.round(arrow.width), 12, `${where}: the arrow keeps its 12 px`);

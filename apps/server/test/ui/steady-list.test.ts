@@ -622,7 +622,7 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK]] as const) 
         const side = page.locator('.sidebar .side-row.of-team');
         assert.equal(await side.count(), 0);
         const more = page.locator('.side-more');
-        assert.match((await more.innerText()).trim(), /^Audit log needs you$/, 'the one that waits, named');
+        assert.match((await more.innerText()).replace(/\s+/g, ' ').trim(), /^Audit log needs you$/, 'the one that waits, named');
         assert.equal((await more.boundingBox())!.height, 32, 'one line, whatever its numbers');
         const pink = await more.locator('b').evaluate((el) => { const own = getComputedStyle(el).color; (el as HTMLElement).style.color = 'var(--accent)'; const accent = getComputedStyle(el).color; (el as HTMLElement).style.color = ''; return [own, accent, getComputedStyle(el.parentElement!).color]; });
         assert.ok(pink[0] === pink[1] && pink[0] !== pink[2], `in the color of what needs you: ${pink}`);
