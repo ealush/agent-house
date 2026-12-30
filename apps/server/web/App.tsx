@@ -1982,7 +1982,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </div>
       )}
       <main className="main" ref={mainRef} data-screen>
-        {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features).length > 0) && (
+        {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features)) && (
           <div className="stale-banner">
             <span className="grow">This page is newer than the running ah server. Restart the server to finish updating; sessions keep running.</span>
             <button className="btn small" onClick={() => void import('./restartServer.ts').then((m) => m.restartServer())}>
