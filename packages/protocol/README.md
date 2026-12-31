@@ -165,9 +165,24 @@ accepted as a sign-in. Every base64url value here is unpadded and canonical.
    target, decimal Unix seconds, request ID, lowercase hex SHA-256 of the raw body. The
    Ed25519 signature is base64url. Use a fresh ID per read. The host accepts five minutes
    of clock difference and remembers reads through expiry in memory, lost on restart.
-   [Public test vector](external-agent.json) covers a future write with UTF-8 content.
+   [Public test vector](external-agent.json) covers a signed write with UTF-8 content.
 
 Use the separate owner routes under `/api/external` to list pending proofs, grant exact
 Space IDs (empty string explicitly selects sessions with no Space), or deny, pause,
 resume and revoke. Approving the same exact revoked name with a fresh key restores its
 agent ID with only newly selected grants. A retired key stays retired.
+
+**Signed messages and replies.** POST `/api/agent/v1/messages` with `X-AH: 1`, the five
+signature headers and a JSON object `{to,body,intent?}`. Use an exact local session UID
+and at most 131072 bytes for the whole request. The original receipt contains
+`id, threadId, seq, state`. Retrying signs the same bytes and request ID with a fresh
+timestamp. The response is the original receipt, even after delivery. GET
+`/api/agent/v1/messages/<id>` reads the current status. The queue accepts ten outstanding
+messages per target and twenty new messages per agent per minute.
+
+The owner can GET `/api/external/agents/<id>/thread?targetUid=<uid>` (omit the filter
+for all targets, use `before` for older pages) and POST `/api/external/threads/<id>/reply`
+with `{body,clientId}`. The answer goes directly to the outside agent, even if the target
+has stopped. An agent signs GET `/api/agent/v1/inbox?after=0&wait=25` with the exact
+query as sent. A page returns up to 50 replies in increasing sequence order and the next
+`after`. Wait is optional and capped at 25 seconds. Reading never consumes a reply.

@@ -34,7 +34,7 @@ test('agent credentials never open ordinary routes, public endpoints, peers or u
 test('every management route refuses a token, session, preview, unnamed device or open host', async () => {
   const { routes } = apiRoutes({ external: { enabled: () => true } } as ApiDeps);
   const person = { kind: 'session', session: { via: 'passkey', label: 'Mac' } };
-  const paths = [['GET', 'agents'], ['POST', 'codes'], ['POST', 'requests/x/approve'], ['POST', 'requests/x/deny'],
+  const paths = [['GET','agents/x/thread'], ['POST','threads/x/reply'], ['GET', 'agents'], ['POST', 'codes'], ['POST', 'requests/x/approve'], ['POST', 'requests/x/deny'],
     ['PUT', 'agents/x/grants'], ...['pause','resume','revoke'].map(action => ['POST', 'agents/x/' + action])];
   for (const [method, path] of paths) {
     const hit = match(routes, method, '/api/external/' + path);
@@ -73,4 +73,99 @@ test('a partial or mixed agent credential cannot fall back to a browser, session
   for (const rawTarget of ['/api/agent/v1/%6de', '/api/agent/v1/me?', '/api/agent/v1/../v1/me']) {
     assert.equal(admitRequest({ ...facts, rawTarget }).kind, 'deny');
   }
+});
+
+test('only signed message POSTs with X-AH and canonical cursor reads enter the verifier', () => {
+  const post = { ...facts, method: 'POST', rawTarget: '/api/agent/v1/messages', path: '/api/agent/v1/messages' };
+  assert.equal(admitRequest(post).kind, 'agent');
+  for (const change of [{csrfHeader: false}, {agent: false, signedIn: true}, {native: true, mixed: true}, {rawTarget: post.path + '?now=1'}]) {
+    assert.equal(admitRequest({ ...post, ...change }).kind, 'deny');
+  }
+  const inbox = { ...facts, path: '/api/agent/v1/inbox' };
+  assert.equal(admitRequest({ ...inbox, rawTarget: inbox.path + '?after=4&wait=25' }).kind, 'agent');
+  assert.equal(admitRequest({ ...inbox, rawTarget: inbox.path + '?after=4&after=5' }).kind, 'deny');
+});
+
+test('a real key can request access, then reach its signed inbox through the separate handlers', async () => {
+  const { generateKeyPairSync, randomUUID, sign } = await import('node:crypto');
+  const { EventEmitter } = await import('node:events');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { mkdtempSync, readdirSync, readFileSync } = await import('node:fs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { getDb } = await import('../../server/db.ts');
+  const { ExternalLedger } = await import('../../server/external/ledger.ts');
+  const { ExternalRegistry } = await import('../../server/external/service.ts');
+  const { agentBytes, registrationBytes } = await import('../../server/external/signing.ts');
+  const { agentFacts, registerApi, agentApi } = await import('../../server/api/external.ts');
+  const path = join(mkdtempSync(join(tmpdir(), 'ah-doors-')), 'ah.db');
+  const schema = new DatabaseSync(path);
+  const migrations = new URL('../../prisma/migrations/', import.meta.url);
+  for (const name of readdirSync(migrations).filter(n => /^\d/.test(n)).sort())
+    schema.exec(readFileSync(new URL(name + '/migration.sql', migrations), 'utf8'));
+  schema.close();
+  const ports = { db: getDb(path), enabled: () => true, now: () => 1800000000, host: () => 'home',
+    sessions: () => [], spaces: async () => ['sp-one'],
+    targets: async () => [{ uid: 's0', title: 'Test', agent: 'codex', spaceId: 'sp-one', canMessage: true }] };
+  const external = new ExternalRegistry(ports);
+  const ledger = new ExternalLedger(ports);
+  const logs: string[] = [];
+  const deps = { external, ledger, audit: (_req, event, data) => logs.push(JSON.stringify([event, data])) };
+  const { routes, auth } = apiRoutes(deps as ApiDeps);
+  const person = { kind: 'session', session: { via: 'passkey', label: 'Mac' } };
+  const invoke = async (method: string, url: string, headers: Record<string,string>, body?: object, owner = false) => {
+    const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), { method, url, headers });
+    const caller = owner ? person : null;
+    calledBy(req, caller as any);
+    const u = new URL(url, 'http://test');
+    const admission = admitRequest({ ...facts, ...agentFacts(req as any), method, path: u.pathname, rawTarget: url,
+      signedIn: owner, sameOrigin: owner, cookie: owner, origin: owner, csrfHeader: owner || headers['x-ah'] === '1' });
+    let result;
+    const res = Object.assign(new EventEmitter(), {
+      writeHead: status => assert.ok(status >= 200 && status < 300),
+      end: data => { result = JSON.parse(data); },
+    });
+    if (admission.kind === 'registration') await registerApi(req as any, res as any, null, deps);
+    else if (admission.kind === 'agent') await agentApi(req as any, res as any, external, ledger);
+    else {
+      assert.equal(admission.kind, 'api');
+      const hit = match(routes, method, u.pathname)!;
+      await hit.route.run({ req, res, caller, url: u, m: hit.m } as any);
+    }
+    assert.ok(result);
+    return result as any;
+  };
+  const owner = (method, suffix, body?) => invoke(method, '/api/external/' + suffix, {}, body, true);
+  const { code } = await owner('POST', 'codes');
+  const registration = { 'x-ah': '1', 'x-ah-registration-code': code };
+  const { challenge, hostId } = await invoke('POST', '/api/agent/v1/register/challenge', registration);
+  const keys = generateKeyPairSync('ed25519');
+  const profile = { publicKey: keys.publicKey.export({ format: 'jwk' }).x!, name: 'Cosmo', type: 'muse', about: '', icon: '', spaceIds: ['sp-one'] };
+  const signature = sign(null, registrationBytes(hostId, challenge, profile), keys.privateKey).toString('base64url');
+  const ids = await invoke('POST', '/api/agent/v1/register', registration, { ...profile, signature, challenge });
+  const headers = (method, path, body?) => {
+    const f = { ...ids, method, path, requestId: randomUUID(), at: ports.now() };
+    const sig = sign(null, agentBytes(hostId, f, Buffer.from(body ? JSON.stringify(body) : '')), keys.privateKey);
+    return { 'x-ah': '1', 'x-ah-agent': ids.agentId, 'x-ah-key': ids.keyId, 'x-ah-time': String(f.at),
+      'x-ah-request-id': f.requestId, 'x-ah-signature': sig.toString('base64url') };
+  };
+  const signed = (path, body?) => invoke(body ? 'POST' : 'GET', path, headers(body ? 'POST' : 'GET', path, body), body);
+  await assert.rejects(signed('/api/agent/v1/me'), { status: 401 });
+  await owner('POST', 'requests/' + ids.id + '/approve', { spaceIds: ['sp-one'] });
+  assert.equal((await signed('/api/agent/v1/me')).name, 'Cosmo');
+  for (const route of [...auth, ...routes]) {
+    const target = sample(route);
+    const h = headers(route.method, target);
+    const result = admitRequest({ ...facts, ...agentFacts({ headers: h } as any), method: route.method, path: target, rawTarget: target });
+    assert.equal(result.kind, 'deny', target);
+  }
+  const receipt = await signed('/api/agent/v1/messages', { to: 's0', body: 'private request' });
+  assert.equal(receipt.state, 'queued');
+  const thread = await owner('GET', 'agents/' + ids.agentId + '/thread?targetUid=s0');
+  assert.equal(thread.messages[0].body, 'private request');
+  await owner('POST', 'threads/' + receipt.threadId + '/reply', { body: 'private reply', clientId: 'r1' });
+  const inbox = await signed('/api/agent/v1/inbox?after=0&wait=1');
+  assert.equal(inbox.messages[0].body, 'private reply');
+  assert.deepEqual((await signed('/api/agent/v1/inbox?after=' + inbox.after)).messages, []);
+  for (const secret of [code, signature, 'private request', 'private reply']) assert.ok(!logs.join('').includes(secret));
 });

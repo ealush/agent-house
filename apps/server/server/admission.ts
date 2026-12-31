@@ -42,6 +42,9 @@ const HOST_PREFIX = /^\/h\/([\w.-]{1,64})(\/.*)$/;
 // Kept apart from PUBLIC_ROUTES. These exact targets go only to the agent verifier.
 // Pin this list beside the ordinary API routes, even before the rollout gate opens.
 export const AGENT_ROUTES = [
+  { method: 'POST', path: /^\/api\/agent\/v1\/messages$/, kind: 'agent' },
+  { method: 'GET', path: /^\/api\/agent\/v1\/messages\/xm-[\w-]{1,40}$/, kind: 'agent' },
+  { method: 'GET', path: /^\/api\/agent\/v1\/inbox$/, kind: 'agent' },
   { method: 'POST', path: /^\/api\/agent\/v1\/register\/challenge$/, kind: 'registration' },
   { method: 'POST', path: /^\/api\/agent\/v1\/register$/, kind: 'registration' },
   { method: 'GET', path: /^\/api\/agent\/v1\/register\/xr-[\w-]{1,40}\/status$/, kind: 'agent' },
@@ -105,10 +108,12 @@ export function admitRequest(f: RequestFacts): Admission {
     return { kind: 'deny', status: 404, reason: 'not found' };
   }
   // An isolated verifier, never a sign-in. Only exact request targets, before /h/ handling.
-  const agentRoute = f.rawTarget === f.path && AGENT_ROUTES.find(r => r.method === f.method && r.path.test(f.path));
+  const exact = f.rawTarget === f.path || (f.path === '/api/agent/v1/inbox' &&
+    /^\/api\/agent\/v1\/inbox\?after=\d{1,15}(?:&wait=\d{1,2})?$/.test(f.rawTarget ?? ''));
+  const agentRoute = exact && AGENT_ROUTES.find(r => r.method === f.method && r.path.test(f.path));
   if (f.agent) {
     if (f.origin || f.cookie || f.mixed || f.signedIn || f.session || f.code) return { kind: 'deny', status: 401, reason: 'agent credentials not accepted' };
-    if (agentRoute && agentRoute.kind === 'agent') return { kind: 'agent' };
+    if (agentRoute && agentRoute.kind === 'agent' && (f.method === 'GET' || f.csrfHeader)) return { kind: 'agent' };
     return { kind: 'deny', status: 403, reason: 'forbidden' };
   }
   // Only a registration code or an existing API/CLI token can request a proof challenge.

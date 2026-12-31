@@ -155,3 +155,7 @@ Old attachments (`GET /api/fs/file`, `GET /api/fs/media`): `404 upload_removed` 
 | `agent_limit` | 429 | Wait before trying again. |
 | `invalid_registration` | 400 | Check profile fields and selected Space IDs. |
 | `external_changed` | 409 | Refresh the registry before acting again. |
+| `external_missing` | 404 | No such accessible message or thread. |
+| `external_id_conflict` | 409 | The request ID was already used for different bytes or a different reply. |
+| `external_message` | 400 | Invalid message, target syntax or inbox cursor. |
+| `external_target` | 403 | The target cannot receive messages from this agent. |

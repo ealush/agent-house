@@ -236,3 +236,22 @@ Space files are read through links (`spaces/uploadFiles.ts`): `AGENTS.md`, `memo
 files directly in `artifacts/`. Files inside folders under `artifacts/` are not read. A drafts
 file that can't be parsed is moved aside by `Drafts` at start and its raw text is still read;
 a single bad row is only left out.
+
+### Outside delivery (disabled pending web approval and compatible readers)
+
+`external/ledger.ts` uses the incoming message row as its queue item. One transaction
+checks the active agent, key and exact Space grant, records the thread, message and
+audit event, and reserves the client ID. Only the original grant ID can release that
+row. Pause, revoke, removal and grant withdrawal permanently refuse pending rows in
+their own transactions. The owner can answer into the agent’s durable inbox without
+typing into a session. Relaunch carries the thread forward and refuses any unsent
+message signed for the prior UID.
+
+After a tick, one drain looks at the first item per local session. `Core.sendExternal`
+takes the input lock. It requires a live agent, an idle session, a readable empty box,
+a clear screen and no outstanding ordinary input. There is no picker, answer, start,
+interrupt or send-now operation here. The queue commits the conversation mark before
+pasting. After that commit a restart only looks for the turn. A crash just before paste
+can lose the send. A positive transcript match alone means delivered. After five
+minutes an unresolved attempt becomes failed with reason `unconfirmed`, and is never
+retried automatically. A person should check the conversation before resending.

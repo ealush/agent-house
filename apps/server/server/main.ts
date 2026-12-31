@@ -57,6 +57,7 @@ import { tailscaleBin } from './tailscale.ts';
 import { Apns } from './apns.ts';
 import { PushRelay } from './pushRelay.ts';
 import { errorReply } from './errors.ts';
+import { ExternalLedger } from './external/ledger.ts';
 import { ExternalRegistry } from './external/service.ts';
 import { agentFacts, agentApi, registerApi } from './api/external.ts';
 import { admitRequest, admitUpgrade } from './admission.ts';
@@ -1258,7 +1259,7 @@ core.connect({
     if (!core.isRelaunching(r.id)) void scheduler.cancelByOwner(`system:chief:${r.id}`).catch(() => {});
   },
   onRekey: async (oldUid, newUid) => {
-    await Promise.all([drafts.rekey(oldUid, newUid), fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
+    await Promise.all([drafts.rekey(oldUid, newUid), fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid), ledger.rekey(oldUid, newUid)]);
   },
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
@@ -1352,7 +1353,7 @@ setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 // Enable with the externalAgents feature only after the readers and web approval surface ship.
 const externalAgentsReady = false;
-const external = new ExternalRegistry({
+const outside = {
   db: getDb(), enabled: () => externalAgentsReady && auth.enabled && !joined, host: () => core.registry.hostId,
   now: () => Math.floor(Date.now() / 1000),
   sessions: () => core.registry.everywhere().map(r => [r.id, r.title] as const),
@@ -1363,13 +1364,27 @@ const external = new ExternalRegistry({
       const name = core.spaceOf(w.uid);
       const spaceId = name ? byName.get(name) : '';
       if (!w.agent || w.host || spaceId === undefined || core.registry.get(w.uid)?.lifecycle !== 'live') return [];
-      // Delivery is a separate layer. Refuse to advertise it before the queue has its own guard.
-      return [{ uid: w.uid, title: w.title, agent: w.agent, spaceId, canMessage: false }];
+      return [{ uid: w.uid, title: w.title, agent: w.agent, spaceId, canMessage: core.canReceiveExternal(w) }];
     });
   },
+};
+const external = new ExternalRegistry(outside);
+const ledger = new ExternalLedger(outside);
+let drainingOutside = false;
+core.afterTick.add(async () => {
+  if (!external.enabled() || drainingOutside) return;
+  drainingOutside = true;
+  try {
+    await ledger.drain(item => core.sendExternal(item, () => {
+      const name = core.spaceOf(item.uid);
+      return item.spaceId ? !spaces.removingSpace(item.spaceId) && spaces.nameOf(item.spaceId) === name : !name;
+    }));
+  } finally {
+    drainingOutside = false;
+  }
 });
 const { auth: authTable, routes } = apiRoutes({
-  external,
+  external, ledger,
   briefing,
   briefingHouse: () => {
     const id = core.registry.hostId;
@@ -1767,10 +1782,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       self: hostName(),
     });
     if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason);
-    if (admission.kind === 'agent') return await agentApi(req, res, external);
+    if (admission.kind === 'agent') return await agentApi(req, res, external, ledger);
     if (admission.kind === 'registration') {
       calledBy(req, caller);
-      return await registerApi(req, res, caller, { external, audit });
+      return await registerApi(req, res, caller, { external, audit, ledger });
     }
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);

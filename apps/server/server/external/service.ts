@@ -1,3 +1,4 @@
+import type { ExternalLedger } from './ledger.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.ts';
 import { claimedName, claimedIcon, senderNameKey } from '../names.ts';
@@ -161,6 +162,7 @@ export class ExternalRegistry {
   private async endGrant(tx: Tx, { id, agentId, spaceId }: { id: string; agentId: string; spaceId: string }, device?: string) {
     const row = await tx.externalGrant.update({ where: { id },
       data: { revokedAt: this.d.now() } });
+    await tx.externalMessage.updateMany({ where: { grantId: id, state: 'queued' }, data: { state: 'refused', reason: 'grant_ended' } });
     await this.audit(tx, device ?? 'spaces', 'ungrant', agentId, spaceId, device ? 'device' : 'host', row.revision);
   }
 
@@ -220,6 +222,7 @@ export class ExternalRegistry {
       if (!a || a.state === 'revoked' || a.state === state) throw stale();
       const revokedAt = state === 'revoked' ? this.d.now() : null;
       await tx.externalAgent.update({ where: { id: agentId }, data: { state, revokedAt } });
+      if (state !== 'active') await tx.externalMessage.updateMany({ where: { agentId, state: 'queued' }, data: { state: 'refused', reason: state } });
       if (state === 'revoked') {
         await tx.externalKey.updateMany({ where: { agentId, revokedAt: null }, data: { revokedAt } });
         await this.setGrants(tx, agentId, device, []);
@@ -229,18 +232,31 @@ export class ExternalRegistry {
     });
   }
 
-  async read(r: AgentRequest, body: Buffer) {
+  async dispatch(r: AgentRequest, body: Buffer, ledger: ExternalLedger, signal?: AbortSignal) {
+    const write = r.method === 'POST' && r.path === '/api/agent/v1/messages';
+    const receipt = /^\/api\/agent\/v1\/messages\/(xm-[\w-]{1,40})$/.exec(r.path);
+    const poll = /^\/api\/agent\/v1\/inbox(?:\?after=(\d{1,15})(?:&wait=(\d{1,2}))?)?$/.exec(r.path);
+    if (!write && !receipt && !poll) return this.read(r, body);
+    if (!write && (r.method !== 'GET' || body.length)) throw refused();
+    await this.verify(r, body, null, write);
+    if (write) return ledger.sendExternal(r, body);
+    if (receipt) return ledger.status(r, receipt[1]);
+    return ledger.inbox(r, Number(poll?.[1] ?? 0), Number(poll?.[2] ?? 0), signal);
+  }
+
+  private async verify(r: AgentRequest, body: Buffer, status: RegExpExecArray | null, write: boolean) {
     const host = this.host();
     const { agentId, keyId, requestId, at } = r;
-    const status = /^\/api\/agent\/v1\/register\/(xr-[\w-]{1,40})\/status$/.exec(r.path);
     if (!/^xa-[\w-]{1,40}$/.test(agentId) || !/^xk-[\w-]{1,40}$/.test(keyId) || !/^[\w-]{1,80}$/.test(requestId) ||
-        !Number.isSafeInteger(at) || body.length || r.method !== 'GET' || (!status && !['/api/agent/v1/me', '/api/agent/v1/targets'].includes(r.path))) throw refused();
+        !Number.isSafeInteger(at)) throw refused();
     const registration = status ? await this.d.db.externalRequest.findFirst({ where: { id: status[1], agentId, keyId } }) : null;
     const key = status ? null : await this.d.db.externalKey.findFirst({ where: { id: keyId, agentId, revokedAt: null, alg: 'ed25519' } });
     const publicKey = registration?.publicKey ?? key?.publicKey;
     if (!publicKey || !verifies(publicKey, r.signature, agentBytes(host, r, body))) throw refused();
     const now = this.d.now();
     if (Math.abs(now - at) > 300) throw new DomainError(401, 'check the clock', 'agent_clock', { serverTime: now });
+    // POST retries use the durable unique client ID in the ledger.
+    if (write) return null;
     const nonce = agentId + '/' + requestId;
     for (const [id, until] of this.seen) if (until < now) this.seen.delete(id);
     if (this.seen.has(nonce)) throw refused();
@@ -248,6 +264,15 @@ export class ExternalRegistry {
     if (recent.length >= 20 || this.seen.size >= 10000) throw new DomainError(429, 'try again later', 'agent_limit');
     this.reads.set(agentId, [...recent, now]);
     this.seen.set(nonce, at + 300);
+    return registration;
+  }
+
+  async read(r: AgentRequest, body: Buffer) {
+    const { agentId, keyId } = r;
+    const status = /^\/api\/agent\/v1\/register\/(xr-[\w-]{1,40})\/status$/.exec(r.path);
+    if (body.length || r.method !== 'GET' || (!status && !['/api/agent/v1/me', '/api/agent/v1/targets'].includes(r.path))) throw refused();
+    const registration = await this.verify(r, body, status, false);
+    const now = this.d.now();
     if (registration) {
       if (registration.state === 'approved' && !await this.d.db.externalKey.count({ where: { id: keyId, agentId, revokedAt: null } })) throw refused();
       return { state: registration.state === 'pending' && registration.expiresAt <= now ? 'expired' : registration.state };

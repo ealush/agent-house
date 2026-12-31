@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ExternalLedger } from '../external/ledger.ts';
 import type { ExternalRegistry } from '../external/service.ts';
 import { signedIn, type Caller } from '../auth.ts';
 import { askerOf, HttpError, readBody, readJson, send } from '../http.ts';
 import { route, type Audit, type Ctx, type Route } from './router.ts';
 
-export type ExternalDeps = { external: ExternalRegistry; audit: Audit };
+export type ExternalDeps = { external: ExternalRegistry; audit: Audit; ledger: ExternalLedger };
 
-export function externalRoutes({ external, audit }: ExternalDeps): Route[] {
+export function externalRoutes({ external, audit, ledger }: ExternalDeps): Route[] {
   function owner({ req, caller }: Ctx) {
     const who = askerOf(req);
     if (!external.enabled()) throw new HttpError(404, 'not found');
@@ -15,6 +16,18 @@ export function externalRoutes({ external, audit }: ExternalDeps): Route[] {
     return who.device;
   }
   return [
+    route('GET', /^\/api\/external\/agents\/([\w-]{1,40})\/thread$/, async c => {
+      owner(c);
+      const q = c.url.searchParams;
+      const messages = await ledger.thread(c.m[1], q.get('targetUid'), Number(q.get('before') ?? Number.MAX_SAFE_INTEGER));
+      send(c.res, 200, { messages });
+    }),
+    route('POST', /^\/api\/external\/threads\/([\w-]{1,40})\/reply$/, async c => {
+      const device = owner(c);
+      const result = await ledger.reply(c.m[1], device, await readJson(c.req, 131072));
+      audit(c.req, 'external.reply', { id: result.id, threadId: result.threadId });
+      send(c.res, 200, result);
+    }),
     route('GET', /^\/api\/external\/agents$/, async c => {
       owner(c);
       send(c.res, 200, await external.list());
@@ -66,13 +79,15 @@ function header(req: IncomingMessage, name: string) {
   return value;
 }
 
-export async function agentApi(req: IncomingMessage, res: ServerResponse, external: ExternalRegistry) {
+export async function agentApi(req: IncomingMessage, res: ServerResponse, external: ExternalRegistry, ledger: ExternalLedger) {
   const time = header(req, 'x-ah-time');
   if (!/^\d{1,12}$/.test(time)) throw new HttpError(401, 'agent credentials not accepted', 'agent_unauthorized');
-  const result = await external.read({
+  const abort = new AbortController();
+  res.once('close', () => abort.abort());
+  const result = await external.dispatch({
     agentId: header(req, 'x-ah-agent'), keyId: header(req, 'x-ah-key'), requestId: header(req, 'x-ah-request-id'),
     method: req.method!, path: req.url!, at: Number(time), signature: header(req, 'x-ah-signature'),
-  }, await readBody(req, 0));
+  }, await readBody(req, req.method === 'POST' ? 131072 : 0), ledger, abort.signal);
   send(res, 200, result);
 }
 

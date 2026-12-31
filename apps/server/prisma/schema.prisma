@@ -875,3 +875,47 @@ model ExternalCode {
   hash      String @id
   expiresAt Int
 }
+
+model ExternalThread {
+  id           String @id
+  agentId      String
+  targetUid    String
+  targetTitle  String
+  spaceId      String
+  createdAt    Int
+  lastAt       Int
+  ownerSeenSeq Int @default(0)
+  closedAt     Int?
+  @@unique([agentId, targetUid])
+}
+
+model ExternalMessage {
+  seq         Int @id @default(autoincrement())
+  id          String @unique
+  threadId    String
+  agentId     String
+  targetUid   String
+  grantId     String?
+  direction   String
+  author      String
+  authorUid   String?
+  body        String
+  intent      String?
+  clientId    String
+  bodyHash    String
+  signature   String?
+  keyId       String?
+  signedAt    Int?
+  signedText  String?
+  state       String
+  reason      String?
+  createdAt   Int
+  // Written before typing. A claimed message can only be observed after a restart.
+  markJson    String?
+  attemptedAt Int?
+  @@unique([agentId, clientId])
+  @@index([agentId, direction, seq])
+  @@index([threadId, seq])
+  @@index([state, targetUid, seq])
+  @@index([grantId, state])
+}

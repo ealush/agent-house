@@ -56,6 +56,8 @@ ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (
 // map as gaps (docs/native/PARITY.md tracks them) and don't fail the check; a route with
 // neither a call, a reason nor an entry here does.
 const PENDING = {
+  'GET /api/external/agents/([\\w-]{1,40})/thread': 'Outside agent timeline awaits the native thread layer.',
+  'POST /api/external/threads/([\\w-]{1,40})/reply': 'Owner replies await the native thread layer.',
   'GET /api/external/agents': 'Outside agents await the native approval and settings layer.',
   'POST /api/external/codes': 'Outside agent pairing awaits the native settings layer.',
   'POST /api/external/requests/([\\w-]{1,40})/(approve|deny)': 'Outside agent requests await the native approval layer.',
