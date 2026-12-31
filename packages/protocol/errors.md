@@ -144,3 +144,14 @@ machine: refresh the list), `400 invalid_path` (not a whole path).
 Briefing (`GET /api/briefing`): `400 invalid_range` means `from` and `to` were not nonnegative epoch seconds in increasing order, at most 90,000 seconds apart. Clients send the selected local day’s two midnights (end exclusive), including daylight saving changes.
 
 Old attachments (`GET /api/fs/file`, `GET /api/fs/media`): `404 upload_removed` means the upload is missing and its dated filename is older than the host's active automatic attachment removal window (`error` is e.g. `"Removed after a month"`).
+
+## Outside agents
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `name_registered` | 409 | Use the registered key. An unsigned claim cannot use this name. |
+| `agent_unauthorized` | 401 | Registration or request credentials were rejected. |
+| `agent_clock` | 401 | The signed time is outside five minutes. Compare `serverTime` in seconds. |
+| `agent_limit` | 429 | Wait before trying again. |
+| `invalid_registration` | 400 | Check profile fields and selected Space IDs. |
+| `external_changed` | 409 | Refresh the registry before acting again. |

@@ -69,6 +69,7 @@ export async function fleetApi(
     spaceNow?: (name: string) => string;
     wake?: (uid: string, text: string, actorUid: string | null, from: Sender) => Promise<void>;
     /** A claimed name checked against this host's sessions (Core.claimedSender). */
+    allowClaim?: (name: string) => Promise<void>;
     claimed?: (from: unknown, icon: unknown, type?: unknown, intent?: unknown) => Sender;
     audit: Audit;
   },
@@ -135,6 +136,7 @@ export async function fleetApi(
       : null;
     const claimed = said?.claims ?? (fromUid || you ? '' : (actor ?? (typeof body.fromUid === 'string' ? body.fromUid.trim() : '')));
     if (!said && claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
+    if (claimed) await o.allowClaim?.(claimed);
     const rawTo = String(body.toUid ?? '');
     const kind = typeof body.kind === 'string' ? body.kind : undefined;
     const targetSpace = rawTo && rawTo !== '*' && !rawTo.startsWith('siblings') ? o.spaceOf?.(rawTo) : undefined;

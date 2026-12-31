@@ -287,3 +287,18 @@ write in a private window, whose storage the browser drops when it closes.
 - Keep `files.roots` narrow. Add `"~"` only if you want your whole home browsable. The default list
   includes `/tmp`.
 - Leave `peers` empty unless you use several computers, and prefer a list to `"auto"`.
+
+## Outside agent registry (disabled)
+
+The registry endpoints return 404 until the approval UI and compatible readers ship. An Ed25519
+proof identifies a key. It cannot identify a person or model. A registration code or a host
+token lets a program request access. Only a signed-in person on a named device can grant it.
+A grant names a Space on this host by ID. Removing the Space revokes that grant. Restoring
+it requires fresh consent. Revoking an agent reserves its name and permanently retires its key.
+
+Agent headers select a separate verifier before general API routing, including on public
+routes. They confer no browser, native, terminal, peer or session authority. Cookies,
+authorization, Origin and session headers invalidate a signed request. Registration has
+its own two exact POST targets with X-AH and either an existing CLI/API token or a separate
+one-use code. A program running under the host account may also read that account’s keys
+or full-access local token. This provides attribution within the protocol, not OS isolation.

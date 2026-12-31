@@ -796,3 +796,82 @@ model TrustedSpace {
   /// The signed-in device that said yes, by its name then.
   by     String?
 }
+
+// A registration lives on the accepting hub. Neither its key nor an invitation is an Auth token.
+model ExternalAgent {
+  id               String @id
+  name             String
+  nameKey          String @unique
+  avatarType       String?
+  icon             String?
+  about            String?
+  state            String
+  approvedByDevice String
+  approvedAt       Int
+  lastSeenAt       Int?
+  createdAt        Int
+  revokedAt        Int?
+}
+
+model ExternalRequest {
+  id                String @id
+  name              String
+  avatarType        String?
+  icon              String?
+  about             String?
+  publicKey         String
+  fingerprint       String
+  agentId           String
+  keyId             String
+  askedSpaceIdsJson String
+  source            String
+  state             String
+  expiresAt         Int
+  createdAt         Int
+  decidedBy         String?
+  decidedAt         Int?
+  @@index([state, expiresAt])
+  @@index([publicKey])
+}
+
+model ExternalKey {
+  id        String @id
+  agentId   String
+  alg       String
+  publicKey String @unique
+  createdAt Int
+  revokedAt Int?
+  @@index([agentId])
+}
+
+model ExternalGrant {
+  id        String @id
+  agentId   String
+  spaceId   String
+  grantedBy String
+  grantedAt Int
+  revokedAt Int?
+  revision  Int @default(1)
+  @@index([agentId, spaceId])
+  @@index([spaceId, revokedAt])
+}
+
+model ExternalAudit {
+  id        String @id
+  at        Int
+  actorKind String
+  actorId   String
+  event     String
+  agentId   String?
+  threadId  String?
+  spaceId   String?
+  decision  String
+  reason    String?
+  revision  Int?
+  @@index([agentId, at])
+}
+
+model ExternalCode {
+  hash      String @id
+  expiresAt Int
+}

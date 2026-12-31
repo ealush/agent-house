@@ -57,6 +57,8 @@ import { tailscaleBin } from './tailscale.ts';
 import { Apns } from './apns.ts';
 import { PushRelay } from './pushRelay.ts';
 import { errorReply } from './errors.ts';
+import { ExternalRegistry } from './external/service.ts';
+import { agentFacts, agentApi, registerApi } from './api/external.ts';
 import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
@@ -647,7 +649,10 @@ const spaces = new SpacesService({
     await core.tick();
   },
   refsIn: (name) => core.historyRefs(name),
-  forgetTrust: (id) => knownSpaces.forget(id),
+  forgetTrust: async (id) => {
+    await external.forgetSpace(id);
+    await knownSpaces.forget(id);
+  },
   notesIn: async (spaceAbsPath, spaceNameIn, roots) => {
     const pathSet = new Set<string>();
     if (spaceAbsPath) pathSet.add(spaceAbsPath.replace(/\/+$/, ''));
@@ -1345,7 +1350,26 @@ core.onSent = (text) => void touchMentionedUploads(UPLOAD_DIR, text).catch(() =>
 setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
+// Enable with the externalAgents feature only after the readers and web approval surface ship.
+const externalAgentsReady = false;
+const external = new ExternalRegistry({
+  db: getDb(), enabled: () => externalAgentsReady && auth.enabled && !joined, host: () => core.registry.hostId,
+  now: () => Math.floor(Date.now() / 1000),
+  sessions: () => core.registry.everywhere().map(r => [r.id, r.title] as const),
+  spaces: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [s.id] : []),
+  targets: async () => {
+    const byName = new Map((await spaces.list()).spaces.filter(s => s.id && !spaces.removingSpace(s.id)).map(s => [s.name, s.id]));
+    return (await core.current()).windows.flatMap(w => {
+      const name = core.spaceOf(w.uid);
+      const spaceId = name ? byName.get(name) : '';
+      if (!w.agent || w.host || spaceId === undefined || core.registry.get(w.uid)?.lifecycle !== 'live') return [];
+      // Delivery is a separate layer. Refuse to advertise it before the queue has its own guard.
+      return [{ uid: w.uid, title: w.title, agent: w.agent, spaceId, canMessage: false }];
+    });
+  },
+});
 const { auth: authTable, routes } = apiRoutes({
+  external,
   briefing,
   briefingHouse: () => {
     const id = core.registry.hostId;
@@ -1521,6 +1545,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     spaceOf: (uid) => core.spaceOf(uid),
     spaceNow: (name) => spaces.nameNow(name),
     wake: wakeWithMail,
+    allowClaim: name => external.allowClaim(name),
     claimed: (from, icon, type, intent) => core.claimedSender(from, icon, type, intent),
     audit,
   });
@@ -1726,9 +1751,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   const method = req.method ?? 'GET';
   try {
-    const caller = auth.identify(req);
+    const credentials = agentFacts(req);
+    const caller = credentials.agent ? null : auth.identify(req);
     const decoded = safeDecode(url.pathname);
     const admission = admitRequest({
+      ...credentials, externalEnabled: external.enabled(), rawTarget: req.url, registrationToken: caller?.kind === 'token',
       method,
       path: decoded,
       origin: req.headers.origin !== undefined,
@@ -1740,6 +1767,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       self: hostName(),
     });
     if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason);
+    if (admission.kind === 'agent') return await agentApi(req, res, external);
+    if (admission.kind === 'registration') {
+      calledBy(req, caller);
+      return await registerApi(req, res, caller, { external, audit });
+    }
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);
       if (!peer) throw new HttpError(502, `host ${admission.host} is offline`);
@@ -1804,7 +1836,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   };
   const verdict = gate.check(req);
   if (!verdict.ok) return reject(`${verdict.status} Forbidden`);
-  const caller = auth.identify(req);
+  const credentials = agentFacts(req);
+  const caller = credentials.agent || credentials.code ? null : auth.identify(req);
   let url: URL | null = null;
   try {
     url = new URL(req.url ?? '/', 'http://x');
@@ -1812,6 +1845,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const runner = hosts.byToken(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]);
   const holds = runner && hosts.holding(runner.id);
   const admission = admitUpgrade({
+    ...credentials,
     path: url && safeDecode(url.pathname),
     origin: req.headers.origin !== undefined,
     cookie: req.headers.cookie !== undefined,

@@ -1,0 +1,13 @@
+{
+  "hostId": "h-example",
+  "agentId": "xa-example",
+  "keyId": "xk-example",
+  "method": "POST",
+  "path": "/api/agent/v1/messages",
+  "at": 1800000000,
+  "requestId": "message-01",
+  "body": "{\"to\":\"abcd1234\",\"body\":\"hello 🪐\"}",
+  "publicKey": "rPotp2cNGpRzsKv6bcolJP9sGlh75ulNbTza_oAyt9U",
+  "signedText": "ah-agent-v1\nh-example\nxa-example\nxk-example\nPOST\n/api/agent/v1/messages\n1800000000\nmessage-01\nfa837023fa98f4501d087f4991551fba12587749204e4b81c06e5a9a577b014f",
+  "signature": "i2kKH_Ry8b4jF9b8ivMYTWBLIhQiOIBISgtJMwBgJdGHIsQPMN5oNjA21wbFMfvTWWnGznksBc3sciFGXYPlAQ"
+}

@@ -142,3 +142,32 @@ optional where older ones don't), which generated code would flatten. Pinning wh
 really sends, and decoding those exact bytes in the app, catches drift in both directions
 without rewriting either side. Once routes declare their schemas in code, generate the
 manifest (and an OpenAPI document for the HTTP part) from those declarations.
+
+### Outside agent protocol v1 (disabled pending approval UI)
+
+The registry uses its own routes in [api-routes.txt](api-routes.txt). It does not change
+API_VERSION or advertise a feature yet. Neither the agent key nor a registration code is
+accepted as a sign-in. Every base64url value here is unpadded and canonical.
+
+1. POST `/api/agent/v1/register/challenge` with `X-AH: 1` and either the CLI/API bearer or
+   `X-AH-Registration-Code`. Send neither cookies nor Origin or session headers. The response
+   carries `hostId` and a one-use `challenge` valid for 120 seconds.
+2. POST `/api/agent/v1/register` with the same credentials and a JSON object containing
+   `challenge, publicKey, name, type, icon, about, spaceIds, signature`. Use empty strings
+   for missing display fields. Sign five UTF-8 lines joined by LF with no final LF.
+   In order these are `ah-agent-register-v1`, challenge, hostId, raw 32-byte Ed25519 public
+   key in base64url, and `JSON.stringify([name,type,icon,about,spaceIds])` using canonical
+   display values. The 202 response contains `id, agentId, keyId`. No access until approval.
+3. Sign GET `/api/agent/v1/register/<id>/status` with the requesting key. Active keys can
+   GET `/api/agent/v1/me` or `/api/agent/v1/targets`. Signed requests carry `X-AH-Agent`,
+   `X-AH-Key`, `X-AH-Time`, `X-AH-Request-Id` and `X-AH-Signature` only for identity.
+   The nine lines are `ah-agent-v1`, hostId, agentId, keyId, uppercase method, exact request
+   target, decimal Unix seconds, request ID, lowercase hex SHA-256 of the raw body. The
+   Ed25519 signature is base64url. Use a fresh ID per read. The host accepts five minutes
+   of clock difference and remembers reads through expiry in memory, lost on restart.
+   [Public test vector](external-agent.json) covers a future write with UTF-8 content.
+
+Use the separate owner routes under `/api/external` to list pending proofs, grant exact
+Space IDs (empty string explicitly selects sessions with no Space), or deny, pause,
+resume and revoke. Approving the same exact revoked name with a fresh key restores its
+agent ID with only newly selected grants. A retired key stays retired.
