@@ -128,7 +128,7 @@ test('Edit on a queued message: the words in the box go in a card over it, and S
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { body: { text: 'one, queued' } })).status, 200);
   const page = await visit(await fresh(), busy);
   await box(page).fill('two, half written');
-  await page.locator('.queue-fold').click();
+  await page.locator('button.queue-fold').click();
   await page.getByRole('button', { name: 'Change: one, queued', exact: true }).click();
   await until(async () => (await box(page).inputValue()) === 'one, queued', 8000, 'the queued one in the box');
   await until(async () => (await beside(page)).join() === 'two, half written', 5000, 'and yours over it');

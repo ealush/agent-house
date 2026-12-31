@@ -79,14 +79,27 @@ what's under the finger would move as it comes down.
   So does a sidebar that was let go of, and a dialog or a picture closed as it
   opens goes back from where it's seen.
 - **Action sheet** for the session menu (VIEW-3).
-- **Context menus**, as iOS lists have: a finger held on a session row
-  (Inbox, its search) or a History row (the Inbox's search) lifts it out over the blurred page with
-  its actions in a menu under it (over it near the bottom; the row moves up
-  when neither fits). A session row offers Open, Rename, Pin/Unpin, Send to,
-  Fork and Terminate (the desktop row menu's choices); pin, fork and
-  terminate act in place. History offers Resume, Fork and Hide. The lift
-  opens nothing; a tap elsewhere or Escape puts it back. Touch screens only
-  (an iPad's Inbox rows too).
+- **Context menus**, as iOS lists have: on a phone (narrow touch layout), a
+  finger held on a session row (Inbox, its search) grows the row into a
+  fixed-size preview card over the blurred page (screen width less 14 px a side,
+  348 px high; lowered only when card and menu don't fit, never under 200 px,
+  never resizing once up), with its actions in a menu under it. The card shows
+  the row's mark, name and age, your last message (two lines, plain text loaded
+  from the feed tail — falling back to `/feed/prompts` when a long turn puts
+  more than 40 entries after it — with three grey lines of the same height in
+  its place until it answers, so the agent's block doesn't move), the agent's
+  last words (three lines, plain text from the list at once and then the feed,
+  skipping harness wrappers), any waiting request in an accent-bordered box
+  (never with answer buttons) and the queued count; a shell shows its last
+  terminal lines from the bottom up. A slow or failed feed leaves the card as it
+  is with no error words. Pressing the card opens the session; the menu offers
+  Open, Rename, Pin/Unpin, Send to, Fork and Terminate (the desktop row menu's
+  choices), where pin, fork and terminate act in place. On a wide touch screen
+  (an iPad's Inbox rows), and for History rows (the Inbox's search) and notes
+  everywhere on touch screens, holding a row keeps the lifted row over the
+  blurred page with its actions under it (over it near the bottom; the row moves
+  up when neither fits); History offers Resume, Fork and Hide. The lift opens
+  nothing; a tap elsewhere or Escape puts it back. Touch screens only.
 - **Swipe actions**, as Mail's: a session row swipes left to **Pin** and
   **Terminate**, a History row to **Fork** and **Hide**. Past half the
   actions it stays open; past 60% of the row, letting go runs the outermost
@@ -172,6 +185,10 @@ with a key the host hands out per sign-in), so that screen shows none of it. An
 open page that loses the host keeps what it shows, says "Can't reach <host>" (or
 "This device is offline") until it's back, and a part of the page asked for
 meanwhile loads once the host answers, without a reload.
+A new build is made beside the page being served and takes its place once whole
+(`apps/server/scripts/build-page.mjs`), and an empty script or style is answered as
+missing: a browser keeps what it's given under `/assets/` for a year. The worker
+asks for what it keeps itself, never with the page's own request.
 Nothing waits on the worker alone: a page and its files take the first good
 answer, the host's or the worker's, and `/api` never asks it. So ah opens in a new
 tab right after one of its tabs crashed, while the browser still waits for the

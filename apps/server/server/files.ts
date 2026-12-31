@@ -1,13 +1,14 @@
 // File explorer + transfer: browse the host, pull files to the device you're on,
 // push files from it into any folder, so a path can be handed to a shell or agent.
-import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { open, readdir, realpath, stat, mkdir, rm } from 'node:fs/promises';
+import { constants, createReadStream, existsSync, realpathSync, lstatSync, unlinkSync, type Stats } from 'node:fs';
+import { open, readdir, realpath, stat, mkdir, rm, rmdir, lstat, utimes, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
-import { admit, declaredLength, streamToFile, UploadError, DEFAULT_UPLOAD_LIMITS, type UploadLimits } from './uploads.ts';
+import { admit, declaredLength, streamToFile, uploadInUse, UploadError, DEFAULT_UPLOAD_LIMITS, type UploadLimits } from './uploads.ts';
+import { folderForms, UploadReferences, type UploadOwner, type UploadProtection } from './uploadReferences.ts';
 import { DomainError } from './errors.ts';
 import { expandHome } from './config.ts';
 
@@ -50,6 +51,12 @@ export function setRoots(input: string[]) {
  */
 export function setMediaRoots(input: string[]) {
   MEDIA_ROOTS = [...new Set(input.map((r) => resolve(r)))];
+}
+
+/** Optional hook returning "Removed after …" for a missing upload whose name carries a date past the age setting. */
+let removedUploadMessage: ((path: string) => string | null) | null = null;
+export function setRemovedUploadMessage(fn: ((path: string) => string | null) | null): void {
+  removedUploadMessage = fn;
 }
 
 /** Sets the agents' artifact folders (config files.artifacts), resolved per request like the media folders. */
@@ -127,16 +134,14 @@ const IMAGE: Record<string, string> = {
   '.avif': 'image/avif',
 };
 
-async function looksLikeText(path: string): Promise<boolean> {
-  const fh = await open(path, 'r');
-  try {
-    const buf = Buffer.alloc(4096);
-    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
-    return !buf.subarray(0, bytesRead).includes(0);
-  } finally {
-    await fh.close();
-  }
+async function looksLikeText(fh: FileHandle): Promise<boolean> {
+  const buf = Buffer.alloc(4096);
+  const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+  return !buf.subarray(0, bytesRead).includes(0);
 }
+
+/** RFC 5987's attr-char set is smaller than encodeURIComponent's (apostrophes too). */
+export const encodedFileName = (name: string) => encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 
 /**
  * Streams a file. Images show inline; anything that looks like text (HTML and SVG
@@ -144,23 +149,48 @@ async function looksLikeText(path: string): Promise<boolean> {
  * with nosniff, so no file can run script on this origin.
  */
 export async function sendFile(res: ServerResponse, input: string, download: boolean) {
-  const path = await readablePath(input);
-  const s = await stat(path);
-  if (!s.isFile()) throw new FsError(400, 'not a file');
-  const image = IMAGE[extname(path).toLowerCase()];
-  const text = !image && (await looksLikeText(path));
-  const inline = !download && (image || text);
-  // Plain ASCII: a header can't carry the rest, and `filename*` has the real name.
-  const name = basename(path).replace(/[^\x20-\x7e]|["\\]/g, '_');
-  res.writeHead(200, {
-    'content-type': inline ? (image ?? 'text/plain; charset=utf-8') : 'application/octet-stream',
-    'content-length': s.size,
-    'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(basename(path))}`,
-    'content-security-policy': "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
-    'x-content-type-options': 'nosniff',
-    'cache-control': 'no-store',
+  let path: string;
+  try {
+    path = await readablePath(input);
+  } catch (err) {
+    if (err instanceof FsError && err.status === 404) {
+      const msg = removedUploadMessage?.(expandHome(input));
+      if (msg) throw new FsError(404, msg, 'upload_removed');
+    }
+    throw err;
+  }
+  // O_NONBLOCK: opening a named pipe for reading otherwise waits for a writer for
+  // ever on a libuv file thread; the isFile check below then refuses it at once.
+  const fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'EACCES' || e.code === 'EPERM') throw new FsError(403, 'permission denied');
+    if (e.code === 'ENOENT') throw new FsError(404, 'no such file');
+    throw e;
   });
-  await pipeline(createReadStream(path), res);
+  try {
+    const s = await fh.stat();
+    if (!s.isFile()) throw new FsError(400, 'not a file');
+    const current = await stat(await readablePath(path));
+    if (current.dev !== s.dev || current.ino !== s.ino) throw new FsError(409, 'file changed; download again');
+    const image = IMAGE[extname(path).toLowerCase()];
+    const text = !image && (await looksLikeText(fh));
+    const inline = !download && (image || text);
+    // Plain ASCII: a header can't carry the rest, and `filename*` has the real name.
+    const name = basename(path).replace(/[^\x20-\x7e]|["\\]/g, '_');
+    res.writeHead(200, {
+      'content-type': inline ? (image ?? 'text/plain; charset=utf-8') : 'application/octet-stream',
+      'content-length': s.size,
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"; filename*=UTF-8''${encodedFileName(basename(path))}`,
+      'content-security-policy': "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    });
+    if (!s.size) return void res.end();
+    // Read from the descriptor we checked, bounded by the size we announced. An agent
+    // appending to its log cannot extend this response into the next HTTP answer.
+    await pipeline(fh.createReadStream({ start: 0, end: s.size - 1, autoClose: false }), res);
+  } finally {
+    await fh.close();
+  }
 }
 
 const MEDIA: Record<string, string> = {
@@ -217,7 +247,11 @@ export async function sendMedia(res: ServerResponse, input: string, rangeHeader:
   const expanded = expandHome(input);
   if (!expanded.startsWith('/')) throw new FsError(400, 'path must be absolute');
   const path = await realpath(resolve(expanded)).catch(() => null);
-  if (!path) throw new FsError(404, `no such file: ${input}`);
+  if (!path) {
+    const msg = removedUploadMessage?.(expanded);
+    if (msg) throw new FsError(404, msg, 'upload_removed');
+    throw new FsError(404, `no such file: ${input}`);
+  }
   if (!within(path) && !within(path, realRoots([...MEDIA_ROOTS, ...ARTIFACT_ROOTS]))) throw new FsError(403, 'outside the folders ah serves (see "files.roots", "files.media" and "files.artifacts" in the config)');
   const type = mediaType(path);
   if (!type) throw new FsError(415, 'not a picture, video or sound file', 'not_media');
@@ -241,7 +275,7 @@ export async function sendMedia(res: ServerResponse, input: string, rangeHeader:
     'content-type': type,
     'content-length': end - start + 1,
     ...(range ? { 'content-range': `bytes ${start}-${end}/${s.size}` } : {}),
-    'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(path))}`,
+    'content-disposition': `inline; filename*=UTF-8''${encodedFileName(basename(path))}`,
   });
   if (end < start) return void res.end();
   await pipeline(createReadStream(path, { start, end }), res);
@@ -293,24 +327,143 @@ export async function dirStatus(input: string): Promise<DirState> {
 
 const UPLOADS_SUFFIX = `${sep}ah${sep}uploads`;
 
+/** How a Clear went. `held`: words still to run or be sent are about the whole folder (a job that sorts it, say), so what was left stays; whose they are. */
+export type Cleared = { removed: number; held: UploadOwner | null };
+
+export type ClearUploadOptions = {
+  /** Extra condition deciding whether a non-directory entry may go (default: Clear's 24 h mtime rule). */
+  filter?: (info: Stats, path: string) => boolean;
+  /** Count what would go with the exact same scan and filter without unlinking anything. */
+  dryRun?: boolean;
+  /** Called for each matching file (for counting bytes or auditing). */
+  onFile?: (info: Stats, path: string) => void;
+};
+
 /**
- * Delete every entry in ah's paste-upload directory (`~/.cache/ah/uploads`).
+ * Clear unneeded entries in ah's paste-upload directory (`~/.cache/ah/uploads`).
  * The directory stays. A path that is not that directory is refused, including
  * a symlink that points somewhere else.
  */
-export async function clearUploadDir(dir: string): Promise<number> {
-  let real: string;
+export async function clearUploadDir(
+  dir: string,
+  pending: (keep: (content: unknown[]) => void) => Promise<UploadProtection> = async () => ({ content: [] }),
+  current: () => unknown[] = () => [],
+  watch: (add: (content: unknown[]) => void) => () => void = () => () => {},
+  opts?: ClearUploadOptions,
+): Promise<Cleared> {
+  // Journal first: even a write already waiting for SQLite must be seen by this Clear.
+  let references: UploadReferences | undefined;
+  const before: unknown[][] = [];
+  const stop = watch((content) => references ? references.add(content) : before.push([...content]));
+  const giveWay = () => new Promise<void>((done) => setImmediate(done));
   try {
-    real = await realpath(dir);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    const resolved = resolve(dir);
-    if (!resolved.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${resolved}`);
-    await mkdir(resolved, { recursive: true, mode: 0o700 });
-    return 0;
+    const initial = current(); // Refuse unreadable live owners before any candidate can be removed.
+    let real: string;
+    try { real = await realpath(dir); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      const resolved = resolve(dir);
+      if (!resolved.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${resolved}`);
+      if (!opts?.dryRun) await mkdir(resolved, { recursive: true, mode: 0o700 });
+      return { removed: 0, held: null };
+    }
+    if (!real.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${real}`);
+    // Only names there when Clear began; receiving uploads and their parts have their own owner.
+    const names = await readdir(real);
+    const entries = new Map<string, { dir: boolean; dev: number; ino: number }>();
+    const collect = async (path: string): Promise<void> => {
+      if (basename(path).startsWith('.') && basename(path).includes('.part-')) return;
+      const info = await lstat(path).catch((err) => {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw err;
+      });
+      if (!info) return;
+      entries.set(path, { dir: info.isDirectory(), dev: info.dev, ino: info.ino });
+      if (info.isDirectory()) for (const name of await readdir(path)) await collect(join(path, name));
+    };
+    for (const name of names) await collect(join(real, name));
+    // The names a text may know the folder by: where it is, what the host calls it, and "~/.cache/ah/uploads" when that leads here.
+    const usual = join(homedir(), '.cache', 'ah', 'uploads');
+    const leadsHere = await realpath(usual).then((path) => path === real, () => false);
+    const aliases = folderForms([...new Set([real, resolve(dir), ...(leadsHere ? [usual] : [])])], homedir());
+    references = new UploadReferences(aliases, [...entries.keys()].map((path) => ({ path, relative: relative(real, path) })));
+    references.add(initial);
+    for (const content of before) { references.add(content); await giveWay(); }
+    before.length = 0;
+    const found = await pending((content) => references!.add(content, null, false)); // One durable scan. On failure, no file has yet been removed.
+    for (const content of found.content) { references.add([content], null, false); await giveWay(); }
+    if (found.held) references.held ??= found.held;
+    const needed = (path: string): boolean => {
+      for (let at = path; at !== real; at = dirname(at)) if (references!.kept.has(at)) return true;
+      return false;
+    };
+    let removed = 0;
+    const remove = async (path: string): Promise<boolean> => {
+      await giveWay();
+      const orig = entries.get(path);
+      if (!orig) return false;
+      // Journal updates are synchronous at the database boundary. No await between this live look and unlink.
+      references!.add(current());
+      if (references!.held || uploadInUse(path) || needed(path)) return false;
+      const parent = realpathSync(dirname(path));
+      if (parent !== real && !parent.startsWith(real + sep)) throw new FsError(403, 'upload directory changed while clearing');
+      let info;
+      try { info = lstatSync(path); } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return !opts?.dryRun;
+        throw err;
+      }
+      if (!info.isDirectory()) {
+        if (orig.dir || info.dev !== orig.dev || info.ino !== orig.ino) return false;
+        const eligible = opts?.filter ? opts.filter(info, path) : info.mtimeMs <= Date.now() - 86_400_000;
+        if (!eligible) return false;
+        if (!opts?.dryRun) unlinkSync(path);
+        opts?.onFile?.(info, path);
+        return true;
+      }
+      for (const name of await readdir(path)) await remove(join(path, name));
+      if (opts?.dryRun) return false;
+      try { await rmdir(path); return true; } catch (err) {
+        if (['ENOTEMPTY', 'EEXIST'].includes((err as NodeJS.ErrnoException).code ?? '')) return false;
+        throw err;
+      }
+    };
+    for (const name of names) {
+      if (references.held) break; // Also when it's found halfway: what's left stays.
+      if (await remove(join(real, name))) removed++;
+    }
+    return { removed, held: references.held };
+  } finally { stop(); }
+}
+
+/**
+ * Sent again = young again: refreshes mtime/atime on any file in `dir` named by `text`.
+ * Reuses UploadReferences + folderForms; no-op when `text` contains no upload path. Best effort.
+ */
+export async function touchMentionedUploads(dir: string, text: string, nowMs = Date.now()): Promise<number> {
+  if (!text || !/uploads|\\u|\\\//i.test(text)) return 0;
+  const real = await realpath(dir).catch(() => null);
+  if (!real || !real.endsWith(UPLOADS_SUFFIX)) return 0;
+  const files: Array<{ path: string; relative: string }> = [];
+  const walk = async (cur: string): Promise<void> => {
+    for (const name of await readdir(cur).catch(() => [] as string[])) {
+      if (name.startsWith('.') && name.includes('.part-')) continue;
+      const p = join(cur, name);
+      const info = await lstat(p).catch(() => null);
+      if (!info || info.isSymbolicLink()) continue;
+      if (info.isDirectory()) await walk(p);
+      else files.push({ path: p, relative: relative(real, p) });
+    }
+  };
+  await walk(real);
+  if (!files.length) return 0;
+  const usual = join(homedir(), '.cache', 'ah', 'uploads');
+  const leadsHere = await realpath(usual).then((p) => p === real, () => false);
+  const aliases = folderForms([...new Set([real, resolve(dir), ...(leadsHere ? [usual] : [])])], homedir());
+  const refs = new UploadReferences(aliases, files);
+  refs.add([text], null, false);
+  const now = new Date(nowMs);
+  let touched = 0;
+  for (const path of refs.kept) {
+    if (await utimes(path, now, now).then(() => true, () => false)) touched++;
   }
-  if (!real.endsWith(UPLOADS_SUFFIX)) throw new Error(`refusing to clear ${real}`);
-  const names = await readdir(real);
-  await Promise.all(names.map((name) => rm(join(real, name), { recursive: true, force: true })));
-  return names.length;
+  return touched;
 }

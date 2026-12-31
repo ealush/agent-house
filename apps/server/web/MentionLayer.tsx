@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type PointerEvent as React
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.tsx';
 import type { Mention } from './mentions.ts';
+import { moveMention } from './moveMention.ts';
 import type { Attachment } from './attachments.tsx';
 import { pullLabel, type PullRef } from './pullLinks.ts';
 import type { Spot } from './quotesInBox.ts';
@@ -56,7 +57,7 @@ function textAt(layer: HTMLElement, x: number, y: number): { offset: number; car
 // What lays out text, copied from the box so every line wraps where its own does.
 export const TEXT_LAYOUT = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariantLigatures', 'fontFeatureSettings', 'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize', 'textIndent', 'textTransform', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'direction', 'unicodeBidi', 'textAlign'] as const;
 
-export function MentionLayer({ area, text, mentions, quotes = [], card, onOpen, onRemove, onMove }: { area: RefObject<HTMLTextAreaElement | null>; text: string; mentions: Chip[]; quotes?: Spot[]; /** The nth quote's card, over so many lines. */ card?: (n: number, lines: number) => ReactNode; onOpen: (m: Chip) => void; onRemove: (m: Chip) => void; onMove: (m: Chip, to: number) => void }) {
+export function MentionLayer({ area, text, mentions, quotes = [], card, onOpen, onRemove, onMove }: { area: RefObject<HTMLTextAreaElement | null>; text: string; mentions: Chip[]; quotes?: Spot[]; /** The nth quote's card, over so many lines. */ card?: (n: number, lines: number) => ReactNode; onOpen: (m: Chip) => void; onRemove: (m: Chip) => void; onMove: (next: { text: string; caret: number }) => void }) {
   const layer = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   // A drag ends in a click on the chip: that one doesn't open it.
@@ -84,7 +85,13 @@ export function MentionLayer({ area, text, mentions, quotes = [], card, onOpen, 
     layer.current?.classList.remove('dragging');
     if (drag.moving) {
       dragged.current = true;
-      if (drag.to !== null) onMove(drag.chip, drag.to);
+      const { chip, to } = drag;
+      const next = to === null ? null : moveMention(text, chip, to, mentions.filter((c) => c.start !== chip.start));
+      if (next && next.text !== text) {
+        // Where a file's chip is now (attachmentText.ts `follow`): the same name written by hand may stand before it.
+        if (chip.file) Object.assign(chip.file, { at: next.caret - 1 - (chip.end - chip.start), of: next.text });
+        onMove(next);
+      }
     }
     setDrag(null);
   }

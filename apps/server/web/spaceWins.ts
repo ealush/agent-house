@@ -23,5 +23,5 @@ export function chiefsInSpace(windows: Win[], spaceName: string, host: string, s
 
 /** A Chief's workers, wherever they're said or counted (the Inbox's row, the Space's page, its session): live, on the same host. */
 export function workersOf(windows: Win[], chiefUid: string, host: string): Win[] {
-  return windows.filter((w) => w.host === host && w.supervision?.managedBy === chiefUid);
+  return windows.filter((w) => w.host === host && (w.chief ?? w.supervision?.managedBy) === chiefUid);
 }

@@ -299,7 +299,7 @@ for (const [name, options, size] of [
       ['what + holds', () => press(box.getByRole('button', { name: 'Add to message' })), 5],
       ['when it goes', () => press(box.locator('.composer-when')), 2],
       ['the settings', () => press(box.getByRole('button', { name: /^Session settings/ })), 3],
-      ['what waits', () => press(box.locator('.queue-fold')), 15],
+      ['what waits', () => press(box.locator('button.queue-fold')), 15],
       ['names', names, 5],
     ] as const) {
       if (tight && what === 'what waits') continue;

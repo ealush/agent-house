@@ -49,5 +49,6 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
       if (shots && 'asks' in is) await page.waitForTimeout(300).then(() => page.screenshot({ path: join(shots, `${name}-${is.phase}-asks.png`) }));
     }
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });

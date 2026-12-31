@@ -83,7 +83,11 @@ test("a file's chip is the one ah put in, whatever is written around it, never t
   assert.deepEqual(at('see @v.mp4 and @v.mp4'), [4], 'written after it');
   assert.deepEqual(at('unlike @v.mp4 there, see @v.mp4 and @v.mp4'), [25], 'and before it, at once');
   assert.equal(withoutFile(file, 'unlike @v.mp4 there, see @v.mp4 and @v.mp4')?.text, 'unlike @v.mp4 there, see and @v.mp4');
-  assert.deepEqual(at('unlike @v.mp4 there'), [7], 'its own is gone: the one that is left');
+  assert.deepEqual(at('unlike @v.mp4 there, see and @v.mp4'), [], 'taken out by hand: the two left are yours');
+  assert.equal(withoutFile(file, 'unlike @v.mp4 there, see and @v.mp4'), null);
+  assert.deepEqual(at('unlike @v.mp4 there, see and @v.mp4 more'), [], 'and stay so while you write');
+  assert.deepEqual(at('unlike @v.mp4 there, see @v.mp4 and @v.mp4'), [25], 'undone, it is back');
+  assert.deepEqual(at('> a quote\n\nunlike @v.mp4 there, see @v.mp4 and @v.mp4\n'), [36], 'two changes at once: the same one in the row');
   assert.deepEqual(at('nothing'), []);
   assert.deepEqual(at('back @v.mp4'), [5]);
   // A letter at a time, right in front of it.
@@ -91,5 +95,7 @@ test("a file's chip is the one ah put in, whatever is written around it, never t
   assert.deepEqual(at('not @v.mp4 but back @v.mp4'), [20]);
   at('@v.mp4');
   for (const n of Array.from('Unlike @v.mp4 ', (_, i) => i + 1)) at(`${'Unlike @v.mp4 '.slice(0, n)}@v.mp4`);
+  assert.deepEqual(at('Unlike @v.mp4 @v.mp4'), [14]);
+  assert.deepEqual(at('Unlike @v.mp4 @v.mp4x'), [], 'part of a longer word it is no chip, and yours is none either');
   assert.deepEqual(at('Unlike @v.mp4 @v.mp4'), [14]);
 });

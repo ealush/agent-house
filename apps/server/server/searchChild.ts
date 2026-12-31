@@ -3,7 +3,7 @@
 // makes the list of words that begin so, and what the ratings go by, anew for each statement, over the whole
 // index. In 300 pieces that was over a minute, in one it's two seconds.
 import { DatabaseSync } from 'node:sqlite';
-import type { Asked, Match, Matching, Passages, Table, ToChild, ToReader } from './searchReader.ts';
+import type { Asked, Match, Matching, Passages, StorageUsage, Table, ToChild, ToReader } from './searchReader.ts';
 
 /** So long it goes on with a write waiting, once it has its first row: that took a while itself, and with writes without end it would hardly get on. */
 const LEAST_MS = 250;
@@ -33,10 +33,185 @@ process.on('message', (m: ToChild) => {
 async function answer(asked: Asked): Promise<void> {
   stopped = false;
   try {
-    say({ found: 'where' in asked.what ? await matching(asked.what, asked) : await passages(asked.what, asked) });
+    say({ found: 'storage' in asked.what ? await storageUsage(asked) : 'where' in asked.what ? await matching(asked.what, asked) : await passages(asked.what, asked) });
   } catch (err) {
     say({ error: err instanceof Stopped ? 'stopped' : String((err as Error)?.message ?? err) });
   }
+}
+
+/** How often storage turns check IPC (`let go` / `stop`) so a waiting save is heard within a few ms. */
+const STORAGE_YIELD_MS = 5;
+/** Idle bound for measuring one non-search B-tree via dbstat; a waiting save preempts immediately via leastMs. */
+const OTHER_TABLE_MAX_MS = 50;
+/** How many times a non-search B-tree measurement retries if preempted by a save before marking partial. */
+const OTHER_TABLE_RETRIES = 3;
+const SEARCH_TABLE = /^(?:transcript_fts|chat_fts|SearchSource)/;
+
+/** The index is measured here too: no long SQLite statement on the server's event loop. Nothing is rebuilt or removed. */
+async function storageUsage(asked: Asked): Promise<StorageUsage> {
+  const { path, leastMs = LEAST_MS, mostMs = MOST_MS } = asked;
+  let usedBytes = 0;
+  let freeBytes = 0;
+  let hasSearch = false;
+  let otherBtrees: string[] = [];
+  const tableCols = new Map<Table, { source: string; idCol: string; cols: string; textCol: string; atCol: string }>();
+
+  const takeTurn = async (again: boolean): Promise<void> => {
+    wanted = false;
+    await new Promise<void>((may) => { go = may; say({ turn: 'wanted', again }); });
+    try {
+      if (stopped) throw new Stopped();
+      if (!db) {
+        db = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+        db.exec('PRAGMA query_only = ON');
+      }
+    } catch (err) {
+      say({ turn: 'over' });
+      throw err;
+    }
+  };
+
+  // Phase 1: read schema, page/freelist counts, and FTS shadow-table column mappings (sub-millisecond).
+  await takeTurn(false);
+  try {
+    const master = db!.prepare("SELECT name, type, tbl_name, rootpage FROM sqlite_master WHERE type IN ('table', 'index', 'view')").all() as Array<{ name: string; type: string; tbl_name: string; rootpage: number }>;
+    const tableNames = new Set(master.filter((r) => r.type === 'table' || r.type === 'view').map((r) => r.name));
+    const pageCount = Number((db!.prepare('PRAGMA page_count').get() as { page_count: number }).page_count);
+    const freeCount = Number((db!.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count);
+    const pageSize = Number((db!.prepare('PRAGMA page_size').get() as { page_size: number }).page_size);
+    freeBytes = freeCount * pageSize;
+    usedBytes = Math.max(0, (pageCount - freeCount) * pageSize);
+    hasSearch = master.some((r) => r.rootpage > 0 && SEARCH_TABLE.test(r.tbl_name));
+    otherBtrees = ['sqlite_schema', ...master.filter((r) => r.rootpage > 0 && !SEARCH_TABLE.test(r.tbl_name)).map((r) => r.name)];
+    for (const table of ['transcript_fts', 'chat_fts'] as const) {
+      if (!tableNames.has(table)) continue;
+      const content = `${table}_content`;
+      if (tableNames.has(content)) {
+        // Scanning the FTS5 shadow table by INTEGER PRIMARY KEY seeks in O(log N) per piece,
+        // avoiding FTS5's O(N^2) rowid rescan on large indexes.
+        const info = db!.prepare(`PRAGMA table_info(${table})`).all() as Array<{ cid: number; name: string }>;
+        const col = (name: string, fallback = "''") => {
+          const found = info.find((c) => c.name === name);
+          return found ? `c${found.cid}` : fallback;
+        };
+        const textCol = col('text', "''");
+        const uidCol = col('uid');
+        const refCol = table === 'transcript_fts' ? col('ref', uidCol) : uidCol;
+        const cwdCol = table === 'transcript_fts' ? col('cwd') : "''";
+        const titleCol = col('title');
+        const atCol = col('at', '0');
+        tableCols.set(table, { source: content, idCol: 'id', cols: `${uidCol}, ${refCol}, ${cwdCol}, ${titleCol}`, textCol, atCol });
+      } else {
+        const cols = table === 'transcript_fts' ? 'uid, ref, cwd, title' : "uid, uid, '', title";
+        tableCols.set(table, { source: table, idCol: 'rowid', cols, textCol: 'text', atCol: 'at' });
+      }
+    }
+  } finally { say({ turn: 'over' }); }
+
+  // Phase 2 (inverted): measure only the small non-search B-trees (page-by-page bounded), then
+  // derive searchBytes = usedBytes - nonSearchBytes. Never scans a 1 GB search index in dbstat.
+  let yieldedForWrite = false;
+  let nonSearchBytes = 0;
+  let nonSearchPartial = false;
+  const tableMaxMs = Math.min(Math.max(mostMs, OTHER_TABLE_MAX_MS), 100);
+  if (hasSearch) {
+    for (const name of otherBtrees) {
+      for (let attempt = 1; attempt <= OTHER_TABLE_RETRIES; attempt++) {
+        await takeTurn(yieldedForWrite);
+        let rows: Iterator<unknown[]> | null = null;
+        let bytes = 0;
+        let finished = false;
+        let preempted = false;
+        const began = performance.now();
+        let slice = began;
+        try {
+          const all = db!.prepare('SELECT pgsize FROM dbstat WHERE name = ?');
+          all.setReturnArrays(true);
+          rows = all.iterate(name) as unknown as Iterator<unknown[]>;
+          for (;;) {
+            const step = rows.next();
+            if (step.done) { finished = true; break; }
+            bytes += Number(step.value[0]);
+            const now = performance.now();
+            if (now - slice >= STORAGE_YIELD_MS) {
+              await new Promise((r) => setImmediate(r));
+              slice = performance.now();
+              if (stopped) throw new Stopped();
+            }
+            const elapsed = performance.now() - began;
+            if (wanted && elapsed >= leastMs) { preempted = true; break; }
+            if (elapsed >= tableMaxMs) break;
+          }
+        } finally {
+          rows?.return?.();
+          yieldedForWrite = wanted;
+          say({ turn: 'over' });
+        }
+        if (finished) {
+          nonSearchBytes += bytes;
+          break;
+        }
+        // Only retry if a save preempted us; an unexpectedly huge non-search table stops at its bound.
+        if (!preempted || attempt === OTHER_TABLE_RETRIES) {
+          nonSearchBytes += bytes;
+          nonSearchPartial = true;
+          break;
+        }
+      }
+    }
+  }
+  let searchBytes = hasSearch ? Math.max(0, usedBytes - nonSearchBytes) : 0;
+
+  // Phase 3: attribute logical text bytes per conversation in bounded, interruptible pieces.
+  // Checks elapsed time on every row (and IPC every 5 ms) so a slow cold row never stretches a turn.
+  const sources = new Map<string, StorageUsage['sources'][number]>();
+  for (const [, spec] of tableCols) {
+    let last: number | null = null;
+    let end = 0;
+    let whole = false;
+    while (!whole) {
+      await takeTurn(yieldedForWrite);
+      let rows: Iterator<unknown[]> | null = null;
+      const began = performance.now();
+      let slice = began;
+      try {
+        if (last === null) end = Number((db!.prepare(`SELECT ${spec.idCol} AS id FROM ${spec.source} ORDER BY ${spec.idCol} DESC LIMIT 1`).get() as { id: number } | undefined)?.id ?? 0);
+        const all = db!.prepare(`SELECT ${spec.idCol}, ${spec.cols}, length(CAST(${spec.textCol} AS BLOB)), ${spec.atCol} FROM ${spec.source}${last === null ? '' : ` WHERE ${spec.idCol} > CAST(? AS INTEGER)`} ORDER BY ${spec.idCol}`);
+        all.setReturnArrays(true);
+        rows = all.iterate(...(last === null ? [] : [last])) as unknown as Iterator<unknown[]>;
+        for (;;) {
+          const { value: row, done } = rows.next();
+          if ((whole = !!done)) break;
+          last = row[0] as number;
+          const [, uid, ref, cwd, title, bytes, at] = row as [number, string, string, string, string, number, number];
+          const key = `${uid ?? ''}\0${ref ?? ''}\0${cwd ?? ''}`;
+          let source = sources.get(key);
+          if (!source) sources.set(key, (source = { uid: uid ?? '', ref: ref ?? '', cwd: cwd ?? '', title: title ?? '', bytes: 0, at: 0 }));
+          source.bytes += Number(bytes);
+          source.at = Math.max(source.at, Number(at) || 0);
+          const now = performance.now();
+          if (now - slice >= STORAGE_YIELD_MS) {
+            await new Promise((r) => setImmediate(r));
+            slice = performance.now();
+            if (stopped) throw new Stopped();
+          }
+          const elapsed = performance.now() - began;
+          if (last > end ? elapsed >= TAIL_MS : elapsed >= mostMs || (wanted && elapsed >= leastMs)) break;
+        }
+      } finally {
+        rows?.return?.();
+        yieldedForWrite = wanted;
+        say({ turn: 'over' });
+      }
+    }
+  }
+  if (nonSearchPartial) {
+    // An unexpectedly huge non-search table hit its turn bound: never credit its unread pages to search.
+    const logicalText = [...sources.values()].reduce((n, s) => n + s.bytes, 0);
+    searchBytes = Math.min(searchBytes, logicalText);
+    return { searchBytes, freeBytes, partial: true, sources: [...sources.values()] };
+  }
+  return { searchBytes, freeBytes, sources: [...sources.values()] };
 }
 
 /**

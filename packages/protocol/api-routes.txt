@@ -163,6 +163,8 @@ GET    ^\/api\/spaces\/([^/]{1,600})\/brief$
 GET    ^\/api\/fs\/list$
 GET    ^\/api\/fs\/complete$
 GET    ^\/api\/fs\/file$
+GET    ^\/api\/fs\/archive\/plan$
+GET    ^\/api\/fs\/archive$
 GET    ^\/api\/fs\/media$
 POST   ^\/api\/fs\/upload$
 POST   ^\/api\/fs\/mkdir$
@@ -207,5 +209,11 @@ POST   ^\/api\/system\/uploads\/clear$
 GET    ^\/api\/system\/logging$
 PUT    ^\/api\/system\/logging$
 POST   ^\/api\/system\/logging\/client$
+GET    ^\/api\/storage$
+GET    ^\/api\/storage\/projects$
+GET    ^\/api\/storage\/projects\/([\w-]{1,40})$
+GET    ^\/api\/storage\/files\/(archive|copies|attachments|other)$
+GET    ^\/api\/storage\/attachments$
+PUT    ^\/api\/storage\/attachments$
 GET    ^\/api\/trust$
 DELETE ^\/api\/trust$

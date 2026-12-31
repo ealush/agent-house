@@ -92,6 +92,7 @@ The operations that span more than one effect, in the order they take them, and 
 | Operation | Order | A crash or failure in between leaves |
 |---|---|---|
 | Start a session (`Core.launch`) | acquire checkout (worktree + atomic DB writer claim) → window → its options → registry `starting` (returns an undo) → command | `abandonStart(undo)` + checkout rollback: a newly created worktree, temp dir and writer claim are released; a resumed record is put back as it was, its queue returned. Never a leaked worktree or deleted session. |
+| Start a session for a task (`POST /api/windows` with `taskId`) | validate the task in the session's Space and check its direct predecessors unless `startEarly` → reserve it on the launch receipt in that transaction → start → save the assignment and receipt in one transaction | A failed start leaves the task as it was. `task_waiting` leaves no reservation or receipt, so the same request can be tried again. An unsettled receipt holds the reservation until ah confirms the start or someone sets or clears the assignee by hand. |
 | Send (`Core.send`) | resume if needed → input lock → queued? delivered? (by `id`) → snapshot → paste → note the id | A named message asked again answers `queued` / `delivered`; nothing is typed twice. Unnamed sends are new messages. A send to an ended record whose conversation runs in another window (relaunched) goes to that window; nothing new starts. A send to a live window whose agent is gone (its shell left behind) is queued, never typed into the shell; so is a queued follow-up due there. |
 | Send by a job's run, here or asked by the hub (`queuedForGood`, `server/queued.ts`) | send → queued? wait for the session's row to be written | "Queued" counts as accepted only once the queue is on disk. One that couldn't be saved is asked for again under the same id, which finds it where it is; the run (an answer to an agent's question, say) isn't finished until then. |
 | Deliver a queued follow-up (`deliverDue`, `sendNow`) | input lock → snapshot → **take**, saved → paste → note the id | The follow-up stays queued (on disk) until the instant it's typed. One whose leaving can't be saved isn't typed: it's put back, first in line (`kept`). A paste that typed nothing goes back first; once text landed it counts as delivered. |
@@ -152,7 +153,7 @@ running session's back.
 | Sessions & lifecycle | The registry of sessions (uid ↔ tmux window ↔ conversation), launch, resume, fork, status, the state stream | `core.ts`, `sessions.ts`, `registry.ts`, `launch.ts`, `tmux.ts`, `stateStream.ts` | `SessionGateway` (for other contexts), `Core` (for routes) |
 | Messaging & delivery | Typing into an agent, the per-session queue, delivery confirmation, the delivered-id ledger | `queue.ts`, `core.ts` (send, sendNow) | `Core.send` → `SendResult` |
 | Screens & answers | Reading an agent's screen (pickers, questions, sign-in/trust gates), answering it once | `choices.ts`, `wholeQuestion.ts` (pure), `agentgate.ts`, `answers.ts`, `knownProjects.ts` (the projects you've trusted, `TrustedProject`), `knownSpaces.ts` (the Spaces whose folder you have, `TrustedSpace`), `core.ts` (answering) | `WindowView.ask`, `askId` |
-| Briefing | A day’s turns across this host, indexed by kind and capture time; each turn’s changes come from the next snapshot in its session | `briefing.ts`, `api/briefing.ts` | `Briefing.day` |
+| Briefing | A day’s turns across this host, indexed by kind and capture time, or a House day with finished rows and sync progress kept at the hub. Backfill saves each page and its checkpoint together. | `briefing.ts`, `api/briefing.ts`, `hosts/briefingSync.ts` | `Briefing.day`, `Briefing.houseDay`, the runner’s `briefing` operation |
 | Turn snapshots | The tree before each turn, the per-session switch, retention | `turnSnapshots.ts`, `snapshots.ts`; restore in `core.ts` | `Core.listSnapshots`, `restoreSnapshot` |
 | Conversations & feeds | Transcripts on disk, per-harness adapters, the feed stream | `feed/`, `discovery.ts`, `replies.ts`, `search.ts` | `feedPage`, `streamFeed`, `discover` |
 | Portability & migration | Continuing a conversation in another agent or host | `portable/`, `migrate/`, `fork.ts` | `PortableService`, `MigrationService` deps |
@@ -166,7 +167,8 @@ running session's back.
 | Identity & access | Passkeys, native devices, tokens, the gate, admission | `auth.ts`, `gate.ts`, `admission.ts` | `Auth.identify` → `Caller` |
 | Hosts | Peers, proxying `/h/<host>/…` | `peers.ts` | `Peers` |
 | Hosts of this House | Machines that joined this ah: pairing, their connection, the sessions on them | `hosts/`: `protocol.ts`, `operations.ts` pure; `hub.ts`, `elsewhere.ts` on the hub; `runner.ts`, `execute.ts` on the host; `api/hosts.ts` | `HostStore` (`Host`), `Launches` (`Launch`), `Elsewhere` (`RemoteWindow`, the last inventory) |
-| Files & uploads | Rooted file access, streamed uploads | `files.ts`, `uploads.ts` | `safePath`, `receive` |
+| Files & uploads | Rooted file access, downloads streamed from a checked descriptor within their announced length, streamed uploads and ZIP64 folder downloads (bounded metadata walk, one open file and 64 KiB payload chunks); Clear preserves pending input, jobs, moves and receiving uploads | `files.ts`, `uploads.ts`, `uploadReferences.ts` (pure matching), `fileArchive.ts` | `safePath`, `receive`, `planArchive`, `sendArchive`; each owning context supplies pending content, wired in `main.ts` |
+| Storage | Cached, read-only disk accounting per host; worktrees grouped under their repository, project shares and session detail | `storage/` (`model.ts` pure; `files.ts` metadata only; `service.ts`); the background SQLite reader measures index pages and text | `StorageService`, `api/storage.ts`; read-only host routes require `storage` 1 |
 | Voice, side chats, subscriptions | Provider calls through your subscriptions | `voice.ts`, `sidechat.ts` | `VoiceService`, `SideChatStore` |
 | Updates | Moving the checkout to GitHub's main, rebuild, watched restart and going back, on every machine of the House | `update.ts`, `updateWatchdog.ts`, `houseUpdate.ts` | `/api/system/version`, `/api/system/update` |
 | Attention | Web Push, APNs, Live Activities, alerts through a relay | `push.ts`, `apns.ts`, `pushRelay.ts` | `Push.alert` |
@@ -211,3 +213,25 @@ running session's back.
    under their own id at start (the send ledger makes that safe) would close it.
 6. **Tests aren't type-checked** (`tsconfig.json` covers `server/` and `web/`).
 
+
+Clear asks the durable upload owners once in pages of 100 rows. It starts a temporary write
+journal at the gated database boundary before that scan, including statements and transactions
+already under way. The journal extracts matching upload names into a set; unrelated saves do
+not prevent deletion. Each unlink follows a live draft/queue check without an intervening await.
+No file is moved aside. A refused durable scan removes nothing, and stopping Clear leaves every
+remaining file at its original path. Mail protects unread receivers still in the registry;
+reading as the receiver records a receipt without acknowledging, independently for broadcasts.
+Older mail without a recorded receipt remains conservatively unread until the receiver reads it.
+
+Whose words they are decides what a mention of the folder itself means (`uploadReferences.ts`).
+An owner of words that will still run or be sent (a job, a waiting message, a draft) hands
+them over as `Owned`, with its kind and title: there the folder, however it's
+written, keeps everything in it, and the route answers who (`held`). Everyone else hands over
+plain content, where only a file named by its path counts: notes, mail and Space files speak
+of the folder all the time, and every move's record carries its path (`from.uploadsDir`). The journal carries each write's table (`Written`), so a job saved
+while Clear scans is read as a job's and a note as a note's.
+
+Space files are read through links (`spaces/uploadFiles.ts`): `AGENTS.md`, `memory/*.md` and the
+files directly in `artifacts/`. Files inside folders under `artifacts/` are not read. A drafts
+file that can't be parsed is moved aside by `Drafts` at start and its raw text is still read;
+a single bad row is only left out.

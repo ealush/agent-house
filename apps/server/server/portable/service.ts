@@ -1,3 +1,4 @@
+import type { UploadCollect } from '../uploadScan.ts';
 // Portable conversations, orchestrated: read a conversation into a portable
 // document, preview what continuing it elsewhere would transfer, do it, and keep
 // the lineage (docs/spec/13-conductor.md, "Portable conversations").
@@ -72,13 +73,15 @@ export type PortableDeps = {
   /** A new worktree of the project `cwd` is in; its own `cwd` is the same folder there. */
   worktree: (cwd: string, name: string, fromRef?: string) => Promise<{ path: string; branch: string; repo: string; cwd: string }>;
   /** Same-harness forks go through the existing fork (worktree, wait for the turn to end). */
-  fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole; owner?: boolean; by: Says } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
+  fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole; owner?: boolean; person?: boolean; by: Says } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
   isDir: (p: string) => Promise<boolean>;
   /** Read-only fallback when the source conversation's folder is gone (e.g. a reclaimed/removed worktree). */
   fallbackCwd?: (cwd: string, uid: string | null) => Promise<MissingCwdFallback | null>;
   /** Recreates a removed worktree from its preserved branch, and says which folder of it to go on in for `cwd`; null if git refuses. */
   recreateWorktree?: (repoRoot: string, targetPath: string, branch: string, cwd: string) => Promise<string | null>;
   uploadDirs: () => string[];
+  /** Keeps source attachments readable while a document discovers and copies them. */
+  usingUploads?: () => () => void;
   changed: () => void;
 };
 
@@ -99,6 +102,8 @@ export type ContinueOptions = LaunchChoice & {
   house?: HouseRole;
   /** The owner asks (`ownerAsks`, http.ts): only then may it go on in a looser mode. */
   owner?: boolean;
+  /** A person signed in asks (`byPerson`, http.ts): what it makes is theirs. */
+  person?: boolean;
 };
 
 export type Plan = {
@@ -132,6 +137,15 @@ export class PortableService {
     this.store = store;
     this.deps = deps;
   }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> { return this.store.uploadContent(keep); }
+
+  /** A continuation may still be collecting the parent's attachments: Clear waits until it is settled. */
+  async usesUploads(): Promise<boolean> {
+    return this.pending.size > 0 || (await this.store.unfinished()).length > 0;
+  }
+
+  storageOwners() { return this.store.storageOwners(); }
 
   private preset(id: string): Preset | undefined {
     return this.deps.presets().find((p) => p.id === id);
@@ -187,15 +201,18 @@ export class PortableService {
     if (!adapter) throw new PortableError(422, 'unsupported_source', `ah can't read ${this.name(r.harness)} conversations yet (no transcript reader)`);
     if (!r.harnessId || !r.file) throw new PortableError(422, 'no_transcript', 'this session has no conversation on disk yet');
     const id = conversationId(r.harness, r.harnessId);
-    const doc = await extract(
-      { host: this.deps.host(), harness: r.harness, adapter, harnessId: r.harnessId, file: r.file, uid: r.uid ?? undefined, title: r.title, cwd: r.cwd, model: r.model ?? undefined },
-      { uptoBytes: o.uptoBytes, attachDir: o.write === false ? undefined : this.store.attachDir(id), uploadDirs: this.deps.uploadDirs() },
-    );
-    doc.lineage = await this.lineageRefs(doc.id);
-    if (o.write === false) return { doc, path: null };
-    const path = await this.store.writeDoc(doc);
-    await this.store.upsertConversation(doc, path);
-    return { doc, path };
+    const release = this.deps.usingUploads?.();
+    try {
+      const doc = await extract(
+        { host: this.deps.host(), harness: r.harness, adapter, harnessId: r.harnessId, file: r.file, uid: r.uid ?? undefined, title: r.title, cwd: r.cwd, model: r.model ?? undefined },
+        { uptoBytes: o.uptoBytes, attachDir: o.write === false ? undefined : this.store.attachDir(id), uploadDirs: this.deps.uploadDirs() },
+      );
+      doc.lineage = await this.lineageRefs(doc.id);
+      if (o.write === false) return { doc, path: null };
+      const path = await this.store.writeDoc(doc);
+      await this.store.upsertConversation(doc, path);
+      return { doc, path };
+    } finally { release?.(); }
   }
 
   /**
@@ -455,13 +472,14 @@ export class PortableService {
     if (existed) return { link, existed };
     // The hand-off names its own edge (the preview's placeholder id is never typed).
     const plan = buildHandoff({ linkId: link.id, segments: draft.segments!, destName: this.name(o.to), mode: draft.ancestor ? 'delta' : 'handoff', docPaths: draft.docPaths ?? [], budget: o.budget ?? DEFAULT_BUDGET });
-    return { link: await this.run(link, r, draft, plan.text, o.by), existed: false };
+    return { link: await this.run(link, r, draft, plan.text, o.by, o.person === true), existed: false };
   }
 
   /** Launch, deliver, and leave the edge for the tick to link once the destination has its conversation. */
-  private async run(link: Link, r: Resolved, draft: Awaited<ReturnType<PortableService['plan']>>, text: string, by: Says): Promise<Link> {
+  private async run(link: Link, r: Resolved, draft: Awaited<ReturnType<PortableService['plan']>>, text: string, by: Says, person = false): Promise<Link> {
     let cwd = draft.destination.cwd;
     const meta: Record<string, unknown> = {
+      ...(person ? { 'ah.yours': now() } : {}),
       'ah.continued': { linkId: link.id, fromUid: r.uid, fromHarness: r.harness, fromTitle: r.title, kind: link.kind, strategy: link.strategy, at: now() },
       ...(link.detail.house ? { 'ah.house': link.detail.house } : {}),
     };
@@ -509,7 +527,7 @@ export class PortableService {
     if ((o.intent ?? 'continue') === 'continue') throw new PortableError(409, 'use_resume', `it's already a ${this.name(r.harness)} conversation: resume it instead (POST /api/sessions/${ref}/resume)`);
     if (!r.harnessId) throw new PortableError(422, 'no_conversation', 'this session has no conversation id yet');
     const parentId = conversationId(r.harness, r.harnessId);
-    const out = await this.deps.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
+    const out = await this.deps.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, person: o.person, uid: o.uid, house: o.house, by: o.by });
     // A fork whose agent makes a conversation of its own (Muse) has none to name yet: linked by
     // the tick once it has (nothing to hand over, so it counts as delivered).
     const pending = !out.harnessId;
@@ -597,7 +615,7 @@ export class PortableService {
   }
 
   /** Re-runs a failed edge: same source, same destination, same edge id (and a fresh destination uid). */
-  async retry(id: string, by: Says): Promise<Link> {
+  async retry(id: string, by: Says, person = false): Promise<Link> {
     const link = await this.store.link(id);
     if (!link) throw new PortableError(404, 'not_found', 'no such continuation');
     if (link.state !== 'failed') throw new PortableError(409, 'not_failed', `it is ${link.state}, not failed`);
@@ -609,7 +627,7 @@ export class PortableService {
     if (draft.blocked) throw new PortableError(409, draft.blocked.code, draft.blocked.message);
     const fresh = await this.store.updateLink(id, { state: 'preparing', error: null, childUid: this.deps.freshUid(), detail: { ...link.detail, parentDoc: draft.sourcePath, ...(draft.ancestor ? { ancestor: draft.ancestor, ancestorBytes: draft.ancestorBytes } : {}) } });
     const plan = buildHandoff({ linkId: id, segments: draft.segments!, destName: this.name(link.toHarness), mode: draft.ancestor ? 'delta' : 'handoff', docPaths: draft.docPaths ?? [], budget: DEFAULT_BUDGET });
-    return this.run(fresh, r, draft, plan.text, by);
+    return this.run(fresh, r, draft, plan.text, by, person);
   }
 
   async cancel(id: string): Promise<Link> {

@@ -554,6 +554,9 @@ final class QueueModel {
     /// Send Now met a session whose agent has exited (`agent_gone`), on a host that can bring it
     /// back: the tray offers Resume beside why it couldn't send.
     private(set) var offersResume = false
+    /// Send Now met a prompt in its terminal that no card shows (`answer_in_terminal`): the
+    /// tray offers its terminal beside why it couldn't send.
+    private(set) var offersTerminal = false
     /// The queue as shown, in the order it goes in: yours, and what the host typed for another
     /// session or about one (`from`), which keeps its place but isn't yours to edit or move. Less
     /// a message waiting only for a just-started agent to be up, which shows as your message in
@@ -674,10 +677,12 @@ final class QueueModel {
             try await body()
             failed = nil
             offersResume = false
+            offersTerminal = false
         } catch {
             let wrapped = APIError.wrap(error)
             failed = "Couldn’t \(what): \(wrapped.message)"
             if case .agentGone = wrapped { offersResume = hostResumesInPlace() } else { offersResume = false }
+            if case .answerInTerminal = wrapped { offersTerminal = true } else { offersTerminal = false }
         }
         await load()
     }
@@ -1915,6 +1920,18 @@ final class ComposerModel {
         let snippet = Snippet(id: nextSnippet, kind: kind, source: source, body: trimmed)
         snippets = chipsOver + [snippet] + quotes
         return snippet
+    }
+
+    /// Your own message quoted, as a swipe right on it does: the picture markers the
+    /// transcript writes ("[Image #3]") say nothing, so they go; only pictures left
+    /// quote as "Picture". The source is "You", as an answer's quote carries its own.
+    @discardableResult
+    func quoteOwn(_ text: String) -> Snippet? {
+        // The marker and the spaces it leaves; the rest stands as written, empty lines and a code's indents too.
+        let words = text.replacingOccurrences(of: #"[ \t]*\[Image #\d+\](?=[ \t]*(\n|$))"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[Image #\d+\][ \t]*"#, with: "", options: .regularExpression)
+        let body = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Picture" : words
+        return addSnippet(kind: .quote, body: body, source: "You")
     }
 
     private func quote(_ body: String, source: String?) -> Snippet {

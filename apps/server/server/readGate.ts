@@ -5,6 +5,7 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { sqliteAdapter } from './sqliteAdapter.ts';
+import { Written } from './uploadReferences.ts';
 
 /** So long without a write is quiet: one message sent is a dozen of them, some way apart. */
 const QUIET_MS = 100;
@@ -18,6 +19,20 @@ export class ReadGate {
   private waiting = 0;
   /** How many writes there were. */
   private writes = 0;
+  private inputs = new Set<unknown[]>();
+  private observers = new Set<(content: unknown[]) => void>();
+
+  /** A Clear sees writes already under way as well as ones that start beside its scan. */
+  watchWrites(add: (content: unknown[]) => void): () => void {
+    this.observers.add(add);
+    for (const input of this.inputs) add(input);
+    return () => { this.observers.delete(add); };
+  }
+
+  /** Called before a statement can wait for its turn. Transactions retain all their inputs until they end. */
+  recordWrite(content: unknown[]): void {
+    for (const add of this.observers) add(content);
+  }
   private changed: Array<() => void> = [];
 
   private change(): Promise<void> {
@@ -27,8 +42,16 @@ export class ReadGate {
     for (const done of this.changed.splice(0)) done();
   }
 
+  /** Filesystem-backed input owners use the same journal without holding a database turn. */
+  trackWrite(content: unknown[]): () => void {
+    this.inputs.add(content);
+    this.recordWrite(content);
+    return () => { this.inputs.delete(content); };
+  }
+
   /** A write waits here until nothing reads; the function it gets says that it's done. */
-  async toWrite(): Promise<() => void> {
+  async toWrite(content: unknown[] = []): Promise<() => void> {
+    const untrack = this.trackWrite(content);
     this.waiting++;
     while (this.reading) {
       this.letGo?.();
@@ -41,6 +64,7 @@ export class ReadGate {
       if (over) return;
       over = true;
       this.writing--;
+      untrack();
       this.writes++;
       this.tell();
     };
@@ -91,10 +115,15 @@ type Adapter = Awaited<ReturnType<Factory['connect']>>;
 /** What only reads needn't wait for a search, nor it for this. */
 const READS = /^\s*(?:SELECT|EXPLAIN)\b/i;
 
+const TABLE = /^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+(?:[`"[]?main[`"\]]?\s*\.\s*)?[`"[]?(\w+)/i;
+/** The table a writing statement names first, as Prisma and ah's own raw statements write it; null when it names none (a script, a pragma). */
+export const tableOf = (sql: string): string | null => TABLE.exec(sql)?.[1] ?? null;
+const journal = (query: { sql: string; args: unknown[] }): unknown[] => [new Written(tableOf(query.sql), query.args)];
+
 /** The connection ah writes on: each write, and each transaction from its begin to its end, goes through the gate. */
 export function throughGate(factory: Factory, gate: ReadGate): Factory {
-  const write = async <T>(run: () => Promise<T>): Promise<T> => {
-    const written = await gate.toWrite();
+  const write = async <T>(content: unknown[], run: () => Promise<T>): Promise<T> => {
+    const written = await gate.toWrite(content);
     try {
       return await run();
     } finally {
@@ -104,21 +133,28 @@ export function throughGate(factory: Factory, gate: ReadGate): Factory {
   const gated = (adapter: Adapter): Adapter => ({
     provider: adapter.provider,
     adapterName: adapter.adapterName,
-    queryRaw: (query) => (READS.test(query.sql) ? adapter.queryRaw(query) : write(() => adapter.queryRaw(query))),
-    executeRaw: (query) => write(() => adapter.executeRaw(query)),
-    executeScript: (script) => write(() => adapter.executeScript(script)),
+    queryRaw: (query) => (READS.test(query.sql) ? adapter.queryRaw(query) : write(journal(query), () => adapter.queryRaw(query))),
+    executeRaw: (query) => write(journal(query), () => adapter.executeRaw(query)),
+    executeScript: (script) => write([script], () => adapter.executeScript(script)),
     ...(adapter.getConnectionInfo ? { getConnectionInfo: () => adapter.getConnectionInfo!() } : {}),
     dispose: () => adapter.dispose(),
     async startTransaction(isolationLevel) {
-      const written = await gate.toWrite();
+      const inputs: unknown[] = [];
+      const written = await gate.toWrite(inputs);
+      const record = (query: Parameters<Adapter['executeRaw']>[0]) => {
+        if (READS.test(query.sql)) return;
+        const entry = journal(query);
+        inputs.push(...entry);
+        gate.recordWrite(entry);
+      };
       try {
         const tx = await adapter.startTransaction(isolationLevel);
         return {
           provider: tx.provider,
           adapterName: tx.adapterName,
           options: tx.options,
-          queryRaw: (query) => tx.queryRaw(query),
-          executeRaw: (query) => tx.executeRaw(query),
+          queryRaw: (query) => { record(query); return tx.queryRaw(query); },
+          executeRaw: (query) => { record(query); return tx.executeRaw(query); },
           ...(tx.createSavepoint ? { createSavepoint: (name: string) => tx.createSavepoint!(name) } : {}),
           ...(tx.rollbackToSavepoint ? { rollbackToSavepoint: (name: string) => tx.rollbackToSavepoint!(name) } : {}),
           ...(tx.releaseSavepoint ? { releaseSavepoint: (name: string) => tx.releaseSavepoint!(name) } : {}),

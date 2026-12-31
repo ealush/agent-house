@@ -1914,8 +1914,10 @@ export function App({ onLock }: { onLock: () => void }) {
     find: (host, uid) => hostState(host)?.windows.find((x) => x.uid === uid) ?? hostState(host)?.history.find((x) => x.ref === uid) ?? null,
     movable: (host, agent) => movesMachine(hostState(host), agent),
     move: moveSession,
+    client: clientFor,
   };
-  const settingsPart = useSectionPart();
+  const rawSettingsPart = useSectionPart();
+  const settingsPart = rawSettingsPart === 'storage' && (state?.features?.storage ?? 0) < 1 ? null : rawSettingsPart;
   const sideOverRef = useRef<HTMLDivElement>(null);
   const sideScrimRef = useRef<HTMLDivElement>(null);
   // A drag in from the edge shows the sidebar before it is open: it follows the finger.
@@ -1982,7 +1984,7 @@ export function App({ onLock }: { onLock: () => void }) {
         </div>
       )}
       <main className="main" ref={mainRef} data-screen>
-        {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features).length > 0) && (
+        {state && ((state.api ?? 0) < API_VERSION || hostBehind(state.features)) && (
           <div className="stale-banner">
             <span className="grow">This page is newer than the running ah server. Restart the server to finish updating; sessions keep running.</span>
             <button className="btn small" onClick={() => void import('./restartServer.ts').then((m) => m.restartServer())}>

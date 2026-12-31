@@ -116,6 +116,7 @@ topic a file, never a secret) and by the person.
 
 A session in the Space reads them wherever it works: its harness gets `--add-dir` to the
 Space's folder and the Space's pointer (SPC-7), so nothing is written into a project.
+Grok works only in its own folder: it gets the pointer alone, which says where the Space's folder is.
 Claude Code asks about that folder as a session starts, unless it was trusted there before: "Adding
 a new directory", with *No, start without it* and *Yes, add it*. The request says which folder.
 
@@ -200,6 +201,18 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
   **Context** inspector showing the live bundle injected into harnesses. One Chief of Staff
   per Space is the default, not a restriction—multiple Chiefs per Space or fleet-wide Chiefs
   work too.
+  - **Start a session for a task** with `ah new --task ID` or `session_spawn` with
+    `taskId`. Ah assigns the task when the session starts and advances `todo` to
+    `in_progress`. It refuses a missing task, a task in another Space, a done or
+    cancelled task, a task held by a live session or another launch, or a request to
+    create the working folder at launch. Setting or clearing the task's assignee by
+    hand releases any launch reservation.
+  - **Launch in dependency order.** A task launch answers `task_waiting` (409) until each
+    direct predecessor's stored status is `done`. It names unfinished and missing
+    predecessors and lets you retry with the same `requestId`. To start early on purpose, use
+    `ah new --task ID --start-early` or set `startEarly: true` with `taskId` in
+    `session_spawn`. The caller needs permission to manage the task, and ah audits
+    the early start. A task can also be assigned by hand to an existing session.
   - **A task's last check** (`lastVerify`): a session runs it (`ah verify … --task`) and tells
     ah how it went, so it's shown as *reported*, with when. A task said to be done whose last
     check failed isn't settled: its state reads *Says done, check failed*, it isn't struck out,
@@ -280,7 +293,8 @@ git repository:
   `AH_SPACE_MEMORY_DIR`, `AH_SPACE_ARTIFACTS_DIR`, `AH_SPACE_CONTEXT_FILE`, plus `AH_ROLE` and
   `AH_MANAGED_BY` when supervised.
 - **Native CLI, MCP & hook injection:** Harnesses with verified flags receive
-  `--add-dir <contextDir>` (`claude`, `codex`, `gemini`/`agy`, `grok`), a compact Space + role
+  `--add-dir <contextDir>` (`claude`, `gemini`/`agy`; `codex` a writable root; not `grok`, which
+  starts no conversation with a second folder), a compact Space + role
   pointer (`claude` `--append-system-prompt`, `codex` `-c developer_instructions=...`, `grok`
   `--rules`), and Agent House's built-in stdio MCP server (`node bin/ah.js mcp`) with role-scoped
   tools (`claude` `--mcp-config` + `--allowedTools mcp__ah__*`, `codex` `-c mcp_servers.ah.*`).

@@ -138,6 +138,7 @@ struct ComposerView: View {
                                   }
                               },
                               showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil,
+                              showTerminal: { session.surface = .terminal },
                               tell: { session.notify($0) })
             }
             if !composer.failures.isEmpty || !composer.aside.isEmpty {
@@ -2760,6 +2761,8 @@ struct QueueTrayView: View {
     var toggleFold: () -> Void = {}
     /// The whole queue in the session's Queue panel, to read and arrange it there.
     var showInPanel: (() -> Void)?
+    /// Its terminal, for a prompt no card shows (`answer_in_terminal`).
+    var showTerminal: (() -> Void)?
     /// Words for the session's notices.
     var tell: (String) -> Void = { _ in }
     @Environment(\.theme) private var theme
@@ -2897,6 +2900,13 @@ struct QueueTrayView: View {
                                             .font(.ah(.caption).weight(.semibold))
                                             .accessibilityHint("Starts its agent again on this conversation; what's queued goes in once it's back")
                                     }
+                                    // A prompt no card shows: it is in its terminal, and this is the way there.
+                                    if queue.offersTerminal, let showTerminal {
+                                        Spacer(minLength: 8)
+                                        Button("Show Terminal", action: showTerminal)
+                                            .font(.ah(.caption).weight(.semibold))
+                                            .accessibilityHint("Shows its terminal, where the prompt it asks is")
+                                    }
                                 }
                                 .padding(.horizontal, 12).padding(.bottom, 8)
                             }
@@ -2984,7 +2994,8 @@ struct QueueTrayView: View {
     /// "Chips padding finished its turn": whom a row of theirs is from.
     private func theirLine(_ item: QueueItem) -> String {
         guard let from = item.from else { return Uploads.summary(item.text) }
-        return from.heading
+        // Beside the tray's buttons there's no room for a claimed name with its doubt whole: its row names it.
+        return from.isUnknown ? MessageFrom.senderUnknown : from.heading
     }
 
     /// What another session sent, or the host about one, in its place in the queue: whom it's from
@@ -2999,7 +3010,12 @@ struct QueueTrayView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     FromMark(from: item.from, size: 14)
-                    Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                    if let claimed = item.from?.claimedName {
+                        ClaimedSenderLine(name: claimed, nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
+                                          doubtFont: .ah(.caption), doubtColor: theme.muted)
+                    } else {
+                        Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                    }
                 }
                 Text(item.from?.peek(item.text) ?? item.text).font(.ah(.callout)).foregroundStyle(theme.muted).lineLimit(1)
             }

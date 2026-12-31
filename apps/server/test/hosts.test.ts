@@ -5,11 +5,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { asOwner, cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
 import { enrollPasskey, signInWith } from './passkey.ts';
-import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, sessionToken, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
+import { agentToken, ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
 const token = (dir: string): string => JSON.parse(readFileSync(join(dir, 'state', 'ah', 'runner.json'), 'utf8')).token;
 
@@ -388,7 +389,7 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
     const other = await launch({ preset: 'claude', cwd: project, label: 'other', worktree: false });
     const as = async (uid: string) => {
       const secret = hub.tmux('list-panes', '-a', '-F', '#{window_id} #{pane_pid}').split('\n').map((l) => l.split(' ')).find(([id]) => id === windows.get(uid));
-      return { 'x-ah-session': uid, 'x-ah-session-token': sessionToken(secret![1]) };
+      return { 'x-ah-session': uid, 'x-ah-session-token': await agentToken(secret![1]) };
     };
     const windows = new Map<string, string>((await state(hub)).windows.map((w: any) => [w.uid, w.id]));
     const worker = await launch({ preset: 'claude', cwd: farProject, label: 'worker', placement: { hostId: farId }, supervision: { role: 'worker', managedBy: chief } }, await as(chief));
@@ -453,7 +454,7 @@ test('Run on: a prompt there is answered from the hub, and the guardrail reads t
     const { uid } = asker.json();
     const w = await until(async () => { const x = await windowOf(hub, uid); return x?.status === 'waiting' && x.ask?.options?.length && x; }, 15_000, 'it asks');
     const pid = hub.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim();
-    const secret = sessionToken(pid);
+    const secret = await agentToken(pid);
     const asChief = { 'x-ah-session': chief.uid, 'x-ah-session-token': secret };
     // A forced push: its Chief may answer for it, but not this.
     const blocked = await http(hub, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve' }, headers: asChief });
@@ -538,6 +539,97 @@ test('Run on: a machine’s first session and its last, and what’s kept of it 
   }
 });
 
+test('the House Briefing backfills a hand-started session after inventory and keeps it while its host is away', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { hub, far, farId, farProject } = house;
+    const made = await http(far, 'POST', '/api/windows', { body: { preset: 'shell', cwd: farProject, label: 'Print run' } });
+    assert.equal(made.status, 201, made.body);
+    const { uid } = made.json();
+    await until(async () => (await windowOf(hub, uid))?.host?.id === farId, 10_000, 'the session in the hub inventory');
+
+    const at = Math.floor(Date.now() / 1000);
+    const db = new DatabaseSync(join(far.dir, 'state', 'ah', 'ah.db'), { timeout: 5000 });
+    try {
+      const put = db.prepare('INSERT INTO Snapshot (uid, turn, "commit", createdAt, promptExcerpt, repoRoot, filesChanged, insertions, deletions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      put.run(uid, 1, 'first-capture', at, 'Set the type', farProject, 0, 0, 0);
+      put.run(uid, 2, 'later-capture', at + 1, '', farProject, 2, 8, 1);
+    } finally {
+      db.close();
+    }
+
+    await house.restartFar();
+    const read = async () => (await http(hub, 'GET', `/api/briefing?house=1&from=${at - 60}&to=${at + 60}`)).json();
+    const ready = await until(async () => {
+      const answer = await read();
+      const session = answer.sessions.find((s: { uid: string }) => s.uid === uid);
+      return session && answer.hosts.some((h: { id: string; status: string }) => h.id === farId && h.status === 'complete') && session;
+    }, 10_000, 'Briefing backfill');
+    assert.equal(ready.hostId, farId);
+    assert.deepEqual(ready.turns.map((t: { promptExcerpt: string; changes: unknown }) => [t.promptExcerpt, t.changes]), [
+      ['Set the type', { files: 2, insertions: 8, deletions: 1 }],
+    ]);
+
+    house.wire.cut();
+    await until(async () => !(await hostNamed(hub, 'far')).online, 10_000, 'the joined host is away');
+    const away = await read();
+    assert.equal(away.hosts.find((h: { id: string }) => h.id === farId)?.status, 'offline');
+    const kept = away.sessions.find((s: { uid: string }) => s.uid === uid);
+    assert.deepEqual([kept.available, kept.turns], [false, ready.turns]);
+  } finally {
+    await house.close();
+  }
+});
+
+test('the House Briefing: a turn on the joined machine shows at the hub as it happens, and goes when it is revoked', async () => {
+  const house = await startHouse({ pingMs: QUICK_PING_MS });
+  try {
+    const { hub, farId, farProject } = house;
+    const made = await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, label: 'Print run', worktree: false, placement: { hostId: farId } } });
+    assert.equal(made.status, 201, made.body);
+    const { uid } = made.json();
+    await until(async () => {
+      const w = await windowOf(hub, uid);
+      return w?.agent === 'claude' && ['idle', 'attention'].includes(w.status) && w;
+    }, 15_000, 'the agent up on the joined machine');
+    const connection = (await hostNamed(hub, 'far')).connection;
+    const at = Math.floor(Date.now() / 1000);
+    const read = async () => (await http(hub, 'GET', `/api/briefing?house=1&from=${at - 60}&to=${at + 3600}`)).json();
+    const shown = async () => (await read()).sessions.find((s: { uid: string }) => s.uid === uid);
+
+    // One real turn there, pushed as it is captured: no reconnect, the same
+    // connection throughout, and its counts not known until the next turn.
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Set the type' } })).status, 200);
+    const first = await until(async () => {
+      const s = await shown();
+      return s?.turns.some((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type') && s;
+    }, 15_000, 'the turn in the hub Briefing without a reconnect');
+    assert.equal(first.hostId, farId);
+    assert.equal(first.turns.find((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type').changes, null);
+    assert.deepEqual([(await hostNamed(hub, 'far')).online, (await hostNamed(hub, 'far')).connection], [true, connection]);
+
+    // Work lands between turns; the next capture pushes the first turn's
+    // counts with its own row.
+    writeFileSync(join(farProject, 'README.md'), 'hi\nmore\n');
+    writeFileSync(join(farProject, 'proof.txt'), 'proof\n');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Check the proof' } })).status, 200);
+    const counted = await until(async () => {
+      const s = await shown();
+      const turn = s?.turns.find((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type');
+      return turn?.changes && s;
+    }, 30_000, "the first turn's counts after the next turn");
+    assert.equal(counted.turns.find((t: { promptExcerpt: string }) => t.promptExcerpt === 'Set the type').changes.files, 2);
+    assert.ok(counted.turns.some((t: { promptExcerpt: string }) => t.promptExcerpt === 'Check the proof'));
+
+    // Revoked: its rows go with it.
+    assert.equal((await http(hub, 'DELETE', `/api/hosts/${farId}`)).status, 200);
+    await until(async () => !(await shown()), 10_000, 'gone from the Briefing when revoked');
+    assert.ok(!(await read()).hosts.some((h: { id: string }) => h.id === farId));
+  } finally {
+    await house.close();
+  }
+});
+
 test('Run on: what’s decided on the hub can’t be got around, there or here', async () => {
   const house = await startHouse();
   try {
@@ -551,7 +643,7 @@ test('Run on: what’s decided on the hub can’t be got around, there or here',
     // The far ah doesn't know who supervises whom: what a session there asks is the hub's to answer, as for any.
     const there = (await state(house.far)).windows.find((w: any) => w.uid === worker);
     const pid = house.far.tmux('display-message', '-p', '-t', there.id, '#{pane_pid}').trim();
-    const asWorker = { 'x-ah-session': worker, 'x-ah-session-token': sessionToken(pid) };
+    const asWorker = { 'x-ah-session': worker, 'x-ah-session-token': await agentToken(pid) };
     for (const [path, body, refused] of [
       ['/api/auth/signout-all', {}, [501, 'unsupported_on_host']],
       [`/api/sessions/${other}/terminate`, {}, [403, 'not_managed_by_caller']],

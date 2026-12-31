@@ -1,4 +1,6 @@
 import type { QueueHold } from './queueHeld.ts';
+import type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind, UploadAgeDays, UploadAgeSetting, UploadAgePreview } from '../server/storage/model.ts';
+export type { ProjectSummary, StoredSession, StoredFile, StorageSummary, StoragePage, StorageKind, UploadAgeDays, UploadAgeSetting, UploadAgePreview };
 import type { FeedPage, FeedPrompt, MessageFrom } from '../server/feed/schema.ts';
 import type { DraftPart } from './snippets.ts';
 import { watchStream } from './streamWatch.ts';
@@ -153,6 +155,10 @@ export type Win = {
   setup?: RowSetup | null;
   /** Supervision role, owner, Space scope, alert muting and tags (server/supervision.ts). */
   supervision?: Supervision | null;
+  /** When a person first made it theirs (server/yours.ts). */
+  yours?: number;
+  /** Its Chief, named even where the person copy leaves managedBy out. */
+  chief?: string;
   /** Epoch seconds when the session entered `busy` (null/absent when not busy). */
   busySince?: number | null;
   /** Epoch seconds when the turn that runs began (`features.turnClock`); null between turns. */
@@ -1018,6 +1024,14 @@ export function hostApi(base: string, machine = '') {
     terminalText: (uid: string) =>
       r<{ terminal: AttachedTerminal | null; last: { command: string; line: string; output: string; running: boolean; truncated: boolean } | null; screen: string | null }>('GET', `/api/sessions/${enc(uid)}/terminal/text`),
     searchStatus: () => r<SearchStatus>('GET', '/api/search/status'),
+    storage: () => r<StorageSummary>('GET', on('/api/storage')),
+    storageProjects: (q = '', sort = 'size', limit = 50, offset = 0) => r<StoragePage<ProjectSummary>>('GET', on(`/api/storage/projects?q=${enc(q)}&sort=${enc(sort)}&limit=${limit}&offset=${offset}`)),
+    storageProject: (id: string, limit = 50, offset = 0) => r<StoragePage<StoredSession> & { project: ProjectSummary }>('GET', on(`/api/storage/projects/${enc(id)}?limit=${limit}&offset=${offset}`)),
+    storageFiles: (kind: StorageKind, q = '', limit = 50, offset = 0) => r<StoragePage<StoredFile>>('GET', on(`/api/storage/files/${kind}?q=${enc(q)}&limit=${limit}&offset=${offset}`)),
+    storageAttachments: (days?: Exclude<UploadAgeDays, null>) =>
+      r<UploadAgeSetting & { preview: UploadAgePreview }>('GET', on(`/api/storage/attachments${days ? `?days=${days}` : ''}`)),
+    setStorageAttachments: (days: UploadAgeDays, confirm?: boolean) =>
+      r<UploadAgeSetting & { removed: number; bytes: number; held?: { kind: string; title: string } }>('PUT', on('/api/storage/attachments'), confirm ? { days, confirm: true } : { days }),
     searchRebuild: () => r<SearchStatus>('POST', '/api/search/rebuild', {}),
     searchSetEnabled: (enabled: boolean) => r<SearchStatus>('POST', '/api/search/enabled', { enabled }),
     /** Settings → System: bounce the daemon on this host (systemd brings it back). */
@@ -1044,8 +1058,8 @@ export function hostApi(base: string, machine = '') {
      * `house`: on a hub, every joined machine goes to the commit it moved to, once it's back (houseUpdate 1).
      */
     update: (house = false) => r<{ ok: true; updated: boolean; from: string; to: string; restarting: boolean }>('POST', '/api/system/update', house ? { house: true } : {}),
-    /** Settings → System: delete everything in ~/.cache/ah/uploads. */
-    clearUploads: () => r<{ ok: true; removed: number }>('POST', '/api/system/uploads/clear', {}),
+    /** Settings → System: clear ~/.cache/ah/uploads. `kept`, `held` (who keeps the whole folder): from a host with uploads 3, which deletes only what nothing needs. */
+    clearUploads: () => r<{ ok: true; removed: number; kept?: number; held?: { kind: string; title: string } }>('POST', '/api/system/uploads/clear', {}),
     hooks: () => r<HooksStatus>('GET', '/api/system/hooks'),
     logging: () => r<LoggingStatus>('GET', '/api/system/logging'),
     setLogging: (server: boolean) => r<LoggingStatus>('PUT', '/api/system/logging', { server }),

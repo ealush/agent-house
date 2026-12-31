@@ -8,7 +8,7 @@ import { agyQuota, noticeOn, noticeSince, resetTime, screenLimit } from './limit
 import { turnRowShows } from './codexTurn.ts';
 import { DEFAULT_PRESETS, loadConfig } from './config.ts';
 import type { Proc } from './procs.ts';
-import { asksHowToResume, approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
+import { asksHowToResume, asksModelSwitch, approves, onlyYours, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
 import { PART_NOTE, toldOf } from './permission.ts';
 import { guarded } from './supervision.ts';
 import { boxDrawn, ownBoxUp, viewOpen } from './agentgate.ts';
@@ -1050,6 +1050,40 @@ test('Claude Code asks how to go on with an old conversation: known by its rows,
   assert.equal(asksHowToResume([rule, '  Switch model?', '  ❯ 1. Yes', '    2. No', foot]), false);
   const own = [rule, ' Ask · Session', '  How shall I go on?', '  ❯ 1. Resume from summary', '    2. Start over', '    3. Type something else', '  ↑/↓ to navigate · enter to select · esc to cancel'];
   assert.equal(isQuestionDialog(own), true);
+});
+
+test('Claude Code asks before switching model: a card with its rows, not its question dialog', async () => {
+  const rule = '─'.repeat(50);
+  // As drawn over an interrupted turn, 2026-12-29: no hook speaks of it, and its foot is the question dialog's.
+  const up = ['● Checking the dossier.', ':: Interrupted · What should Claude do instead?', rule, '  Switch model?', '  Your next response will be slower and use', '  more tokens', '', '  This conversation is cached for the current', '  model. Switching to Fable 5.2 means the full', '  history gets re-read.', '', '  ❯ 1. Yes, switch to Fable 5.2', '    2. No, go back', '', '  enter to confirm · esc to cancel'];
+  assert.equal(asksModelSwitch(up), true);
+  assert.equal(isQuestionDialog(up), false, 'not a question of its own, whose answers are read another way');
+  const { readRequest } = await import('./sessions.ts');
+  const screen = screenLines(up.join('\n'), 40, 50);
+  const { ask } = readRequest({ screen, agent: 'claude', begins: beginsOn({ id: 'claude' }, screen), gate: null, hook: null, asked: null });
+  assert.deepEqual(ask.options?.map((o) => o.label), ['Yes, switch to Fable 5.2', 'No, go back']);
+  assert.match(ask.text, /Switch model\?/);
+  assert.equal(ask.cut, false);
+  // Its Yes is the owner's alone, like the cheaper-model offer's; its No is a plain no.
+  assert.equal(onlyYours(ask.options ?? [], 'Yes, switch to Fable 5.2', false), true);
+  assert.equal(onlyYours(ask.options ?? [], 'No, go back', false), false);
+  // The same words at 120, 80 and 48 columns (Claude Code 2.1.358's own, wrapped by the window).
+  for (const [width, words] of [
+    [120, ['  Your next response will be slower and use more tokens', '  This conversation is cached for the current model. Switching to Fable 5.2 means the full history gets re-read.']],
+    [80, ['  Your next response will be slower and use more tokens', '  This conversation is cached for the current model. Switching to Fable 5.2', '  means the full history gets re-read.']],
+    [48, ['  Your next response will be slower and', '  use more tokens', '  This conversation is cached for the', '  current model. Switching to Fable 5.2', '  means the full history gets re-read.']],
+  ] as const) {
+    const at = ['● Checking the dossier.', '─'.repeat(width), '  Switch model?', ...words, '  ❯ 1. Yes, switch to Fable 5.2', '    2. No, go back', '  enter to confirm · esc to cancel'];
+    assert.equal(asksModelSwitch(at), true, `${width} columns`);
+    const shown = screenLines(at.join('\n'), 40, width);
+    const read = readRequest({ screen: shown, agent: 'claude', begins: beginsOn({ id: 'claude' }, shown), gate: null, hook: null, asked: null }).ask;
+    assert.deepEqual(read.options?.map((o) => o.label), ['Yes, switch to Fable 5.2', 'No, go back'], `${width} columns`);
+    assert.match(read.text, /Switch model\?[\s\S]*Fable 5\.2/, `${width} columns`);
+    assert.equal(read.cut, false, `${width} columns`);
+  }
+  // Told of in the conversation, its input box under it; and a plain yes/no in the same dress.
+  assert.equal(asksModelSwitch([...up, rule, '❯ ', rule, '  ? for shortcuts']), false);
+  assert.equal(asksModelSwitch([rule, '  Switch model?', '  ❯ 1. Yes', '    2. No', '  enter to confirm · esc to cancel']), false);
 });
 
 test('the program an agent handed its terminal to, by name; never the agent itself, whatever it runs', async () => {

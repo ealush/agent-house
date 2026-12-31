@@ -6,6 +6,9 @@ import { open, stat, type FileHandle } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ADAPTERS, DOC_ADAPTERS, FOLDS } from './feed/feed.ts';
 import type { Entry } from './feed/schema.ts';
+import { plain, wordsOf } from './said.ts';
+
+export { plain };
 
 /**
  * `role`: who said it (the person, or the agent); `text`: its words, plain, clipped; `userAt`: when the
@@ -16,29 +19,6 @@ export type LastReply = { role: 'assistant' | 'user'; text: string; at: number; 
 
 /** How much of a transcript's end is read: enough for a long last answer and its tools. */
 const TAIL_BYTES = 256 * 1024;
-const MAX_CHARS = 300;
-
-/** Harness wrappers around a typed command or its output, which nobody said. */
-const WRAPPER = /^<(command-|local-command-|system-reminder|bash-|user-memory-input)/;
-
-/** Plain words for a one- or two-line preview: no Markdown marks, no runs of whitespace. */
-export function plain(text: string): string {
-  const flat = text
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return flat.length > MAX_CHARS ? flat.slice(0, MAX_CHARS - 1).trimEnd() + '…' : flat;
-}
-
-/** The words of a message somebody here said (not a tool, not one from another session, not a harness wrapper), or null. */
-function wordsOf(e: Entry): string | null {
-  if ((e.role !== 'assistant' && e.role !== 'user') || e.from) return null;
-  const words = e.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim();
-  return !words || WRAPPER.test(words) ? null : words;
-}
 
 /**
  * The newest message with words in it (the person's or the agent's), and when the person last spoke, or null. Not one from

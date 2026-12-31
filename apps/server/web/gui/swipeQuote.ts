@@ -1,4 +1,6 @@
 import { Drag, settle } from '../gesture.ts';
+import { quoteOwn } from '../quoteOwn.ts';
+import { swipeIsScroll } from './swipeTravel.ts';
 import { EDGE } from '../edges.ts';
 import { haptic } from '../haptic.ts';
 import { calm } from '../motion.ts';
@@ -6,15 +8,18 @@ import { saidBy } from '../tableRows.ts';
 
 // A finger swiping a message to the right (SES-05), as the app's TranscriptCollection: on a reply,
 // the block under it (a paragraph, a list item, code, a table's row) slides out and is quoted into the
-// box; on your own message, the bubble slides and its words come back as a reused prompt. To the
+// box; on your own message, the bubble slides and is quoted the same way, never bare (putting it
+// back to send again is its menu's Edit & Send Again). To the
 // left, on a reply's block, it reacts (VIEW-5): let go, the reactions show over that block
 // (reactions.tsx). Past 58 px it's armed (a haptic, the badge fills), back under 40 it lets go
 // again; it follows the finger to 64 px, then with more and more resistance up to 110.
 //
 // It leaves alone: a touch in the screen's edge strips (Back's and Forward's, edges.ts), a
 // selection, a code block or table with more to show the way it's swiped, steps and the rest
-// that has no words of its own, and any vertical drag (the feed's scroll). The DOM moves
-// directly: nothing re-renders while a finger is down.
+// that has no words of its own, and any vertical drag (the feed's scroll). A swipe that travels
+// more up or down than sideways lets go for good (swipeTravel.ts, the app's
+// SwipeTravel): the block goes back and letting go commits nothing. The DOM moves directly:
+// nothing re-renders while a finger is down.
 
 export const TRIGGER = 58;
 const DISARM = 40;
@@ -30,11 +35,10 @@ const ROW = '.md .picks tbody tr:not([hidden])';
 export const BLOCKS = `.md p, .md li, .md pre, .md blockquote, .md table, ${ROW}, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6`;
 /** What a block says, quoted. */
 export const wordsOf = (block: HTMLElement) => (block.matches('tr') ? saidBy(block) : block.innerText.trim());
-const QUOTE_PATH = 'M9 14 4 9l5-5M4 9h8.5a6 6 0 0 1 6 6v4';
-const REUSE_PATH = 'M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5';
+const QUOTE_PATH = 'M4 5h16M4 10h10M4 15h6M14 14h6v6h-2.5L14 23v-3z';
 const REACT_PATH = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01';
 
-export type SwipeKind = 'quote' | 'reuse' | 'react';
+export type SwipeKind = 'quote' | 'react';
 
 /** The block under the finger, or the nearest within 24 px of it. */
 function blockAt(msg: HTMLElement, target: Element, y: number): HTMLElement | null {
@@ -59,7 +63,7 @@ function badge(kind: SwipeKind): HTMLElement {
   const el = document.createElement('span');
   el.className = 'swipe-badge';
   el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${kind === 'quote' ? QUOTE_PATH : kind === 'react' ? REACT_PATH : REUSE_PATH}"/></svg>`;
+  el.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${kind === 'quote' ? QUOTE_PATH : REACT_PATH}"/></svg>`;
   return el;
 }
 
@@ -74,6 +78,8 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
   let kind: SwipeKind = 'quote';
   let text = '';
   let armed = false;
+  /** A diagonal drag let it go: it stays let go until the finger lifts, and commits nothing. */
+  let letGo = false;
   let id = -1;
   /** The message a finger is down on: a swipe there is its own, never the page's way back too (backSwipe.ts, which hears of the finger after this). */
   let held: HTMLElement | null = null;
@@ -86,6 +92,7 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
     moving = null;
     mark = null;
     armed = false;
+    letGo = false;
     id = -1;
   };
 
@@ -98,15 +105,19 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
     more = { left: !!wide && wide.scrollLeft > 0, right: !!wide && wide.scrollLeft + wide.clientWidth < wide.scrollWidth - 1 };
     // A swipe right only quotes from a wide block's start; one left may still react.
     if (more.left && more.right) return;
-    if (msg.classList.contains('user')) {
+    const mine = msg.classList.contains('user');
+    if (mine) {
       moving = msg.querySelector<HTMLElement>('.bubble');
-      kind = 'reuse';
+      kind = 'quote';
     } else {
       moving = blockAt(msg, target, e.clientY);
       kind = 'quote';
     }
     if (!moving) return reset();
     text = wordsOf(moving);
+    // Yours, quoted as the app quotes it: a picture's marker left out, pictures alone as "Picture"
+    // (a bubble of pictures alone has no words to read, only its pictures).
+    if (mine) text = text || moving.querySelector('img') ? quoteOwn(text) : '';
     if (!text) return reset();
     drag = new Drag(e.clientX, e.clientY, e.timeStamp);
     id = e.pointerId;
@@ -115,8 +126,19 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
   };
 
   const move = (e: PointerEvent) => {
-    if (!drag || e.pointerId !== id || !moving) return;
+    if (!drag || e.pointerId !== id || !moving || letGo) return;
     drag.move(e.clientX, e.clientY, e.timeStamp);
+    // More up or down than sideways: a scroll that began sideways. It lets go, for good: the
+    // block goes back where it was, and the release commits nothing.
+    if (mark && swipeIsScroll(Math.max(0, drag.dx * (kind === 'react' ? -1 : 1)), drag.dy)) {
+      letGo = true;
+      armed = false;
+      moving.classList.remove('swiping');
+      moving.style.transform = '';
+      mark.remove();
+      mark = null;
+      return;
+    }
     const axis = drag.axis();
     if (!mark) {
       // Not a swipe: a scroll, or a way this one doesn't go.
@@ -162,7 +184,7 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
     if (!drag || e.pointerId !== id) return;
     const el = moving;
     const badgeEl = mark;
-    const went = armed && e.type === 'pointerup';
+    const went = armed && !letGo && e.type === 'pointerup';
     const said = text;
     const k = kind;
     const speed = drag.velocity(e.timeStamp).x;

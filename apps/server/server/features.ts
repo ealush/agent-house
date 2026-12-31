@@ -11,14 +11,24 @@
 
 /** Feature name → contract version. Each feature module adds itself when it ships. */
 export const FEATURES: Record<string, number> = {
-  /** GET /api/briefing?from=&to=: a day's turns on this host, end exclusive (at most 25 hours); each turn's changes come from the next snapshot in its session. */
-  briefing: 1,
+  /** GET /api/briefing?from=&to=: a day's turns on this host, end exclusive (at most 25 hours); each turn's changes come from the next snapshot in its session. 2: `house=1` reads kept turns from joined hosts, backfilled when they connect and pushed as each turn is captured there. */
+  briefing: 2,
+  /** Cached, per-host storage accounting and project detail. 2: GET/PUT /api/storage/attachments for opt-in age-based cleanup of old uploads. */
+  storage: 2,
   /** Per-session companion shells: /api/sessions/:uid/terminal, windows' terminal status. 2: GET …/terminal/text, POST's `run: false`. */
   attachedTerminal: 2,
   /** GET /api/capabilities and these versions. */
   capabilities: 1,
-  /** /api/upload and /api/fs/upload stream to disk, with explicit limits and `code` on refusal. */
-  uploads: 2,
+  /**
+   * /api/upload and /api/fs/upload stream to disk, with explicit limits and `code` on refusal.
+   * 3: POST /api/system/uploads/clear deletes only what nothing still needs: files a waiting message, a draft, a job, a note,
+   * the prompt history and the like name stay, and so does everything from the last day. It answers `kept` (how many are
+   * left) and, when words still to run or be sent are about the whole folder, `held` `{ kind: job|message|draft|copy, title }`:
+   * whose they are (the job's name, the session's), and then nothing more went. A client says so before it asks.
+   */
+  uploads: 3,
+  /** GET /api/fs/archive/plan?path=&includeDependencies=1: name, files, bytes, skipped, links, excluded, other, unreadable, revision. GET /api/fs/archive with the same query and revision streams a ZIP64. No links followed; .git and node_modules excluded by default. Both take ?host= for a joined machine. */
+  fileArchives: 1,
   /** POST /api/windows is safe under concurrent requests for the same tmux session. */
   concurrentCreate: 1,
   /** /api/portable: portable documents, preview/continue in another agent, lineage, operations (server/portable). */
@@ -150,8 +160,13 @@ export const FEATURES: Record<string, number> = {
   supervision: 1,
   /** A Space's live Chief supervises every agent session in it, running or ended, that no live session supervises: written as their `supervision`, nothing to adopt (docs/spec/17-spaces.md). */
   spaceChief: 1,
-  /** /api/fleet/mailbox and /api/fleet/tasks: durable cross-session async mailbox and fleet task ledger. 2: live `fleet.revision` in SSE state and per-recipient broadcast acks. */
-  fleet: 2,
+  /**
+   * /api/fleet/mailbox and /api/fleet/tasks: durable cross-session async mailbox and fleet task ledger.
+   * 2: live `fleet.revision` in SSE state and per-recipient broadcast acks.
+   * 3: POST /api/windows accepts `taskId` and assigns the task when the session starts.
+   * 4: a task launch answers 409 `task_waiting` until its direct predecessors are done, unless `startEarly` is true.
+   */
+  fleet: 4,
   /** POST /api/review/stacks/:id/findings/:finding/restore and POST /api/fleet/tasks/:id/restore: Undo for one just deleted, as it was and by the same id; 404 once it's no longer kept (ten minutes, or a restart). 2: DELETE /api/sessions/:uid/queue/:id says how many were still waiting (`removed`; 0: the agent has it), and POST …/queue/:id/restore puts it back where it stood; 404 `queue_item_gone` when it can't. */
   undoDelete: 2,
   /** Windows' `scm`: files uncommitted in the session's checkout, and its branch's pull request (open, draft, merged, closed) with its checks in one word (server/scm.ts). */
@@ -166,14 +181,16 @@ export const FEATURES: Record<string, number> = {
   moveAccepted: 1,
   /** POST /api/sessions/:uid/move with `bring: { secrets: [] }` and `prepare: true`: its unfinished work goes with it, into a checkout the other machine makes. The plan's `work` is what it is (`n` files, `bytes`, `largest`, `secrets`, `committed`, `branches`; `goes` and `stays`, that in plain words, and `tick`, whether who asks may tick a secret), null when it stays, and a `work_stays` warning says why. A plan that doesn't bring it has `goes` and `stays` of its own. A warning that those or the list of secrets say already is `told`. The answer's `brought` is how many files went, and how many of them look like a secret. A machine it's turned off on (`AH_MOVE_WORK=0`) doesn't announce it. `secrets`: the files that look like one which a person signed in ticked; anybody else's are refused (`owner_only`). GET /api/kept, GET and DELETE /api/kept/:host/:id: the copies kept for 30 days where they left (server/migrate/kept.ts). */
   moveWork: 1,
-  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. 3: words sent without a session and by no one signed in: `kind: 'message'`, `event: 'unknown'`, titled "Sender unknown", `session` the one it's in; such a question, decision or notice has `unknown: true`, such a mail `sender: 'unknown'`, and a draft's `by` says who wrote it. */
-  messageFrom: 3,
+  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. 3: words sent without a session and by no one signed in: `kind: 'message'`, `event: 'unknown'`, titled "Sender unknown", `session` the one it's in; such a question, decision or notice has `unknown: true`, such a mail `sender: 'unknown'`, and a draft's `by` says who wrote it. 4: such a sender may say a name and one emoji (`claims`, `icon`, beside `event: 'unknown'` only; `title` stays "Sender unknown", the name is said, never checked, and opens nothing); mail keeps the name in `claimedFrom` (and `claimedIcon`). */
+  messageFrom: 4,
   /** An agent's folder-trust question is asked once per project: launch `trust` says yes only in a project you've trusted on that machine, and a yes by a person signed in makes it one (server/knownProjects.ts). Without it, `trust` says yes in any folder. */
   trustOnce: 1,
   /** GET /api/trust: the projects and Spaces whose folder you've trusted on this machine, since when and from which device; DELETE /api/trust `{ path, kind? }` takes one back. A conversation says each yes ah gave from it, as an `info` notice (server/trusted.ts). */
   trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
+  /** Windows' `yours` (epoch seconds when a person first started, wrote to, or answered the session) and `chief` (the uid of the Chief that manages it): a person's own state leaves `supervision.managedBy` out of a session that is theirs, so it stands in their list once and not under its Chief, while every other reader keeps the real field (server/yours.ts). */
+  yourSessions: 1,
   /** WebSocket /ws/live: a page's event streams (/api/events, a session's /feed/stream, and a linked machine's as `/h/<host>/…`), all over one connection (server/live.ts, frames in server/mux/frames.ts). The same streams stay at their own addresses. */
   live: 1,
   /** GET /api/summarize/used `{ used }`: what wrote Send to…'s summaries, the last used first: ids of subscriptions a summary came from (POST /api/summarize, asked by a person), and "none" for "No summary", which PUT there `{ id: "none" }` says. Without it each device keeps its own. */

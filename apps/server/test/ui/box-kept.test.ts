@@ -106,7 +106,8 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     assert.equal(await box.locator('.failed-draft').count(), 0, 'and says nothing about it');
     const [bubble, form] = [await at(it.locator('.bubble')), await at(box)];
     const acts = it.getByRole('button');
-    assert.deepEqual(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent)), ['Send again', 'Change it', 'Delete unsent message']);
+    // The refusal here is a 500, one worth copying: "Copy details" stands with the rest (web/CopyDetails.tsx).
+    assert.deepEqual(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent)), ['Send again', 'Change it', 'Copy details', 'Delete unsent message']);
     const foot = await at(it.locator('.not-sent-acts'));
     assert.ok(foot.y >= bubble.y + bubble.height && foot.y + foot.height <= form.y, `under it, in sight over the box: ${JSON.stringify({ bubble, foot, form })}`);
     if (name === 'phone') for (const b of await acts.all()) { const r = await at(b); assert.ok(r.width >= 44 && r.height >= 44, JSON.stringify(r)); }
@@ -346,7 +347,7 @@ test('desktop: a waiting message, changed, that couldn’t go: sent again it goe
   for (const text of ['first', 'second', 'third']) await say(uid, text);
   const { ctx, page, errors, box, words } = await open(desktop, uid);
   await box.locator('.queue-behind', { hasText: '+2' }).waitFor();
-  await box.locator('.queue-fold').click();
+  await box.locator('button.queue-fold').click();
   await box.getByRole('button', { name: 'Change: second' }).click();
   await until(async () => (await words.inputValue()) === 'second', 5000, 'in the box');
   await page.route('**/api/sessions/*/send', refuse);
@@ -731,7 +732,7 @@ test('desktop: a waiting message’s place is its own: another taken to change d
   for (const text of ['first', 'second', 'third']) await say(uid, text);
   const { ctx, page, errors, box, words } = await open(desktop, uid);
   await box.locator('.queue-behind', { hasText: '+2' }).waitFor();
-  await box.locator('.queue-fold').click();
+  await box.locator('button.queue-fold').click();
   await box.getByRole('button', { name: 'Change: second' }).click();
   await until(async () => (await words.inputValue()) === 'second', 5000, 'in the box');
   await page.route('**/api/sessions/*/send', refuse);

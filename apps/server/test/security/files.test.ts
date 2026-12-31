@@ -64,6 +64,22 @@ test('downloads are sandboxed and never rendered as HTML', async () => {
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
 });
 
+test('only the folder zip may be framed by its own page; the page itself may not be framed', async () => {
+  const root = join(ah.dir, 'files');
+  mkdirSync(join(root, 'Atlas'), { recursive: true });
+  writeFileSync(join(root, 'Atlas', 'notes.txt'), 'hello');
+  const zip = await http(ah, 'GET', `/api/fs/archive?path=${encodeURIComponent(join(root, 'Atlas'))}`, { cookie });
+  assert.equal(zip.status, 200);
+  assert.equal(zip.headers['x-frame-options'], 'SAMEORIGIN');
+  assert.match(String(zip.headers['content-security-policy']), /frame-ancestors 'self'/);
+  assert.match(String(zip.headers['content-disposition']), /^attachment/);
+  const page = await http(ah, 'GET', '/', { cookie });
+  assert.equal(page.headers['x-frame-options'], 'DENY');
+  assert.match(String(page.headers['content-security-policy']), /frame-ancestors 'none'/);
+  const plan = await http(ah, 'GET', `/api/fs/archive/plan?path=${encodeURIComponent(join(root, 'Atlas'))}`, { cookie });
+  assert.equal(plan.headers['x-frame-options'], 'DENY');
+});
+
 test('media streams in byte ranges from the roots and the media folders, pictures, video and sound only', async () => {
   const root = join(ah.dir, 'files');
   const videos = join(ah.dir, 'home', 'Videos');

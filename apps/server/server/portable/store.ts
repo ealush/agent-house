@@ -1,3 +1,5 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // Durable side of portable conversations: identity rows, lineage edges (each one
 // also the record of the operation that made it), and the portable documents on
 // disk. Owner-only, like the rest of ah's state.
@@ -74,6 +76,13 @@ export class PortableStore {
     this.dir = dir;
   }
 
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    const conversations = await uploadScan('', (after) => this.db.conversation.findMany({ where: { id: { gt: after } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, cwd: true, sourceFile: true, docPath: true } }), (row) => row.id, keep);
+    const values = (rows: Array<{ detailJson: string; limitationsJson: string }>) => rows.map((row) => ({ detail: uploadJson(row.detailJson, 'unfinished forks and continuations'), limitations: uploadJson(row.limitationsJson, 'unfinished forks and continuations') }));
+    const links = await uploadScan('', (after) => this.db.conversationLink.findMany({ where: { id: { gt: after }, state: { in: ['preparing', 'launching', 'delivering'] } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, detailJson: true, limitationsJson: true } }), (row) => row.id, keep ? (page) => keep(values(page)) : undefined);
+    return [...conversations, ...values(links)];
+  }
+
   /** Records (or refreshes) a conversation's identity row from a document read from it. */
   async upsertConversation(doc: PortableConversation, docPath: string | null): Promise<void> {
     const row = {
@@ -105,6 +114,11 @@ export class PortableStore {
 
   conversationOf(harness: string, harnessId: string): Promise<Conversation | null> {
     return this.db.conversation.findUnique({ where: { harness_harnessId: { harness, harnessId } } });
+  }
+
+  /** Owners of the portable directory's generations, including older documents no link names now. */
+  storageOwners(): Promise<Array<{ id: string; cwd: string; title: string; harness: string; harnessId: string }>> {
+    return this.db.conversation.findMany({ select: { id: true, cwd: true, title: true, harness: true, harnessId: true } });
   }
 
   /** Where a document for `id` at this content hash lives (stable: the same bytes, the same file). */

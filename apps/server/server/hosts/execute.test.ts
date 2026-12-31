@@ -46,6 +46,20 @@ test('the latest of a long conversation is what fits in one answer', async () =>
   assert.deepEqual(body.entries.map((e) => e.at), [15, 16, 17, 18, 19]);
 });
 
+test('the Briefing operation validates cursors and returns finished display rows', async () => {
+  const calls: unknown[] = [];
+  const page = {
+    source: 'runner-db', high: 10, next: 10, now: 1_800_000_000,
+    rows: [{ uid: 'print', id: 10, turn: 3, createdAt: 1_799_999_900, project: 'Press', promptExcerpt: 'Check the type', changes: null }],
+  };
+  const ops = operations({ briefing: async (request: unknown) => { calls.push(request); return page; } } as ExecuteDeps);
+  for (const bad of [{ cursor: '5', after: 0 }, { cursor: 5, after: -1 }, { cursor: 2 ** 31, after: 0 }, { cursor: 5 }, []]) {
+    await assert.rejects(ops.briefing(bad as Record<string, unknown>), { status: 400 });
+  }
+  assert.deepEqual(await ops.briefing({ cursor: 5, after: 7, hostId: 'ignored' }), { status: 200, body: page });
+  assert.deepEqual(calls, [{ cursor: 5, after: 7 }]);
+});
+
 test('a host updates itself to the commit its hub names, unless its own config says no', async () => {
   const asked: Array<string | undefined> = [];
   let allowed = true;

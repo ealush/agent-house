@@ -338,6 +338,16 @@
   display: inline;
 }
 
+/* A claimed name's own label: ah's `.from-label` above is shared and stays as it was. */
+.gui .from-claimed-label { display: flex; flex: 1 1 0; gap: 5px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text); }
+.gui .from-icon { flex: none; }
+.gui .from-claims { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gui .from-unverified { flex: none; color: var(--muted); font-weight: 400; }
+.gui .from-chip-icon { font-size: var(--type-15); line-height: 1; }
+/* Where the margin chip stands, the emoji is in it, not beside the name too. */
+@container feed (min-width: 828px) {
+  .gui .from-icon { display: none; }
+}
 .gui .from-what {
   color: var(--muted);
   min-width: 0;
@@ -2446,6 +2456,15 @@
   .gui .not-sent-acts :is(.btn, .icon-btn) {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+/* On a phone the row's old controls keep their line together, the cross with them:
+   "Copy details" goes under them only when it doesn't fit beside them, never leaving
+   the cross alone on a line of its own. */
+@media (max-width: 480px) {
+  .gui .not-sent-acts .btn[data-room] {
+    order: 1;
   }
 }
 

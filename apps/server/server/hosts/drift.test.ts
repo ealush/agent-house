@@ -47,6 +47,10 @@ test('versions are compared as numbers', () => {
   assert.deepEqual([older('2.1.9', '2.1.10'), older('2.1', '2.1.0'), older('2.2', '2.1.9'), older('codex-cli 0.77.0', '0.78.1'), older(null, '1.0'), older('nightly', '1.0')], [true, false, false, true, false, false]);
 });
 
+test('a host too old to send House Briefing turns is named in Settings', () => {
+  assert.deepEqual(lacksOf({ ...FEATURES, briefing: 1 }, FEATURES), ['sending turns for the House Briefing']);
+});
+
 test('one line for the House: who needs attention, who’s away, and in step only when that’s known', () => {
   const h = (name: string, o: Partial<Standing> = {}): Standing => ({ name, online: true, problem: null, unknown: false, attention: [], ...o });
   const bad = [{ kind: 'agent' as const, text: 'x' }];

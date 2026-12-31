@@ -78,7 +78,7 @@ export function removeOutgoing(ids: string[]) {
 /** The toast that said a message couldn't go, put away with it. */
 const notices = new Map<string, number>();
 /** A message that couldn't go: kept on this device, with its id, until it's sent again or let go. */
-export function failSend(base: string, uid: string, m: { id: string; text: string; named: boolean; maybe?: boolean; asked?: boolean; on?: string; notice?: number }) {
+export function failSend(base: string, uid: string, m: { id: string; text: string; named: boolean; maybe?: boolean; asked?: boolean; on?: string; notice?: number; refusal?: { status?: number; code?: string; at: number } }) {
   const { notice, ...kept } = m;
   if (notice !== undefined) notices.set(m.id, notice);
   const { was, before } = wordsOf('send', base, uid, m.id) ?? ({} as Partial<Words>);

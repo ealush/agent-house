@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, http, startAh, until } from './helpers.ts';
 import { bedDir, fakePresets, launch, startBed, windows } from './fake-agents.ts';
-import { sessionToken } from './hosts-bed.ts';
+import { agentToken } from './hosts-bed.ts';
 
 test('what’s queued at a usage limit waits for the reset, and says so; yours goes in when you say', async () => {
   const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
@@ -24,7 +24,7 @@ test('what’s queued at a usage limit waits for the reset, and says so; yours g
     assert.equal((await send('send this now')).json().outcome, 'queued');
     await until(() => got('RATELIMIT') === 1, 20_000, 'it ran into its limit');
     await until(async () => (await view())?.queueHeld?.reason === 'limit', 10_000, 'says what it waits for');
-    const theirs = await send('from another session', { 'x-ah-session': other.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', other.id, '#{pane_pid}').trim()) });
+    const theirs = await send('from another session', { 'x-ah-session': other.uid, 'x-ah-session-token': await agentToken(ah.tmux('display-message', '-p', '-t', other.id, '#{pane_pid}').trim()) });
     assert.equal(theirs.json().outcome, 'queued', `another session’s waits with them: ${theirs.body}`);
     const waiting = async (): Promise<Array<{ id: string; text: string }>> => {
       const queue = (await http(ah, 'GET', `/api/sessions/${s.uid}/queue`)).json();
@@ -132,7 +132,7 @@ test('yours goes past what another session has waiting, also sent the moment the
     await send('RATELIMIT 3600');
     await until(async () => (await view())?.recovery, 20_000, 'at its limit');
     // What was said last may still be looked for in the conversation: yours come right behind it, in their order.
-    const theirs = await send('from another session', { 'x-ah-session': other.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', other.id, '#{pane_pid}').trim()) });
+    const theirs = await send('from another session', { 'x-ah-session': other.uid, 'x-ah-session-token': await agentToken(ah.tmux('display-message', '-p', '-t', other.id, '#{pane_pid}').trim()) });
     const yours = [await send('RATELIMIT 3600 yours, first'), await send('RATELIMIT 3600 yours, second')];
     assert.equal(theirs.json().outcome, 'queued');
     assert.ok(yours.every((r) => r.status === 200));

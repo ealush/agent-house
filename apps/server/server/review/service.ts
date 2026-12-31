@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // Stack review: the loop of read → review → send findings to the agent that
 // owns the branch → re-review what changed → merge → next (docs/spec/12-review.md).
 // GitHub is the source of truth for PR state; ah.db holds the rest. Runtime
@@ -533,6 +534,18 @@ export class ReviewService {
     this.chat = chat;
     this.deps = deps;
   }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    const stacks = await uploadScan('', (after) => this.db.reviewStack.findMany({ where: { id: { gt: after }, state: 'open' }, orderBy: { id: 'asc' }, take: 100, select: { id: true, title: true, planPath: true } }), (row) => row.id);
+    keep?.(stacks);
+    const ids = stacks.map((row) => row.id, keep);
+    const findings = await uploadScan(0, (after) => this.db.reviewFinding.findMany({ where: { id: { gt: after }, stackId: { in: ids }, state: { in: ['open', 'sent'] } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, title: true, body: true, note: true, path: true } }), (row) => row.id, keep);
+    const dispatches = await uploadScan(0, (after) => this.db.reviewDispatch.findMany({ where: { id: { gt: after }, stackId: { in: ids }, state: { in: ACTIVE_DISPATCH } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, text: true } }), (row) => row.id, keep);
+    const decisions = await uploadScan(0, (after) => this.db.reviewDecision.findMany({ where: { id: { gt: after }, stackId: { in: ids } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, text: true } }), (row) => row.id, keep);
+    return keep ? [] : [...stacks, ...findings, ...dispatches, ...decisions];
+  }
+
+  currentUploadContent(): unknown[] { return this.removedFindings.values(); }
 
   // ---------- state for the stream
 

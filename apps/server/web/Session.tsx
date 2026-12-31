@@ -9,7 +9,7 @@ import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyPage, lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, offerTerminal, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -337,7 +337,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // Where the session works, on a phone's second line: the machine when it's another, the Space (or project), its branch.
   const place = [w.runsOn?.name, spaceName ?? w.project, w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ');
   const chiefWorkers = w.supervision?.role === 'chief' ? workersOf(windows, w.uid, w.host) : [];
-  const chiefManager = w.supervision?.managedBy ? windows.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null : null;
+  const chiefUid = w.chief ?? w.supervision?.managedBy;
+  const chiefManager = chiefUid ? windows.find((x) => x.host === w.host && x.uid === chiefUid) ?? null : null;
   const jumpToSpace = () => {
     if (!spaceName) return;
     window.dispatchEvent(new CustomEvent('ah:open-space', { detail: { name: spaceName, host: w.host } }));
@@ -766,7 +767,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         onToast('Sent the next queued message');
         refresh();
       })().catch(async (e) => {
-        if (!((features?.resumeInPlace ?? 0) > 0 && (await offerResume(e, () => client.resume(w.uid).finally(refresh))))) showError(e, "Couldn't send now");
+        if (!offerTerminal(e, "Couldn't send now", () => switchView('terminal', true)) && !((features?.resumeInPlace ?? 0) > 0 && (await offerResume(e, () => client.resume(w.uid).finally(refresh))))) showError(e, "Couldn't send now");
       }),
     active && w.queued > 0,
   );
@@ -957,7 +958,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           <div ref={setQueueSlot} />
           {w.queued > 0 && <button className="btn ghost small danger queue-clear-all" onClick={() => runCommand('clear-queue')}>Cancel all queued</button>}
         </div>
-      ) : <QueuePanel client={client} uid={w.uid} undoes={canUndoDelete(features, 2)} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} />
+      ) : <QueuePanel client={client} uid={w.uid} undoes={canUndoDelete(features, 2)} canResume={(features?.resumeInPlace ?? 0) > 0} onChange={refresh} onShowTerminal={() => switchView('terminal', true)} />
     ) : p === 'snapshots' ? (
       <SnapshotsPanel client={client} w={w} onChange={refresh} />
     ) : p === 'preview' ? (
@@ -978,6 +979,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       <FilesPanel
         key={client.machine}
         fs={client.fs}
+        archives={(features?.fileArchives ?? 0) >= 1}
         start={abs(w.cwd)}
         cwd={abs(w.cwd)}
         agent={w.agent}
@@ -1400,6 +1402,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <ComposerBar queueSlot={queueSlot} ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
               onSettingsOpen={() => switchView('terminal', true)}
+              onShowTerminal={() => switchView('terminal', true)}
               onRelaunched={refresh} />
             </MobileOverlay>
           )}
@@ -1584,7 +1587,8 @@ function ChiefSubsessions({ w, hostWindows, onOpenKey, onMention }: { w: Win; ho
           .sort((a, b) => (WORKER_RANK[a.x.status] ?? 3) - (WORKER_RANK[b.x.status] ?? 3) || a.i - b.i)
           .map(({ x }) => x)
       : [];
-  const manager = w.supervision?.managedBy ? hostWindows.find((x) => x.uid === w.supervision!.managedBy) : undefined;
+  const managerUid = w.chief ?? w.supervision?.managedBy;
+  const manager = managerUid ? hostWindows.find((x) => x.uid === managerUid) : undefined;
   if (!subSessions.length && !manager) return null;
   return (
     <div className={`chief-subsessions-bar${all ? ' all' : ''}${subSessions.length ? '' : ' manager-only'}`} aria-label={subSessions.length ? 'Managed sub-sessions' : 'Supervisor'}>

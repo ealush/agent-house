@@ -31,6 +31,7 @@ GET /api/capabilities.features.cwdGone: number
 GET /api/capabilities.features.draftOver: number
 GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
+GET /api/capabilities.features.fileArchives: number
 GET /api/capabilities.features.fleet: number
 GET /api/capabilities.features.folderFiles: number
 GET /api/capabilities.features.hostPresets: number
@@ -76,6 +77,7 @@ GET /api/capabilities.features.sessionForward: number
 GET /api/capabilities.features.sourceControl: number
 GET /api/capabilities.features.spaceChief: number
 GET /api/capabilities.features.spaces: number
+GET /api/capabilities.features.storage: number
 GET /api/capabilities.features.subagents: number
 GET /api/capabilities.features.summaryUsed: number
 GET /api/capabilities.features.supervision: number
@@ -87,6 +89,7 @@ GET /api/capabilities.features.unsent: number
 GET /api/capabilities.features.uploads: number
 GET /api/capabilities.features.usage: number
 GET /api/capabilities.features.voice: number
+GET /api/capabilities.features.yourSessions: number
 GET /api/capabilities.features: object
 GET /api/capabilities.host: string
 GET /api/capabilities.uploads.idleMs: number
@@ -98,7 +101,7 @@ GET /api/fleet/mailbox.messages: array
 GET /api/fleet/mailbox.messages[].ackedAt: null
 GET /api/fleet/mailbox.messages[].body: string
 GET /api/fleet/mailbox.messages[].createdAt: number
-GET /api/fleet/mailbox.messages[].fromUid: null
+GET /api/fleet/mailbox.messages[].fromUid: null|string
 GET /api/fleet/mailbox.messages[].id: string
 GET /api/fleet/mailbox.messages[].kind: string
 GET /api/fleet/mailbox.messages[].meta: object
@@ -142,6 +145,7 @@ GET /api/hello.features.cwdGone: number
 GET /api/hello.features.draftOver: number
 GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
+GET /api/hello.features.fileArchives: number
 GET /api/hello.features.fleet: number
 GET /api/hello.features.folderFiles: number
 GET /api/hello.features.hostPresets: number
@@ -187,6 +191,7 @@ GET /api/hello.features.sessionForward: number
 GET /api/hello.features.sourceControl: number
 GET /api/hello.features.spaceChief: number
 GET /api/hello.features.spaces: number
+GET /api/hello.features.storage: number
 GET /api/hello.features.subagents: number
 GET /api/hello.features.summaryUsed: number
 GET /api/hello.features.supervision: number
@@ -198,6 +203,7 @@ GET /api/hello.features.unsent: number
 GET /api/hello.features.uploads: number
 GET /api/hello.features.usage: number
 GET /api/hello.features.voice: number
+GET /api/hello.features.yourSessions: number
 GET /api/hello.features: object
 GET /api/hello.hostname: string
 GET /api/hello: object
@@ -295,6 +301,7 @@ GET /api/state.features.cwdGone: number
 GET /api/state.features.draftOver: number
 GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
+GET /api/state.features.fileArchives: number
 GET /api/state.features.fleet: number
 GET /api/state.features.folderFiles: number
 GET /api/state.features.hostPresets: number
@@ -340,6 +347,7 @@ GET /api/state.features.sessionForward: number
 GET /api/state.features.sourceControl: number
 GET /api/state.features.spaceChief: number
 GET /api/state.features.spaces: number
+GET /api/state.features.storage: number
 GET /api/state.features.subagents: number
 GET /api/state.features.summaryUsed: number
 GET /api/state.features.supervision: number
@@ -351,6 +359,7 @@ GET /api/state.features.unsent: number
 GET /api/state.features.uploads: number
 GET /api/state.features.usage: number
 GET /api/state.features.voice: number
+GET /api/state.features.yourSessions: number
 GET /api/state.features: object
 GET /api/state.fleet.revision: number
 GET /api/state.fleet: object
@@ -563,8 +572,8 @@ GET /api/state.windows[].scm.dirty: number
 GET /api/state.windows[].scm.pull: null
 GET /api/state.windows[].scm: null|object
 GET /api/state.windows[].session: string
-GET /api/state.windows[].space: string
 GET /api/state.windows[].setup: null
+GET /api/state.windows[].space: string
 GET /api/state.windows[].status: string
 GET /api/state.windows[].statusSource: string
 GET /api/state.windows[].terminal: null
@@ -575,8 +584,94 @@ GET /api/state.windows[].unsent: number
 GET /api/state.windows[].viewers: number
 GET /api/state.windows[].waitingSince: number
 GET /api/state.windows[].worktree: boolean
+GET /api/state.windows[].yours: number
 GET /api/state.windows[]: object
 GET /api/state: object
+GET /api/storage.agentBytes: number
+GET /api/storage.agentPartial: boolean
+GET /api/storage.assignedParts: array
+GET /api/storage.assignedParts[].bytes: number
+GET /api/storage.assignedParts[].kind: string
+GET /api/storage.assignedParts[]: object
+GET /api/storage.automaticCleanup: boolean
+GET /api/storage.availableBytes: number
+GET /api/storage.countedAt: number
+GET /api/storage.freeDatabaseBytes: number
+GET /api/storage.host: string
+GET /api/storage.partial: boolean
+GET /api/storage.parts: array
+GET /api/storage.parts[].bytes: number
+GET /api/storage.parts[].kind: string
+GET /api/storage.parts[]: object
+GET /api/storage.projectBytes: number
+GET /api/storage.projectCount: number
+GET /api/storage.state: string
+GET /api/storage.totalBytes: number
+GET /api/storage.unreadableCount: number
+GET /api/storage.unreadableParts: array
+GET /api/storage/attachments.days: null
+GET /api/storage/attachments.lastBytes: number
+GET /api/storage/attachments.lastRemoved: number
+GET /api/storage/attachments.lastRunAt: number
+GET /api/storage/attachments.preview.bytes: number
+GET /api/storage/attachments.preview.days: number
+GET /api/storage/attachments.preview.files: number
+GET /api/storage/attachments.preview.held: null
+GET /api/storage/attachments.preview: object
+GET /api/storage/attachments: object
+GET /api/storage/files/:kind.countedAt: number
+GET /api/storage/files/:kind.items: array
+GET /api/storage/files/:kind.items[].assigned: boolean
+GET /api/storage/files/:kind.items[].bytes: number
+GET /api/storage/files/:kind.items[].changedAt: number
+GET /api/storage/files/:kind.items[].id: string
+GET /api/storage/files/:kind.items[].kind: string
+GET /api/storage/files/:kind.items[].name: string
+GET /api/storage/files/:kind.items[]: object
+GET /api/storage/files/:kind.state: string
+GET /api/storage/files/:kind.total: number
+GET /api/storage/files/:kind: object
+GET /api/storage/projects.countedAt: number
+GET /api/storage/projects.items: array
+GET /api/storage/projects.items[].bytes: number
+GET /api/storage/projects.items[].estimated: boolean
+GET /api/storage/projects.items[].id: string
+GET /api/storage/projects.items[].lastUsedAt: number
+GET /api/storage/projects.items[].name: string
+GET /api/storage/projects.items[].parts: array
+GET /api/storage/projects.items[].parts[].bytes: number
+GET /api/storage/projects.items[].parts[].kind: string
+GET /api/storage/projects.items[].parts[]: object
+GET /api/storage/projects.items[].sessionCount: number
+GET /api/storage/projects.items[].worktrees: number
+GET /api/storage/projects.items[]: object
+GET /api/storage/projects.state: string
+GET /api/storage/projects.total: number
+GET /api/storage/projects/:id.countedAt: number
+GET /api/storage/projects/:id.items: array
+GET /api/storage/projects/:id.items[].bytes: number
+GET /api/storage/projects/:id.items[].estimated: boolean
+GET /api/storage/projects/:id.items[].id: string
+GET /api/storage/projects/:id.items[].lastUsedAt: number
+GET /api/storage/projects/:id.items[].title: string
+GET /api/storage/projects/:id.items[]: object
+GET /api/storage/projects/:id.project.bytes: number
+GET /api/storage/projects/:id.project.estimated: boolean
+GET /api/storage/projects/:id.project.id: string
+GET /api/storage/projects/:id.project.lastUsedAt: number
+GET /api/storage/projects/:id.project.name: string
+GET /api/storage/projects/:id.project.parts: array
+GET /api/storage/projects/:id.project.parts[].bytes: number
+GET /api/storage/projects/:id.project.parts[].kind: string
+GET /api/storage/projects/:id.project.parts[]: object
+GET /api/storage/projects/:id.project.sessionCount: number
+GET /api/storage/projects/:id.project.worktrees: number
+GET /api/storage/projects/:id.project: object
+GET /api/storage/projects/:id.state: string
+GET /api/storage/projects/:id.total: number
+GET /api/storage/projects/:id: object
+GET /api/storage/projects: object
+GET /api/storage: object
 House GET /api/hosts.hosts: array
 House GET /api/hosts.hosts[].agents: array
 House GET /api/hosts.hosts[].agents[].available: boolean
@@ -740,6 +835,7 @@ House GET /api/state.features.cwdGone: number
 House GET /api/state.features.draftOver: number
 House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
+House GET /api/state.features.fileArchives: number
 House GET /api/state.features.fleet: number
 House GET /api/state.features.folderFiles: number
 House GET /api/state.features.hostPresets: number
@@ -785,6 +881,7 @@ House GET /api/state.features.sessionForward: number
 House GET /api/state.features.sourceControl: number
 House GET /api/state.features.spaceChief: number
 House GET /api/state.features.spaces: number
+House GET /api/state.features.storage: number
 House GET /api/state.features.subagents: number
 House GET /api/state.features.summaryUsed: number
 House GET /api/state.features.supervision: number
@@ -796,6 +893,7 @@ House GET /api/state.features.unsent: number
 House GET /api/state.features.uploads: number
 House GET /api/state.features.usage: number
 House GET /api/state.features.voice: number
+House GET /api/state.features.yourSessions: number
 House GET /api/state.features: object
 House GET /api/state.fleet.revision: number
 House GET /api/state.fleet: object
@@ -926,6 +1024,7 @@ House GET /api/state.windows[].recovery: null
 House GET /api/state.windows[].reply.at: number
 House GET /api/state.windows[].reply.role: string
 House GET /api/state.windows[].reply.text: string
+House GET /api/state.windows[].reply.userAt: number
 House GET /api/state.windows[].reply: null|object
 House GET /api/state.windows[].scm.dirty: number
 House GET /api/state.windows[].scm.pull: null
@@ -947,6 +1046,7 @@ House GET /api/state.windows[].uid: string
 House GET /api/state.windows[].unsent: number
 House GET /api/state.windows[].viewers: number
 House GET /api/state.windows[].worktree: boolean
+House GET /api/state.windows[].yours: number
 House GET /api/state.windows[]: object
 House GET /api/state: object
 House GET /api/system/version.api: number
@@ -1191,6 +1291,7 @@ SSE /api/events state.features.cwdGone: number
 SSE /api/events state.features.draftOver: number
 SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
+SSE /api/events state.features.fileArchives: number
 SSE /api/events state.features.fleet: number
 SSE /api/events state.features.folderFiles: number
 SSE /api/events state.features.hostPresets: number
@@ -1236,6 +1337,7 @@ SSE /api/events state.features.sessionForward: number
 SSE /api/events state.features.sourceControl: number
 SSE /api/events state.features.spaceChief: number
 SSE /api/events state.features.spaces: number
+SSE /api/events state.features.storage: number
 SSE /api/events state.features.subagents: number
 SSE /api/events state.features.summaryUsed: number
 SSE /api/events state.features.supervision: number
@@ -1247,6 +1349,7 @@ SSE /api/events state.features.unsent: number
 SSE /api/events state.features.uploads: number
 SSE /api/events state.features.usage: number
 SSE /api/events state.features.voice: number
+SSE /api/events state.features.yourSessions: number
 SSE /api/events state.features: object
 SSE /api/events state.fleet.revision: number
 SSE /api/events state.fleet: object
@@ -1428,6 +1531,7 @@ SSE /api/events state.windows[].ask: null|object
 SSE /api/events state.windows[].askId: null|string
 SSE /api/events state.windows[].branch: null|string
 SSE /api/events state.windows[].busySince: number
+SSE /api/events state.windows[].chief: string
 SSE /api/events state.windows[].command: string
 SSE /api/events state.windows[].contentAt: number
 SSE /api/events state.windows[].continued: null
@@ -1468,8 +1572,8 @@ SSE /api/events state.windows[].scm.dirty: number
 SSE /api/events state.windows[].scm.pull: null
 SSE /api/events state.windows[].scm: null|object
 SSE /api/events state.windows[].session: string
-SSE /api/events state.windows[].space: string
 SSE /api/events state.windows[].setup: null
+SSE /api/events state.windows[].space: string
 SSE /api/events state.windows[].status: string
 SSE /api/events state.windows[].statusSource: string
 SSE /api/events state.windows[].supervision.role: string
@@ -1485,6 +1589,7 @@ SSE /api/events state.windows[].unsent: number
 SSE /api/events state.windows[].viewers: number
 SSE /api/events state.windows[].waitingSince: number
 SSE /api/events state.windows[].worktree: boolean
+SSE /api/events state.windows[].yours: number
 SSE /api/events state.windows[]: object
 SSE /api/events state: object
 error.code: string

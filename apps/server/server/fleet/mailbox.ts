@@ -1,3 +1,5 @@
+import type { UploadCollect } from '../uploadScan.ts';
+import { uploadJson } from '../uploadReferences.ts';
 // Durable cross-session asynchronous mailbox (SQLite via PrismaClient port).
 // Pure core + passed-in PrismaClient: zero ambient I/O.
 import { randomUUID } from 'node:crypto';
@@ -21,6 +23,8 @@ export type MailView = {
   sender: MailSender;
   /** The session a call that named none said it was from: its word, never a sender. */
   claimedFrom?: string;
+  /** One emoji beside a claimed name. */
+  claimedIcon?: string;
   toUid: string;
   threadId: string | null;
   kind: MailKind;
@@ -47,6 +51,8 @@ function parseMeta(raw: string): Record<string, unknown> {
 export type MailSender = 'you' | 'session' | 'unknown';
 /** Kept in the mail's `meta`, where a caller's own word for it is never taken. */
 const SENT_BY = 'ah.sender';
+/** Receipt bookkeeping is never a sender's metadata or part of the public mail view. */
+const READ_BY = 'ah.readBy';
 
 function isBroadcast(toUid: string): boolean {
   return toUid === '*' || toUid.startsWith('siblings:');
@@ -55,7 +61,7 @@ function isBroadcast(toUid: string): boolean {
 function ackedMap(meta: Record<string, unknown>): Record<string, number> {
   const raw = meta.ackedBy;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const out: Record<string, number> = {};
+  const out: Record<string, number> = Object.create(null);
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
   }
@@ -63,7 +69,7 @@ function ackedMap(meta: Record<string, unknown>): Record<string, number> {
 }
 
 function view(r: MessageRow, forUid?: string | null): MailView {
-  const { [SENT_BY]: sent, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string } };
+  const { [SENT_BY]: sent, [READ_BY]: _readBy, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string; icon?: string } };
   const perRecipient = forUid && isBroadcast(r.toUid) ? ackedMap(meta)[forUid] ?? null : null;
   const effectiveAcked = isBroadcast(r.toUid) && forUid ? (perRecipient ?? r.ackedAt) : r.ackedAt;
   return {
@@ -71,6 +77,7 @@ function view(r: MessageRow, forUid?: string | null): MailView {
     fromUid: r.fromUid,
     sender: r.fromUid ? 'session' : sent?.you === true ? 'you' : 'unknown',
     ...(!r.fromUid && typeof sent?.claimed === 'string' ? { claimedFrom: sent.claimed } : {}),
+    ...(!r.fromUid && typeof sent?.icon === 'string' ? { claimedIcon: sent.icon } : {}),
     toUid: r.toUid,
     threadId: r.threadId,
     kind: (MAIL_KINDS as readonly string[]).includes(r.kind) ? (r.kind as MailKind) : 'message',
@@ -92,11 +99,61 @@ export class MailboxStore {
     this.onChange = onChange;
   }
 
+  /** Only unread mail to a session still in the registry. A broadcast is unread per recipient. */
+  async uploadContent(receivers: Array<{ uid: string; group: string | null }>, keep?: UploadCollect): Promise<unknown[]> {
+    const recipients = [...new Set(receivers.flatMap((r) => [r.uid, '*', ...(r.group ? [r.group] : [])]))];
+    if (!recipients.length) return [];
+    const content: unknown[] = [];
+    const emit = keep ?? ((values: unknown[]) => { content.push(...values); });
+    for (let after = ''; ;) {
+      const rows = await this.db.mailboxMessage.findMany({
+        where: { id: { gt: after }, ackedAt: null, toUid: { in: recipients } },
+        orderBy: { id: 'asc' }, take: 100,
+        select: { id: true, toUid: true, fromUid: true, readAt: true, subject: true, body: true, metaJson: true },
+      });
+      for (const row of rows) {
+        const meta = uploadJson(row.metaJson, 'unread mail') as Record<string, unknown>;
+        if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Clear stopped: unread mail metadata could not be read.');
+        if (!isBroadcast(row.toUid)) { if (row.readAt === null) emit([row]); continue; }
+        const read = ackedMap({ ackedBy: meta[READ_BY] });
+        const acked = ackedMap(meta);
+        if (receivers.some((r) => r.uid !== row.fromUid && (row.toUid === '*' || row.toUid === r.group) && !read?.[r.uid] && !acked[r.uid])) emit([row]);
+      }
+      if (rows.length < 100) break;
+      after = rows.at(-1)!.id;
+      await new Promise<void>((done) => setImmediate(done));
+    }
+    return content;
+  }
+
+  /** Reading as the receiver is separate from acknowledging. Owner browsing and a sender's reads do not count. */
+  async read(ids: string[], uid: string, group: string | null): Promise<number> {
+    let count = 0;
+    const rows = await this.db.mailboxMessage.findMany({ where: { id: { in: ids }, toUid: { in: [uid, '*', ...(group ? [group] : [])] } } });
+    for (const row of rows) {
+      if (!isBroadcast(row.toUid)) {
+        if (row.readAt === null) count += (await this.db.mailboxMessage.updateMany({ where: { id: row.id, readAt: null }, data: { readAt: now() } })).count;
+      } else {
+        count += await this.db.$transaction(async (tx) => {
+          const current = await tx.mailboxMessage.findUnique({ where: { id: row.id } });
+          if (!current) return 0;
+          const meta = parseMeta(current.metaJson);
+          const readBy = ackedMap({ ackedBy: meta[READ_BY] });
+          if (readBy[uid]) return 0;
+          await tx.mailboxMessage.update({ where: { id: row.id }, data: { metaJson: JSON.stringify({ ...meta, [READ_BY]: { ...readBy, [uid]: now() } }) } });
+          return 1;
+        });
+      }
+    }
+    return count;
+  }
+
   async send(input: {
     fromUid?: string | null;
     /** With no `fromUid`: you sent it, signed in; or the session a call without one said it was. */
     you?: boolean;
     claimed?: string;
+    icon?: string;
     toUid: string;
     threadId?: string | null;
     kind?: string;
@@ -124,7 +181,9 @@ export class MailboxStore {
     const threadId = input.threadId && typeof input.threadId === 'string' ? input.threadId.trim().slice(0, 64) : null;
     const meta = { ...(input.meta && typeof input.meta === 'object' && !Array.isArray(input.meta) ? input.meta : {}) };
     delete meta[SENT_BY];
-    if (!fromUid && (input.you || input.claimed)) meta[SENT_BY] = input.you ? { you: true } : { claimed: input.claimed!.slice(0, 40) };
+    delete meta[READ_BY];
+    delete meta.ackedBy;
+    if (!fromUid && (input.you || input.claimed || input.icon)) meta[SENT_BY] = input.you ? { you: true } : { ...(input.claimed ? { claimed: input.claimed.slice(0, 40) } : {}), ...(input.icon ? { icon: input.icon } : {}) };
     const row = await this.db.mailboxMessage.create({
       data: {
         id: makeId('mb'),

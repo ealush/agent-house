@@ -28,8 +28,8 @@ export type ToastOptions = {
   detail?: string;
   tone?: ToastTone;
   icon?: IconName;
-  /** One button: it runs, and the toast goes. */
-  action?: { label: string; run: () => void };
+  /** One button: it runs, and the toast goes. `keep`: it stays ("Copy details" says "Copied" there, as wide as those words all along). */
+  action?: { label: string; run: () => unknown; keep?: boolean };
   /** An Undo button with a countdown ring for as long as the toast stays. */
   undo?: () => void;
   /** Moves the keyboard to Undo: for what a key just deleted, its own row and focus gone with it. */
@@ -85,6 +85,12 @@ export function toast(t: string | ToastOptions): number {
   announce([item.text, item.detail, item.undo && 'You can undo it.'].filter(Boolean).join('. '), item.tone === 'error' ? 'assertive' : 'polite');
   return item.id;
 }
+
+/** Change the toasts standing there, from a part that loaded late (CopyDetails.tsx). */
+export const updateToasts = (f: (items: Item[]) => Item[]) => {
+  items = f(items);
+  emit();
+};
 
 /** Put a toast away (it rises out first). */
 export function dismissToast(id: number) {
@@ -276,8 +282,8 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     t.onClose?.();
   };
   const glyph = t.icon ?? GLYPH[t.tone];
-  const run = (fn: () => void) => () => {
-    dismissToast(t.id);
+  const run = (fn: () => void, keep?: boolean) => () => {
+    if (!keep) dismissToast(t.id);
     fn();
   };
   const undoes = run(() => t.undo?.());
@@ -305,7 +311,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
         </Pressable>
       )}
       {t.action && (
-        <Pressable className="toast-act" haptic="tap" onClick={run(t.action.run)}>
+        <Pressable className={`toast-act${t.action.keep ? ' copy' : ''}`} haptic="tap" onClick={run(t.action.run, t.action.keep)}>
           {t.action.label}
         </Pressable>
       )}

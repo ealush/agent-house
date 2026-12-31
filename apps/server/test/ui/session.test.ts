@@ -797,7 +797,7 @@ test('desktop: two queued messages of two lines each stand apart, and one of one
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   const { ctx, page, errors } = await open(desktop, uid);
   const tray = page.getByRole('list', { name: 'Queued messages' });
-  await page.locator('.queue-fold').click();
+  await page.locator('button.queue-fold').click();
   await tray.getByText('ok', { exact: true }).waitFor();
   const rows = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
     const words = el.querySelector('.queue-text')!;
@@ -843,7 +843,7 @@ test('desktop: Return with nothing to send shakes the box, goes red and says why
   }
 });
 
-test("desktop: a reply's menu quotes it into the box; yours sends again, edits and sends again, and copies a link to it", { skip, timeout: 120_000 }, async () => {
+test("desktop: a reply's menu quotes it into the box; yours quotes, sends again, edits and sends again, and copies a link to it", { skip, timeout: 120_000 }, async () => {
   const uid = await session('Menus');
   for (const theme of ['light'] as const) {
     const { ctx, page, errors } = await open(desktop, uid, theme);
@@ -867,6 +867,13 @@ test("desktop: a reply's menu quotes it into the box; yours sends again, edits a
     await yours.getByRole('menuitem', { name: 'Copy Link' }).click();
     await page.locator('.toast', { hasText: 'Copied a link to the message' }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${ah.port}/#${uid}?m=${seq}`);
+    await mine.locator('.bubble').click({ button: 'right' });
+    await yours.waitFor();
+    assert.deepEqual((await yours.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).filter((t) => !/^Share/.test(t)), ['Copy', 'Quote in Reply', 'Edit & Send Again', 'Send Again', 'Copy Link'], 'Quote in Reply beside Edit & Send Again, which stays');
+    await yours.getByRole('menuitem', { name: 'Quote in Reply' }).click();
+    await page.locator('.snippet.quote', { hasText: 'Please do step 30.' }).waitFor();
+    assert.equal(await page.locator('.snippet.pill[data-kind="reuse"]').count(), 0, 'quoted, never bare as a reused prompt');
+    await page.locator('.snippet.quote').getByRole('button', { name: /^Remove/ }).click();
     await mine.locator('.bubble').click({ button: 'right' });
     await yours.getByRole('menuitem', { name: 'Edit & Send Again' }).click();
     await page.locator('.snippet.pill[data-kind="reuse"]', { hasText: 'Please do step 30.' }).waitFor();
@@ -1099,7 +1106,7 @@ test('phone: a message has no row of buttons under it (the app has none); a tap 
   await ctx.close();
 });
 
-test('phone: a finger swiping a reply’s paragraph to the right quotes that paragraph; your message swiped is reused; short or from the edge, nothing', { skip, timeout: 90_000 }, async () => {
+test('phone: a finger swiping a reply’s paragraph to the right quotes that paragraph; your message swiped is quoted; diagonal, short or from the edge, nothing', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Swipes');
   const { ctx, page, errors } = await open(phone, uid);
   const swipe = async (el: import('playwright-core').Locator, dx: number, fromX?: number) => {
@@ -1125,10 +1132,52 @@ test('phone: a finger swiping a reply’s paragraph to the right quotes that par
   assert.equal(await para.evaluate((el) => el.style.transform), '', 'it slides back');
   const mine = page.locator('.gui-feed > .msg.user .bubble').last();
   await mine.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  // Diagonal: sideways far enough to arm, then more down than sideways. It lets go, and
+  // letting go commits nothing: no quote, no reused prompt, the bubble back where it was.
+  const mb = (await mine.boundingBox())!;
+  const [mx, my] = [mb.x + 40, mb.y + Math.min(mb.height / 2, 12)];
+  await touchPath(page, [
+    { x: mx, y: my },
+    ...Array.from({ length: 9 }, (_, i) => ({ x: mx + (90 * (i + 1)) / 9, y: my })),
+    ...Array.from({ length: 6 }, (_, i) => ({ x: mx + 90, y: my + (120 * (i + 1)) / 6 })),
+  ], 16);
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('.snippet.quote', { hasText: 'Please do step 30.' }).count(), 0, 'a diagonal drag quotes nothing');
+  assert.equal(await page.locator('.snippet.pill[data-kind="reuse"]').count(), 0, 'and reuses nothing');
+  await mine.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
   await swipe(mine, 90);
-  await page.locator('.snippet.pill[data-kind="reuse"]', { hasText: 'Please do step 30.' }).waitFor({ timeout: 3000 });
+  await page.locator('.snippet.quote', { hasText: 'Please do step 30.' }).waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('.snippet.pill[data-kind="reuse"]').count(), 0, 'your message quoted, never bare');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('pictures: your own message quoted, its menu beside Edit & Send Again, phone and computer, light and dark', { skip: skip || (shots ? false : 'no AH_SESSION_SHOTS'), timeout: 180_000 }, async () => {
+  const uid = await session('Render path sort');
+  for (const [size, options] of [['phone', phone], ['computer', { viewport: { width: 1180, height: 820 } }]] as const)
+    for (const theme of ['light', 'dark'] as const) {
+      // Each picture starts from an empty box: the draft is the session's, not the page's.
+      await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'pictures', client: 'pictures' } });
+      const { ctx, page } = await open({ ...options, deviceScaleFactor: 2 }, uid, theme);
+      // No clock in the pictures: the times a message carries are hidden for these alone.
+      await page.addStyleTag({ content: '.msg-time, .turn-at { visibility: hidden !important; } .menu-section-label { display: none !important; }' });
+      const mine = page.locator('.gui-feed > .msg.user').last();
+      await mine.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await mine.locator('.bubble').click({ button: 'right' });
+      const menu = page.getByRole('menu', { name: 'Your message' });
+      await menu.waitFor();
+      await menu.getByRole('menuitem', { name: 'Quote in Reply' }).click();
+      await page.locator('.snippet.quote', { hasText: 'Please do step 30.' }).waitFor();
+      await page.keyboard.type('again, please');
+      await mine.locator('.bubble').click({ button: 'right' });
+      await menu.waitFor();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(shots!, `own-quote-${size}-${theme}.png`) });
+      await ctx.close();
+    }
 });
 
 test('desktop: Quote and React stay while a hand gets to them, on words and on code, and go once it leaves', { skip, timeout: 90_000 }, async () => {
@@ -1778,7 +1827,7 @@ test('phone: a queued message has two lines for its words, its button beside the
   await until(async () => (await windowOf(uid))?.queued === 3, 10_000, 'three waiting');
   const { ctx, page, errors } = await open(phone, uid);
   const tray = page.getByRole('list', { name: 'Queued messages' });
-  await page.locator('.queue-fold').tap();
+  await page.locator('button.queue-fold').tap();
   await tray.getByText('ok', { exact: true }).waitFor();
   await tray.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
   const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
@@ -1886,6 +1935,7 @@ test('what waits is in the message box, one that may not have arrived over it: a
       assert.equal(await list.locator('.queue-grip').count(), queued === 2 ? 2 : 0, 'one alone has nowhere to go');
     }
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   }
 });
@@ -1935,7 +1985,7 @@ test('iPad: beside an open panel a queued message has the column’s width for t
   await page.locator('.queue-behind', { hasText: '+3' }).waitFor();
   await page.getByRole('button', { name: 'Toggle panel' }).tap();
   await page.locator('.side-panel').waitFor();
-  await page.locator('.queue-fold').tap();
+  await page.locator('button.queue-fold').tap();
   const tray = page.getByRole('list', { name: 'Queued messages' });
   await tray.waitFor();
   await tray.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));

@@ -70,6 +70,7 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
   const [incoming, setIncoming] = useState<BriefingDay | null>(() => initial.shown);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => initial.expanded);
+  const [pointed, setPointed] = useState<number | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const readRef = useRef<(() => Promise<void>) | null>(null);
   const from = day.getTime() / 1000, to = after(day).getTime() / 1000;
@@ -163,6 +164,21 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
   const retentionCutoff = new Date(nowDay.getFullYear(), nowDay.getMonth(), nowDay.getDate() - retention.days);
   const beforeRetention = day.getTime() < retentionCutoff.getTime();
   const needs = needsYou(state);
+  // The day's lane scale: one for every session, from the full hour before its
+  // first turn to the next full hour after now (today) or its last turn, and
+  // never less than four hours.
+  const lane = (() => {
+    if (!sessions?.length) return null;
+    const times = sessions.flatMap((s) => s.turns.map((t) => t.createdAt));
+    const floorHour = (sec: number) => { const d = new Date(sec * 1000); d.setMinutes(0, 0, 0); return d.getTime() / 1000; };
+    const start = floorHour(Math.min(...times));
+    let end = floorHour(today ? Date.now() / 1000 : Math.max(...times)) + 3600;
+    if (end - start < 4 * 3600) end = start + 4 * 3600;
+    const hours: number[] = [];
+    for (let h = start; h <= end; h += 3600) hours.push(h);
+    return { start, end, hours, pct: (at: number) => Math.min(100, Math.max(0, ((at - start) / (end - start)) * 100)) };
+  })();
+  const working = new Set(state.windows.filter((w) => w.status === 'busy').map((w) => w.uid));
 
   return <div ref={pageRef} className="page briefing-page" data-rove=".briefing-session a.list-row-main, .briefing-more" onScroll={(e) => {
     const entry = kept.get(client.base);
@@ -177,10 +193,17 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
       {error && <p role="alert" className="briefing-error">Couldn’t read Briefing. {error} <button type="button" className="btn" onClick={() => void readRef.current?.()}>Read again</button></p>}
       {!record && !error && <p role="status" className="hint">Reading the day…</p>}
       {sessions?.length === 0 && <p className="briefing-empty">{today ? 'Nothing yet today.' : 'Nothing recorded this day.'}</p>}
-      {sessions && sessions.length > 0 && <div className="briefing-list">
+      {sessions && sessions.length > 0 && lane && <div className="briefing-list">
+        <div className="briefing-hours" aria-hidden="true"><span className="briefing-hours-lane">
+          {lane.hours.filter((h, i) => lane.hours.length - 1 < 13 || i % 2 === 0).map((h) => <span key={h} className="briefing-hour" style={{ left: `${lane.pct(h)}%` }}>{new Date(h * 1000).getHours()}</span>)}
+        </span></div>
         {sessions.map((s) => <section key={s.uid} className="briefing-session" aria-label={s.title}>
           <ul className="list-rows">
-            <ListRow lead={<SessionMark w={{ agent: s.agent, status: 'idle' }} />} title={s.title} sub={<>{s.project}{s.ended ? ' · Ended' : ''}</>} href={s.available ? `#${s.uid}` : undefined} />
+            <ListRow lead={<SessionMark w={{ agent: s.agent, status: 'idle' }} />} title={s.title} sub={<>{s.project}{s.ended ? ' · Ended' : ''}</>} href={s.available ? `#${s.uid}` : undefined} trail={<span className="briefing-lane" aria-hidden="true">
+              {today && working.has(s.uid) && <span className="briefing-working" style={{ left: `${lane.pct(Math.max(...s.turns.map((t) => t.createdAt)))}%`, width: `${Math.max(0, lane.pct(Date.now() / 1000) - lane.pct(Math.max(...s.turns.map((t) => t.createdAt))))}%` }} />}
+              {s.turns.map((t) => <span key={t.id} data-turn={t.id} className={pointed === t.id ? 'briefing-mark lit' : 'briefing-mark'} style={{ left: `${lane.pct(t.createdAt)}%` }}
+                onMouseEnter={() => setPointed(t.id)} onMouseLeave={() => setPointed(null)}><i /></span>)}
+            </span>} />
           </ul>
           <ol className="briefing-turns">
             {(expanded.has(s.uid) ? s.turns : s.turns.slice(0, 5)).map((t) => {
@@ -192,7 +215,9 @@ export function Briefing({ client, state }: { client: HostApi; state: State }) {
                   {t.changes && <span className="briefing-changes">· {changesText(t.changes)}</span>}
                 </span>
               </>;
-              return <li key={t.id}>{s.available ? <a className="briefing-turn" href={`#${s.uid}?view=gui`} tabIndex={-1}>{content}</a> : <div className="briefing-turn">{content}</div>}</li>;
+              const lit = pointed === t.id ? 'briefing-turn lit' : 'briefing-turn';
+              const point = { onMouseEnter: () => setPointed(t.id), onMouseLeave: () => setPointed(null), onFocus: () => setPointed(t.id), onBlur: () => setPointed(null) };
+              return <li key={t.id}>{s.available ? <a className={lit} href={`#${s.uid}?view=gui`} tabIndex={-1} {...point}>{content}</a> : <div className={lit} {...point}>{content}</div>}</li>;
             })}
           </ol>
           {s.turns.length > 5 && !expanded.has(s.uid) && <button type="button" className="briefing-more" onClick={() => setExpanded((prev) => new Set([...prev, s.uid]))}>{s.turns.length - 5} more</button>}

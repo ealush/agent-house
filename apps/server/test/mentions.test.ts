@@ -72,7 +72,7 @@ test('remarkMentions links a known file in prose, never in code or inside a link
 });
 
 test('moveMention takes a chip out with a space and puts it in with one each side', async () => {
-  const { moveMention } = await import('../web/mentions.ts');
+  const { moveMention } = await import('../web/moveMention.ts');
   const text = 'read @a.md then fix it';
   const [a] = findMentions(text);
   assert.deepEqual(moveMention(text, a, text.length), { text: 'read then fix it @a.md ', caret: 23 });

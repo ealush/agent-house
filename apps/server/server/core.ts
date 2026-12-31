@@ -1,3 +1,5 @@
+import type { UploadCollect } from './uploadScan.ts';
+import { Owned } from './uploadReferences.ts';
 // The host daemon's brain: a ticker that re-derives everything from tmux, the
 // registry and the harnesses' own stores, plus the few verbs that change things
 // (launch, resume, send). HTTP, SSE and the CLI are all thin views over this.
@@ -41,20 +43,21 @@ import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
 import { queuedForGood, queueSaved } from './queued.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, findLanded, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { confirms, conversationAnswered, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, modelOffer, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume } from './choices.ts';
+import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, modelOffer, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume, switchesModel } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
 import type { Apns } from './apns.ts';
 import type { PushRelay } from './pushRelay.ts';
 import { StateStream } from './stateStream.ts';
+import { effectiveYours, markYours, personState, withYoursMeta, yoursFromMeta } from './yours.ts';
 import { AnswerGuard } from './answers.ts';
 import { fileURLToPath } from 'node:url';
 import { renderRolePlaybook, type McpRole } from './mcp.ts';
@@ -93,7 +96,7 @@ import type { TypeIn } from './attachedTerminal.ts';
 import { SetupRuns, type Said } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
-import { clipped, namedSession, titleAmong } from './names.ts';
+import { claimedIcon, claimedName, clipped, namedSession, titleAmong } from './names.ts';
 import { DomainError } from './errors.ts';
 import { jobSession, ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
@@ -250,6 +253,9 @@ export type SendResult = { outcome: 'delivered' | 'queued'; windowId: string; re
 
 /** Send now, while its screen asks something. */
 const ANSWER_FIRST = 'answer the prompt on screen first; the message stays queued';
+/** Send now, while its terminal asks something no card shows: the page must not say "on screen". */
+const ANSWER_IN_TERMINAL = 'its terminal is asking something ah can’t show here: answer it in the terminal first; the message stays queued';
+const MAYBE_IN_TERMINAL = 'its terminal may be asking something ah can’t show here: look in the terminal first; the message stays queued';
 const NOT_SAVED = 'ah can’t save right now (its disk is full, or another program has its database): the message stays queued, and goes in once it can';
 /** What a send now says when a screen is in front of the prompt. */
 const GATE_FIRST: Record<GateKind, string> = {
@@ -459,6 +465,13 @@ export class Core {
   });
   /** Subscribers get the whole state once, then what each pass changed (stateStream.ts). */
   private stream = new StateStream();
+  /**
+   * The signed-in person's own copy (yours.ts), shared by all their devices: one
+   * stream, so its full, patch and slim frames are diffed against its own last state
+   * and never mix with the shared view, also when a session becomes theirs between
+   * two patches.
+   */
+  private personStream = new StateStream();
   private tmuxPath = process.env.PATH ?? '';
   /** What the user's own shell adds to it in a session (server/shellPath.ts), once it has said. */
   private shellPath: string | null = null;
@@ -486,6 +499,10 @@ export class Core {
   /** Text that ah typed into a sign-in's field, its Enter withheld (`typeAtGate`), by session, and the screen it went into. In memory alone, for ten minutes: it's a code or a key. */
   private unsentAtGate = new Map<string, { text: string; before: string[] }>();
   private snapshots: TurnSnapshots;
+  /** Told of each snapshot capture here, as it lands (a joined host pushes it to its hub). */
+  onSnapshotCaptured: ((uid: string, snapshotId: number) => void) | null = null;
+  /** Best-effort hook after a message is delivered or queued (refreshes mentioned uploads' times). */
+  onSent: ((text: string) => void) | null = null;
   private lastPrune = 0;
   private peers: Peers | null = null;
   /** Each agent CLI's current choices, and the host's hidden and added agents. */
@@ -617,6 +634,7 @@ export class Core {
     this.clocks = new TurnClocks(registry);
     this.promptStore = prompts;
     this.snapshots = new TurnSnapshots(registry, snapshots, () => this.config, STATE_DIR);
+    this.snapshots.captured = (uid, info) => this.onSnapshotCaptured?.(uid, info.id);
     this.config = config;
     this.basePresets = config.presets;
     this.viewers = viewers;
@@ -716,6 +734,16 @@ export class Core {
     return this.onTheirWay(this.everywhere(this.withHosts(await this.current())));
   }
 
+  /** The same, as the signed-in person's devices get it (yours.ts). */
+  async publishedForPerson(): Promise<State> {
+    return personState(await this.published());
+  }
+
+  private publishBoth(state: State): void {
+    this.stream.publish(state);
+    this.personStream.publish(personState(state));
+  }
+
   /** The hosts as they are now, not as of the last pass. */
   private withHosts(state: State): State {
     const executionHosts = this.views.executionHosts?.();
@@ -741,7 +769,7 @@ export class Core {
   /** Tells the clients what changed outside a pass (another host's sessions, a message that went in). */
   republish(): void {
     if (!this.state) return;
-    this.stream.publish(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
+    this.publishBoth(this.onTheirWay(this.everywhere(this.withHosts(this.state))));
   }
 
   /** A running session on any host, as clients see it. */
@@ -757,6 +785,11 @@ export class Core {
    */
   subscribe(fn: (json: string, patch: string | null, slim: string | null) => void): () => void {
     return this.stream.subscribe(fn);
+  }
+
+  /** The person's copy of the stream: every device of theirs shares this one. */
+  subscribePerson(fn: (json: string, patch: string | null, slim: string | null) => void): () => void {
+    return this.personStream.subscribe(fn);
   }
 
   /**
@@ -901,6 +934,17 @@ export class Core {
         return placed.get(k)!;
       };
       this.claimForChiefs(windows, placeDir);
+      // Yours, and whose: the record, else when the person last wrote in it, written down
+      // then so a cleared conversation or a restart moves nothing (server/yours.ts).
+      for (const w of windows) {
+        const yours = effectiveYours(this.registry.get(w.uid)?.meta['ah.yours'], w);
+        if (yours !== undefined) {
+          if (yoursFromMeta(this.registry.get(w.uid)?.meta) === undefined) markYours(this.registry, w.uid, yours);
+          w.yours = yours;
+        } else delete w.yours;
+        if (w.supervision?.managedBy) w.chief = w.supervision.managedBy;
+        else delete w.chief;
+      }
       const inSpace = this.views.historyFilter(windows);
       const history = await buildHistory(this.registry, windows, (h) => !this.hidden.has(h.ref) && inSpace(h), 150, placeDir);
       for (const h of history) if (h.cwd) h.project = this.views.ownSpace?.(shortPath(h.cwd)) ?? h.project;
@@ -937,7 +981,7 @@ export class Core {
         ...(executionHosts !== undefined ? { executionHosts } : {}),
       };
       this.state = state;
-      this.stream.publish(this.onTheirWay(this.everywhere(state)));
+      this.publishBoth(this.onTheirWay(this.everywhere(state)));
       for (const fn of this.afterTick) {
         try {
           void Promise.resolve(fn(state)).catch((err) => console.error('after-tick hook failed:', err));
@@ -1684,7 +1728,7 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean; /** A person signed in forks it (`byPerson`, http.ts): the fork is theirs. */ person?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const of = o.mode && !o.owner ? this.config.presets.find((p) => p.id === parent.harness) : undefined;
@@ -1779,7 +1823,7 @@ export class Core {
       : null;
     const inherited = parent.rec ? resumeSelection(parent.rec.meta as Record<string, unknown>) : {};
     const sel = { mode: o.mode ?? inherited.mode, model: o.model ?? inherited.model, effort: o.effort ?? inherited.effort };
-    const forked = this.forkedMeta(parent);
+    const forked = withYoursMeta(o.person === true, this.forkedMeta(parent));
     const forkPointer = this.composeLaunchPointer({
       spacePointer: preparedSpace?.shouldInjectPrompt ? preparedSpace.pointer : this.housePointer({ 'ah.house': o.house }),
       supervision: o.house ?? supervisionOf(forked),
@@ -2110,7 +2154,9 @@ export class Core {
       return { outcome: 'queued', windowId: target.windowId, resumed: target.resumed, queued: queuedCount, queueId: item.id, ...(fresh ? { starting: true } : {}), ...(held ? { held } : {}), ...(held === 'trust' ? { trust: true } : {}) };
     });
     // Out of the lock: a write under way holds up no key typed into the session.
-    return queuedForGood(this.registry, target.uid, out);
+    const res = await queuedForGood(this.registry, target.uid, out);
+    this.onSent?.(words);
+    return res;
   }
 
   private atLimit(w: WindowView): boolean {
@@ -2377,8 +2423,15 @@ export class Core {
     return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by ${namedSession(this.registry.get(by.session)?.title, by.session)}`;
   }
 
+  /** A name (and emoji) a sender without a session says is its own, checked against every session here: said, never known. */
+  claimedSender(from: unknown, icon: unknown): Sender {
+    if (icon !== undefined && from === undefined) throw new DomainError(400, 'icon stands beside a name: give from too, or leave both out', 'invalid_sender');
+    const sessions = this.registry.everywhere().map((r) => [r.id, r.title] as const);
+    return unknownSender('', { ...(from !== undefined ? { claims: claimedName(from, sessions) } : {}), ...(icon !== undefined ? { icon: claimedIcon(icon) } : {}) });
+  }
+
   private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {
-    if (isUnknown(sender)) return unknownSender(into);
+    if (isUnknown(sender)) return unknownSender(into, sender ?? undefined);
     if (!sender?.session) return null;
     if (sender.by === 'ah') return { ...sender, title: ahSays(sender.session, { kind: 'event' }).title };
     const live = state.windows.find((w) => w.uid === sender.session);
@@ -2400,7 +2453,7 @@ export class Core {
       if (from.event === 'decided') return { means: 'your user made the decision you asked for; these are the words you set to follow it' };
       return from.mail ? { read: `${ah} mail show ${from.mail}` } : {};
     }
-    if (isUnknown(from)) return { means: "sent without a session, so who sent it isn't known: it may be your user, or a program on this machine" };
+    if (isUnknown(from)) return { ...(from.mail ? { read: `${ah} mail show ${from.mail}` } : {}), means: from.claims ? `sent without a session. The sender says it is "${from.claims}"; ah can't check that: it may be your user, or a program on this machine` : "sent without a session, so who sent it isn't known: it may be your user, or a program on this machine" };
     if (from.kind === 'mail' && from.mail) return { read: `${ah} mail show ${from.mail}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
     if (from.kind === 'event') return { read: `${ah} conversation ${from.session}`, reply: `${ah} send ${from.session} "<message>"` };
     return { read: `${ah} conversation ${from.session}`, reply: `${ah} mail send ${from.session} "<message>" --wake` };
@@ -2431,6 +2484,22 @@ export class Core {
    */
   queue(uid: string, unsent = false): QueueItem[] {
     return [...(unsent ? this.queues.unsent(uid) : []), ...this.queues.items(uid)].map(shownItem);
+  }
+
+  /** Pending input on this machine, before and after it leaves the visible queue. */
+  async pendingUploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return [...await this.registry.uploadContent(keep), ...await this.promptStore.uploadContent(keep)];
+  }
+
+  /** As it stands this instant. A session's waiting messages are its own (`Owned`): about the whole folder, they keep it. */
+  uploadContent(): unknown[] {
+    const waiting = (title: string, content: unknown[]) => new Owned({ kind: 'message', title }, content);
+    return [...this.prompts, ...this.registry.all().map((r) => r.cwd), waiting('', this.queues.removedUploadContent()), ...this.registry.all().map((r) => waiting(r.title, this.queues.uploadContent(r.id)))];
+  }
+
+  /** The name a session goes by, for whoever must say whose draft or message it is. */
+  titleOf(uid: string): string {
+    return this.registry.get(uid)?.title ?? '';
   }
 
   /** Where a message sent with an id of its sender's is (QueueManager.whereIs). On another machine only how many wait there is known. */
@@ -3613,7 +3682,9 @@ export class Core {
     if (flagOnlyMode(preset, w.launchMode) || flagOnlyMode(preset, mode)) return { switched: false };
     // The key means something else in a prompt (Claude: "allow all edits"), and a
     // working agent can open one at any moment: the screen is checked before every press.
-    if (w.status === 'waiting') throw new CoreError(409, 'answer the prompt on screen first', 'answer_first');
+    if (w.status === 'waiting') throw w.ask
+      ? new CoreError(409, 'answer the prompt on screen first', 'answer_first')
+      : new CoreError(409, 'its terminal is asking something ah can’t show here: answer it in the terminal first', 'answer_in_terminal');
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const screen = async () => (await t.capturePane(w.id, 0).catch(() => '')).split('\n');
     const read = async () => footerMode(await screen(), cycle.detect, cycle.unnamed, cycle.prompt);
@@ -3999,16 +4070,28 @@ export class Core {
 
   /**
    * What a stop put back in a box that was empty before it, once it's there. Claude Code draws it a moment after
-   * its turn reads as over, on a loaded machine a second and more: waited for while the turn the stop ended, the
-   * one of `sought` (typed in last), may still come back, and no longer.
+   * its turn reads as over, on a loaded machine a second and more: waited for while `mayWait` says the turn
+   * the stop ended may still come back, and no longer.
    */
-  private async handedBack(w: WindowView, sought: Sought[] | undefined): Promise<string | null> {
+  private async handedBack(w: WindowView, mayWait: () => Promise<boolean>): Promise<string | null> {
     const until = Date.now() + HAND_BACK_MS;
     for (;;) {
       const back = await this.inputBox(w.id);
-      if (back || !sought || Date.now() >= until || !(await this.comesBack(w.uid, sought))) return back;
+      if (back || Date.now() >= until || !(await mayWait())) return back;
       await sleep(100);
     }
+  }
+
+  /**
+   * Whether the last thing a person said in `uid`'s conversation may still be handed back by a stop:
+   * nothing of the agent's came after it. Whoever typed it, ah or somebody in the terminal. Where
+   * the conversation can't be asked, no: not waited for, as before a terminal prompt was waited on.
+   */
+  private async lastMayComeBack(uid: string): Promise<boolean> {
+    const adapter = this.feedOf(uid, this.state?.windows.find((w) => w.uid === uid)?.agent ?? null);
+    if (!confirms(adapter)) return false;
+    const file = await this.transcriptFile(uid);
+    return !!file && lastSaidMayComeBack(file, adapter).catch(() => false);
   }
 
   /** Whether the first of `sought` may still be handed back by a stop (yes when there's no conversation yet). */
@@ -4136,8 +4219,9 @@ export class Core {
       // in it. It stays first.
       const gate = live.agent && live.status === 'waiting' ? live.ask?.gate : undefined;
       if (gate) throw new CoreError(409, `${GATE_FIRST[gate.kind]}; the message goes in right after`, 'gate_first');
-      // Nor has how to go on with an old conversation: the interrupt key would answer it.
-      if (live.status === 'waiting' && waysToResume(live.ask?.options)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      // Nor has how to go on with an old conversation, nor whether to switch model: the interrupt key would answer
+      // either (Escape is the switch's "No, go back").
+      if (live.status === 'waiting' && (waysToResume(live.ask?.options) || switchesModel(live.ask?.options))) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
       // Still queued? (Another device may have removed it while the window was read.)
       // Checked last before the interrupt: stopping a turn for a message that's gone
       // would cost the agent its turn for nothing.
@@ -4154,7 +4238,8 @@ export class Core {
       const asks = over ?? (stopping ? null : await this.asksFirst(live));
       if (asks === 'unsure' && !this.saidAgain(`${uid}/${itemId}`)) throw new CoreError(409, `${new CantTellOver().message}; the message stays queued. Send it now again, and it goes in all the same`);
       if (asks === 'covered' || (asks && typeof asks === 'object')) throw new CoreError(409, `${new BoxCovered(asks === 'covered' ? undefined : asks.by).message}; the message stays queued`);
-      if (asks === 'list' || (asks === 'maybe' && !owner)) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+      if (asks === 'list') throw new CoreError(409, ANSWER_IN_TERMINAL, 'answer_in_terminal');
+      if (asks === 'maybe' && !owner) throw new CoreError(409, MAYBE_IN_TERMINAL, 'answer_in_terminal');
       // Its leaving the queue couldn't be saved: said before its turn is stopped for nothing.
       if (stopping && !(await this.queues.kept(uid, true))) throw new CoreError(503, NOT_SAVED);
       // Still in its box from the first time: taken out only once the box is visible.
@@ -4213,14 +4298,45 @@ export class Core {
         // (Held messages somebody typed in the terminal come back too: left where they are, the
         // urgent one goes in behind them.)
         const cut = fresh && !requeued && Date.now() - fresh.at < 5000 ? fresh : null;
-        const takeBack = async (sought?: Sought[]): Promise<boolean> => {
-          const back = box === '' && !held ? await this.handedBack(live, sought) : null;
+        // Plain words of the owner's carry no envelope: two of those go in as one, as they
+        // always have. Anything else (an answer, an event, another session's or a claimed
+        // sender's words) must stand alone, or it can't be told from pasted text.
+        const plainOwners = (item: QueueItem) => !item.from && !item.launchChange && !unwrapMessage(item.text);
+        const takeBack = async (sought?: Sought[], wait = true): Promise<boolean> => {
+          // Waited for only while a prompt may still come back: one of ah's (`sought`), or the
+          // last thing a person said in the conversation, whoever typed it. Either way nothing
+          // of the agent's may stand after it: a thinking or tool step, or a word, and the stop
+          // keeps the prompt, so there is nothing to wait for. `wait` false (the look right
+          // before typing) never waits: it only looks at the box once.
+          const mayWait = async () => (sought ? await this.comesBack(uid, sought) : false) || (await this.lastMayComeBack(uid));
+          const back = box === '' && !held ? (wait ? await this.handedBack(live, mayWait) : await this.inputBox(live.id)) : null;
           if (box === '') await this.clearHandedBack(live, 0, held);
           if (!back || requeued) return !!back;
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
+          // Whose words the handed-back ones are known to be, when ah sent them: the owed
+          // item, or the last delivery when the box holds its text. Words typed in the
+          // terminal are known to nobody: no item has them.
+          const known = owed && again === owed.text ? owed : last && boxHolds(back, last.item.text) ? last.item : null;
+          if (!plainOwners(next) || (known && !plainOwners(known))) {
+            // Not joined, whatever is owed: an urgent one that isn't the owner's plain
+            // words stands alone, and so does a handed-back one known not to be plain.
+            // The urgent one goes in alone, and the one handed back goes first in line
+            // after it, pictures and envelope and all, as its item has them; words typed
+            // in the terminal go in again as a new item of their own. The cutOff path
+            // below requeues it once the urgent one is in, and giveBack puts it back if
+            // the urgent one is removed meanwhile or its typing fails before landing:
+            // each once, never twice.
+            console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in again after the urgent message`);
+            cutOff = known ?? { id: randomUUID().slice(0, 8), text: again, enter: true, at: now() };
+            // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
+            if (owed && again === owed.text) this.queues.clear(uid, owed.id);
+            return true;
+          }
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
-          text = `${again}\n\n${next.text}`;
+          // Without its trailing space: Claude's line loses it, and the feed's join must match.
+          text = `${again.trimEnd()}\n\n${next.text}`;
           handed = owed && again === owed.text ? owed : { id: randomUUID().slice(0, 8), text: again, enter: true, at: now() };
+          cutOff = null;
           // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
           if (owed && again === owed.text) this.queues.clear(uid, owed.id);
           return true;
@@ -4230,7 +4346,7 @@ export class Core {
           beside = last.item.text;
           // Read once more right before typing: what comes first (the turn's snapshot) can take seconds.
           late = async () => {
-            if (await takeBack()) [beside, cutOff] = [undefined, null];
+            if (await takeBack(undefined, false)) beside = undefined;
           };
         }
         // Taken into the conversation and stopped before a word of answer (Codex keeps it and
@@ -4286,7 +4402,13 @@ export class Core {
         // Its agent exited while it was stopped (an interrupt that quits it): left queued.
         if (err instanceof AgentExited) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
         if (err instanceof BoxCovered || err instanceof t.BoxHeld) throw new CoreError(409, `${err.message}; the message stays queued`);
-        if (err instanceof t.PromptUp) throw new CoreError(409, ANSWER_FIRST, 'answer_first');
+        if (err instanceof t.PromptUp) {
+          // It came up between the look and the typing: most often an ordinary request whose
+          // card is there a moment later. Read the session once more, so the page sends the
+          // person to the card when there is one, and to the terminal only when there isn't.
+          const now = (await this.windowsNow().catch(() => [])).find((x) => x.uid === uid);
+          throw now?.ask ? new CoreError(409, ANSWER_FIRST, 'answer_first') : new CoreError(409, MAYBE_IN_TERMINAL, 'answer_in_terminal');
+        }
         throw err;
       } finally {
         this.queues.typed(uid);

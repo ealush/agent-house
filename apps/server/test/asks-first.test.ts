@@ -21,6 +21,12 @@ const RESUME = {
   rows: ['Resume from summary (instant, recommended)', 'Resume full session as-is', "Don't ask again"],
   foot: 'enter to confirm · esc to cancel',
 };
+/** Claude Code's, before switching model mid-conversation. */
+const SWITCH = {
+  asks: ['Switch model?', 'Your next response will be slower and use more tokens', '', 'This conversation is cached for the current model. Switching to Fable 5.2 means the full history gets re-read.', ''],
+  rows: ['Yes, switch to Fable 5.2', 'No, go back'],
+  foot: 'enter to confirm · esc to cancel',
+};
 /** One ah has never heard of. */
 const UNKNOWN = { asks: ['Orbit has a new home for its notes.', ''], rows: ['Move them now', 'Keep them here'], foot: 'enter to go on' };
 
@@ -115,7 +121,8 @@ test("a list ah doesn't know: the message waits for it, nothing is typed into it
         // Send now says so at once, and the message stays what it was.
         const again = watch(s.uid);
         const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${item.id}/send-now`);
-        assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
+        assert.equal(now.json().code, 'answer_in_terminal', `${what}: ${now.body}`);
+        assert.match(now.json().error, /asking something ah can’t show here: answer it in the terminal first/, what);
         await sleep(3000);
         assert.deepEqual(again().filter((x) => x.startsWith('busy')), [], `${what}: nor by Send now`);
         assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [item.id], what);
@@ -200,7 +207,16 @@ test('an editor opened over the agent (Ctrl+G): messages wait as long as it is o
     // What begins with the agent may be the agent itself, under its launcher (sessions.ts WITH_ITS_START; a Mac counts whole seconds). An editor known by name never is.
     if (by === 'tee') await sleep(4500);
     ah.tmux('send-keys', '-t', s.id, 'C-g');
-    await until(() => (by === 'tee' ? !shows().includes('? for shortcuts') : shows().includes('notes.txt')), 10_000, `${what}: open`);
+    // The editor's whole screen, not its first paint: vim names the file before it draws the
+    // ~ lines and its last line, and a picture taken then differs from the next though no
+    // letter went in. Nano's last lines are its shortcuts.
+    const whole = () => {
+      const screen = shows(), lines = screen.split('\n').filter((l) => l.trim());
+      if (by === 'tee') return !screen.includes('? for shortcuts');
+      if (by === 'nano') return screen.includes('notes.txt') && lines.at(-1)!.includes('^X');
+      return lines.some((l) => l.trim() === '~') && lines.at(-1)!.includes('notes.txt');
+    };
+    await until(whole, 10_000, `${what}: open`);
     const before = shows();
     const keys = s.keys();
     const from = Date.now();
@@ -315,6 +331,56 @@ test('how to go on with an old conversation is a request like any other: each of
       await gone(s.uid);
       await got(s, text);
       assert.deepEqual(s.picked(), [RESUME.rows[Number(key) - 1]], what);
+    }),
+  );
+});
+
+test('switching model is a request like any other: Send now must not answer it with No, and each answer lets the message in once', { timeout: 90_000 }, async () => {
+  await Promise.all(
+    ['1', '2'].map(async (key) => {
+      const what = `${key} by page`;
+      const s = await open({ ...SWITCH, hook: true });
+      await until(() => ah.tmux('show-options', '-wqv', '-t', s.id, '@ah-state').trim() === 'idle', 10_000, `${what}: its hook spoke`);
+      await sleep(3000);
+      const w = await view(s.uid);
+      assert.deepEqual([w.status, w.ask?.kind, w.ask?.options?.map((o: any) => o.label)], ['waiting', 'screen', SWITCH.rows], `${what}: ${JSON.stringify(w.ask)}`);
+      assert.match(w.ask.text, /Switch model\?[^]*Fable 5\.2/, what);
+      const text = `After the switch question ${key}`;
+      const sent = await send(s.uid, text);
+      assert.deepEqual([sent.outcome, sent.held], ['queued', 'picker'], what);
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${sent.queueId}/send-now`);
+      assert.equal(now.json().code, 'answer_first', `${what}: ${now.body}`);
+      assert.deepEqual(s.keys(), [], `${what}: Send now typed no key, so it did not answer No`);
+      assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { body: { key, prompt: w.askId } })).status, 200, what);
+      await gone(s.uid);
+      await got(s, text);
+      assert.deepEqual(s.picked(), [SWITCH.rows[Number(key) - 1]], what);
+      assert.equal(ah.tmux('capture-pane', '-p', '-J', '-t', s.id).split(`Got: ${text}`).length - 1, 1, `${what}: the message went in once`);
+    }),
+  );
+});
+
+test('a request that comes up as Send now types: with a card it says answer first, without one it says the terminal', { timeout: 90_000 }, async () => {
+  await Promise.all(
+    [
+      { what: 'a card', list: RESUME, code: 'answer_first' },
+      { what: 'no card', list: UNKNOWN, code: 'answer_in_terminal' },
+    ].map(async ({ what, list, code }) => {
+      // A screen ah can't read holds the message; Send now types it all the same, and the
+      // request comes up only as it is pasted in: between the look and the typing.
+      const s = await open({ ...list, boxless: ['  orbit: ready', '  »'], asksOnPaste: 'go' }, 'orbit: ready');
+      await until(async () => ['idle', 'attention'].includes((await view(s.uid))?.status), 15_000, `${what}: idle`);
+      const queued = await send(s.uid, 'Then the docs');
+      assert.equal(queued.outcome, 'queued', what);
+      await until(async () => (await view(s.uid))?.queueHeld?.reason === 'unread', 15_000, `${what}: it waits, unread`);
+      writeFileSync(join(s.cwd, 'go'), '');
+      const now = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${queued.queueId}/send-now`);
+      assert.equal(now.status, 409, `${what}: ${now.body}`);
+      assert.equal(now.json().code, code, `${what}: ${now.body}`);
+      assert.deepEqual((await queue(s.uid)).map((q: any) => q.id), [queued.queueId], `${what}: still queued`);
+      assert.deepEqual(s.picked(), [], `${what}: nothing picked`);
+      if (code === 'answer_first') await until(async () => (await view(s.uid)).ask?.options?.length === RESUME.rows.length, 10_000, what + ' : its card');
+      else assert.equal((await view(s.uid)).ask, null, what);
     }),
   );
 });

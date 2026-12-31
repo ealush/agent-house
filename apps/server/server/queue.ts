@@ -1097,9 +1097,16 @@ export class QueueManager {
     return this.typing.get(uid) ?? owed.find((q) => !theirs(q)) ?? owed[0] ?? null;
   }
 
+  removedUploadContent(): unknown[] { return this.removed.values(); }
+
   /** A delivery to the session is still waiting to be seen in its conversation. */
   watching(uid: string): boolean {
     return this.unconfirmed.has(uid);
+  }
+
+  /** Files in these messages may still be read: even a delivery seen in the transcript can be in a running turn. */
+  uploadContent(uid: string): unknown[] {
+    return [this.items(uid), this.unsent(uid), this.typing.get(uid), this.unconfirmed.get(uid), this.leftIn(uid)];
   }
 
   /**

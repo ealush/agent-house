@@ -480,18 +480,26 @@ test('a question open on the page is begun in the terminal: what was ticked ther
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const tap = () => o.page.touchscreen.tap(at.x, at.y);
     const under = () => o.page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some((e) => e.closest('.ask-row, .ask-option')), at);
+    // The card stands in the same place for every part (measured: it never moves), but a hit test
+    // made in the same frame the card stops being inert can still miss it under load. Count frames,
+    // not time: two frames after inert goes, the answer is under the finger or the row is red, so a
+    // card that comes to its place late still fails. Slow machines get slow frames.
+    const settled = async () => {
+      await o.page.locator('.need-open:not([inert])').waitFor();
+      await o.page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
+    };
     /** The session asks this now; whether its card took no press as it first stood there. */
     const next = (sessions: Record<string, Status>, more: More, words: string) => o.page.evaluate(async ({ s, words }) => {
       (window as unknown as { push: (s: unknown) => void }).push(s);
       while (!document.querySelector('.need-open')?.textContent?.includes(words)) await new Promise(requestAnimationFrame);
       return document.querySelector('.need-open')!.hasAttribute('inert');
     }, { s: stateOf(sessions, more), words });
-    return { ...o, tap, under, next };
+    return { ...o, tap, under, next, settled };
   };
 
   // Two taps in a row are one answer, with a host that's quick, one that answers between them, and a slow one.
   for (const [gap, host] of [[80, 10], [150, 10], [250, 10], [250, 150], [80, 600], [250, 600]]) test(`phone: two taps ${gap} ms apart, the next part after ${host} ms: only the first answers`, { skip, timeout: 120_000 }, async () => {
-    const { ctx, page, errors, sent, tap, next, under } = await start();
+    const { ctx, page, errors, sent, tap, next, under, settled } = await start();
     await tap();
     const first = Date.now();
     await until(() => sent.length === 1, 'the first answers');
@@ -500,7 +508,7 @@ test('a question open on the page is begun in the terminal: what was ticked ther
     await tap();
     await arrives;
     assert.ok(await page.evaluate(() => document.querySelector('.need-open')!.textContent!.includes('Part 2')));
-    await page.locator('.need-open:not([inert])').waitFor();
+    await settled();
     assert.ok(await under(), 'an answer is where the finger was');
     await page.waitForTimeout(100);
     assert.equal(sent.length, 1, `taps ${gap} ms apart, the next part after ${host} ms: only the first answers`);

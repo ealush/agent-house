@@ -31,10 +31,30 @@ for (const at of ['hub', 'far'] as const) {
       const hosts = (await http(hub, 'GET', '/api/hosts')).json().hosts as Array<{ name: string; kind: string }>;
       const otherName = hosts.find((h) => (h.kind === 'local') === (other === 'hub'))!.name;
 
+      const prerequisite = await tool(home, chief, 'task_create', { title: 'Prepare the gauge' });
+      assert.ok(!prerequisite.error, prerequisite.text);
+      const dependsOn = [JSON.parse(prerequisite.text).id as string];
+      const task = await tool(home, chief, 'task_create', { title: 'Measure it', dependsOn });
+      assert.ok(!task.error, task.text);
+      const taskId = JSON.parse(task.text).id as string;
+      const taskAtHub = async () => (await http(hub, 'GET', `/api/fleet/tasks/${taskId}`)).json();
+      assert.deepEqual((await taskAtHub()).dependsOn, dependsOn);
+
       // Its own tools: both machines' sessions, one started on each, and a prompt to it.
-      const spawned = await tool(home, chief, 'session_spawn', { preset: 'claude', name: 'afar', host: otherName, cwd: folder, space: 'Alpha', worktree: false, prompt: 'first task' });
+      const launch = { preset: 'claude', taskId, name: 'afar', host: otherName, cwd: folder, space: 'Alpha', worktree: false, prompt: 'first task', requestId: 'chief-measure-it' };
+      const before = await taskAtHub();
+      const refused = await tool(home, chief, 'session_spawn', launch);
+      assert.ok(refused.error, refused.text);
+      assert.match(refused.text, /task_waiting/);
+      assert.ok(refused.text.includes(`${dependsOn[0]} "Prepare the gauge" (todo)`), refused.text);
+      assert.deepEqual(await taskAtHub(), before);
+      const done = await tool(home, chief, 'task_update', { id: dependsOn[0], status: 'done' });
+      assert.ok(!done.error, done.text);
+      const spawned = await tool(home, chief, 'session_spawn', launch);
       assert.ok(!spawned.error, spawned.text);
       const afar = JSON.parse(spawned.text).uid as string;
+      const assigned = await taskAtHub();
+      assert.deepEqual([assigned.assignedUid, assigned.status], [afar, 'in_progress']);
       const near = JSON.parse((await tool(home, chief, 'session_spawn', { preset: 'claude', name: 'near', cwd: at === 'hub' ? house.project : house.farProject, space: 'Alpha', worktree: false })).text).uid as string;
       const [a, n] = [await up(house, afar), await up(house, near)];
       assert.deepEqual([!!a.host, !!n.host], [other === 'far', at === 'far'], 'each on the machine it was for');
@@ -65,11 +85,8 @@ for (const at of ['hub', 'far'] as const) {
       }
 
       // A task for it, seen and finished from there.
-      const task = await tool(home, chief, 'task_create', { title: 'measure it', assignedUid: afar });
-      assert.ok(!task.error, task.text);
-      const id = JSON.parse(task.text).id as string;
-      assert.ok(!(await tool(there, afar, 'task_update', { id, status: 'done' })).error);
-      assert.equal((await http(hub, 'GET', `/api/fleet/tasks/${id}`)).json().status, 'done');
+      assert.ok(!(await tool(there, afar, 'task_update', { id: taskId, status: 'done', result: 'Measured' })).error);
+      assert.equal((await taskAtHub()).status, 'done');
 
       // It hears when a worker on the other machine finishes a turn, without asking.
       assert.ok(!(await tool(home, chief, 'session_send', { target: afar, text: 'third task' })).error);

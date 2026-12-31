@@ -49,6 +49,7 @@ import { markJump } from './jumpMark.ts';
 import { useQuoteGo } from './useQuoteGo.ts';
 import { unfold } from './ReplyTable.tsx';
 import { installSwipeQuote } from './swipeQuote.ts';
+import { quoteOwn } from '../quoteOwn.ts';
 import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
 import { every } from '../poll.ts';
@@ -300,11 +301,11 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   return (
     <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
       <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>
-        {unknown ? <Icon name="terminal" size={14} /> : <AgentLogo id={from.agent ?? null} size={18} />}
+        {unknown ? (from.icon ? <span className="from-chip-icon" aria-hidden>{from.icon}</span> : <Icon name="terminal" size={14} />) : <AgentLogo id={from.agent ?? null} size={18} />}
       </span>
       <div className="from-card">
         <div className="from-head">
-          {unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
+          {unknown && from.claims ? <span className="from-claimed-label" title="Sent without a session: from the command line, or with an API token">{from.icon && <span className="from-icon" aria-hidden>{from.icon}</span>}<b className="from-claims">{from.claims}</b><span className="from-unverified">name not verified</span></span> : unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
             className="mention-chip session-chip"
             href={`#${encodeURIComponent(from.session)}`}
             title={`Open session ${name} (${from.session})`}
@@ -327,7 +328,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
             <UserParts parts={block.parts} />
           </div>
         ) : (
-          <button className="from-peek" dir="auto" onClick={() => setOpen(true)}>{peek}</button>
+          <button className="from-peek" dir="auto" aria-label={unknown && from.claims ? `${from.claims}, name not verified: ${peek}` : undefined} onClick={() => setOpen(true)}>{peek}</button>
         )}
         {open && <MsgCopy text={text} />}
       </div>
@@ -1302,7 +1303,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     for (const child of Array.from(el.children)) follow.observe(child, { box: 'border-box' });
     return () => follow.disconnect();
   }, [empty]);
-  // A finger swiping a message right quotes it (a reply's block) or reuses it (yours): a chip in the box (SES-05).
+  // A finger swiping a message right quotes it (a reply's block, or your own bubble whole): a quote in the box (SES-05).
   const uidRef = useRef(w.uid);
   uidRef.current = w.uid;
   // To the left, a reply's block reacts: the reactions over it (VIEW-5). A pointer resting on a block
@@ -1424,11 +1425,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const when = 'at' in b && b.at ? `${mine ? 'Sent' : 'Said'} at ${time(b.at)}${ended?.tookMs !== undefined ? ` · took ${took(ended.tookMs)}` : ''}` : null;
     const items: MenuEntry[] = when ? [{ section: when, id: 'when', items: [] }] : [];
     if (text) items.push({ id: 'copy', label: 'Copy', icon: <Icon name="copy" size={15} />, onAction: () => void copyText(text).then((ok) => toast(ok ? 'Copied' : "Couldn't copy")) });
-    if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="reply" size={15} />, onAction: () => quote(text) });
+    if (text && !mine) items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="quote" size={15} />, onAction: () => quote(text) });
     if (text && b.kind === 'agent' && readsAloud) {
       const id = `${w.uid}:${b.key}`;
       const on = readingId() === id;
       items.push({ id: 'read', label: on ? 'Stop Reading' : 'Read Aloud', icon: <Icon name={on ? 'stop' : 'speaker'} size={15} />, onAction: () => toggleReading({ id, markdown: text, client, title: w.title }) });
+    }
+    if (mine && (text || (b.kind === 'user' && b.parts.some((p) => p.type === 'media')))) {
+      // Beside Edit & Send Again, which stays as it was: this quotes yours, never bare.
+      items.push({ id: 'quote', label: 'Quote in Reply', icon: <Icon name="quote" size={15} />, onAction: () => quote(quoteOwn(text)) });
     }
     if (text && mine) {
       items.push({ id: 'edit', label: 'Edit & Send Again', icon: <Icon name="edit" size={15} />, onAction: () => chip('reuse', text) });

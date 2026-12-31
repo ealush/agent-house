@@ -1893,6 +1893,91 @@ final class ConversationLayoutUITests: XCTestCase {
         if folds, line.waitForExistence(timeout: 5) { line.tap() }
     }
 
+    /// 52. A queued message from a sender claiming a 40-character name: "name not verified"
+    /// stands whole on screen, the name giving way, at the usual text size and the largest
+    /// (where the doubt has a line of its own). Needs the demo host's own token too
+    /// (`TEST_RUNNER_AH_DEMO_LOCAL_TOKEN=<demo.json localToken>`): only a sender ah can't
+    /// name may claim one.
+    func test56AClaimedNameKeepsItsDoubtWhole() async throws {
+        guard let local = environment["AH_DEMO_LOCAL_TOKEN"] else {
+            throw XCTSkip("Set TEST_RUNNER_AH_DEMO_LOCAL_TOKEN (demo.json localToken) and a demo host.")
+        }
+        try await host.send(Self.main, ["/stream 400"])
+        try await host.sendClaimed(Self.main, name: String(repeating: "A", count: 40), icon: "🪐",
+                                   text: "Then tell the chief", localToken: local)
+        open(Self.main)
+        try assertDoubtWhole("usual text")
+        keep("claimed name queued")
+        // The largest text: the same queue, read again.
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try enroll()
+        open(Self.main)
+        try assertDoubtWhole("largest text", stacked: true)
+        keep("claimed name queued, largest text")
+    }
+
+    /// 57. A swipe right on your own message quotes it, as on an answer: a quote in the box, never its bare
+    /// words over it. A drag across it that scrolls puts nothing there (what turns into one: `SwipeTravel`).
+    func test57ASwipeOnYourOwnMessageQuotesIt() async throws {
+        try await host.send(Self.main, ["Look at the index."])
+        open(Self.main)
+        settle(1.5)
+        // The answer says the words again: yours is the one with nothing before them, on the right.
+        func own() throws -> XCUIElement {
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Look at the index.' AND NOT label CONTAINS 'Done' AND NOT label CONTAINS 'request'"))
+            return try XCTUnwrap(said.allElementsBoundByIndex.last {
+                $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY && $0.frame.maxX > window.maxX - 60
+            }, "no message of your own on screen")
+        }
+        let bubble = try own()
+        let quote = app.descendants(matching: .any)["snippet-chip-quote"], reused = app.descendants(matching: .any)["snippet-chip-reuse"]
+        let start = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 100)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        settle(1)
+        XCTAssertFalse(quote.exists || reused.exists, "a scroll across your own message put it in the box")
+        let again = try own().coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        again.press(forDuration: 0.05, thenDragTo: again.withOffset(CGVector(dx: 100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "a swipe right put no quote in the box")
+        XCTAssertTrue(quote.label.contains("Look at the index.") && !quote.label.contains("Done"), "the quote isn't your message: \(quote.label)")
+        XCTAssertFalse(reused.exists, "a swipe right put your message over the box as it is")
+        settle(1)
+        keep("own-message-quoted")
+        removeQuote()
+    }
+
+    /// The queue's row says the claimed name and, whole, that nobody checked it: both inside the tray and the
+    /// window, side by side or, stacked, the doubt under the name. (A row's own identifier covers its texts', so
+    /// they're found by what they say.) The tray's top line stays "Sender unknown".
+    private func assertDoubtWhole(_ when: String, stacked: Bool = false) throws {
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue tray, \(when)")
+        // A test before may have left the queue folded, which the app remembers: its rows are shown open.
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sender unknown'")).firstMatch
+        if (line.value as? String)?.hasPrefix("Folded") == true {
+            line.tap()
+            settle()
+        }
+        let doubt = tray.staticTexts["name not verified"].firstMatch
+        XCTAssertTrue(doubt.waitForExistence(timeout: 15), "no doubt shown, \(when)")
+        settle()
+        let name = tray.staticTexts[String(repeating: "A", count: 40)].firstMatch
+        XCTAssertTrue(name.exists, "no claimed name shown, \(when)")
+        XCTAssertTrue(tray.staticTexts["Sender unknown · 1"].exists || tray.buttons["Sender unknown, 1"].exists, "the top line names nobody, \(when)")
+        for (what, frame) in [("name", name.frame), ("doubt", doubt.frame)] {
+            for (where_, box) in [("tray", tray.frame), ("window", window)] {
+                XCTAssertGreaterThanOrEqual(frame.minX, box.minX, "the \(what) starts outside the \(where_), \(when): \(frame) in \(box)")
+                XCTAssertLessThanOrEqual(frame.maxX, box.maxX, "the \(what) ends outside the \(where_), \(when): \(frame) in \(box)")
+            }
+            XCTAssertGreaterThan(frame.width, 40, "the \(what) is squeezed, \(when): \(frame)")
+        }
+        if stacked {
+            XCTAssertGreaterThanOrEqual(doubt.frame.minY, name.frame.maxY - 1, "the doubt has no line of its own, \(when)")
+        } else {
+            XCTAssertGreaterThanOrEqual(doubt.frame.minX, name.frame.maxX, "the doubt is not beside the name, \(when)")
+        }
+    }
+
     private func queue(_ words: String, on line: XCUIElement) throws {
         composer.typeText(words)
         app.buttons["Queue"].firstMatch.tap()
@@ -2245,6 +2330,8 @@ final class ConversationLayoutUITests: XCTestCase {
         let field = app.textFields["setupCode"]
         field.tap()
         field.typeText(code)
+        // On a phone it stands below the fold, and a list makes only the rows in sight.
+        if !app.buttons["connectHost"].waitForExistence(timeout: 2) { app.swipeUp() }
         app.buttons["connectHost"].tap()
         XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
     }
@@ -2367,6 +2454,25 @@ struct DemoHost {
         try await viewer.send(.string("{\"t\":\"r\",\"c\":\(columns),\"r\":\(rows)}"))
         try await Task.sleep(for: .seconds(1))
         viewer.cancel(with: .normalClosure, reason: nil)
+    }
+
+    /// A message from a sender ah can't name, claiming a name: the host's own token sends
+    /// it (with an Origin, as the host's own token has to), and it waits in the queue
+    /// behind the turn that's running.
+    func sendClaimed(_ title: String, name: String, icon: String, text: String, localToken: String) async throws {
+        let uid = try await uid(title)
+        var request = URLRequest(url: origin.appendingPathComponent("/api/sessions/\(uid)/send"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(localToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("1", forHTTPHeaderField: "X-AH")
+        request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "from": name, "icon": icon])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw NSError(domain: "DemoHost", code: status, userInfo: [NSLocalizedDescriptionKey: "claimed send: \(status) \(String(decoding: data, as: UTF8.self))"])
+        }
     }
 
     /// Each line as a message; while the first one's turn runs, the rest wait in the queue.

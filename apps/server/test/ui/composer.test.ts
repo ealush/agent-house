@@ -413,6 +413,7 @@ test('desktop, an older host (no sendId): a lost answer is read off its conversa
   await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
   assert.ok((await received(said)) <= 1, 'never typed twice');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 
@@ -431,6 +432,7 @@ test('desktop, an older host: the same words said a moment ago are no proof; the
   await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
   assert.ok((await received(said)) <= 1, 'never typed twice');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 
@@ -1473,6 +1475,7 @@ test('desktop, an older host: a queued send whose answer was lost is found in it
   assert.equal(bodies.length, 1);
   assert.equal((await queue()).filter((q) => q.text === said).length, 1, 'queued once');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

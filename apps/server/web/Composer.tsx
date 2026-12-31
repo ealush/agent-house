@@ -6,7 +6,7 @@ import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
 import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { canUndoDelete, errorToast, offerUndo, showError, showMissing } from './ask.tsx';
+import { canUndoDelete, errorToast, offerTerminal, offerUndo, showError, showMissing } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
@@ -30,7 +30,7 @@ import { forNow, forOf, keepFor, OLD, stillFor, type For } from './writtenFor.ts
 import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { attachmentChips, follow, loseChip, moveAttachments, namesIn, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutFile, withoutLost, type Attachment } from './attachments.tsx';
-import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
+import { removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import type { Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
@@ -40,6 +40,7 @@ import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
 import { mayStop, SPENT_MS } from './spentKey.ts';
 import { quietly } from './hostReach.ts';
+import { isNetworkError } from './errors.ts';
 import { partOf, Plain } from './part.tsx';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
@@ -148,6 +149,8 @@ type Props = {
   onChange?: () => void;
   onNotice?: (msg: string) => void;
   onSettingsOpen?: () => void;
+  /** Its terminal, for a prompt no card shows (`answer_in_terminal`). */
+  onShowTerminal?: () => void;
   /** Hot swap finished: open the replacement window id on this host. */
   onRelaunched?: () => void;
   /** Bumped to pull focus here (e.g. "Reply" on an ask). */
@@ -212,7 +215,7 @@ onCleared(() => (quotesHere()?.forgetQuotes(), quotesHere()?.forgetCopied()));
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
-export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
+export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onShowTerminal, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
   // A hardware keyboard on a touch screen has keys to name.
   const hardwareKeyboard = useHardwareKeyboard();
   const touchOnly = TOUCH_SCREEN && !hardwareKeyboard;
@@ -318,7 +321,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The caret after the tokens, in the commit that put them there: a frame later it could land on
   // what came since (text selected to be typed over, collapsed to after the tokens: typed after them).
   const placedCaret = useRef<number | null>(null);
-  useLayoutEffect(() => follow(files, text), [files, text]);
   useLayoutEffect(() => {
     const caret = placedCaret.current;
     if (caret === null) return;
@@ -586,6 +588,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const typing = rawTrigger?.kind === 'file' ? rawTrigger.start : undefined;
   const mentions = useFileMentions(isShell || noFiles ? null : client.fs, w?.cwd, text, typing);
   // An attachment is a chip where it was put, too; its name wins over a file's of the same name.
+  follow(files, text);
   const named: Chip[] = isShell
     ? []
     : [...mentions.filter((m) => !files.some((f) => f.token === m.path)), ...attachmentChips(files, text).filter((m) => m.start !== typing)];
@@ -670,17 +673,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     else onNotice(`${m.file.name} is still uploading`);
   }
   /** A chip dragged to another place in the text. */
-  function moveChip(m: Chip, to: number) {
-    const next = moveMention(text, m, to, chips.filter((c) => c.start !== m.start));
-    if (next.text === text) return;
+  function moveChip(next: { text: string; caret: number }) {
     cursor.current = -1;
     withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
   }
   function dropMention(m: Chip) {
     if (m.file) return removeFile(m.file.id);
-    const next = removeMention(text, m);
-    cursor.current = -1;
-    withCaret(area, () => (setText(next.text), setCaret(next.caret)), next.caret);
+    moveChip(removeMention(text, m));
   }
 
   /** "/" or "@" from the + menu: typed where the caret is, so its list opens as it does from the keys. */
@@ -975,7 +974,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             onSent(steered, { quiet: true });
             return;
           } catch (e) {
-            showToast({ text: "Queued; couldn't send it now", detail: (e as Error).message, tone: 'error' });
+            if (!offerTerminal(e, "Queued; couldn't send it now", onShowTerminal)) showToast({ text: "Queued; couldn't send it now", detail: (e as Error).message, tone: 'error' });
           }
         }
         updateOutgoing(id, { queueId: result.queueId, state: result.outcome === 'queued' ? 'queued' : 'sent', confirmedAt: Date.now() });
@@ -1013,7 +1012,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             e = again;
           }
         }
-        failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), asked: since || (e instanceof ApiError && e.code === 'prompt_changed'), on: machine, notice: errorToast(e, "Couldn't send") });
+        failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), asked: since || (e instanceof ApiError && e.code === 'prompt_changed'), on: machine, refusal: e instanceof ApiError ? { at: Date.now(), status: e.status, code: e.code || undefined } : isNetworkError(e) ? { at: Date.now() } : undefined, notice: errorToast(e, "Couldn't send", 'message') });
         removeOutgoing([id]);
         // It stands in the conversation, to send again or change (gui/NotSent.tsx). An answer to what's gone, or files only
         // this page has, are back in the box if that's empty; a newer draft keeps its own.
@@ -1426,6 +1425,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           heldSince={w.queueHeld?.since}
           heldOver={w.queueHeld?.by}
           canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
+          onShowTerminal={onShowTerminal}
           undoes={canUndoDelete(features(w.host), 2)}
           onChange={onTrayChange}
           on={machine}

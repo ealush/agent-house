@@ -3,7 +3,7 @@
 // the side effect instead of bouncing systemd or deleting dist.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asOwner, startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
@@ -43,6 +43,7 @@ test('anonymous callers are refused and uploads stay', async () => {
   const uploads = join(ah.dir, 'cache', 'ah', 'uploads');
   mkdirSync(uploads, { recursive: true });
   writeFileSync(join(uploads, 'keep.png'), 'png');
+  utimesSync(join(uploads, 'keep.png'), new Date(0), new Date(0));
   const res = await http(ah, 'POST', '/api/system/uploads/clear', { body: {} });
   assert.equal(res.status, 401);
   assert.equal(existsSync(join(uploads, 'keep.png')), true);
@@ -102,6 +103,7 @@ test('a signed-in device clears the uploads folder and nothing beside it', async
   const leftover = join(uploads, 'keep.png');
   if (existsSync(leftover)) unlinkSync(leftover);
   writeFileSync(join(uploads, 'shot.png'), 'png');
+  utimesSync(join(uploads, 'shot.png'), new Date(0), new Date(0));
   writeFileSync(sibling, 'keep');
   const cookie = await signIn(ah);
   const res = await http(ah, 'POST', '/api/system/uploads/clear', { body: {}, cookie });

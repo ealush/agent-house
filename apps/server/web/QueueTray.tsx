@@ -1,7 +1,7 @@
 import { createPortal, flushSync } from 'react-dom';
 import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
-import { offerResume, removeQueued, showError, takeQueued } from './ask.tsx';
+import { offerResume, offerTerminal, removeQueued, showError, takeQueued } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { AfterABeat } from './loadingStates.tsx';
 import { removeOutgoing, useOutbox, type Outgoing } from './outbox.ts';
@@ -42,7 +42,7 @@ export type QueueTrayHandle = {
 /** `heldReason`, `heldSince`, `heldOver`: why the queue isn't going in now, since when, and the program that covers its agent (its window's `queueHeld`). */
 /** `asks`: a request is open over it, whose answers its coming, growing or going would move. */
 /** `works`: a turn is on, which sending one now would stop. */
-type Props = { held: { open: boolean; set: (open: boolean) => void }; works: boolean; asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; heldOver?: string; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
+type Props = { held: { open: boolean; set: (open: boolean) => void }; works: boolean; asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; heldOver?: string; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void; /** Its terminal, for a prompt no card shows (`answer_in_terminal`). */ onShowTerminal?: () => void };
 
 /** Between two rows (styles.css .queue-rows). */
 const GAP = 4;
@@ -60,7 +60,7 @@ const inOrderOf = (mine: QueueItem[], list: QueueItem[]): QueueItem[] => {
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ held, works, asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, heldOver, canResume, undoes, on, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ held, works, asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, heldOver, canResume, undoes, on, onChange, onShowTerminal }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -150,7 +150,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     try {
       await fn();
     } catch (e) {
-      if (!(canResume && (await offerResume(e, () => client.resume(uid))))) showError(e, `Couldn't ${what}`);
+      if (!offerTerminal(e, `Couldn't ${what}`, onShowTerminal) && !(canResume && (await offerResume(e, () => client.resume(uid))))) showError(e, `Couldn't ${what}`);
     }
     await load();
     onChange();
@@ -393,7 +393,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             // Another session's, or the host's: who it's from and its line. It isn't yours to change or move, though yours move past it.
             <span className="queue-body">
               <span className="queue-from">
-                {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <><b>{q.from.title || q.from.session}</b> {fromWhat(q.from)}</>}
+                {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <><b>{q.from.claims ? `${q.from.icon ? `${q.from.icon} ` : ''}${q.from.claims}` : q.from.title || q.from.session}</b> {q.from.claims ? 'name not verified' : fromWhat(q.from)}</>}
               </span>
               <span className="queue-text" dir="auto" title={q.text}>{fromPeek(q.from, q.text)}</span>
             </span>

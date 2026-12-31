@@ -290,6 +290,7 @@ for (const hold of ['on its way', 'failed'])
     }
     assert.equal(await reloads(r.page), 0);
     await r.shows(hold === 'failed' ? [ASKED] : [ASKED, READING], 'still there');
+    await r.page.unrouteAll({ behavior: 'ignoreErrors' });
     await r.ctx.close();
   });
 
@@ -317,6 +318,7 @@ test('a question asked and failing meanwhile is there to ask again, through a ch
   assert.deepEqual(r.asked[1], r.asked[0], 'the same question');
   assert.equal(await r.page.getByText("Couldn't ask").count(), 0);
   assert.deepEqual(r.errors, []);
+  await r.page.unrouteAll({ behavior: 'wait' });
   await r.ctx.close();
 });
 
@@ -330,6 +332,7 @@ test('an answer comes to the panel that is open by then, once', { skip, timeout:
   await r.shows([ASKED, 'It is read once.'], 'answered');
   assert.ok(await r.box.isEnabled());
   assert.deepEqual(r.errors, []);
+  await r.page.unrouteAll({ behavior: 'wait' });
   await r.ctx.close();
 });
 
@@ -355,6 +358,7 @@ test('what goes with a question half written stays too: a file brought to it, an
   await r.shows([ASKED, 'It is read once.'], 'answered');
   assert.deepEqual(await chips().then((c) => c.filter((x) => were.includes(x))), [], 'gone with the question');
   assert.deepEqual(r.errors, []);
+  await r.page.unrouteAll({ behavior: 'wait' });
   await r.ctx.close();
 });
 
@@ -379,5 +383,6 @@ for (const from of ['its own menu', 'the list'])
     await r.page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
     await r.page.locator('.toast-stack').getByText(/^Removed/).waitFor();
     assert.ok((await reloads(r.page)) > 0, 'nothing of yours is left on it');
+    await r.page.unrouteAll({ behavior: 'wait' });
     await r.ctx.close();
   });

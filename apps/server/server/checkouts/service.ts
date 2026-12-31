@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // Checkouts' imperative shell (docs/spec/18-checkouts.md): atomic exclusive writer
 // ownership in SQLite, automatic worktree isolation & rollback, runtime port/temp
 // allocation, overlap & merge-tree integration checks, resume recreation, and
@@ -195,6 +196,11 @@ export class CheckoutsService {
     this.db = db;
     this.deps = deps;
   }
+
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan('', (after) => this.db.checkout.findMany({ where: { id: { gt: after }, lifecycle: { not: 'reclaimed' } }, orderBy: { id: 'asc' }, take: 100, select: { id: true, repoRoot: true, path: true, tempDir: true } }), (row) => row.id, keep);
+  }
+
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Math.floor(Date.now() / 1000);
@@ -726,6 +732,17 @@ export class CheckoutsService {
   async lookupByPath(cwd: string): Promise<{ path: string; repoRoot: string; branch: string | null; kind: string } | null> {
     const row = await this.rowAround(resolve(cwd));
     return row && { path: row.path, repoRoot: row.repoRoot, branch: row.branch, kind: row.kind };
+  }
+
+  /** Historical roots too: removing a worktree must not split its conversations into another project. No git survey. */
+  async storageRoots(cwds: string[] = []): Promise<Array<{ path: string; repoRoot: string }>> {
+    const roots = await this.db.checkout.findMany({ select: { path: true, repoRoot: true } });
+    for (const cwd of new Set(cwds)) {
+      if (roots.some((r) => isIn(r.path, cwd))) continue;
+      const id = await repoIdentity(cwd).catch(() => null);
+      if (id?.isGit && id.checkoutRoot && id.repoRoot) roots.push({ path: id.checkoutRoot, repoRoot: id.repoRoot });
+    }
+    return roots;
   }
 
   /** What `dir` is where git gave no answer: the checkout ah has it down as. A session that goes on there keeps its ports and its place in it. */

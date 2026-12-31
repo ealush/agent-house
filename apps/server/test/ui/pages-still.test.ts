@@ -105,13 +105,17 @@ test('the shortcut table is drawn once, with each command’s sentence in its ro
     };
     requestAnimationFrame(look);
   });
-  await page.route((u) => /commandDetails/.test(u.pathname), async (route) => {
+  // The sentences come with the palette's chunk (CommandPalette.tsx): hold that, so the table
+  // is drawn with them or not at all, never first without and then taller.
+  await page.route((u) => /CommandPalette-[\w-]+\.js$/.test(u.pathname), async (route) => {
     await new Promise((r) => setTimeout(r, 800));
     await route.continue().catch(() => {});
   });
-  // The page's font first, so the table's height says only what came into it.
+  // The page's font first, so the table's height says only what came into it. Asked for by
+  // name: fonts.ready alone can settle before the preload is even pending on a slow machine,
+  // and then the table is drawn in the fallback and jumps a line when Rubik lands.
   await page.goto(`http://localhost:${ah.port}/`);
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => { await document.fonts.load('16px "Rubik Variable"', 'Search'); await document.fonts.ready; });
   await page.goto(`http://localhost:${ah.port}/#settings/shortcuts`);
   await page.getByText('Search the actions you can run right now').waitFor();
   await page.waitForTimeout(1200);

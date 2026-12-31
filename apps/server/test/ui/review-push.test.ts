@@ -124,6 +124,7 @@ test('desktop: Accept fixes stays Accept fixes, for the fix you read', { skip, t
   assert.notEqual(l.reviewed?.headSha, l.current!.headSha, 'the push nobody read is not the reviewed one');
   assert.equal(((await http(host.ah, 'GET', `${api()}/findings`)).json() as { id: number; state: string }[]).find((x) => x.id === f.id)!.state, 'sent');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

@@ -2,7 +2,9 @@ import type { editQueued } from './editQueued.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi } from './api.ts';
-import { errorText } from './errors.ts';
+import { errorText, type FailureWhere } from './errors.ts';
+import { quietly } from './hostReach.ts';
+import { partOf } from './part.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { toast, toastsShown } from './toast.tsx';
 import { unsent } from './unsent.ts';
@@ -28,6 +30,8 @@ type Task = {
   initial?: string;
   save?: (text: string) => Promise<unknown>;
   failed?: string;
+  /** A failure worth copying (copyDetails.ts), its time taken where it was first seen: its button stands beside OK. */
+  copy?: { error: unknown; where: FailureWhere; at: number };
   resolve: (value: string | boolean | null, also: boolean) => void;
 };
 
@@ -42,12 +46,13 @@ export function push(task: Omit<Task, 'id'>) {
 }
 
 /** A message with a single OK. Escape and the backdrop dismiss it too. */
-export function showNotice(title: string, body?: string) {
+export function showNotice(title: string, body?: string, copy?: Task['copy']) {
   return new Promise<void>((resolve) => {
     push({
       kind: 'alert',
       title,
       body,
+      copy,
       confirmLabel: 'OK',
       cancelLabel: 'OK',
       danger: false,
@@ -65,10 +70,21 @@ const LONG = 160;
  * output) is a Details away, in a notice. With no toast region on the page, a notice.
  */
 export function showError(error: unknown, title = "Couldn't do that"): Promise<void> {
-  if (!toastsShown()) return showNotice(title, errorText(error));
+  if (!toastsShown()) return showNotice(title, errorText(error), { error, where: 'notice', at: Date.now() });
   errorToast(error, title);
   return Promise.resolve();
 }
+
+/** The one late part "Copy details" lives in, asked for through `quietly` as every part
+ *  the page does without is (hostReach.ts). */
+const copyPart = () => quietly(() => import('./CopyDetails.tsx'));
+
+/**
+ * "Copy details" as a button that stands somewhere, loaded late with its builder
+ * (fetched ahead while the host is up, AhMenuView.tsx). Until it has arrived there is
+ * no button at all: never one that does nothing.
+ */
+const CopyDetails = partOf(() => copyPart().then((m) => m.default), false);
 
 /** Something needs a part of the page that's gone, and loading the page again just now didn't bring it (newBuild.ts). */
 export function showMissing(title: string) {
@@ -82,10 +98,18 @@ async function reloadAsked() {
 }
 
 /** Returns the toast id so an explicit retry can dismiss its own error. */
-export function errorToast(error: unknown, title: string): number {
+export function errorToast(error: unknown, title: string, where: FailureWhere = 'notice'): number {
   const reason = errorText(error);
   const long = reason.length > LONG || reason.includes('\n');
-  return toast({ text: title, detail: long ? undefined : reason, tone: 'error', action: long ? { label: 'Details', run: () => void showNotice(title, reason) } : undefined });
+  // A toast has one action: a long reason's is Details, and "Copy details" stands inside
+  // the notice that opens; a short one's is the copy itself, where it's worth copying.
+  const copy = { error, where, at: Date.now() };
+  const id = toast({ text: title, detail: long ? undefined : reason, tone: 'error', action: long ? { label: 'Details', run: () => showNotice(title, reason, copy) } : undefined });
+  // "Copy details" attaches once what runs it has loaded, where the failure is worth
+  // copying (CopyDetails.tsx judges); the toast stands at once either way, and the time
+  // it copies is this failure's, however long Details stands before it's opened.
+  if (!long) void copyPart().then((m) => m.attachCopy(id, copy), () => {});
+  return id;
 }
 
 /** Whether the last thing pressed was a key. */
@@ -254,6 +278,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
         )}
         {unsaved && <p className="form-error" role="alert">{unsaved}</p>}
         <div className="actions">
+          {task.copy && <CopyDetails failure={task.copy} />}
           {task.kind !== 'alert' && (
             <button type="button" ref={cancel} className="btn ghost" onClick={() => finish(dismissValue)}>
               {task.cancelLabel}
@@ -271,6 +296,14 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
       </form>
     </dialog>
   );
+}
+
+/** Send Now's 409 `answer_in_terminal`: its terminal asks something no card shows, so the error
+ *  carries a way there instead of saying "on screen". True when it was that refusal. */
+export function offerTerminal(error: unknown, title: string, show: (() => void) | undefined): boolean {
+  if ((error as { code?: string | null })?.code !== 'answer_in_terminal' || !show) return false;
+  toast({ text: title, detail: errorText(error), tone: 'error', action: { label: 'Show terminal', run: show } });
+  return true;
 }
 
 /**
