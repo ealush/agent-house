@@ -10,6 +10,7 @@ import { restartServer } from './restartServer.ts';
 import type { Section } from './settingsMenu.ts';
 import { sectionsOf } from './settingsSections.ts';
 import { getMode, setThemeMode, type ThemeMode } from './theme.ts';
+import { clearedWords, clearQuestion } from './clearWords.ts';
 
 export const THEMES: { id: ThemeMode; label: string; hint: string }[] = [
   { id: 'system', label: 'System', hint: 'Follow the OS' },
@@ -43,20 +44,22 @@ export async function rebuildServer(onBuilding?: () => void, onFailed?: (log: st
   }
 }
 
-/** Confirm, then empty the uploads folder. The note to show, or null if cancelled or failed. */
-export async function clearUploads(): Promise<string | null> {
+/**
+ * Confirm, then clear the uploads folder. The note to show, or null if cancelled or failed. `features`: the host's, as
+ * the state has them: the question says what stays only where the host keeps it (uploads 3).
+ */
+export async function clearUploads(features?: Record<string, number>): Promise<string | null> {
   if (
     !(await askConfirm({
       title: 'Clear the uploads folder?',
-      body: 'Everything in ~/.cache/ah/uploads is deleted.',
+      body: clearQuestion(features),
       confirm: 'Clear uploads',
       danger: true,
     }))
   )
     return null;
   try {
-    const { removed } = await api.clearUploads();
-    return removed === 0 ? 'Uploads folder is already empty.' : removed === 1 ? 'Cleared 1 file from the uploads folder.' : `Cleared ${removed} files from the uploads folder.`;
+    return clearedWords(await api.clearUploads());
   } catch (e) {
     showError(e, "Couldn't clear the uploads folder");
     return null;
@@ -105,7 +108,7 @@ export function settingsNodes(open: (id: Section) => void, features?: Record<str
       label: 'Clear uploads folder',
       icon: 'trash',
       detail: 'Delete pasted and dropped files on this host',
-      run: () => void clearUploads().then((note) => note && toast(note)),
+      run: () => void clearUploads(features).then((note) => note && toast(note)),
     },
     {
       key: 'pages',

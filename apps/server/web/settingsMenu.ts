@@ -15,6 +15,7 @@ export const SECTION_NAMES = {
   hosts: 'Hosts',
   security: 'Security',
   search: 'Search',
+  storage: 'Storage',
   system: 'System',
 } as const;
 
@@ -27,6 +28,7 @@ export function sectionPart(hash = typeof location === 'undefined' ? '' : locati
   const h = hash.replace(/^#/, '');
   if (h === 'security') return h;
   const part = h.startsWith('settings/') ? h.slice('settings/'.length) : '';
+  if (part.startsWith('storage/')) return 'storage';
   return Object.hasOwn(SECTION_NAMES, part) ? (part as Section) : null;
 }
 

@@ -416,10 +416,14 @@ for (const [name, options] of SCREENS) {
         await page.waitForTimeout(500);
         assert.deepEqual(await lit(), [], 'a finger that scrolls lights no answer');
       }
-      // And a tap on a message opens its menu, half a second after.
+      // And a tap on a message opens its menu, half a second after. It is scrolled into view first, as a
+      // person would: after the scrolls above it can stand below the screen (measured at y 1034 of 844,
+      // the feed at its top), where a tap lands on nothing and no menu can open.
       await fresh();
       await page.waitForTimeout(500);
-      await press(await middle(last.locator('p', { hasText: 'Nothing waits for another.' })));
+      const para = last.locator('p', { hasText: 'Nothing waits for another.' });
+      await para.scrollIntoViewIfNeeded();
+      await press(await middle(para));
       await opened.first().waitFor({ timeout: 3000 });
       assert.match(await opened.first().innerText(), /Quote/);
     }

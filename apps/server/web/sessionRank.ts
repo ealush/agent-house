@@ -13,7 +13,7 @@ export function rankSessions(sessions: Win[], q: string, currentUid: string, cur
       const uid = s.uid.toLowerCase();
       const textScore = !query ? 1 : title.startsWith(query) ? 4 : title.includes(query) ? 3 : uid.startsWith(query) ? 2 : space.includes(query) ? 1 : 0;
       if (textScore === 0) return { s, score: 0 };
-      const isWorker = s.supervision?.managedBy === currentUid ? 20 : 0;
+      const isWorker = (s.chief ?? s.supervision?.managedBy) === currentUid ? 20 : 0;
       const sameSpace = currentSpace && (s.space || s.project) === currentSpace ? 10 : 0;
       const isChief = s.supervision?.role === 'chief' ? 2 : 0;
       return { s, score: textScore + isWorker + sameSpace + isChief };
@@ -23,7 +23,7 @@ export function rankSessions(sessions: Win[], q: string, currentUid: string, cur
     .sort((a, b) => b.s.activity - a.s.activity || b.score - a.score)
     .slice(0, 20)
     .map(({ s }) => {
-      const roleTag = s.supervision?.role === 'chief' ? 'Chief' : s.supervision?.managedBy === currentUid ? 'Sub-session' : s.supervision?.role;
+      const roleTag = s.supervision?.role === 'chief' ? 'Chief' : (s.chief ?? s.supervision?.managedBy) === currentUid ? 'Sub-session' : s.supervision?.role;
       const detail = [roleTag, s.space || s.project, s.agent || 'shell', s.uid].filter(Boolean).join(' · ');
       return { value: `#${s.uid} `, label: s.title || s.name, detail };
     });

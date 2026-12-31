@@ -9,12 +9,12 @@
   },
   "scripts": {
     "dev": "node --watch server/main.ts & vite",
-    "build": "vite build",
+    "build": "node scripts/build-page.mjs",
     "start": "node server/main.ts",
     "serve": "node server/main.ts",
     "setup:tailscale": "node bin/ah.js setup tailscale",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./test/scratch.ts --test ${TEST_SHARD:+--test-shard=$TEST_SHARD} server/*.test.ts server/*/*.test.ts test/*.test.ts test/security/*.test.ts",
+    "test": "if [ -n \"$TEST_SHARD\" ]; then files=$(node ../../scripts/server-shards.mjs \"$TEST_SHARD\") || exit 1; node --import ./test/scratch.ts --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../scripts/test-times.mjs --test-reporter-destination=stdout $files; else node --import ./test/scratch.ts --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../scripts/test-times.mjs --test-reporter-destination=stdout server/*.test.ts server/*/*.test.ts test/*.test.ts test/security/*.test.ts; fi",
     "test:security": "node --import ./test/scratch.ts --test test/security/*.test.ts",
     "test:ui": "node --import ./test/scratch.ts --test --test-concurrency=1 test/ui/*.test.ts",
     "prisma:check": "node scripts/prisma-check.mjs",
@@ -31,7 +31,7 @@
     "@simplewebauthn/server": "^14.0.3",
     "node-pty": "^1.1.0",
     "web-push": "^3.6.7",
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.0",

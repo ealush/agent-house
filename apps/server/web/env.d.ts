@@ -8,7 +8,7 @@ declare module 'react' {
   }
 }
 declare global {
-  /** The features of the server this page was built with (vite.config.ts). */
-  const __AH_FEATURES__: Record<string, number>;
+  /** What the server this page was built with announces, added up (vite.config.ts, hostBehind.ts). */
+  const __AH_FEATURE_SUM__: number;
 }
 export {};

@@ -1,3 +1,5 @@
+import type { UploadCollect } from '../uploadScan.ts';
+import type { SpaceUploadRoots } from './uploadFiles.ts';
 // Spaces' use cases (docs/spec/17-spaces.md): the list, a new plain Space, its preferences
 // and memory, removing and restoring. The rules are model.ts's; the folders are reached
 // through the SpaceFs port (files.ts), the sessions through the deps the composition
@@ -61,6 +63,7 @@ export type SpaceFs = {
   /** Non-hidden files directly in `path` (used to inventory `artifacts/`). */
   listFiles?: (path: string) => Promise<Array<{ name: string; bytes: number; at: number }>>;
   move: (from: string, to: string) => Promise<void>;
+  uploadContent?: (roots: SpaceUploadRoots, keep?: UploadCollect) => Promise<unknown[]>;
   loadJson: (path: string) => Promise<unknown>;
   saveJson: (path: string, value: unknown) => Promise<void>;
 };
@@ -103,6 +106,7 @@ export class SpacesService {
   /** Attached project (short path) → its Space, for the Spaces that are listed now. */
   private attached = new Map<string, string>();
   private revision = 0;
+  private unreadableInputs = false;
   private saving: Promise<void> = Promise.resolve();
 
   private d: SpacesDeps;
@@ -121,7 +125,11 @@ export class SpacesService {
   }
 
   async load(): Promise<void> {
-    const v = (await this.d.fs.loadJson(this.d.stateFile).catch(() => null)) as { removed?: Removed[]; catalog?: SpaceCatalogEntry[] } | null;
+    const v = (await this.d.fs.loadJson(this.d.stateFile).catch((err) => {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') this.unreadableInputs = true;
+      return null;
+    })) as { removed?: Removed[]; catalog?: SpaceCatalogEntry[] } | null;
+    if (v && (typeof v !== 'object' || Array.isArray(v) || (v.catalog !== undefined && !Array.isArray(v.catalog)) || (v.removed !== undefined && !Array.isArray(v.removed)))) this.unreadableInputs = true;
     this.removed = Array.isArray(v?.removed)
       ? v.removed.filter((r) => typeof r?.name === 'string' && typeof r.removedAt === 'number').map((r) => ({ ...r, refs: Array.isArray(r.refs) ? r.refs.filter((x) => typeof x === 'string') : [] }))
       : [];
@@ -141,6 +149,31 @@ export class SpacesService {
   }
 
   /** Rebuilds `attached` from the catalog: a removed Space, or one whose folder is gone, attaches nothing. */
+  /** Read the authoritative inputs, without generating a context snapshot or applying UI limits. */
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    if (this.unreadableInputs) throw new Error('Clear stopped: the saved Space catalog could not be read at startup. Restore it and restart ah.');
+    let saved: unknown;
+    try { saved = await this.d.fs.loadJson(this.d.stateFile); }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Clear stopped: the saved Space catalog could not be read.');
+    }
+    if (saved !== undefined && (!saved || typeof saved !== 'object' || Array.isArray(saved))) throw new Error('Clear stopped: the saved Space catalog could not be read.');
+    const catalog = (saved as { catalog?: unknown; removed?: unknown } | undefined)?.catalog;
+    const removed = (saved as { removed?: unknown } | undefined)?.removed;
+    if ((catalog !== undefined && !Array.isArray(catalog)) || (removed !== undefined && !Array.isArray(removed))) throw new Error('Clear stopped: the saved Space catalog could not be read.');
+    if (!this.d.fs.uploadContent) throw new Error('Clear stopped: Space context cannot be checked on this host.');
+    const known: string[] = [];
+    for (const entry of this.catalog.values()) {
+      if (entry.kind && entry.kind !== 'space') continue;
+      const folder = entry.folder ?? entry.name;
+      if (!folder || folder === '.' || folder === '..' || /[/\\]/.test(folder)) throw new Error('Clear stopped: the saved Space catalog could not be read.');
+      known.push(join(this.d.root, folder));
+    }
+    keep?.([saved]);
+    const content = await this.d.fs.uploadContent({ plain: this.d.root, stored: this.stateSpacesDir(), known }, keep);
+    return keep ? [] : [saved, ...content];
+  }
+
   private reindex(): void {
     const next = new Map<string, string>();
     for (const c of this.catalog.values()) {

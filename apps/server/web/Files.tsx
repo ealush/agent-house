@@ -6,7 +6,9 @@ import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { errorText } from './errors.ts';
+import { FileDownload, FilesDownload, downloadFiles } from './FileDownload.tsx';
 import { PathName } from './PathName.tsx';
+import { FolderDownload } from './FolderDownload.tsx';
 
 // File explorer + transfer. Browse the host from the session's folder, pull files
 // down to this device, push files up into any folder, and hand a path to the
@@ -26,6 +28,7 @@ type Props = {
    * each its button's words and what it says to a screen reader about this file.
    */
   rowActions?: (path: string, name: string) => Array<{ label: string; aria: string; run: () => void }>;
+  archives?: boolean;
 };
 
 const MENTION_AGENTS = new Set(['claude', 'codex', 'gemini', 'opencode']);
@@ -44,7 +47,7 @@ export function relativeTo(cwd: string, path: string): string {
   return path.startsWith(cwd + '/') ? path.slice(cwd.length + 1) : path;
 }
 
-export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowActions }: Props) {
+export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowActions, archives = false }: Props) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [path, setPath] = useState(start);
   const [hidden, setHidden] = useState(false);
@@ -54,6 +57,9 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
   const [dragging, setDragging] = useState(false);
   const [mention, setMention] = useState(() => MENTION_AGENTS.has(agent ?? ''));
   const [rootList, setRootList] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [folderDownload, setFolderDownload] = useState<string | null>(null);
   const crumbsRef = useRef<HTMLElement>(null);
 
   const load = (p = path) => {
@@ -71,6 +77,8 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       });
   };
   useEffect(() => load(path), [path, hidden]);
+  useEffect(() => setSelected(new Set()), [path, hidden]);
+  const chosen = (listing?.entries ?? []).filter((e) => e.type === 'file' && selected.has(e.name)).map((e) => ({ name: e.name, url: fs.url(`${listing!.path}/${e.name}`.replace(/\/+/g, '/'), true) }));
 
   function insert(abs: string) {
     const rel = relativeTo(cwd, abs);
@@ -191,6 +199,15 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
         </button>
       </div>
 
+      <div className="fs-transfer">
+        {selecting ? <>
+          <span className="fs-selected" role="status">{chosen.length} selected</span>
+          <FilesDownload files={chosen} filled disabled={!chosen.length} />
+          <button className="btn ghost small" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Cancel</button>
+        </> : <button className="btn ghost small" aria-pressed={selecting} onClick={() => setSelecting(true)}>Select files</button>}
+        {archives && listing && !selecting && <><span className="spacer" /><FolderHeadMenu onDownload={() => setFolderDownload(listing.path)} /></>}
+      </div>
+
       <div className="fs-list">
         {error && <p className="form-error" role="alert">{error}</p>}
         {listing && listing.entries.length === 0 && <p className="hint">Empty folder. Drop files here to upload them.</p>}
@@ -199,6 +216,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
             const abs = `${listing.path}/${e.name}`.replace(/\/+/g, '/');
             return (
               <li key={e.name} className={`fs-row ${e.type}`}>
+                {selecting && e.type === 'file' && <label className="fs-select"><input type="checkbox" aria-label={`Select ${e.name}`} checked={selected.has(e.name)} onChange={(ev) => setSelected((s) => { const next = new Set(s); if (ev.target.checked) next.add(e.name); else next.delete(e.name); return next; })} /></label>}
                 <button className="fs-name" onClick={() => open(e)}>
                   <span aria-hidden className="fs-icon">
                     {e.type === 'dir' ? '▸' : isImage(e.name) ? '▣' : ''}
@@ -218,18 +236,17 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
                         {a.label}
                       </button>
                     ))}
-                    <RowMenu name={e.name} actions={rowActions(abs, e.name)} download={e.type === 'file' ? fs.url(abs, true) : null} />
+                    <RowMenu name={e.name} actions={rowActions(abs, e.name)} download={e.type === 'file' ? fs.url(abs, true) : null} downloadFolder={archives && e.type === 'dir' ? () => setFolderDownload(abs) : undefined} />
                   </>
                 ) : (
-                  <button className="btn ghost small" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
+                  <button className="btn ghost small fs-insert" onClick={() => insert(abs)} title={`Insert ${mention ? '@mention' : 'path'} into the session`}>
                     Insert
                   </button>
                 )}
                 {e.type === 'file' && (
-                  <a className="btn ghost small fs-act" href={fs.url(abs, true)} download={e.name} title="Download to this device" aria-label={`Download ${e.name}`}>
-                    ↓
-                  </a>
+                  <FileDownload url={fs.url(abs, true)} name={e.name} ariaLabel={`Download ${e.name}`} />
                 )}
+                {archives && e.type === 'dir' && !rowActions && <RowMenu name={e.name} actions={[]} download={null} downloadFolder={() => setFolderDownload(abs)} />}
               </li>
             );
           })}
@@ -260,21 +277,24 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
       </div>
 
       {dragging && <div className="drop-hint">Drop to upload into {crumbs.at(-1) ?? '/'}</div>}
+      {folderDownload && <FolderDownload url={fs.url(folderDownload)} onClose={() => setFolderDownload(null)} />}
 
       {preview && (
         <div className="fs-preview" onClick={() => setPreview(null)}>
           <div className="fs-preview-card" onClick={(e) => e.stopPropagation()}>
-            <div className="capture-head">
-              <h2 className="hint"><PathName path={preview.path} /></h2>
-              <button className="btn small" onClick={() => insert(preview.path)}>
-                Insert
-              </button>
-              <a className="btn ghost small" href={fs.url(preview.path, true)} download>
-                Download
-              </a>
-              <button className="btn ghost small" onClick={() => setPreview(null)}>
-                Close
-              </button>
+            <div className="capture-head fs-preview-head">
+              <h2 className="fs-preview-name">{preview.path.split('/').at(-1)}</h2>
+              <span className="fs-preview-path mono"><PathName path={preview.path} folderOnly /></span>
+              <div className="fs-preview-actions">
+                <FileDownload filled url={fs.url(preview.path, true)} name={preview.path.split('/').at(-1)!} />
+                <button className="btn ghost small" onClick={() => insert(preview.path)}>
+                  Insert
+                </button>
+                <span className="spacer" />
+                <button className="icon-btn small" aria-label="Close" onClick={() => setPreview(null)}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
             </div>
             {preview.text !== undefined ? <pre>{preview.text}</pre> : <img src={fs.url(preview.path)} alt="" />}
           </div>
@@ -285,7 +305,7 @@ export function FilesPanel({ fs, start, cwd, agent, onInsert, onOpenFile, rowAct
 }
 
 /** A phone's row: its actions in a menu (an action sheet), not buttons that push its name off. */
-function RowMenu({ name, actions, download }: { name: string; actions: Array<{ label: string; run: () => void }>; download: string | null }) {
+function RowMenu({ name, actions, download, downloadFolder }: { name: string; actions: Array<{ label: string; run: () => void }>; download: string | null; downloadFolder?: () => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const items = [
@@ -296,21 +316,34 @@ function RowMenu({ name, actions, download }: { name: string; actions: Array<{ l
             id: 'download',
             label: 'Download',
             onAction: () => {
-              const a = document.createElement('a');
-              a.href = download;
-              a.download = name;
-              a.click();
+              downloadFiles([{ url: download, name }]);
             },
           },
         ]
       : []),
+    ...(downloadFolder ? [{ id: 'download-folder', label: 'Download folder', onAction: downloadFolder }] : []),
   ];
   return (
-    <span className="menu-wrap fs-row-menu">
+    <span className={`menu-wrap fs-row-menu${downloadFolder ? ' fs-row-menu-always' : ''}`}>
       <button ref={button} className="icon-btn small" aria-label={`${name}: more`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="more" size={16} />
       </button>
       <AhMenu label={name} trigger={button} open={open} onOpenChange={setOpen} sheet items={items} />
+    </span>
+  );
+}
+
+/** The folder head's "…": downloading the folder lives here, not in the transfer bar. */
+function FolderHeadMenu({ onDownload }: { onDownload: () => void }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <span className="menu-wrap">
+      <button ref={button} className="icon-btn small" aria-label="This folder: more" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="more" size={16} />
+      </button>
+      <AhMenu label="This folder" trigger={button} open={open} onOpenChange={setOpen} sheet
+        items={[{ id: 'download-folder', label: 'Download folder', onAction: onDownload }]} />
     </span>
   );
 }

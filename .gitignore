@@ -1,5 +1,7 @@
 node_modules
 dist
+# A build of the page on its way there (apps/server/scripts/build-page.mjs).
+.dist-*
 *.log
 # Prisma 7's client, generated at install (apps/server/prisma/schema.prisma).
 apps/server/generated

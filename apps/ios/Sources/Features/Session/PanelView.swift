@@ -944,7 +944,12 @@ private struct QueuePanel: View {
                     if let from = item.from {
                         HStack(spacing: 5) {
                             FromMark(from: from, size: 14)
-                            Text(from.heading).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                            if let claimed = from.claimedName {
+                                ClaimedSenderLine(name: claimed, nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
+                                                  doubtFont: .ah(.caption), doubtColor: theme.muted)
+                            } else {
+                                Text(from.heading).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
+                            }
                         }
                     }
                     Text(Uploads.summary(item.text)).lineLimit(4)

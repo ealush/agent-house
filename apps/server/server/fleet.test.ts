@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { ensureMigrated, getDb } from './db.ts';
 import { FleetError, MailboxStore } from './fleet/mailbox.ts';
 import { TaskStore } from './fleet/tasks.ts';
@@ -177,4 +178,91 @@ test('TaskStore: tasks said to be done whose check failed come first, also past 
   assert.deepEqual((await tasks.list({ space: 'Orbit', limit: 1 })).length, 1);
   assert.deepEqual((await tasks.list({ space: 'Orbit', status: 'done' })).map((t) => t.title).slice(2).sort(), ['passed', 'unchecked'], 'among the done ones too');
   assert.deepEqual((await tasks.list({ space: 'Orbit', status: 'cancelled' })).map((t) => t.title), ['cancelled'], 'a list of others has none of them');
+});
+
+function dependencyStore(): TaskStore {
+  const path = join(mkdtempSync(join(tmpdir(), 'ah-task-deps-')), 'ah.db');
+  // Replay the committed schema in process for tests of the store's transactions.
+  const schema = new DatabaseSync(path);
+  const migrations = new URL('../prisma/migrations/', import.meta.url);
+  for (const name of readdirSync(migrations).filter((name) => /^\d/.test(name)).sort()) {
+    schema.exec(readFileSync(new URL(`${name}/migration.sql`, migrations), 'utf8'));
+  }
+  schema.close();
+  return new TaskStore(getDb(path));
+}
+
+const invalidTask = (message: RegExp) => ({ status: 400, code: 'invalid_task', message });
+
+test('task dependencies: create refuses a missing predecessor', async () => {
+  const tasks = dependencyStore();
+  const missing = 'tk-deadbeef';
+  await assert.rejects(tasks.create({ title: 'Print', dependsOn: [missing] }), invalidTask(/tk-deadbeef/));
+  assert.deepEqual(await tasks.list(), []);
+});
+
+test('task dependencies: update refuses a missing predecessor and changes nothing', async () => {
+  const tasks = dependencyStore();
+  const task = await tasks.create({ title: 'Print' });
+  await assert.rejects(tasks.update(task.id, { title: 'Print again', dependsOn: ['tk-deadbeef'] }), invalidTask(/tk-deadbeef/));
+  assert.deepEqual(await tasks.get(task.id), task);
+});
+
+test('task dependencies: update refuses a task depending on itself', async () => {
+  const tasks = dependencyStore();
+  const task = await tasks.create({ title: 'Print' });
+  await assert.rejects(tasks.update(task.id, { dependsOn: [task.id] }), invalidTask(new RegExp(`${task.id}.*itself`)));
+  assert.deepEqual(await tasks.get(task.id), task);
+});
+
+for (const length of [2, 3]) {
+  test(`task dependencies: update refuses and names a circle of ${length} tasks`, async () => {
+    const tasks = dependencyStore();
+    const first = await tasks.create({ title: 'Set the type' });
+    const chain = [first.id];
+    for (let n = 1; n < length; n++) {
+      const { id } = await tasks.create({ title: `Proof ${n}`, dependsOn: [chain[0]] });
+      chain.unshift(id);
+    }
+    const circle = [first.id, ...chain].join(' -> ');
+    await assert.rejects(tasks.update(first.id, { dependsOn: [chain[0]] }), invalidTask(new RegExp(circle)));
+    assert.deepEqual(await tasks.get(first.id), first);
+  });
+}
+
+test('task dependencies: two paths to the same predecessor are allowed', async () => {
+  const tasks = dependencyStore();
+  const { id: root } = await tasks.create({ title: 'Set the type' });
+  const { id: front } = await tasks.create({ title: 'Proof the front', dependsOn: [root] });
+  const { id: back } = await tasks.create({ title: 'Proof the back', dependsOn: [root] });
+  const task = await tasks.create({ title: 'Print' });
+  assert.deepEqual((await tasks.update(task.id, { dependsOn: [front, back] })).dependsOn, [front, back]);
+});
+
+test('task dependencies: an unchanged list can keep a deleted predecessor and can be repaired', async () => {
+  const tasks = dependencyStore();
+  const predecessor = await tasks.create({ title: 'Set the type' });
+  const task = await tasks.create({ title: 'Print', dependsOn: [predecessor.id] });
+  await tasks.remove(predecessor.id);
+  const finished = await tasks.update(task.id, { status: 'done' });
+  assert.deepEqual([finished.status, finished.dependsOn], ['done', task.dependsOn]);
+  const edited = await tasks.update(task.id, { title: 'Printed', dependsOn: task.dependsOn });
+  assert.deepEqual([edited.title, edited.dependsOn], ['Printed', task.dependsOn]);
+  assert.deepEqual((await tasks.update(task.id, { dependsOn: [] })).dependsOn, []);
+});
+
+test('task dependencies: concurrent updates cannot close a circle', async () => {
+  const tasks = dependencyStore();
+  const first = await tasks.create({ title: 'Set the type' });
+  const second = await tasks.create({ title: 'Proof the print' });
+  const results = await Promise.allSettled([
+    tasks.update(first.id, { dependsOn: [second.id] }),
+    tasks.update(second.id, { dependsOn: [first.id] }),
+  ]);
+  const succeeded = results.filter((result) => result.status === 'fulfilled');
+  const failed = results.filter((result) => result.status === 'rejected');
+  assert.equal(succeeded.length, 1);
+  assert.equal(failed.length, 1);
+  assert.deepEqual([failed[0].reason.status, failed[0].reason.code], [400, 'invalid_task']);
+  assert.deepEqual((await tasks.get(succeeded[0].value.dependsOn[0])).dependsOn, []);
 });

@@ -12,6 +12,7 @@ import {
   parseSseChunk,
   resolvePickerChoice,
   howToDecide,
+  limitPercent,
   yesRow,
   shellLine,
   setupSays,
@@ -40,6 +41,16 @@ test('parseDuration and formatDuration handle single, compound and invalid spans
   assert.equal(formatDuration(300), '5m');
   assert.equal(formatDuration(7200), '2h');
   assert.equal(formatDuration(86400), '1d');
+});
+
+test('a limit percent is said whole and down, as on the other surfaces', () => {
+  assert.equal(limitPercent(62.3456789), '62');
+  assert.equal(limitPercent(12.5), '12');
+  assert.equal(limitPercent(99.9), '99');
+  assert.equal(limitPercent(100), '100');
+  assert.equal(limitPercent(0.5), '0');
+  assert.equal(limitPercent(null), '?');
+  assert.equal(limitPercent(undefined), '?');
 });
 
 test('parseSseChunk buffers partial frames and parses JSON events', () => {

@@ -446,3 +446,23 @@ private struct LostAnswerTaken: HTTPTransport {
     #expect(sent(knows: false, before: .queued, working: true) == .queued)
     #expect(sent(asks: "ask1", before: .sent, working: false) == .sending, "the answer to its request goes in at once")
 }
+
+/// Earlier words: a Reused prompt chip over the box sends its whole text ahead of the
+/// new words, though the text field holds only the new words. It does not survive.
+@MainActor
+@Test func aReusedPromptChipSendsAheadOfTheNewWordsOnce() async {
+    let host = SlowHost()
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: SlowUploads(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let composer = ComposerModel(api: api, outbox: Outbox(), key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
+    composer.addSnippet(kind: .reuse, body: "old words [Image #1]")
+    composer.text = "new words"
+    #expect(composer.text == "new words")
+    #expect(composer.submit(working: true))
+    await composer.settle()
+    #expect(await host.sent == ["old words [Image #1]\n\nnew words"])
+    #expect(composer.isEmpty && composer.snippets.isEmpty)
+    composer.text = "again"
+    #expect(composer.submit(working: true))
+    await composer.settle()
+    #expect(await host.sent == ["old words [Image #1]\n\nnew words", "again"])
+}

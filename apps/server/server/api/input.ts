@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Caller } from '../auth.ts';
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
-import { SENDER_UNKNOWN } from '../envelope.ts';
+import { isUnknown, SENDER_UNKNOWN } from '../envelope.ts';
 import { actorUid, askerOf, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
 import { namedByHub, yoursOnly } from '../hosts/decision.ts';
 import { PERSON_ONLY } from '../supervision.ts';
@@ -12,6 +12,7 @@ import type { Core } from '../core.ts';
 import { draftParts, type Drafts, type DraftWriter } from '../drafts.ts';
 import { route, type Audit, type Route } from './router.ts';
 import { DomainError, failure } from '../errors.ts';
+import { markYours } from '../yours.ts';
 
 export type InputRouteDeps = {
   audit: Audit;
@@ -49,24 +50,30 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       if (id !== undefined && !/^[\w-]{1,40}$/.test(id)) throw new HttpError(400, 'invalid id');
       const text = str(body.text, 'text', MESSAGE_MAX);
       const prompt = promptSeen(body);
+      // A claimed name is read only for a caller ah can't name; known callers are refused, never silently renamed.
+      const says = saysWho(req);
+      if ((body.from !== undefined || body.icon !== undefined) && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
+      const by = isUnknown(says) && (body.from !== undefined || body.icon !== undefined) ? core.claimedSender(body.from, body.icon) : says;
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by: saysWho(req), actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });
         throw err;
       }
+      if (byPerson(req, caller)) markYours(core.registry, core.registry.uidOf(m[1]) ?? m[1]);
       audit(req, 'session.send', { ref: m[1], window: out.windowId, outcome: out.outcome, resumed: out.resumed });
       if (devlog.enabled) devlog.event('send', { ref: m[1], id, ...out, enter: body.enter !== false, ...(await messageDetail(text)) });
       return send(res, 200, out);
     }),
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/answer$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/answer$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const answer = body.answer;
       if (answer !== 'approve' && answer !== 'deny') throw new HttpError(400, 'answer must be approve or deny');
       const prompt = promptSeen(body);
       const { judged } = await core.answer(m[1], answer, prompt, actorUid(req), ownerAsks(req)).catch(refused(req, m[1]));
+      if (byPerson(req, caller)) markYours(core.registry, m[1]);
       audit(req, `session.${answer}`, { uid: m[1], ...(judged ? { judged } : {}) });
       devlog.event('answer', { uid: m[1], answer, prompt });
       return send(res, 200, { ok: true });
@@ -84,27 +91,30 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req);
       const key = str(body.key, 'key', 8);
       const option = await core.choose(m[1], key, actorUid(req), promptSeen(body), byPerson(req, caller), personDevice(req, caller), ownerAsks(req)).catch(refused(req, m[1]));
+      if (byPerson(req, caller)) markYours(core.registry, m[1]);
       audit(req, 'session.choose', { uid: m[1], key, label: option.label.slice(0, 80), ...(option.judged ? { judged: option.judged } : {}) });
       return send(res, 200, { ok: true, label: option.label });
     }),
     // The screen in front of an agent's prompt: what it asks to have typed (a code, an
     // API key — never logged), Esc back a step where it says so, or the address a
     // browser elsewhere ended on after a sign-in that hands back to this host.
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/gate$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/gate$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const actor = actorUid(req);
       // A sign-in's callback address carries its one-time code: never in the audit log.
       if (body.callback !== undefined) {
         const { status } = await core.answerGate(m[1], { callback: str(body.callback, 'callback', 8192) }, actor, ownerAsks(req));
+        if (byPerson(req, caller)) markYours(core.registry, m[1]);
         audit(req, 'session.gate', { uid: m[1], callback: true, status });
         return send(res, 200, { ok: true, status });
       }
       if (body.back === true) await core.answerGate(m[1], { back: true }, actor, ownerAsks(req));
       else await core.answerGate(m[1], { text: str(body.text, 'text', 4000) }, actor, ownerAsks(req));
+      if (byPerson(req, caller)) markYours(core.registry, m[1]);
       audit(req, 'session.gate', { uid: m[1], ...(body.back === true ? { back: true } : { typed: true }) });
       return send(res, 200, { ok: true });
     }),
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/questions$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/questions$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const actor = actorUid(req);
       const answerOf = (a: any) => ({
@@ -116,6 +126,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       if (body.chat === true) {
         // "Chat about this": decline the questions and talk it over instead.
         await core.chatAboutQuestions(m[1], body.question === undefined ? undefined : str(body.question, 'question', 2000), actor, prompt, ownerAsks(req));
+        if (byPerson(req, caller)) markYours(core.registry, m[1]);
         audit(req, 'session.questions.chat', { uid: m[1] });
         return send(res, 200, { ok: true });
       }
@@ -123,12 +134,14 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
         // One question: the one the dialog shows now.
         const current = body.current as { question?: unknown; answer?: unknown };
         await core.answerDialogQuestion(m[1], str(current.question, 'question', 2000), answerOf(current.answer), actor, prompt, ownerAsks(req));
+        if (byPerson(req, caller)) markYours(core.registry, m[1]);
         audit(req, 'session.questions', { uid: m[1], count: 1 });
         return send(res, 200, { ok: true });
       }
       if (!Array.isArray(body.answers) || body.answers.length > 8) throw new HttpError(400, 'answers must be a list');
       const answers = body.answers.map(answerOf);
       await core.answerQuestions(m[1], answers, actor, prompt, ownerAsks(req));
+      if (byPerson(req, caller)) markYours(core.registry, m[1]);
       audit(req, 'session.questions', { uid: m[1], count: answers.length });
       return send(res, 200, { ok: true });
     }),
@@ -155,7 +168,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       audit(req, 'session.settings', { uid: m[1], setting, outcome: out.outcome });
       return send(res, 200, out);
     }),
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/relaunch$/, async ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/relaunch$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const change = {
         ...(body.model !== undefined ? { model: str(body.model, 'model', 80) } : {}),
@@ -165,6 +178,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       if (body.interrupt !== undefined && typeof body.interrupt !== 'boolean') throw new HttpError(400, 'interrupt must be a boolean');
       const interrupt = body.interrupt === true;
       const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, owner: ownerAsks(req), ...namedByHub(body) });
+      if (byPerson(req, caller)) markYours(core.registry, out.uid);
       audit(req, 'session.relaunch', { uid: m[1], ...change, ...(interrupt ? { interrupt } : {}), window: out.id });
       return send(res, 200, out);
     }),

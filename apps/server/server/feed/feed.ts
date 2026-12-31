@@ -63,6 +63,20 @@ export const RESENDS: Record<string, Resend> = {
   claude: { parent: claudePromptParent, rest: claudeTypedAgain },
 };
 
+/** The same rule for readers that walk a transcript themselves (exports): each entry as shown. */
+export class ResendTracker {
+  private prompt: { entry: Entry; parent: string } | null = null;
+  private readonly resend: Resend | undefined;
+  constructor(resend: Resend | undefined) { this.resend = resend; }
+  reset() { this.prompt = null; }
+  shown(entry: Entry, line: unknown): Entry {
+    const parent = typeof line === 'string' || line === null ? line : this.resend?.parent(line) ?? null;
+    const was = parent && this.prompt?.parent === parent ? this.prompt.entry : null;
+    if (parent && entry.role === 'user' && entry.step === 'message') this.prompt = { entry, parent };
+    return (was && this.resend?.rest(was, entry)) || entry;
+  }
+}
+
 /**
  * Your messages as you typed them: the line ah put after a session's link
  * (server/sessionLinks.ts) is the agent's to read, not part of what you said. One ah typed
@@ -132,8 +146,7 @@ export class TranscriptFeed {
   private read = 0;
   /** An entry waiting for the line that may finish it (`Fold`), since when, and where its line hangs (`Resend`). */
   private held: { entry: Entry; line: unknown; since: number; parent: string | null } | null = null;
-  /** Your last message as read, and where its line hangs (`Resend`). */
-  private prompt: { entry: Entry; parent: string } | null = null;
+  private readonly resends: ResendTracker;
   private offset = 0;
   private rest = Buffer.alloc(0);
   private ino = 0;
@@ -158,6 +171,7 @@ export class TranscriptFeed {
     this.from = from;
     this.fold = fold;
     this.resend = resend;
+    this.resends = new ResendTracker(resend);
   }
 
   /** Line number of the last line read, short of an entry still held: readers carry on from it. */
@@ -271,9 +285,7 @@ export class TranscriptFeed {
 
   /** In order; a message that took the place of the last one, repeating it, shows only what it adds. */
   private push(entry: Entry, parent: string | null) {
-    const was = parent && this.prompt?.parent === parent ? this.prompt.entry : null;
-    if (parent && entry.role === 'user' && entry.step === 'message') this.prompt = { entry, parent };
-    this.entries.push((was && this.resend?.rest(was, entry)) || entry);
+    this.entries.push(this.resends.shown(entry, parent));
   }
 
   private reset() {
@@ -281,7 +293,7 @@ export class TranscriptFeed {
     this.offset = 0;
     this.read = 0;
     this.held = null;
-    this.prompt = null;
+    this.resends.reset();
     this.joined = this.join?.();
     this.calledAt.clear();
     this.floor = 0;

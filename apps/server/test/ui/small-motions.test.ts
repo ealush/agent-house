@@ -281,5 +281,6 @@ for (const [engine, , path] of ENGINES)
     assert.deepEqual(words, ['Copied', 'Copy', true], 'the second failed: taken back at once, not as its time is up');
     await page.locator('.toast').getByText("Couldn't copy").waitFor({ timeout: 5000 });
     assert.equal(await page.locator('.address-row [role="status"]').textContent(), '');
+    await page.unrouteAll({ behavior: 'wait' });
     await done();
   });

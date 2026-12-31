@@ -4480,6 +4480,13 @@ a.btn {
   font-size: var(--type-12);
 }
 
+/* "Copy details" says "Copied" in its own place, as wide as the longer words all
+   along, so the reason beside it doesn't wrap anew under the reader. */
+.toast-act.copy {
+  min-width: 7.4em;
+  text-align: center;
+}
+
 .toast-act {
   position: relative;
   flex: none;
@@ -4727,6 +4734,42 @@ a.btn {
   visibility: hidden;
 }
 
+.fs-transfer {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.fs-selected { color: var(--muted); font-size: var(--type-13); }
+.fs-preview-head { flex-direction: column; align-items: stretch; gap: 8px; }
+.fs-preview-head h2.fs-preview-name { white-space: normal; overflow: visible; text-overflow: clip; }
+.fs-preview-name { margin: 0; font-size: var(--type-14); font-weight: 600; overflow-wrap: anywhere; }
+.fs-preview-path { display: block; min-width: 0; color: var(--muted); font-size: var(--type-12); }
+.fs-preview-actions { display: flex; align-items: center; gap: 8px; }
+.fs-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.fs-row > .btn { min-height: 44px; }
+.fs-row > .btn.fs-download {
+  display: inline-flex;
+  min-height: 44px;
+}
+/* At a phone's width a long name gives way last: Insert goes first (it is in the
+   preview and the menu), then the size. */
+@media (max-width: 480px) {
+  .fs-row > .btn.fs-insert { display: none; }
+  .fs-row .fs-size { display: none; }
+}
+.folder-download-body { padding: 20px; }
+.folder-download-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
 .fs-foot {
   flex-wrap: wrap;
   row-gap: 6px;
@@ -4748,6 +4791,8 @@ a.btn {
 }
 
 .crumbs {
+  position: relative;
+  z-index: 1;
   min-width: 0;
   flex: 1;
   overflow-x: auto;
@@ -4790,6 +4835,7 @@ a.btn {
 }
 
 .fs-name {
+  min-height: 44px;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -6380,7 +6426,7 @@ label:has(> input[type='checkbox'][switch]) small {
 .narrow .fs-row:has(.fs-row-menu) > .fs-act {
   display: none;
 }
-.narrow .fs-row-menu {
+.narrow .fs-row-menu, .fs-row-menu-always {
   display: inline-flex;
 }
 /* In a Space's sheet the browser keeps to the screen: a long path scrolls in its bar. */
@@ -8015,6 +8061,18 @@ ul.queue-items {
   overflow-wrap: anywhere;
 }
 
+/* On a phone "Copy details" goes under the row's old controls, which keep their line
+   with the cross, instead of squeezing the words or leaving the cross alone. */
+@media (max-width: 640px) {
+  .composer.message-box .failed-draft {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .composer.message-box .failed-draft > [data-room] {
+    grid-area: 3 / 2 / 4 / 5;
+    justify-self: end;
+  }
+}
+
 /* A phone on its side: one line of them, so your own words and Send are in sight. */
 @media (max-height: 430px) {
   .composer.message-box.mobile .failed-draft > :nth-child(2) {
@@ -8666,14 +8724,18 @@ ul.queue-items {
 
 .file-preview-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
+.file-preview-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.file-preview-name { font-weight: 600; overflow-wrap: anywhere; }
+.file-preview-actions { display: flex; align-items: center; gap: 8px; }
 
 .file-preview-path {
-  flex: 1;
+  display: block;
   min-width: 0;
   color: var(--muted);
   font-size: var(--type-12);
@@ -14378,8 +14440,265 @@ a:active {
   animation: press-lift var(--dur-rise) var(--ease-sheet) forwards;
 }
 
-.press-lift > * {
+.press-lift > *,
+.press-lift .press-copy {
   border-bottom: 0;
+}
+
+.press-lift .press-copy::after {
+  content: none;
+}
+
+/* Ancestor shells around a lifted row keep every list/page selector and @container query matching without drawing boxes of their own. */
+.press-shell {
+  display: contents !important;
+  list-style: none !important;
+}
+
+.press-shell::before,
+.press-shell::after {
+  content: none !important;
+}
+
+.press-shell.press-shell-box {
+  display: block !important;
+  box-sizing: content-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+/* Held-finger session preview card (PressMenuView.tsx, PLT-3): grows from the row to a fixed-size card. */
+.press-lift.press-peek {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px 16px;
+  border-radius: var(--corner-group);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--elev-2);
+  cursor: pointer;
+  transform-origin: top left;
+  animation: press-peek var(--dur-rise) var(--ease-sheet) forwards;
+}
+
+.press-menu.closing .press-lift.press-peek {
+  animation: press-peek-out var(--dur-fade) var(--ease) forwards;
+}
+
+.press-peek-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  flex: none;
+}
+
+.press-peek-head .session-disc {
+  width: 44px;
+  height: 44px;
+}
+
+.press-peek-title {
+  font-weight: 600;
+  font-size: var(--type-17);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.press-peek-age {
+  color: var(--muted);
+  font-size: var(--type-13);
+  white-space: nowrap;
+}
+
+.press-peek-said {
+  display: grid;
+  gap: 3px;
+  flex: none;
+}
+
+/* Exact height of label (16) + gap (3px) + 2 lines (40), matching .press-peek-bones so the agent block never moves when the feed answers. */
+.press-peek-said.you {
+  min-height: calc(56rem / 14 + 3px);
+  align-content: start;
+}
+
+.press-peek-by {
+  color: var(--muted);
+  font-size: var(--type-13);
+  line-height: calc(16rem / 14);
+}
+
+.press-peek-words {
+  font-size: var(--type-15);
+  line-height: calc(20rem / 14);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.press-peek-words.you {
+  -webkit-line-clamp: 2;
+}
+
+.press-peek-wants {
+  display: grid;
+  gap: 4px;
+  flex: none;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--accent);
+  border-radius: calc(var(--corner-group) - var(--space-8));
+}
+
+.press-peek-wants .press-peek-by {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.press-peek-wants code {
+  font-family: var(--mono);
+  font-size: var(--type-14);
+  line-height: calc(18rem / 14);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.press-peek-wants-text {
+  font-size: var(--type-14);
+  line-height: calc(18rem / 14);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.press-peek-shell {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.press-peek-shell pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--type-13);
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre;
+  overflow: hidden;
+}
+
+.press-peek-foot {
+  color: var(--muted);
+  font-size: var(--type-13);
+  line-height: calc(16rem / 14);
+  margin-top: auto;
+  flex: none;
+}
+
+.press-peek-empty {
+  color: var(--muted);
+  font-size: var(--type-15);
+  line-height: calc(20rem / 14);
+}
+
+.press-peek-bones {
+  height: calc(56rem / 14 + 3px);
+  grid-template-rows: calc(16rem / 14) calc(40rem / 14);
+  align-items: center;
+}
+
+.press-peek-bones-lines {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: calc(40rem / 14);
+}
+
+.press-peek-bone {
+  display: block;
+  height: 12px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+@keyframes press-peek {
+  from {
+    transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(var(--from-sx, 1), var(--from-sy, 0.25));
+  }
+  to {
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes press-peek-out {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(var(--from-sx, 1), var(--from-sy, 0.25));
+  }
+}
+
+@media (max-height: 460px) {
+  .press-lift.press-peek {
+    gap: 5px;
+    padding: 10px 14px;
+  }
+  .press-peek-head {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .press-peek-head .session-disc {
+    width: 32px;
+    height: 32px;
+  }
+  .press-peek-said.you {
+    min-height: calc(36rem / 14 + 3px);
+  }
+  .press-peek-bones {
+    height: calc(36rem / 14 + 3px);
+    grid-template-rows: calc(16rem / 14) calc(20rem / 14);
+  }
+  .press-peek-bones-lines {
+    height: calc(20rem / 14);
+  }
+  .press-peek-bones-lines .press-peek-bone:nth-child(2) {
+    display: none;
+  }
+  .press-peek-words,
+  .press-peek-words.you {
+    -webkit-line-clamp: 1;
+  }
+  .press-peek-wants {
+    gap: 2px;
+    padding: 6px 10px 7px;
+  }
+  .press-peek-wants code,
+  .press-peek-wants-text {
+    -webkit-line-clamp: 1;
+  }
 }
 
 .press-list {
@@ -14469,9 +14788,11 @@ a:active {
 @media (prefers-reduced-motion: reduce) {
   .press-menu,
   .press-lift,
+  .press-lift.press-peek,
   .press-list,
   .press-menu.closing,
-  .press-menu.closing .press-lift {
+  .press-menu.closing .press-lift,
+  .press-menu.closing .press-lift.press-peek {
     animation: none;
   }
 }

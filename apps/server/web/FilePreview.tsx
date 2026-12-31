@@ -8,7 +8,9 @@ import { CodeBlock } from './gui/CodeBlock.tsx';
 import { folderOf, isMarkdownPath, linkedPathIn, mediaKind, type MediaKind } from './media.ts';
 import { Loading } from './loadingStates.tsx';
 import { calm, EASE_SHEET } from './motion.ts';
+import { FileDownload } from './FileDownload.tsx';
 import { PathName } from './PathName.tsx';
+import { Icon } from './icons.tsx';
 
 // A file on the session's host, read where you are: an @mention's chip in the composer or
 // the feed opens it here, and so does a link to a file on the host. Text and images show, a
@@ -80,29 +82,42 @@ export function FilePreview({ fs, path: first, title, media, from, onClose }: { 
   return (
     <Sheet label={name} className="file-preview" onClose={onClose}>
       <div className="file-preview-head">
-        {trail.length > 1 && (
-          <button type="button" className="btn ghost small" onClick={() => setTrail((t) => t.slice(0, -1))}>
-            Back
+        <div className="file-preview-name-row">
+          {trail.length > 1 && (
+            <button type="button" className="btn ghost small" onClick={() => setTrail((t) => t.slice(0, -1))}>
+              Back
+            </button>
+          )}
+          <span className="file-preview-name">{name}</span>
+        </div>
+        <span className="file-preview-path mono"><PathName path={path} folderOnly /></span>
+        <div className="file-preview-actions">
+          <FileDownload filled url={kind ? src : fs.url(path, true)} name={name} />
+          {markdown && (
+            <button type="button" className="btn ghost small" aria-pressed={source} onClick={() => setSource((s) => !s)}>
+              {source ? 'Rendered' : 'Source'}
+            </button>
+          )}
+          <span className="spacer" />
+          <button type="button" className="icon-btn small file-preview-close" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={16} />
           </button>
-        )}
-        <span className="file-preview-path mono"><PathName path={path} /></span>
-        {markdown && (
-          <button type="button" className="btn ghost small" aria-pressed={source} onClick={() => setSource((s) => !s)}>
-            {source ? 'Rendered' : 'Source'}
-          </button>
-        )}
-        <a className="btn ghost small" href={kind ? src : fs.url(path, true)} download={kind ? name : true}>
-          Download
-        </a>
-        <button type="button" className="btn ghost small file-preview-close" onClick={onClose}>
-          Close
-        </button>
+        </div>
       </div>
       <div className="file-preview-body" key={path}>
         {!shown ? (
           <Loading className="muted small" />
         ) : 'image' in shown || ('media' in shown && shown.media === 'image') ? (
-          <img src={src} alt={name} />
+          <img
+            src={src}
+            alt={name}
+            onError={() => {
+              void fetch(src)
+                .then((r) => (r.status === 404 ? r.json().catch(() => null) : null))
+                .then((b) => { if (b?.code === 'upload_removed' && typeof b.error === 'string') setShown({ note: b.error }); })
+                .catch(() => {});
+            }}
+          />
         ) : 'media' in shown && shown.media === 'video' ? (
           <video src={src} controls autoPlay playsInline preload="metadata" onLoadedMetadata={(e) => trail.length === 1 && growFrom(e.currentTarget, from)} />
         ) : 'media' in shown ? (

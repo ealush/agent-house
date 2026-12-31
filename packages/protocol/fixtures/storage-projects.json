@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "f449eecad3467820b7db5e7c",
+      "name": "home",
+      "bytes": 0,
+      "lastUsedAt": 1798670804000,
+      "worktrees": 0,
+      "estimated": true,
+      "parts": [
+        {
+          "kind": "other",
+          "bytes": 0
+        }
+      ],
+      "sessionCount": 1
+    },
+    {
+      "id": "ac9553ee795626f6d51906a2",
+      "name": "repo",
+      "bytes": 0,
+      "lastUsedAt": 1798670810000,
+      "worktrees": 0,
+      "estimated": true,
+      "parts": [
+        {
+          "kind": "other",
+          "bytes": 0
+        }
+      ],
+      "sessionCount": 1
+    },
+    {
+      "id": "e03011b751917989a39ae430",
+      "name": "files",
+      "bytes": 0,
+      "lastUsedAt": 1798670808000,
+      "worktrees": 0,
+      "estimated": true,
+      "parts": [
+        {
+          "kind": "other",
+          "bytes": 0
+        }
+      ],
+      "sessionCount": 1
+    }
+  ],
+  "total": 3,
+  "countedAt": 1798670811195,
+  "state": "ready"
+}

@@ -28,7 +28,7 @@ async function at(hash: string): Promise<{ page: Page; done: () => Promise<void>
     await route.fulfill({ response: answer, json: { ...(await answer.json()), enabled: true, address: 'https://box.example.ts.net' } });
   });
   await page.reload();
-  return { page, done: async () => { assert.deepEqual(errors, []); await ctx.close(); } };
+  return { page, done: async () => { assert.deepEqual(errors, []); await page.unrouteAll({ behavior: 'wait' }); await ctx.close(); } };
 }
 
 test('in a session: a code block, a message and the scrollback', { skip, timeout: 90_000 }, async () => {

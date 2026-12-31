@@ -14,6 +14,9 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
     /// 409 `agent_gone`: the session's agent exited, its shell is left; what was sent stays queued.
     /// The host's word for it: Resume brings the agent back (`resumeInPlace`).
     case agentGone(String)
+    /// 409 `answer_in_terminal`: its terminal asks something ah has no card for; the message
+    /// stays queued. Offer its terminal, where the prompt actually is.
+    case answerInTerminal(String)
     /// 409 `prompt_changed`: the agent asks something else than what was answered. Nothing was
     /// typed; this device was behind its host.
     case promptChanged(String)
@@ -57,6 +60,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
         case 409:
             switch code {
             case "agent_gone": self = .agentGone(message)
+            case "answer_in_terminal": self = .answerInTerminal(message)
             case "prompt_changed": self = .promptChanged(message)
             case "not_waiting", "already_answered": self = .notWaiting(message)
             case "not_a_yes": self = .notAYes(message)
@@ -99,7 +103,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .unauthorized(let m): return m.isEmpty ? "Signed out. Sign in again to continue." : m
         case .forbidden(let m): return m == "forbidden" ? "The host refused this request." : m
-        case .notFound(let m), .conflict(let m), .agentGone(let m), .promptChanged(let m), .notWaiting(let m), .notAYes(let m), .stackChanged(let m), .layerMovedOn(let m), .needsConfirmation(let m), .tooManyAttempts(let m), .gitUnanswered(let m): return m
+        case .notFound(let m), .conflict(let m), .agentGone(let m), .answerInTerminal(let m), .promptChanged(let m), .notWaiting(let m), .notAYes(let m), .stackChanged(let m), .layerMovedOn(let m), .needsConfirmation(let m), .tooManyAttempts(let m), .gitUnanswered(let m): return m
         // The host's own words for an upload it won't take ("body too large") aren't a sentence.
         case .server(413, _): return "It’s larger than your host accepts."
         case .server(_, let m): return m

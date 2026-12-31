@@ -283,7 +283,7 @@ struct MacInbox: View {
         /// The ones under each Chief of these.
         var workers: [String: [SessionRow]] = [:]
         var older = false
-        /// The pinned ones have no heading: they stand first, and each has its pin.
+        /// The pinned ones and the Chiefs have no heading: a pin, and the "Chief" badge, say it.
         var headed = true
         /// What the list is filtered to.
         var filter: Standing?
@@ -297,7 +297,7 @@ struct MacInbox: View {
             let project = scene.shownInboxProject
             return scene.sidebarSections(of: lists.listed.filter { project?.holds($0) ?? true }).map { Group(title: $0.id, rows: $0.families.sessions, workers: $0.families.workers) }.filter { !$0.rows.isEmpty }
         }
-        return [Group(title: "Pinned", rows: lists.pinned, workers: lists.workers, headed: false), Group(title: "Chiefs", rows: lists.chiefs, workers: lists.workers), Group(title: "Sessions", rows: lists.rest),
+        return [Group(title: "Pinned", rows: lists.pinned, workers: lists.workers, headed: false), Group(title: "Chiefs", rows: lists.chiefs, workers: lists.workers, headed: false), Group(title: "Sessions", rows: lists.rest),
                 Group(title: "Older", rows: lists.older, older: true)].filter { !$0.rows.isEmpty }
     }
 
@@ -327,6 +327,7 @@ struct MacInbox: View {
                 }
             }
         }
+        .groupLabel(!group.headed && group.title == "Chiefs" ? "Chiefs" : nil)
     }
 
     /// "6 older · 1 working": the sessions you haven't been in for a day, one row until it's opened.
@@ -550,7 +551,9 @@ struct MacInboxRow: View {
                     MacNamed(spacing: 6) {
                         HStack(spacing: 6) {
                             Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                            // No heading says it now, so the badge always does, as on a phone.
                             if crown { Image(systemName: "crown.fill").font(.ah(.caption)).foregroundStyle(theme.accent) }
+                            else if row.isChief { Text("Chief").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2).accessibilityLabel("Chief of Staff") }
                         }
                     } detail: {
                         Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)

@@ -3,7 +3,8 @@
 // like every route: a signed-in device or a machine token, X-AH and Origin on
 // writes. Continuations start sessions only from configured agents, and are audited.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError, ownerAsks, readJson, saysWho, send, str } from '../http.ts';
+import { byPerson, HttpError, ownerAsks, readJson, saysWho, send, str } from '../http.ts';
+import type { Caller } from '../auth.ts';
 
 import { sessionName } from '../names.ts';
 import { namedByHub } from '../hosts/decision.ts';
@@ -38,7 +39,7 @@ function options(body: Record<string, unknown>, yours: boolean): ContinueOptions
   };
 }
 
-export async function portableApi(req: IncomingMessage, res: ServerResponse, url: URL, path: string, svc: PortableService, audit: Audit): Promise<void> {
+export async function portableApi(req: IncomingMessage, res: ServerResponse, url: URL, path: string, svc: PortableService, audit: Audit, caller: Caller | null = null): Promise<void> {
   const method = req.method ?? 'GET';
   const route = (verb: string, re: string) => (method === verb ? path.match(new RegExp(`^/api/portable${re}$`)) : null);
   let m: RegExpMatchArray | null;
@@ -64,7 +65,7 @@ export async function portableApi(req: IncomingMessage, res: ServerResponse, url
   }
 
   if ((m = route('POST', `/conversations/${REF}/continue`))) {
-    const o = { ...options(await readJson(req), ownerAsks(req)), owner: ownerAsks(req), by: saysWho(req) };
+    const o = { ...options(await readJson(req), ownerAsks(req)), owner: ownerAsks(req), person: byPerson(req, caller), by: saysWho(req) };
     const { link, existed } = await svc.continue(m[1], o);
     if (!existed) audit(req, 'portable.continue', { ref: m[1], to: o.to, link: link.id, strategy: link.strategy, uid: link.childUid });
     return send(res, existed ? 200 : 201, { operation: await svc.operation(link.id), existed });
@@ -73,7 +74,7 @@ export async function portableApi(req: IncomingMessage, res: ServerResponse, url
   if ((m = route('GET', `/operations/${LINK}`))) return send(res, 200, await svc.operation(m[1]));
 
   if ((m = route('POST', `/operations/${LINK}/retry`))) {
-    const link = await svc.retry(m[1], saysWho(req));
+    const link = await svc.retry(m[1], saysWho(req), byPerson(req, caller));
     audit(req, 'portable.retry', { link: link.id, uid: link.childUid });
     return send(res, 200, await svc.operation(link.id));
   }

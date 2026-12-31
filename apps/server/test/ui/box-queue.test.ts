@@ -470,7 +470,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     const press = (l: Locator) => (name === 'phone' ? l.tap() : l.click());
     const calls = stops(page);
     await box.getByText('+2').waitFor();
-    await press(box.locator('.queue-fold'));
+    await press(box.locator('button.queue-fold'));
     const list = box.getByRole('list', { name: 'Queued messages' });
     await list.waitFor();
     await still(list);

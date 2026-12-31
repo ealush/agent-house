@@ -26,6 +26,9 @@ On the window's own ground beside the page (glass when it slides over one), top 
    with 32 px rows; for a finger 304 with 60. ··· with the session menu's own rows
    (Open, Rename session, Pin, Send to…, Fork session…, Terminate session);
    hover ✕ terminates.
+   A Chief's workers stand behind one line while it is shut: exactly one of them waiting for
+   you, the line names it ("Checkout tests needs you", its name cut, "needs you" never);
+   two or more, it counts them; none, or open, it says what they do.
    In a group: what's pinned, each Chief with its workers under it, then the rest (ATT-2's order). Rows and blocks drag to
    reorder (SES-13): what's pinned and the Chiefs always, the rest when it's ordered as arranged; a worker stands by when it was opened. A row dragged
    onto a pane's edge splits there (WS-3).
@@ -112,12 +115,12 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 
 - **Every session has one place, and only you change it.** Nothing a session does, says or asks moves a row, here, in the
   sidebar, in the switcher or on a Space's page (`standing`, sessionOrder.ts): it's a mark on the row. Under the cards of
-  what needs you stand, in this order: what's **pinned**; **Chiefs**, each a card of its own with the sessions it manages under
-  it; and **Sessions**, the rest. Pinned and Chiefs are in your arrangement, one never arranged by when it was opened, as a Chief's
+  what needs you stand, in this order: what's **pinned**; the **Chiefs**, each a card of its own with the sessions it manages under
+  it and no heading over them (the "Chief" badge on the row says it; a screen reader hears the group named); and **Sessions**, the rest. Pinned and Chiefs are in your arrangement, one never arranged by when it was opened, as a Chief's
   workers are. The rest has the one you wrote to last on top, and at its end those you never wrote to, which agents started, by when
   they were opened: one an agent starts moves nothing over it (SET-2 has two other orders). One you start on this device is yours before you've said a word. Who stands where, the first that fits: pinned
   by you, a worker too, and a pinned Chief brings its workers along; a Chief, with or without workers; a worker whose Chief is in this
-  list; else the rest, where a worker says whose it is. One that needs you has its card on top wherever its row is, folded away too. On a Space's page its Chiefs stand over the lists, each with its message box ([17](17-spaces.md)), and in none of them. When you last wrote to one only ever goes up: a host that starts again
+  list; else the rest, where a worker says whose it is. A Chief's worker you started, wrote to, or answered is yours: it stands in **Sessions** once, with no heading or label of its own, and not under its Chief, whose line counts only the workers left under it; the Chief goes on managing it, and the page still names it as its Chief where it names or manages workers. Its finished alerts show like any session of yours. One that needs you has its card on top wherever its row is, folded away too. On a Space's page its Chiefs stand over the lists, each with its message box ([17](17-spaces.md)), and in none of them. When you last wrote to one only ever goes up: a host that starts again
   hasn't read it yet, and moves nothing.
 - **A session that needs you keeps its row** and has its card besides: a request and its answer each move nothing but the card. The row
   has the pink ring and says in a few plain words what it waits for, as the card's heading does ("Wants to run a command"), where its last words were; what it asks stands on the card only.
@@ -126,7 +129,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   **Finished** and **Held up**, each but All with how many do it, over every session of the page; one nobody does can't be chosen. Held up is stopped by
   something other than you: a limit, or a message that hasn't gone in. While it's on it can't be missed: the button is filled as the switch's chosen half is, with an edge of 3:1,
   never pink, and the list begins with what it shows and how many, "Working 2", and **Show all** at the end of that line. The sessions stand in the same order, each Chief's workers
-  too, without the headings Chiefs and Sessions. What needs you is never filtered. One that was shown stays until you choose again, whatever it does next, and one
+  too, without the Sessions heading. What needs you is never filtered. One that was shown stays until you choose again, whatever it does next, and one
   that comes to do the same joins; the line counts the rows under it, those that do it and those that
   only stayed: "Working 1 · 2 changed", "Working 0 · 2 changed"; "Nothing working" stands over no row. Scrolled down, where the button and that line have left the screen, the bar at the top
   says it after the page's name, "Inbox · Working": a long name is cut, the filter's word never. It lasts while the Inbox is open, into another Space too; a new start shows all.
@@ -219,7 +222,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   right one under the other (3 : 2); from there Pinned and Chiefs stand beside Sessions (4 : 3 : 3), if there are any.
   Both widths are for the browser's own text size, and grow with a larger one (77.5em, 105em). What needs you moves no
   list. With nothing there it says so in a line ("Nothing needs you."). The arrows
-  and a screen reader go Needs you, Pinned, Chiefs, Sessions in both. The page's title stands where it does then in every
+  and a screen reader go Needs you, Pinned, the Chiefs, Sessions in both. The page's title stands where it does then in every
   state of that window, also with nothing running or in another grouping: only what's under it is narrower. In a narrower
   window, on a phone, in a Space and in the other groupings they stand under each other. A row in a column is laid out as on a phone: the time
   beside the name, and its marks beside the words under it.
@@ -415,3 +418,19 @@ return (visibility). “Yesterday” at the end reads the preceding calendar day
 day-before button.
 The one count of what needs you links to the whole Inbox; no request is repeated here.
 A host without `briefing` has no navigation item and receives no Briefing query.
+
+While the list is 900 px wide or more, a lane stands beside each session's
+name, 44% of the card, and the hours stand once over the list, the same for
+every session: from the full hour before the day's first turn to the next full
+hour after now (today) or after its last turn, never less than four hours, a
+number per hour and every second one from 13 hours on. A 2 × 16 px mark in the
+text colour at 64% stands where each turn began, one colour for all. Today
+only, a working session gets a 6 px bar in the working colour from its last
+mark to now; nothing else gets a bar, since when a turn ended isn't recorded.
+Pointing at a turn's line, by pointer or keys, makes its mark 3 × 24 px in the
+full text colour, and pointing at a mark lights its turn's line; a turn behind
+“5 more” lights nothing until it is shown. Marks aren't pressed and the lane is
+hidden from screen readers, since the list says it all; the head row is as high
+with a lane as without, and narrower than 900 px there is no lane and no
+hours. A long title or project is cut with “…” before the lane, never under
+a mark.

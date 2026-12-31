@@ -16,6 +16,7 @@ const SECTIONS: ReadonlyArray<{ id: Section; group: (typeof GROUPS)[number]; ico
   { id: 'hosts', group: 'This host', icon: 'home', detail: 'The machines sessions run on: add, rename, pause, remove' },
   { id: 'security', group: 'This host', icon: 'shield', detail: 'Devices, passkeys and sign-in' },
   { id: 'search', group: 'This host', icon: 'search', detail: 'Content search and its index' },
+  { id: 'storage', group: 'This host', icon: 'drive', detail: 'What ah keeps on each computer, and which projects take space' },
   { id: 'system', group: 'This host', icon: 'gear', detail: 'Updates, restart, agent hooks, logs' },
 ];
 
@@ -23,4 +24,4 @@ export const GROUPS = ['This device', 'This host'] as const;
 
 /** The sections an ah has. */
 export const sectionsOf = (features: Record<string, number> | undefined) =>
-  SECTIONS.filter((s) => s.id !== 'hosts' || hasHostsPage(features)).map((s) => ({ ...s, label: SECTION_NAMES[s.id] }));
+  SECTIONS.filter((s) => (s.id !== 'hosts' || hasHostsPage(features)) && (s.id !== 'storage' || (features?.storage ?? 0) >= 1)).map((s) => ({ ...s, label: SECTION_NAMES[s.id] }));

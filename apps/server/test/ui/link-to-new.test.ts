@@ -212,6 +212,7 @@ for (const how of ['ended', 'gone from every list'] as const)
       await page.locator('main .mission-inbox').waitFor({ timeout: 3000 });
     }
     stays(await seen(page));
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 
@@ -237,6 +238,7 @@ test('a host whose own list is a pass behind isn\u2019t taken at its first word'
   assert.equal(await hash(page), next.uid);
   assert.ok(behind > 0, 'it was asked while behind');
   assert.deepEqual((await seen(page)).filter((x) => x.inbox), []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

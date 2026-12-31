@@ -1,4 +1,6 @@
 import { Briefing } from './briefing.ts';
+import { BriefingBackfill, ranOn } from './hosts/briefingSync.ts';
+import { SharedSettings } from './sharedSettings.ts';
 // ah's HTTP/WebSocket front door.
 //
 // Invariants, in the order a request meets them:
@@ -46,7 +48,7 @@ import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
 import { hostLastUpdate, lastUpdate, updateFailedAtStartup } from './update.ts';
 import { HouseUpdate } from './houseUpdate.ts';
 import { importLegacyJson } from './migrate.ts';
-import { list, setArtifactRoots, setMediaRoots, setRoots, roots, safePath } from './files.ts';
+import { list, setArtifactRoots, setMediaRoots, setRemovedUploadMessage, setRoots, touchMentionedUploads, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
 import { SearchIndexer } from './search.ts';
 import { Auth, type Caller, safeEqual } from './auth.ts';
@@ -61,7 +63,7 @@ import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
 import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
-import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
+import { admit, declaredLength, streamToFile, sweepParts, keepUploads } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
 import { ReviewService, readTextFile, type SessionLite, type Transcript } from './review/service.ts';
@@ -117,7 +119,7 @@ import { asksNothing, lacking, offersOf, type HostPreset } from './hosts/offers.
 import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
-import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
+import { resolveSpawnSupervision, shouldMuteAlert, siblingGroupOf, supervisionOf } from './supervision.ts';
 import { linesAfter, ownAfter, readAfter } from './jobs/transcript.ts';
 import type { OwnAsk } from './jobs/turn.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
@@ -129,7 +131,13 @@ import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
 import { localWindows } from './usage/local.ts';
 import { UsageService } from './usage/service.ts';
 import { fileContains } from './portable/extract.ts';
-import { discover, forgetTranscript } from './discovery.ts';
+import { discover, forgetTranscript, conversationRoots } from './discovery.ts';
+import { gateOf } from './readGate.ts';
+import { written } from './uploadReferences.ts';
+import { SearchReader } from './searchReader.ts';
+import { StorageService } from './storage/service.ts';
+import { storageFiles } from './storage/files.ts';
+import { UploadAgeService } from './storage/uploadsAge.ts';
 import { copyTranscript, removeCopiedTranscript } from './fork.ts';
 import { holdState } from './stateLock.ts';
 
@@ -204,7 +212,6 @@ try {
 }
 const hosts = new HostStore(getDb());
 const hostLinks = new HostLinks(hosts);
-const launches = new Launches(getDb());
 /** What a request from this host's hub carries (hosts/execute.ts asks this ah's own routes): known to this process alone. */
 const HUB_CALL = randomBytes(24).toString('base64url');
 // What ah types for another session is signed with this host's key (server/envelope.ts).
@@ -400,6 +407,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
   recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
+  usingUploads: () => keepUploads(UPLOAD_DIR),
   changed: () => sessions.changed(),
 });
 core.afterTick.add(() => portable.reconcile());
@@ -587,7 +595,9 @@ const bumpFleet = () => {
   sessions.changed();
 };
 const mailbox = new MailboxStore(getDb(), bumpFleet);
+const storedSettings = new SharedSettings(getDb());
 const fleetTasks = new TaskStore(getDb(), bumpFleet);
+const launches = new Launches(getDb(), fleetTasks);
 
 // What agents want you to know (server/notices). Its supervisor has it as mail, and is woken only for what's worth your attention.
 const notices = new NoticesStore(getDb(), {
@@ -609,7 +619,17 @@ const spacesStateDir = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.loca
 const spaces = new SpacesService({
   root: expandHome(config.spaces.root),
   stateFile: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah', 'spaces.json'),
-  fs: nodeSpaceFs,
+  fs: {
+    ...nodeSpaceFs,
+    write: async (path, text) => {
+      const over = gateOf(defaultDbPath()).trackWrite([text]);
+      try { return await nodeSpaceFs.write(path, text); } finally { over(); }
+    },
+    saveJson: async (path, value) => {
+      const over = gateOf(defaultDbPath()).trackWrite([value]);
+      try { return await nodeSpaceFs.saveJson(path, value); } finally { over(); }
+    },
+  },
   current: async () => {
     const s = await core.published();
     return {
@@ -1133,10 +1153,37 @@ const moves = new Moves({
 });
 core.moving = (uid) => moves.moving(uid);
 core.movingTo = (uid) => moves.to(uid);
-hostLinks.connected = (id) => {
+const briefingRetention = () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 });
+const briefing = new Briefing(getDb(), briefingRetention);
+const briefingBackfill = new BriefingBackfill({
+  db: getDb(),
+  ask: (id, request) => hostLinks.call(id, 'briefing', request, 5000),
+  owns: (id, uid) => ranOn(core.registry.get(uid), id),
+});
+hostLinks.connected = (id, current) => {
   void moves.settle(id).catch((err) => console.error('hosts: what moved off one:', err));
   void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
   houseUpdate?.connected(id);
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) >= 2) {
+    void briefingBackfill.pull(id, current).catch((err) => console.error('hosts: briefing backfill:', err));
+  }
+};
+// A capture pushed as it happens, from a host new enough to send turns for
+// the House. Not waited for here: it queues behind that host's pull, in
+// hosts/briefingSync.ts, so frames behind it aren't held up by either.
+hostLinks.briefingPush = (id, frame, current, generation) => {
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) < 2) return;
+  void briefingBackfill.push(id, frame, current, generation).catch((err) => console.error('hosts: briefing push:', err));
+};
+// Every inventory also heals a push dropped since the last one (one pull,
+// rate-limited in hosts/briefingSync.ts); not waited for, as a pull can take
+// pages and the frames behind this inventory shouldn't wait on it.
+const hearInventory = hostLinks.inventory;
+hostLinks.inventory = async (id, said, current, generation) => {
+  await hearInventory(id, said, current, generation);
+  if ((hosts.get(id)?.info?.features?.briefing ?? 0) >= 2) {
+    void briefingBackfill.inventory(id, current, generation)?.catch((err) => console.error('hosts: briefing heal:', err));
+  }
 };
 const CUT_SHORT = { error: 'ah stopped before this started', code: 'never_started' };
 async function neverStarted(row: LaunchRow): Promise<void> {
@@ -1256,11 +1303,64 @@ const houseUpdate = joined
     });
 houseUpdate?.resume();
 
+const storageReader = new SearchReader(defaultDbPath(), { leastMs: 0, mostMs: 20, waitedMs: 200, heldMs: 1000 });
+const pendingUploads = async (keep: (content: unknown[]) => void) => {
+  await checkouts.uploadContent(keep);
+  await portable.uploadContent(keep);
+  await spaces.uploadContent(keep);
+  await envStore.uploadContent(keep);
+  await storedSettings.uploadContent(keep);
+  await setups.uploadContent(keep);
+  await review.uploadContent(keep);
+  await notices.uploadContent(keep);
+  await notes.uploadContent(keep);
+  await fleetTasks.uploadContent(keep);
+  await core.pendingUploadContent(keep);
+  await scheduler.uploadContent(keep);
+  await migrations.uploadContent(keep);
+  await mailbox.uploadContent(core.registry.everywhere().map((r) => ({ uid: r.id, group: siblingGroupOf(r.id, core.supervisionGraph()) })), keep);
+  // A conversation still being copied to another agent hasn't named all its attachments yet: until it has, nothing goes.
+  return { content: [], held: (await portable.usesUploads()) ? { kind: 'copy' as const, title: '' } : null };
+};
+const currentUploadContent = () => [...drafts.uploadContent((uid) => core.titleOf(uid)), ...core.uploadContent(), ...migrations.currentUploadContent(), ...fleetTasks.currentUploadContent(), ...review.currentUploadContent(), config.presets];
+const watchUploadWrites = (add: (content: unknown[]) => void) => gateOf(defaultDbPath()).watchWrites((content) => add(written(content)));
+
+const storage = new StorageService({
+  host: () => hostTitle(),
+  files: async () => storageFiles(STATE_DIR, UPLOAD_DIR, conversationRoots(), (await portable.storageOwners()).map((o) => ({ ...o, ref: `${o.harness}:${o.harnessId}` }))),
+  index: () => storageReader.storage(),
+  checkouts: () => checkouts.storageRoots(core.registry.all().map((r) => r.cwd)),
+  sessions: () => core.registry.all().map((r) => ({ uid: r.id, ref: r.harnessId ? `${r.harness}:${r.harnessId}` : r.id, title: r.title, cwd: r.cwd, at: Math.max(r.lastActivityAt, r.endedAt ?? 0) * 1000 })),
+});
+const uploadAge = new UploadAgeService({
+  db: getDb(),
+  uploadDir: UPLOAD_DIR,
+  pendingUploads,
+  currentUploadContent,
+  watchUploadWrites,
+  auditPrune: (detail) => auth.audit('storage.uploads.prune', { ...detail, from: 'local' }),
+  onChanged: () => storage.invalidate(),
+});
+core.onSent = (text) => void touchMentionedUploads(UPLOAD_DIR, text).catch(() => {});
+setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
+
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  briefing: new Briefing(getDb(), () => ({ days: config.snapshots?.retentionDays ?? 7, turns: config.snapshots?.keepTurns ?? 50 })),
+  briefing,
+  briefingHouse: () => {
+    const id = core.registry.hostId;
+    if (joined || !id) return null;
+    return {
+      local: { id, name: hosts.get(id)?.name ?? hostName() },
+      runners: hosts.list().filter((h) => h.kind === 'runner').map((h) => ({
+        id: h.id, name: h.name, online: hostLinks.online(h.id), lastSeenAt: h.lastSeenAt,
+        briefingVersion: h.info ? (h.info.features?.briefing ?? 0) : null,
+      })),
+      session: (uid) => core.registry.get(uid),
+    };
+  },
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
-  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
+  notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle, fleetTasks, storage, uploadAge,
   // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
   trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await knownProjects.forget(project); await setups.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
@@ -1280,6 +1380,9 @@ const { auth: authTable, routes } = apiRoutes({
   },
   subscribeChief: (o) => ensureChiefSubscriptions(o),
   uploadDir: UPLOAD_DIR, root: ROOT, dist: DIST, stateDir: STATE_DIR, dbPath: defaultDbPath(),
+  pendingUploads,
+  currentUploadContent,
+  watchUploadWrites,
   listening: () => ({ host: HOST, port: (server.address() as AddressInfo).port }),
   updater: thisUpdate,
   houseUpdate,
@@ -1408,7 +1511,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (what === 'terminate') method = 'DELETE';
   }
   if (path.startsWith('/api/review/')) return reviewApi(req, res, url, path, review, audit);
-  if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit);
+  if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit, caller);
   if (path === '/api/migrations' || path.startsWith('/api/migrations/')) return migrateApi(req, res, path, caller, migrations, audit);
   if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
   if (path === '/api/fleet' || path.startsWith('/api/fleet/')) return fleetApi(req, res, url, path, {
@@ -1418,6 +1521,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     spaceOf: (uid) => core.spaceOf(uid),
     spaceNow: (name) => spaces.nameNow(name),
     wake: wakeWithMail,
+    claimed: (from, icon) => core.claimedSender(from, icon),
     audit,
   });
   if (path === '/api/notes' || path.startsWith('/api/notes/')) return notesApi(req, res, url, path, caller, {
@@ -1504,6 +1608,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
   let file = resolve(DIST, rel);
   if (!file.startsWith(DIST + '/')) file = join(DIST, 'index.html');
   let read = await readStatic(file);
+  // An empty script or style is one a build is still writing (`vite build` by hand): not there yet, never kept.
+  if (rel.startsWith('assets/') && !read?.body.length) read = null;
   if (!read && (rel.startsWith('assets/') || extname(rel))) {
     // A file asked for by name that isn't here (a chunk of the build an open tab loaded,
     // before a deploy): a 404 nobody keeps. The page in its place, cached for a year as an
@@ -1850,6 +1956,14 @@ await notices.load().catch((err) => console.error('notices: reading what is open
 const pruneNotices = () => notices.prune().catch((err) => console.error('notices: forgetting old ones failed:', err));
 await pruneNotices();
 setInterval(() => void pruneNotices(), 3600_000).unref();
+// The Briefing mirror is kept by this hub's own retention, pruned on its own
+// clock: a joined host asleep past its window, or pruning its own snapshots,
+// does not take yesterday with it. Revoking a host purges its rows (hosts/store.ts).
+if (!joined) {
+  const pruneMirror = () => void briefingBackfill.prune(briefingRetention()).catch((err) => console.error('hosts: briefing prune:', err));
+  pruneMirror();
+  setInterval(pruneMirror, 3600_000).unref();
+}
 await spaces.load().catch((err) => console.error('spaces: reading spaces.json failed:', err));
 // Continuations a restart interrupted: watched again, or marked failed if nothing launched.
 await portable.recover().then(
@@ -1863,9 +1977,20 @@ setInterval(() => void migrations.sweep().catch(() => {}), 6 * 60 * 60_000).unre
 // Once it's known what runs here: one that was stopped for a move is started again.
 void core.tick().then(() => moves.settle(core.registry.hostId!)).catch((err) => console.error('hosts: what moved off this one:', err));
 core.start();
+// A task reserved by the last process should be assigned or released even if no client retries.
+for (const row of await launches.open(core.registry.hostId ?? '').catch((err) => {
+  console.error('reading open task launches:', err);
+  return [];
+})) {
+  if (row.taskId) await settleHere(row).catch((err) => {
+    if (!(err instanceof HttpError && err.code === CUT_SHORT.code)) console.error('settling task launch:', err);
+  });
+}
+await uploadAge.load().catch(() => {});
 checkouts.start();
 review.start();
 search.start();
+uploadAge.start();
 peers.start();
 if (process.env.AH_USAGE !== '0') usage.start();
 
@@ -1948,6 +2073,7 @@ const runner: Runner | null = joined
           const keys = lineage ? new Set(await portable.lineageKeys(lineage)) : null;
           return search.search({ ...params, refs: keys ? params.refs?.filter((r) => keys.has(r)) : params.refs }, AbortSignal.timeout(HUB_WAITS_MS));
         },
+        briefing: (request) => briefing.page(core.registry.hostId!, request),
         said: saidHere,
         transcript: transcriptHere,
         offered: (offer) => offers.get(offer) ?? null,
@@ -2007,6 +2133,24 @@ async function tellHubNow(): Promise<void> {
   await core.tick();
   await telling;
 }
+// Each capture here, pushed to the hub as it happens: the new turn's row and
+// the previous turn's, whose counts it just made known. One session's pushes
+// go in capture order, so an older frame can't land after a newer one and
+// undo its counts. Not connected, or nothing to show: nothing is queued, and
+// the hub's pull on the next connection heals it.
+if (runner) {
+  const pushing = new Map<string, Promise<void>>();
+  core.onSnapshotCaptured = (uid, snapshotId) => {
+    const before = pushing.get(uid) ?? Promise.resolve();
+    const next = before.catch(() => {}).then(async () => {
+      const source = core.registry.hostId;
+      if (!source || !runner.connected) return;
+      runner.tellBriefing(source, await briefing.captured(uid, snapshotId));
+    }).catch((err) => console.error('hub: briefing push:', err));
+    pushing.set(uid, next);
+    void next.then(() => { if (pushing.get(uid) === next) pushing.delete(uid); });
+  };
+}
 if (runner) core.afterTick.add((state) => tellHub(state));
 if (runner) core.afterTick.add((state) => runner.tellOffers(hostOffers(state)));
 
@@ -2036,7 +2180,9 @@ async function shutdown(sig: string) {
   launches.stop();
   core.stopStarting();
   scheduler.stop();
+  uploadAge.stop();
   search.stop();
+  storageReader.close();
   await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);
   await unanswered.quiet(1000);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');

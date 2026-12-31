@@ -9,7 +9,7 @@ export const isUnknown = (from: MessageFrom): boolean => from.kind === 'message'
 export function fromLine(from: MessageFrom): string {
   const who = from.title || from.session;
   if (from.kind === 'answer') return `User, answering “${from.question ?? ''}”`;
-  if (isUnknown(from)) return SENDER_UNKNOWN;
+  if (isUnknown(from)) return from.claims ? `${from.icon ? `${from.icon} ` : ''}${from.claims} · name not verified` : SENDER_UNKNOWN;
   if (from.by) return `${who}: ${ahLabel(from)}`;
   if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
   if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;

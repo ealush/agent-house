@@ -915,7 +915,8 @@ function pickerLines() {
 const drawPrompt = () => process.stdout.write(`\x1b[2J\x1b[H${(twoIsNo ? cutLines() : short ? shortLines() : promptLines()).join('\n')}\n`);
 // Drawn anew at the window's new width, as Claude Code does.
 process.stdout.on('resize', () => { if (picker) drawPicker(); else if (pending) drawPrompt(); });
-const drawPicker = () => process.stdout.write(`\x1b[2J\x1b[H${pickerLines().join('\r\n')}\r\n`);
+// Answering the only question closes the picker inside the key that answers it; the redraw after that key has nothing to draw.
+const drawPicker = () => { if (picker) process.stdout.write(`\x1b[2J\x1b[H${pickerLines().join('\r\n')}\r\n`); };
 
 function openPicker(kind) {
   picker = { kind, q: 0, cursor: 1, picked: new Set(), other: '', typing: false, notes: '', answers: [], notes_: [], qs: kind === 'ask' ? QUESTIONS : kind === 'link' ? LINKED : kind === 'design' ? DESIGN : null };
@@ -958,8 +959,13 @@ function closePicker(outcome) {
         say(`A **${p.answers[0]}** layout${p.notes_[0] ? ` (noted: “${p.notes_[0]}”)` : ''}, with ${p.answers[1]}. Sketching it now.`, 3);
         process.stdout.write(`${accent('⏺')} Layout: ${p.answers[0]}${p.notes_[0] ? ` (notes: ${p.notes_[0]})` : ''} · Extras: ${p.answers[1]}\n`);
       } else {
-        say(`Going with **${p.answers[0]}** for sessions, and the audit log keeps **${p.answers[1]}**. I’ll start with the sessions table.`, 3);
-        process.stdout.write(`${accent('⏺')} Sessions: ${p.answers[0]} · Audit: ${p.answers[1]}\n`);
+        if (QUESTIONS.length === 1) {
+          say(`Going with **${p.answers[0]}** for sessions. I’ll start with the sessions table.`, 3);
+          process.stdout.write(`${accent('⏺')} Sessions: ${p.answers[0]}\n`);
+        } else {
+          say(`Going with **${p.answers[0]}** for sessions, and the audit log keeps **${p.answers[1]}**. I’ll start with the sessions table.`, 3);
+          process.stdout.write(`${accent('⏺')} Sessions: ${p.answers[0]} · Audit: ${p.answers[1]}\n`);
+        }
       }
     } else if (outcome === 'chat') {
       line('user', [{ type: 'tool_result', tool_use_id: call, content: 'User declined to answer questions', is_error: true }], {}, 2);

@@ -1,16 +1,52 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { appendFile, chmod, mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable, Writable } from 'node:stream';
+import { streamToFile, keepUploads, DEFAULT_UPLOAD_LIMITS } from './uploads.ts';
+import { ReadGate } from './readGate.ts';
 import { safePath, list, receive, FsError, setRoots, clearUploadDir, dirStatus, byteRange, mediaType, sendFile } from './files.ts';
 
 // Tests browse under the system temp dir; nothing else is a root.
 setRoots([tmpdir()]);
+const age = (path: string) => utimes(path, new Date(Date.now() - 2 * 86400_000), new Date(Date.now() - 2 * 86400_000));
+
+test('a growing download sends only the length it announced, and unreadable files fail before headers', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
+  const path = join(dir, 'Orbit 🌍 "draft\'s".txt');
+  await writeFile(path, 'before');
+  const chunks: Buffer[] = [];
+  let ready: Promise<void>;
+  const res = new Writable({ write(chunk, _encoding, next) { chunks.push(chunk); next(); } }) as Writable & { writeHead: (status: number, headers: Record<string, string>) => void };
+  res.writeHead = (_status, headers) => { assert.match(headers['content-disposition'], /%27/); ready = appendFile(path, 'after'); };
+  // Hold the first filesystem read until the append is complete, as a busy agent can
+  // finish a write after the response's size was announced.
+  res.on('pipe', (source) => { source.pause(); void ready.then(() => source.resume()); });
+  await sendFile(res as unknown as ServerResponse, path, true);
+  assert.equal(Buffer.concat(chunks).toString(), 'before');
+  await chmod(path, 0);
+  let headers = false;
+  const denied = { writeHead() { headers = true; } } as unknown as ServerResponse;
+  try { await assert.rejects(sendFile(denied, path, true), (e: FsError) => e.status === 403); }
+  finally { await chmod(path, 0o600); }
+  assert.equal(headers, false);
+});
+
+test('a named pipe is refused at once, not waited on for a writer', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
+  const pipe = join(dir, 'pipe');
+  await promisify(execFile)('mkfifo', [pipe]);
+  const denied = { writeHead() { throw new Error('headers sent for a pipe'); } } as unknown as ServerResponse;
+  const started = Date.now();
+  await assert.rejects(sendFile(denied, pipe, true), (e: FsError) => e.status === 400);
+  assert.ok(Date.now() - started < 1000, 'sendFile answered within a second');
+});
 
 test('paths are confined to the configured roots, symlinks included', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ah-fs-'));
@@ -43,16 +79,21 @@ test('listing hides dotfiles unless asked, folders first', async () => {
   assert.ok((await list(dir, true)).entries.some((e) => e.name === '.secret'));
 });
 
+/** How many went: what these rows count. */
+const cleared = async (...a: Parameters<typeof clearUploadDir>) => (await clearUploadDir(...a)).removed;
+
 test('clearUploadDir removes only the uploads directory contents', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ah-fs-'));
   const uploads = join(root, 'ah', 'uploads');
   await mkdir(uploads, { recursive: true });
   await writeFile(join(uploads, 'shot.png'), 'png');
+  await age(join(uploads, 'shot.png'));
   await mkdir(join(uploads, 'sub'));
   await writeFile(join(uploads, 'sub', 'inner.txt'), 'in');
+  await age(join(uploads, 'sub', 'inner.txt'));
   await writeFile(join(root, 'keep.txt'), 'keep');
 
-  assert.equal(await clearUploadDir(uploads), 2);
+  assert.equal(await cleared(uploads), 2);
   assert.equal(existsSync(join(uploads, 'shot.png')), false);
   assert.equal(existsSync(join(uploads, 'sub')), false);
   assert.equal(existsSync(uploads), true);
@@ -63,7 +104,7 @@ test('clearUploadDir creates a missing uploads directory and refuses anything el
   const root = await mkdtemp(join(tmpdir(), 'ah-fs-'));
   const uploads = join(root, 'ah', 'uploads');
   await writeFile(join(root, 'keep.txt'), 'keep');
-  assert.equal(await clearUploadDir(uploads), 0);
+  assert.equal(await cleared(uploads), 0);
   assert.equal(existsSync(uploads), true);
 
   const evil = await mkdtemp(join(tmpdir(), 'ah-evil-'));
@@ -74,6 +115,85 @@ test('clearUploadDir creates a missing uploads directory and refuses anything el
   await assert.rejects(() => clearUploadDir(root), /refusing to clear/);
   assert.equal(await readFile(join(evil, 'precious'), 'utf8'), 'no');
   assert.equal(await readFile(join(root, 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('Clear keeps referenced files, referenced folders and upload parts, while removing unrelated files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ah-clear-'));
+  const uploads = join(root, 'ah', 'uploads');
+  await mkdir(join(uploads, 'folder'), { recursive: true });
+  const paths = ['draft.png', 'job with spaces.txt', 'unused.png', '.upload.part-abcd1234', 'folder/keep.txt'].map((name) => join(uploads, name));
+  for (const path of paths) { await writeFile(path, 'content'); await age(path); }
+  const removed = await cleared(uploads, async () => ({ content: [JSON.stringify({ then: { text: encodeURIComponent(paths[1]) } }), { files: [paths[4]] }] }), () => [{ parts: [{ body: paths[0] }] }]);
+  assert.equal(removed, 1);
+  assert.equal(existsSync(paths[2]), false);
+  for (const index of [0, 1, 3, 4]) assert.equal(await readFile(paths[index], 'utf8'), 'content');
+});
+
+test('Clear reads live drafts after the durable lookup, and a failed lookup preserves files', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const file = join(uploads, 'keep.png');
+  await writeFile(file, 'picture');
+  await age(file);
+  let live: unknown[] = [];
+  assert.equal(await cleared(uploads, async () => {
+    await new Promise((r) => setImmediate(r));
+    live = [{ text: file }];
+    return { content: [] };
+  }, () => live), 0);
+  await assert.rejects(clearUploadDir(uploads, async () => { throw new Error('cannot read pending work'); }), /cannot read pending work/);
+  assert.equal(await readFile(file, 'utf8'), 'picture');
+});
+
+test('Clear spares a receiving upload and its handover to the composer', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const body = new PassThrough();
+  const target = join(uploads, 'arriving.png');
+  const receiving = streamToFile(body, target, { ...DEFAULT_UPLOAD_LIMITS, minFreeBytes: 0 });
+  body.write('first');
+  await writeFile(join(uploads, 'unused.txt'), 'unused');
+  await age(join(uploads, 'unused.txt'));
+  assert.equal(await cleared(uploads), 1);
+  body.end('last');
+  await receiving;
+  assert.equal(await readFile(target, 'utf8'), 'firstlast');
+  assert.equal(await cleared(uploads), 0, 'the path just returned to the composer is still needed');
+});
+
+test('a portable read that has not discovered its attachments yet keeps the folder readable', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-copy-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const file = join(uploads, 'source.png');
+  await writeFile(file, 'original bytes');
+  await age(file);
+  const release = keepUploads(uploads);
+  try { assert.equal(await cleared(uploads), 0); }
+  finally { release(); }
+  assert.equal(await cleared(uploads), 1);
+});
+
+test('one durable scan and a journal keep references added during the scan; unrelated writes do not retain files', async () => {
+  const uploads = join(await mkdtemp(join(tmpdir(), 'ah-clear-race-')), 'ah', 'uploads');
+  await mkdir(uploads, { recursive: true });
+  const file = join(uploads, 'new-job.png');
+  await writeFile(file, 'still needed');
+  await age(file);
+  await writeFile(join(uploads, 'unused.png'), 'unneeded');
+  await age(join(uploads, 'unused.png'));
+  const gate = new ReadGate();
+  let scans = 0;
+  const removed = await cleared(uploads, async () => {
+    scans++;
+    const end = await gate.toWrite([JSON.stringify({ text: file })]);
+    end();
+    const another = await gate.toWrite(['a save without any attachment']);
+    another();
+    return { content: [] };
+  }, () => [], (add) => gate.watchWrites(add));
+  assert.equal(scans, 1);
+  assert.equal(removed, 1);
+  assert.equal(await readFile(file, 'utf8'), 'still needed');
 });
 
 test('uploads never overwrite and strip path tricks from names', async () => {

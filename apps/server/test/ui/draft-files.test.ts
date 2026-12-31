@@ -281,3 +281,81 @@ test('a file the host refuses takes its name out of what you wrote, and your car
   await until(async () => (await first.inputValue()).trim() === 'Compare @video.mp4 with this one:', 5000, 'your own name stays there too');
   await page.context().close();
 });
+
+test('the same name written by hand is never the file’s: not drawn as it, not taken out for it, and it stays when the file’s own is gone', { skip, timeout: 60_000 }, async () => {
+  const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
+  await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'x', client: 'another-device' } });
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const refuse: Array<() => void> = [];
+  await page.route(/\/api\/upload\?/, async (r) => {
+    await new Promise<void>((f) => refuse.push(f));
+    await r.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ error: 'That file is over 4 GB', code: 'upload_too_large' }) });
+  });
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  const box = page.getByRole('textbox', { name: 'Message', exact: true }).last();
+  const value = () => box.inputValue();
+  const attach = async () => {
+    await page.locator('input[type=file]').last().setInputFiles([{ name: 'video.mp4', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+    await until(async () => refuse.length === 1 && /@video/.test(await value()), 5000, 'its name');
+  };
+  const go = async () => {
+    await page.locator('.composer-file').waitFor();
+    refuse.splice(0).forEach((f) => f());
+    await page.locator('.composer-file').waitFor({ state: 'detached' });
+  };
+  /** The text in front of each file's name, as drawn. */
+  const drawn = () => page.locator('.mention-chip.attached').evaluateAll((els) => els.map((el) => {
+    let before = '';
+    for (let n = el.previousSibling; n; n = n.previousSibling) before = n.textContent + before;
+    return before;
+  }));
+
+  await box.waitFor({ timeout: 20_000 });
+  await box.click();
+  for (const where of ['the message box', 'New session']) {
+    if (where === 'New session') {
+      await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+      await page.getByRole('heading', { name: /New session/ }).waitFor();
+      await box.click();
+    }
+    await attach();
+    await page.locator('.mention-chip.attached').waitFor();
+    await page.keyboard.press('Home');
+    const own = 'Unlike @video.mp4 see ';
+    for (let i = 0; i < own.length; i++) {
+      await page.keyboard.type(own[i]);
+      // Right up against the letter before it, it's no name of its own for that moment.
+      if (/\s/.test(own[i])) assert.deepEqual(await drawn(), [own.slice(0, i + 1)], `${where}: after "${own.slice(0, i + 1)}"`);
+      else assert.deepEqual((await drawn()).filter((b) => b.length < i), [], `${where}: yours is not drawn as the file`);
+    }
+    assert.equal((await value()).trim(), `${own}@video.mp4`);
+
+    // Dragged in front of yours.
+    const chip = (await page.locator('.mention-chip.attached').boundingBox())!;
+    const area = (await box.boundingBox())!;
+    const y = chip.y + chip.height / 2;
+    await page.mouse.move(chip.x + chip.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 60, y, { steps: 5 });
+    await page.mouse.move(area.x + 1, y, { steps: 5 });
+    await page.mouse.up();
+    await until(async () => /^@video\.mp4 Unlike @video\.mp4/.test(await value()), 5000, `${where}: dragged to the front`);
+    assert.deepEqual(await drawn(), [''], `${where}: still the file’s`);
+    await go();
+    assert.equal((await value()).trim(), own.trim(), `${where}: its own went`);
+
+    // The file's name taken out by hand: refused then, it takes nothing.
+    await box.fill('');
+    await attach();
+    await page.keyboard.press('End');
+    await page.keyboard.type('or @video.mp4');
+    await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 11));
+    await page.keyboard.type('That ');
+    assert.equal(await value(), 'That or @video.mp4');
+    assert.deepEqual(await drawn(), [], `${where}: the one left is yours`);
+    await go();
+    assert.equal(await value(), 'That or @video.mp4');
+    await box.fill('');
+  }
+  await page.context().close();
+});

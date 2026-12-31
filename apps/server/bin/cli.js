@@ -23,6 +23,7 @@ import {
   parseSseChunk,
   resolvePickerChoice,
   howToDecide,
+  limitPercent,
   yesRow,
   shellLine,
   setupSays,
@@ -65,12 +66,13 @@ export const HELP = `usage: ah <command>
   harnesses [--json]                          configured harnesses, permission modes, models & capabilities
   history [--json]                            ended and saved conversations
   new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
-      [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
+      [--mode M] [--model M] [--effort E] [--trust] [--task ID [--start-early]] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
                                               start an agent. It reads --prompt as from "Sender unknown", or from the session that
                                               ran this: only words you type in ah, signed in, are yours. --args other than a model,
                                               an effort or a mode that asks: start it in ah
+                                              --task requires its predecessors to be done, unless you use --start-early
   attach <target>                             open a session in this terminal
-  send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
+  send <target> <text…|-> [--from "Name" [--icon 🪐]] [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               type in now, queue if busy, resume if dead (also: write).
                                               --no-enter is for a shell: only you, signed in, leave words in an agent's box
   write <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
@@ -200,7 +202,7 @@ export const HELP = `usage: ah <command>
                                               supervisor for its own workers. Muting, escalation and tags: from here too
   audit [--session TARGET] [--event PREFIX] [-n LIMIT] [--json]
                                               inspect the host's audit log (including cross-session actor attribution)
-  mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
+  mail send <target|siblings|*> <body…|-> [--from "Name" [--icon 🪐]] [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
   mail broadcast <body…|-> [--fleet] [--subject "…"] [--kind message|report|blocker|handoff] [--thread ID] [--json]
   mail inbox [target=self] [--all] [--thread ID] [--json] | mail show|ack|delete <id> [--json]
                                               asynchronous durable cross-session mailbox
@@ -322,9 +324,10 @@ function requestIdOf(args) {
 
 /** Starts a session under `body.requestId`. Its answer lost, says how to ask again: `again`, the same command with that id. */
 function startSession(body, again, path = '/api/windows') {
-  return call('POST', path, body, { throwOnError: true, lost: true }).catch((err) =>
-    fail(isUncertain(err.code) ? `${err.message}\nIts request id is ${body.requestId}. This says what became of it, and never starts a second one:\n  ${again}` : err.message),
-  );
+  return call('POST', path, body, { throwOnError: true, lost: true }).catch((err) => {
+    if (isUncertain(err.code)) fail(`${err.message}\nIts request id is ${body.requestId}. This says what became of it, and never starts a second one:\n  ${again}`);
+    fail(body.taskId && err.code ? `${err.message} (${err.code})` : err.message);
+  });
 }
 
 /** A started session's first message, under an id of its start's (`what` it is), so it isn't said twice either. */
@@ -399,6 +402,24 @@ function currentSessionUid() {
 
 function currentSessionToken() {
   return process.env.AH_SESSION_TOKEN?.trim() || null;
+}
+
+/** Who a sender without a session says it is (`--from`, else $AH_FROM; `--icon`, else $AH_FROM_ICON): said, never checked.
+ * Only what was typed out may be refused: a default is dropped where the sender is known (a session,
+ * or sign-in off, where a caller counts as the owner), so $AH_FROM never breaks a send. */
+async function claimedFrom(args) {
+  const from = opt(args, '--from', undefined);
+  const icon = opt(args, '--icon', undefined);
+  const typed = from !== undefined || icon !== undefined;
+  if (typed && currentSessionUid())
+    fail('--from is only for a sender without a session: this session already has a name');
+  const name = from ?? (process.env.AH_FROM?.trim() || undefined);
+  let mark = icon ?? (process.env.AH_FROM_ICON?.trim() || undefined);
+  if (icon !== undefined && !name) fail('--icon stands beside a name: give --from too, or leave both out');
+  if (!typed && mark && !name) mark = undefined;
+  if (currentSessionUid()) return {};
+  if (!typed && (name || mark) && !(await signInOn())) return {};
+  return { ...(name ? { from: name } : {}), ...(mark ? { icon: mark } : {}) };
 }
 
 /** Expand a `~` path using a target host's home directory (never the local machine's when using --host). */
@@ -851,7 +872,12 @@ export async function run(cmd, args) {
       const requestId = requestIdOf(args);
       const asked = [...args];
       const json = flag(args, '--json');
-      const harness = args.shift() ?? 'shell';
+      const hasTask = args.includes('--task');
+      const taskId = opt(args, '--task', undefined);
+      if (hasTask && (!taskId || taskId.startsWith('--'))) fail('--task needs a task id (tk-xxxxxxxx)');
+      const startEarly = flag(args, '--start-early');
+      if (startEarly && !taskId) fail('--start-early needs --task ID');
+      const harness = args[0]?.startsWith('--') ? 'shell' : args.shift() ?? 'shell';
       const wantWt = flag(args, '--worktree');
       const noWt = flag(args, '--no-worktree');
       const trust = flag(args, '--trust');
@@ -883,6 +909,8 @@ export async function run(cmd, args) {
         cwd: placed ? cwdAsked : resolve(cwdAsked ?? process.cwd()),
         // Asked again under the same id (--request-id), it isn't started a second time.
         requestId,
+        ...(taskId ? { taskId } : {}),
+        ...(startEarly ? { startEarly } : {}),
         ...(placed ? { placement: { hostId: placed.id } } : {}),
         label: opt(args, '--name', ''),
         session: opt(args, '--session', ''),
@@ -1160,7 +1188,7 @@ export async function run(cmd, args) {
         if (!l.windows.length && !l.cooldowns.length) return console.log('no limits known right now');
         for (const w of l.windows) {
           const warning = w.usedPercent >= 100 ? ' · limit reached' : w.usedPercent >= 80 ? ' · near limit' : '';
-          console.log(`${w.harness} ${w.window}: ${w.usedPercent ?? '?'}% used${warning}${w.resetsAt ? `, resets ${new Date(w.resetsAt * 1000).toLocaleString()}` : ''} (${w.source}, ${new Date(w.observedAt * 1000).toLocaleString()})`);
+          console.log(`${w.harness} ${w.window}: ${limitPercent(w.usedPercent)}% used${warning}${w.resetsAt ? `, resets ${new Date(w.resetsAt * 1000).toLocaleString()}` : ''} (${w.source}, ${new Date(w.observedAt * 1000).toLocaleString()})`);
         }
         for (const c of l.cooldowns) console.log(`${c.harness} ${c.uid}: ${c.text}${c.resetsAt ? ` until ${new Date(c.resetsAt * 1000).toLocaleString()}` : ''} (${c.source})`);
         return;
@@ -1665,13 +1693,14 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const shouldWait = flag(args, '--wait');
       const timeout = Number(opt(args, '--timeout', '0'));
       const id = opt(args, '--id', undefined);
+      const claimed = await claimedFrom(args);
       const target = args.shift();
       let text = args.join(' ');
       if (text === '-' || (!text && !process.stdin.isTTY)) text = readFileSync(0, 'utf8').replace(/\n$/, '');
       if (!text) fail('nothing to send');
       const found = await find(target, { history: true });
       const ref = found.live?.uid ?? found.past.ref;
-      let out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/send`, { text, enter, ...(id ? { id } : {}) });
+      let out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/send`, { text, enter, ...(id ? { id } : {}), ...claimed });
       if (urgent && out.outcome === 'queued' && out.queueId && found.live) {
         out = await call('POST', `/api/sessions/${encodeURIComponent(found.live.uid)}/queue/${encodeURIComponent(out.queueId)}/send-now`);
       }
@@ -3056,6 +3085,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const kind = opt(args, '--kind', 'message');
         const threadId = opt(args, '--thread', undefined);
         const wake = flag(args, '--wake');
+        const claimed = await claimedFrom(args);
         const rawTo = args.shift();
         if (!rawTo) fail('usage: ah mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind K] [--thread ID] [--wake]');
         const toUid = rawTo === '*' || rawTo === 'siblings' || rawTo.startsWith('siblings:') ? rawTo : await resolveRef(rawTo);
@@ -3069,6 +3099,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
           body,
           ...(threadId ? { threadId } : {}),
           ...(wake ? { wake: true } : {}),
+          ...claimed,
         });
         if (json) return console.log(JSON.stringify(msg, null, 2));
         return console.log(`${msg.id}  → ${msg.toUid}  [${msg.kind}]${msg.subject ? `  ${msg.subject}` : ''}`);

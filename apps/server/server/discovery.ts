@@ -73,6 +73,11 @@ const CURSOR_DIR = join(process.env.CURSOR_HOME ?? join(homedir(), '.cursor'), '
 const DROID_DIR = join(process.env.FACTORY_HOME ?? join(homedir(), '.factory'), 'sessions');
 const VIBE_DIR = join(process.env.VIBE_HOME ?? join(homedir(), '.vibe'), 'logs');
 
+/** Storage counts metadata under these conversation stores; their bytes stay outside ah's own total. */
+export function conversationRoots(): string[] {
+  return [CLAUDE_DIR, CODEX_DIR, GROK_DIR, AGY_DIR, MUSE_DIR, OPENCODE_DIR, HERMES_DIR, COPILOT_DIR, PI_DIR, GOOSE_DIR, KIMI_DIR, CURSOR_DIR, DROID_DIR, VIBE_DIR];
+}
+
 // Per-file cache keyed by mtime+size: rescans only touch files that changed.
 const cache = new Map<string, { sig: string; value: Transcript | null }>();
 
@@ -157,13 +162,67 @@ export function promptTitle(text: unknown): string | null {
   const asked = isEnvelopeLine(lines[0]) && lines[0].includes('kind="answer"') ? questionOf(t) : null;
   if (asked) t = asked;
   else if (isEnvelopeLine(lines[0])) t = lines.slice(1).filter((l) => !isEnvelopeLine(l)).join('\n').trim();
-  // A leading absolute path (an attached screenshot) is yours too, not a slash command:
-  // it's left out of the title, but the prompt still counts.
+  // Send to… opens a session with where it came from (web/sendTo.ts fromLine, by uid or,
+  // where that session isn't known there, by name) and headings over the summary and the
+  // latest reply (web/gui/reducer.ts handoffText). None of those names the conversation:
+  // the first line under them does, until the agent titles itself. Only the leading run
+  // goes; the same words later are part of the prompt.
+  // Once boilerplate has been taken off, never answer null: what stands under it can be
+  // something turned down as a title on its own (/deploy…, <Button>…, a reminder, a
+  // Caveat), and null there means the conversation isn't found at all. Take the first
+  // line under it that can be a title, else the From line (a heading alone, failing that).
+  const rest = t.split('\n');
+  let fallback: string | null = null;
+  while (rest.length) {
+    const line = rest[0]!.trim();
+    if (!line) {
+      rest.shift();
+      continue;
+    }
+    if (/^From (?:#[0-9a-f]{8}|"[^"]+")$/.test(line)) {
+      fallback = line;
+      rest.shift();
+      continue;
+    }
+    if (line === 'Session summary:' || line === 'Latest reply:') {
+      fallback ??= line;
+      rest.shift();
+      continue;
+    }
+    const headed = line.match(/^(?:Session summary|Latest reply):\s+(.+)$/);
+    if (headed) {
+      fallback ??= line;
+      rest[0] = headed[1]!;
+    }
+    break;
+  }
+  const cut = (s: string) => (s.length > 90 ? s.slice(0, 87) + '…' : s);
+  // One line as a title, or null where it cannot be one: injected tags, slash commands,
+  // Caveats, the boilerplate itself, and lines without a letter or digit (---) are not.
+  // A leading absolute path (an attached screenshot) is yours, not a slash command: it's
+  // left out of the title, but the prompt still counts.
+  const titleLine = (raw: string): string | null => {
+    let line = raw.trim();
+    const headed = line.match(/^(?:Session summary|Latest reply):\s+(.+)$/);
+    if (headed) line = headed[1]!.trim();
+    if (!line || line === 'Session summary:' || line === 'Latest reply:' || /^From (?:#[0-9a-f]{8}|"[^"]+")$/.test(line)) return null;
+    if (!/[\p{L}\p{N}]/u.test(line)) return null;
+    const path = /^\/[^\s/]*\//.test(line);
+    if (line.startsWith('<') || (line.startsWith('/') && !path) || line.startsWith('Caveat:')) return null;
+    return path ? line.replace(/^(\/\S+\s*)+/, '').trim() || line.split(/\s/)[0].split('/').pop()! : line;
+  };
+  if (fallback) {
+    for (const line of rest) {
+      const title = titleLine(line);
+      if (title) return cut(title);
+    }
+    return cut(fallback);
+  }
   const path = /^\/[^\s/]*\//.test(t);
   if (!t || t.startsWith('<') || (t.startsWith('/') && !path) || t.startsWith('Caveat:')) return null;
   const line = t.split('\n').find((l) => l.trim()) ?? '';
   const first = path ? line.replace(/^(\/\S+\s*)+/, '').trim() || line.trim().split(/\s/)[0].split('/').pop()! : line;
-  return first.length > 90 ? first.slice(0, 87) + '…' : first;
+  return cut(first);
 }
 
 // ---------- Claude Code: ~/.claude/projects/<encoded-cwd>/<session-id>.jsonl

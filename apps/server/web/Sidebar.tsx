@@ -210,17 +210,22 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
     teamsOf(ws).flatMap(({ w, workers }) => {
       const id = `side:${w.key}`;
       const open = folded.has(id);
-      // One of them waits: here nothing else leads to it, so the line says only that. (In the Inbox its card does.)
-      const asks = open ? 0 : workers.filter((x) => x.status === 'waiting').length;
+      // One of them waits: here nothing else leads to it, so the line names it. (In the Inbox its card does.)
+      const waiting = open ? [] : workers.filter((x) => x.status === 'waiting');
+      const asks = waiting.length;
       return [
         row(w),
         workers.length > 0 && (
           <button key={id} type="button" className="side-more" aria-expanded={open} onClick={() => toggleFolded(id)}>
             <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
-            <span>
-              {teamLine(workers, open || asks > 0)}
-              {asks > 0 && <> · <b>{needWords(asks)}</b></>}
-            </span>
+            {asks === 1 ? (
+              <b className="one"><span className="one-name" dir="auto">{waiting[0].title}</span><span className="one-needs"> needs you</span></b>
+            ) : (
+              <span>
+                {teamLine(workers, open || asks > 0)}
+                {asks > 0 && <> · <b>{needWords(asks)}</b></>}
+              </span>
+            )}
           </button>
         ),
         ...workers.filter((x) => open || x.key === selected).map((x) => row(x, true)),

@@ -25,6 +25,7 @@ import { spacesRoutes, type SpacesRouteDeps } from './spaces.ts';
 import { stateRoutes, type StateRouteDeps } from './state.ts';
 import { subagentRoutes, type SubagentRouteDeps } from './subagents.ts';
 import { systemRoutes, type SystemRouteDeps } from './system.ts';
+import { storageRoutes, type StorageRouteDeps } from './storage.ts';
 import { terminalsRoutes, type TerminalsRouteDeps } from './terminals.ts';
 import { trustRoutes, type TrustRouteDeps } from './trust.ts';
 import { usageRoutes, type UsageRouteDeps } from './usage.ts';
@@ -55,6 +56,7 @@ export type ApiDeps = AuthRouteDeps &
   StateRouteDeps &
   SubagentRouteDeps &
   SystemRouteDeps &
+  StorageRouteDeps &
   TerminalsRouteDeps &
   TrustRouteDeps &
   UsageRouteDeps &
@@ -92,6 +94,7 @@ export function apiRoutes(d: ApiDeps): { auth: Route[]; routes: Route[] } {
     ...noticesRoutes(d),
     ...envRoutes(d),
     ...systemRoutes(d),
+    ...storageRoutes(d),
     ...trustRoutes(d),
     ],
   };

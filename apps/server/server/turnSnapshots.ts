@@ -31,6 +31,8 @@ export class TurnSnapshots {
   /** Sessions inside a turn (busy, or waiting on a prompt): one snapshot per turn, taken at its start. */
   private inTurn = new Set<string>();
   private locks = new Map<string, Promise<unknown>>();
+  /** Told of each capture as it lands, turn or safety: a joined host pushes it to its hub. */
+  captured: ((uid: string, info: SnapshotInfo) => void) | null = null;
 
   constructor(registry: Registry, store: SnapshotStore, config: () => Config, stateDir: string) {
     this.registry = registry;
@@ -149,6 +151,8 @@ export class TurnSnapshots {
       // they're off everywhere doesn't switch this session off for good).
       const stored = this.registry.get(uid)?.meta['ah.snapshots'] as Stored;
       this.registry.setMeta(uid, 'ah.snapshots', { enabled: stored?.enabled !== false, lastTurn: turn });
+      // A listener is never the turn's problem, as a failed capture isn't.
+      try { this.captured?.(uid, info); } catch (err) { console.error(`snapshot capture for ${uid} was not passed on:`, err); }
       return info;
     });
   }

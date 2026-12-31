@@ -166,6 +166,7 @@ test('a part this build never has: the page isn\'t loaded over and over; once th
     await settings.waitFor({ timeout: 15_000 });
     assert.equal(await broke(), 0);
   } finally {
+    await ctx.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   }
 });
@@ -235,6 +236,7 @@ for (const what of ['the host has a new build by then', 'it was cut off, and is 
       const n = await loads();
       assert.ok(n === 3 || (!next && n === 2), `loaded ${n} times`);
     } finally {
+      await ctx.unrouteAll({ behavior: 'ignoreErrors' });
       await ctx.close();
     }
   });
@@ -293,6 +295,7 @@ for (const [what, most] of WRONG)
       await page.getByRole('button', { name: /reload/i }).click();
       await page.locator('h1.page-title', { hasText: 'Settings' }).waitFor({ timeout: 20_000 });
     } finally {
+      await ctx.unrouteAll({ behavior: 'wait' });
       await ctx.close();
     }
   });

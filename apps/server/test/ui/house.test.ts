@@ -618,6 +618,7 @@ test('Settings → Hosts: a machine is added with the command it shows, then ren
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await row('loft').waitFor({ state: 'detached' });
   assert.equal(await hostNamed(hub, 'loft'), undefined);
+  await page.unrouteAll({ behavior: 'wait' });
   await page.context().close();
 
   // With no address another machine can't reach it: it says what to run, and asks for no code.
@@ -640,6 +641,7 @@ test('Settings → Hosts: a machine is added with the command it shows, then ren
     await hideCode(small);
     await shot(small, 'hosts-add-phone');
   }
+  await small.unrouteAll({ behavior: 'wait' });
   await small.context().close();
 });
 
@@ -755,6 +757,7 @@ test('Settings → Hosts: what keeps a machine out of step is said, and its agen
   await old.getByRole('button', { name: 'Actions for far' }).click();
   await old.getByRole('menuitem', { name: 'Test' }).waitFor();
   assert.equal(await old.getByRole('menuitem', { name: 'Check agents' }).count(), 0);
+  await old.unrouteAll({ behavior: 'wait' });
   await old.context().close();
 });
 
@@ -1384,6 +1387,7 @@ test('a search hit on another machine says which, and opens by its session', { s
   await shot(page, 'search-desktop');
   await row.locator('.search-hit-head').click();
   await page.waitForFunction((u) => location.hash.startsWith(`#${u}`), uid);
+  await page.unrouteAll({ behavior: 'wait' });
   await page.context().close();
 });
 

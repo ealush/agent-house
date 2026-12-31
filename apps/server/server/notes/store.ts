@@ -1,3 +1,4 @@
+import { uploadScan, type UploadCollect } from '../uploadScan.ts';
 // Scratchpads (docs/spec/15-scratchpads.md): Markdown notes kept as their own kind of
 // session, with no agent, window or process behind them. Devices write them offline and
 // bring them here when they can; this host is where every device meets.
@@ -109,6 +110,11 @@ export class NotesStore {
   constructor(db: PrismaClient, changed: () => void = () => {}) {
     this.db = db;
     this.changed = changed;
+  }
+
+  /** A note's pictures are references, not a copy in the note. Deleted notes have no content. */
+  async uploadContent(keep?: UploadCollect): Promise<unknown[]> {
+    return uploadScan('', (after) => this.db.note.findMany({ where: { id: { gt: after }, deletedAt: null }, orderBy: { id: 'asc' }, take: 100, select: { id: true, title: true, markdown: true } }), (row) => row.id, keep);
   }
 
   /** Reads the cursor and count (at start; again by the first request if that failed). */

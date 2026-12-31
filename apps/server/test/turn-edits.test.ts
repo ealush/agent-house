@@ -46,6 +46,11 @@ test('several edits of a file are one: what it is now against what it was', () =
   assert.deepEqual(of(codex(' a', '-b', '+c'), codex(' x', '+y')), ['a.ts', '+2 −1'], 'no places said, and they share no line');
   assert.deepEqual(of(codex(' a', '-b', '+c'), codex(' a', '-c', '+d')), ['a.ts', ''], 'the second takes out what the first put in');
   assert.deepEqual(of(codex('-a', '-b', '+a', '+c')), ['a.ts', '+1 −1'], 'a line it takes out and puts in again');
+  const did = (from: string, to: string, ...hunk: string[]): Did => ['apply_patch', { input: ['*** Begin Patch', `*** Update File: ${from}`, ...(to ? [`*** Move to: ${to}`] : []), '@@', ...hunk, '*** End Patch'].join('\n') }, {}];
+  assert.deepEqual(of(did('a.ts', 'b.ts', ' a', '-b', '+c')), ['b.ts', '+1 −1'], 'moved with a change: one file, under its new name');
+  assert.deepEqual(of(did('a.ts', 'b.ts', ' a', '-b', '+c'), did('b.ts', '', ' a', '-c', '+d')), ['b.ts', ''], 'and the same line again: not +2 −2 in two files');
+  assert.deepEqual(of(did('a.ts', '', '-x', '+y'), did('a.ts', 'b.ts', '-b', '+c'), did('b.ts', '', '+z')), ['b.ts', '+3 −2']);
+  assert.deepEqual(of(did('b.ts', '', '+z'), did('a.ts', 'b.ts', '-b', '+c')), ['b.ts', ''], 'onto one that was there');
 });
 
 test('any edits, one after the other, count as the first file against the last', () => {

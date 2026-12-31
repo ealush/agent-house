@@ -28,6 +28,7 @@ import type { RepoTools } from '../sidechat.ts';
 import { HostError, type HostRow, type HostStore } from './store.ts';
 import type { HostLinks } from './hub.ts';
 import type { Readers } from './reading.ts';
+import { effectiveYours, markYours, withYoursMeta, yoursFromMeta } from '../yours.ts';
 
 /** A start takes as long as a worktree and its setup do. */
 const START_MS = 90_000;
@@ -311,8 +312,10 @@ export class Elsewhere {
         const { space: _space, supervision: _sup, terminal, ...own } = w;
         const shell = known.aliases.get(shellKey(w.uid));
         const space = this.d.spaceOf(w.uid);
-        const supervision = rec.meta['ah.supervision'] as WindowView['supervision'];
+        const supervision = supervisionOf(rec.meta) ?? undefined;
         const order = rec.meta['ah.order'];
+        const yours = [yoursFromMeta(rec.meta), typeof own.yours === 'number' ? own.yours : undefined, effectiveYours(undefined, own as WindowView)].filter((v): v is number => v !== undefined).sort((a, b) => a - b)[0];
+        if (yours !== undefined && yoursFromMeta(rec.meta) === undefined) markYours(this.d.registry, w.uid, yours);
         windows.push({
           ...own,
           id: known.aliases.get(w.uid)!,
@@ -321,6 +324,8 @@ export class Elsewhere {
           terminal: terminal && shell ? { ...terminal, id: shell } : null,
           ...(space ? { space } : {}),
           ...(supervision ? { supervision } : {}),
+          ...(yours !== undefined ? { yours } : {}),
+          ...(supervision?.managedBy ? { chief: supervision.managedBy } : {}),
           draft: this.d.draftOf(w.uid),
           ...(host.online ? {} : { viewers: 0, devices: [] }),
           host,
@@ -367,7 +372,7 @@ export class Elsewhere {
    * error; it's never started anywhere else. When the answer is lost it's `launch_uncertain`,
    * settled from the host's own record of it once it's back.
    */
-  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; /** One it was given already. */ uid?: string; fingerprint: string; actor: string | null; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown> }): Promise<Record<string, unknown>> {
+  async start(o: { log: (event: string, detail: Record<string, unknown>) => void; hostId: string; requestId: string; /** One it was given already. */ uid?: string; fingerprint: string; actor: string | null; /** A person signed in starts it (`byPerson`, http.ts). */ person?: boolean; body: Record<string, unknown>; meta: (uid: string) => Record<string, unknown>; beforeStart?: (meta: Record<string, unknown>) => Promise<void> }): Promise<Record<string, unknown>> {
     const uid = o.uid ?? this.d.registry.freshId();
     return this.d.launches.once(
       { requestId: o.requestId, uid, hostId: o.hostId, fingerprint: o.fingerprint },
@@ -378,6 +383,7 @@ export class Elsewhere {
         if (no) throw new NotAsked(400, no, 'not_on_host');
         const meta = o.meta(uid);
         if (supervisionOf(meta)?.role === 'chief' && this.d.links.protocol(o.hostId) < 2) throw new NotAsked(501, `${host.name} runs an older ah, where a Chief of Staff can't work: update it`, 'unsupported_on_host');
+        if (o.beforeStart) await o.beforeStart(meta);
         const label = typeof o.body.label === 'string' && o.body.label.trim();
         this.asking.add(uid);
         let reply: Reply;
@@ -389,7 +395,7 @@ export class Elsewhere {
           });
           // Again: it may have been drained or let go while that was written.
           this.ready(o.hostId);
-          reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', body: o.body, house: this.house(uid) }, START_MS);
+          reply = await this.d.links.call(o.hostId, 'start', { requestId: o.requestId, uid, actor: o.actor, mode: 'control', ...(o.person ? { person: true } : {}), body: o.body, house: this.house(uid) }, START_MS);
         } catch (err) {
           if (err instanceof HostError && err.code === 'host_lost') throw this.unknown(o.hostId, `${host.name} stopped answering while starting this. ah will find out whether it did when it's back, and won't start it again.`);
           this.d.registry.remove(uid);
@@ -558,7 +564,7 @@ export class Elsewhere {
             status: 'busy',
             lifecycle: 'starting',
             lastActivityAt: Math.floor(Date.now() / 1000),
-            meta: { ...this.d.madeFrom(rec, op.makes!), ...(op.makes === 'relaunch' ? { 'ah.replaces': rec.id } : {}) },
+            meta: withYoursMeta(args.person === true, { ...this.d.madeFrom(rec, op.makes!), ...(op.makes === 'relaunch' ? { 'ah.replaces': rec.id } : {}) }),
           });
           await this.d.registry.written(uid).catch(() => {
             throw new NotAsked(503, 'this ah couldn’t save the session, so nothing was started: try again', 'not_saved');
@@ -709,6 +715,7 @@ export class Elsewhere {
       return true;
     }
     const reply = op.makes ? await this.make(rec, op, args) : await this.d.links.call(rec.hostId!, 'session', args, 60_000);
+    if (person && reply.status < 400 && ['answer', 'choose', 'gate', 'questions', 'queue.send-now', 'resume'].includes(op.name)) markYours(this.d.registry, rec.id);
     const link = (reply.body as { operation?: { id?: unknown } } | null)?.operation?.id;
     if (typeof link === 'string') this.link(link, rec.id);
     if (op.audit) this.d.audit(req, op.audit, { uid: rec.id, host: rec.hostId, status: reply.status });
@@ -756,7 +763,7 @@ export class Elsewhere {
       if ('refused' in got) return send(res, got.refused.status, got.refused.body), true;
       far = got.ws;
       if (out || req.destroyed) far.terminate();
-      if (r.stream === 'out') return await toResponse(far, res), true;
+      if (r.stream === 'out') return await toResponse(far, res, { archive: path === '/api/fs/archive' }), true;
       // Hung up on: what was sent so far is dropped there.
       req.on('close', () => !req.complete && far?.terminate());
       const said = await deliver(req, far).catch(() => null);
@@ -852,6 +859,7 @@ export class Elsewhere {
     if (m.from && (this.d.hosts.get(rec.hostId!)?.info?.features.messageFrom ?? 0) < 2) m = { ...m, ...forOlderHost(m.from, m.text) };
     const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, ...(m.prompt ? { prompt: m.prompt } : {}), ...(m.sessions ? { sessions: m.sessions } : {}), actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : m.open ? { open: true } : {}), ...(m.unattended ? { unattended: true } : {}) }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
+    if (m.person) markYours(this.d.registry, uid);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }
 

@@ -255,6 +255,7 @@ test('days with nothing used have no number up their chart, and it says nothing 
   await page.getByRole('slider', { name: /Tokens per day, last \d+ days; nothing recorded/ }).waitFor();
   assert.equal(await page.locator('.usage-top').count(), 0);
   await shot(page, 'usage-nothing.png');
+  await page.unrouteAll({ behavior: 'wait' });
   await page.close();
 });
 

@@ -49,7 +49,7 @@ ones this page is about:
 | Feature | Version | Routes |
 |---|---|---|
 | `capabilities` | 1 | `GET /api/capabilities` |
-| `uploads` | 2 | `POST /api/upload`, `POST /api/fs/upload` (streamed, limits, `code`) |
+| `uploads` | 3 | `POST /api/upload`, `POST /api/fs/upload` (streamed, limits, `code`); v3: `POST /api/system/uploads/clear` deletes only what nothing still needs, and says what stayed |
 | `concurrentCreate` | 1 | `POST /api/windows` safe under concurrent requests |
 | `portable` | 1 | `/api/portable/*` |
 | `migration` | 1 | `/api/migrations/*` |
@@ -62,7 +62,7 @@ ones this page is about:
 | `activityPush` | 1 | `PUT /api/push/apns/activity`, `DELETE /api/push/apns/activity/:uid` |
 | `interruptions` | 2 | history's `interrupted` (v2: its `failed`), state `interruptions`, `/api/interruptions/*`, `POST /api/sessions/:uid/restore`; v2: brought back by themselves (CND-8) |
 
-## CND-1 Uploads (`uploads` v2)
+## CND-1 Uploads (`uploads` v3)
 
 `POST /api/upload?name=<name>` and `POST /api/fs/upload?dir=<dir>&name=<name>` take a
 raw body (`application/octet-stream`) and answer `201 { path, bytes }`. The body is
@@ -79,6 +79,57 @@ streamed to a hidden part file and renamed when whole. Limits come from config
 
 Nothing is left on disk after any refusal. Progress is the client's (bytes sent);
 the server answers once the last byte is on disk.
+
+### Clear (v3)
+
+`POST /api/system/uploads/clear` deletes the files in ah's upload folder that nothing still
+needs, and answers `200 { ok, removed, kept, held? }`: how many entries went, how many are
+left. Before v3 it deleted everything and answered only `removed`; a client asks with
+"everything is deleted" unless the host announces `uploads` 3.
+
+What stays:
+
+- **Everything from the last day**, by the file's time on disk (a restart doesn't change it),
+  and an upload still arriving.
+- **A file named by its path** (also as `~/…`, `$HOME/…`, `${HOME}/…`, a `file:` URL or
+  escaped in JSON) in: a draft, a message waiting to be sent or just sent (the queue, what
+  you took out of it, what is being typed in), a job that isn't over and its unfinished runs,
+  a question waiting on you, a move that isn't finished, a note, an open task, unread mail to
+  a session that still exists, the prompt history (your recent prompts can be sent again), a
+  notice not dismissed, an open review's findings and messages, a session variable, a
+  checkout's setup, a preset, and a Space's preferences, memory and artifacts.
+- **The whole folder**, when words that will still run or be sent are about the folder
+  itself: a job, a waiting message, a draft. However they put it: the
+  folder at the end of a sentence, before a colon, with a slash, with a pattern under it
+  (`uploads/*.png`), in its `~` or `$HOME` form. Then nothing more is deleted and `held`
+  says whose words they are: `{ kind: "job" | "message" | "draft" | "copy", title }`,
+  the job's name or the session's (empty when only the kind is known), never the words.
+  `copy`: a conversation is still being copied to another agent and hasn't named all its
+  attachments. Everywhere else (notes, mail, tasks, Space files, the prompt history, notices,
+  reviews) the folder is often only spoken of, so only a named file counts there. A move is
+  not such words either: it names its files one by one, and every move's record carries the
+  folder's path by itself, so a move that failed long ago keeps only the files it names.
+
+A Space's files are read through links, as their readers follow them: a Spaces folder on
+another disk, one `AGENTS.md` shared by several Spaces. A link that leads nowhere has no
+words. Read are `AGENTS.md`, `memory/*.md`, and the files directly in `artifacts/` (as text:
+`.md`, `.txt`, `.json`, `.html`). **Files inside folders under `artifacts/` are not read**: an
+upload named only there is deleted once it's a day old.
+
+Nothing is deleted when something that may name a file can't be read: `500` with the reason,
+and for a file its path (`Clear stopped: <path> could not be read (EACCES). Nothing was
+deleted.`). A drafts file that is no drafts is not such a case: ah moved it aside at start
+(`drafts.json.damaged-<time>`, beside it), and its raw text keeps the files it names for as
+long as a draft would have been kept (14 days).
+
+The words (web; the app's are the same once it gates on `uploads` 3):
+
+| When | Words |
+|---|---|
+| Before, `uploads` ≥ 3 | Pasted and dropped files are deleted, also ones your conversations still show. Files a waiting message, draft, job, note or your recent prompts still need stay, and so does everything from the last day. |
+| Before, older host | Everything in ~/.cache/ah/uploads is deleted. |
+| After | Deleted 12 files. 5 stay: still needed, or newer than a day. |
+| After, `held` | Nothing deleted: the job “Sort pictures” works on the whole folder. |
 
 ## CND-2 Portable conversations (`portable` v1)
 
@@ -1007,7 +1058,7 @@ you say `all`. Restores and dismissals are in the audit log.
 
 
 
-## CND-9 Briefing (`briefing` v1)
+## CND-9 Briefing (`briefing`)
 
 `GET /api/briefing?from=<epoch seconds>&to=<epoch seconds>` reads only this host’s
 retained `kind=turn` snapshots within `[from,to)`. Both bounds are required, integral
@@ -1038,6 +1089,58 @@ words from the tag on). Other known `<ah-message>` turns read as “Message from
 120-character boundary. Sessions whose every turn falls away are omitted. Safety
 snapshots are not listed as turns. Orphaned snapshots retain a group named
 “Session no longer kept” with `available=false`.
+
+On a hub with `briefing` v2, adding `house=1` merges the local turns with the finished turn rows kept
+from joined hosts. A joined host’s own address still serves its local Briefing.
+The House groups by session UID, with the current host’s `hostId` on the group and
+the capturing host’s `hostId` on each turn. It keeps the capture times and change
+counts as reported. A turn is identified by its capturing host, session and turn
+number. The group can be opened when the hub still has its session and the
+session’s current host is available.
+
+The House response includes `hosts` even for an empty day. Each machine reports
+`status` as `complete`, `offline`, `too_old`, `never_synced` or `partial`.
+`asOf` is the last completed sync on the hub’s clock, or the read time for the
+hub itself. `lastSyncedAt` includes partial syncs and `awaySince` gives the
+last known time an offline machine was present. Unknown times are null.
+`clockOffset` gives the machine’s clock minus the hub’s clock, in seconds, when
+they differ by more than five minutes.
+
+After a joined host sends its first inventory on a connection, the hub pulls
+bounded pages of its retained turns. The joined host calculates the changes and
+sends the display excerpt, project name and counts. The hub accepts rows for
+sessions it lists on that host, including sessions started there by hand.
+Each pull revisits the last turn at the previous cursor in each session so its
+changes can be filled in when a later snapshot exists. Interrupted pulls keep
+the rows they received and resume from the last saved page. A replaced database
+starts scanning again while the hub keeps the rows it already holds.
+
+A joined host also pushes each capture as it happens, in one additive frame a
+hub too old to know ignores: the new turn's finished row and the previous
+turn's, whose counts that capture has just made known (either may be absent
+when it has no words to show; a safety capture pushes the previous turn alone).
+The hub takes the host from the socket, never from the frame, checks and bounds
+the rows as it does a pulled page, and drops malformed rows, rows for sessions
+it does not list on that host, and frames from a replaced database or a revoked
+host. A push advances when that host was last heard from and its clock offset,
+and leaves the pull's cursor and completeness as they were. Nothing is queued
+while disconnected. A push dropped because its session wasn't listed yet, past
+the queue bound, on a failed write, or from a changed source marks the host,
+and one pull after its next inventory heals it without a reconnect: at most
+one waiting, not more often than once a minute, and an unknown session gets
+one attempt a connection, so a forged id can't make a pull loop. A malformed,
+revoked or replaced push marks nothing.
+
+The hub keeps the rows it holds by its own retention, pruned on its own clock,
+with the local meaning: a session's life plus that many days after it ends
+(0 takes an ended session's rows at once, a running one's not at all), and
+that many newest turns a session a host (0 keeps none), so a host asleep past
+its own window does not take yesterday with it. A day starting before the
+retention window is never called complete for a joined machine, even while a
+running session's rows from it still show. Revoking
+a host purges its rows and its sync record in the same write; a host merely
+away or draining keeps them, and joining again backfills from its retention
+window.
 
 The query seeks `Snapshot(kind,createdAt,id)` for that day, joins `Session` by its
 primary key, seeks each turn’s next snapshot through `Snapshot(uid,turn)` plus

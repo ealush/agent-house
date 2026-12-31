@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useLayoutEffect } from 'react';
 import { NotifySettings } from './NotifyDialog.tsx';
 import { Security } from './Security.tsx';
 import { SubscriptionsPanel } from './Subscriptions.tsx';
@@ -22,6 +22,7 @@ import { openSection, placeSettingsScroll, sectionHash, useSectionPart, type Sec
 import { GROUPS, sectionsOf } from './settingsSections.ts';
 import { getMode } from './theme.ts';
 import { themeInUse } from './themeName.ts';
+const StoragePanel = lazy(() => import('./Storage.tsx'));
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and
@@ -85,7 +86,8 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
           {section === 'environment' && <EnvironmentPanel />}
           {section === 'spaces' && <SpacesPanel />}
           {section === 'search' && <SearchSettingsPanel />}
-          {section === 'system' && <SystemPanel />}
+          {section === 'storage' && <Suspense fallback={<p className="hint">Loading storage…</p>}><StoragePanel state={state} /></Suspense>}
+          {section === 'system' && <SystemPanel features={features} />}
         </div>
       </div>
     </div>
@@ -107,6 +109,7 @@ const TILE: Record<Section, string> = {
   environment: '#636b7a',
   spaces: '#0f7c8a',
   search: '#636b7a',
+  storage: '#636b7a',
   system: '#636b7a',
 };
 

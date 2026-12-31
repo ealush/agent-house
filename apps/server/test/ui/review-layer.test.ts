@@ -556,6 +556,7 @@ test("phone: a dead link is plain words in the briefing, in what the reviewer sa
   await page.getByRole('button', { name: 'Read', exact: true }).click({ timeout: 10_000 });
   await reads('.plan-text', 'plan');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

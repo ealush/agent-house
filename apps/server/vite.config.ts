@@ -1,8 +1,11 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { FEATURES } from './server/features.ts';
+import { featureSum } from './web/hostBehind.ts';
+import { cleanCommit } from './cleanCommit.ts';
 
 /**
  * The page's one blocking script (the theme, set before the first paint) as a hashed asset:
@@ -75,11 +78,19 @@ function buildId(): Plugin {
       handler: (_html, ctx) => {
         const names = Object.keys(ctx.bundle ?? {}).sort();
         const id = createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 12);
-        return [{ tag: 'meta', attrs: { name: 'ah-build', content: id }, injectTo: 'head-prepend' }];
+        const tags = [{ tag: 'meta', attrs: { name: 'ah-build', content: id }, injectTo: 'head-prepend' as const }];
+        // The commit this page was built from, beside it: what "Copy details" names as the
+        // page's version (web/copyDetails.ts). Only from a clean checkout: a page built
+        // over uncommitted work isn't that commit, and says nothing rather than lie.
+        const at = new URL('../..', import.meta.url);
+        const commit = cleanCommit((...args) => execFileSync('git', args, { cwd: at, encoding: 'utf8' }).trim());
+        if (commit) tags.push({ tag: 'meta', attrs: { name: 'ah-commit', content: commit }, injectTo: 'head-prepend' as const });
+        return tags;
       },
     },
   };
 }
+
 
 /**
  * The keymap (packages/protocol/keymap.json) is the app's too, and it's in the page's first script:
@@ -104,7 +115,7 @@ export default defineConfig({
   root: 'web',
   // What the server built beside this page announces (server/features.ts): a running server that
   // announces less is older than the page it serves (rebuilt, not restarted). web/hostBehind.ts.
-  define: { __AH_FEATURES__: JSON.stringify(FEATURES) },
+  define: { __AH_FEATURE_SUM__: String(featureSum(FEATURES)) },
   plugins: [react(), pageKeymap(), themeBoot(), fontPreload(), guiStylesAhead(), buildId()],
   build: {
     outDir: '../dist',

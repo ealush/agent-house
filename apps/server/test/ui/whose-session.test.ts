@@ -305,6 +305,7 @@ for (const other of ['', 'Paint the pier'])
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Tidy the harbour notes');
     assert.equal(await toasts.getByText("Couldn't start the session").count(), 0);
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 

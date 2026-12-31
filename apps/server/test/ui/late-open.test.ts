@@ -801,6 +801,7 @@ test("desktop: the page doesn't load itself again over a fork's message in its n
   await new Promise((ok) => setTimeout(ok, 1500));
   assert.equal(loads, 0, 'no reload over the message');
   assert.ok(await copy.isVisible());
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

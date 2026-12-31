@@ -114,6 +114,7 @@ for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', 
     await page.reload();
     await page.locator('.layer-band', { hasText: 'GitHub is merging it. ah sees it land.' }).waitFor({ timeout: 20_000 });
     assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 

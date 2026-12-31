@@ -185,6 +185,48 @@ test('pictures: an answer to each of two paragraphs, on a phone and a desktop, l
     }
 });
 
+for (const [engine, kind, path] of ENGINES)
+  test(`${engine}: a swipe right on your own message quotes it at the caret, never bare; a diagonal drag lets go and commits nothing`, { skip: skip || (path ? false : `no ${engine}`), timeout: 120_000 }, async (t) => {
+    const mine = engine === 'Chromium' ? null : withoutWorker(await kind.launch({ executablePath: path }));
+    t.after(() => mine?.close());
+    const uid = await session(`own quote ${engine}`);
+    const { ctx, page, errors } = await open(phone, uid, 'light', mine ?? browser);
+    const bubble = page.locator('.gui-feed > .msg.user .bubble').last();
+    await bubble.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    // The finger as pointer events, so every engine takes the same path through swipeQuote.ts:
+    // sideways past the arm, then more down than sideways, then up.
+    const drag = (points: Array<[number, number]>) =>
+      bubble.evaluate((el, pts) => {
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.x + 40, r.y + Math.min(r.height / 2, 12)];
+        const fire = (type: string, dx: number, dy: number) =>
+          el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x + dx, clientY: y + dy }));
+        fire('pointerdown', 0, 0);
+        for (const [dx, dy] of pts) fire('pointermove', dx, dy);
+        const badge = !!document.querySelector('.swipe-badge');
+        const transform = (el as HTMLElement).style.transform;
+        fire('pointerup', pts.at(-1)![0], pts.at(-1)![1]);
+        return { badge, transform };
+      }, points);
+    const diagonal = await drag([...Array.from({ length: 9 }, (_, i) => [10 * (i + 1), 0] as [number, number]), ...Array.from({ length: 6 }, (_, i) => [90, 20 * (i + 1)] as [number, number])]);
+    assert.deepEqual(diagonal, { badge: false, transform: '' }, 'more down than sideways: it let go, badge gone, bubble back');
+    await page.waitForTimeout(400);
+    assert.equal(await cards(page).count(), 0, 'letting go committed nothing');
+    assert.equal(await page.locator('.snippet.pill[data-kind="reuse"]').count(), 0);
+    const straight = await drag(Array.from({ length: 9 }, (_, i) => [10 * (i + 1), i] as [number, number]));
+    assert.equal(straight.badge, true, 'a true swipe arms, its badge standing');
+    await cards(page).first().waitFor({ timeout: 5_000 });
+    assert.match(await cards(page).first().innerText(), /Please do step 30\./, 'your own message, quoted');
+    assert.equal(await page.locator('.snippet.pill[data-kind="reuse"]').count(), 0, 'never bare as a reused prompt');
+    await page.keyboard.type('again, please');
+    const sent = nextSend(page);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    assert.equal(await sent, '> Please do step 30.\n\nagain, please', 'sent as quoted lines over the new words');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 const A = 'The first paragraph of the plan, which is long enough to be cut in the box, and then some.';
 const B = 'The second paragraph.';
 const whole = `> ${A}\n\nyes to this\n\n> ${B}\n\nnot this`;
@@ -286,7 +328,7 @@ test('a draft with quotes: the same after a reload, on another device, from the 
   const sent = nextSend(page);
   await page.getByRole('button', { name: /^(Send|Queue)/ }).first().click();
   assert.equal(await sent, whole);
-  await page.locator('.queue-fold').click();
+  await page.locator('button.queue-fold').click();
   // The list may be open before the host has the message: its buttons come then, and take no press in their first moment.
   const change = page.locator('.queue-rows').getByRole('button', { name: /^Change/ }).first();
   await bare(change);

@@ -332,5 +332,6 @@ test('quoting a point takes its words, whole; an older host’s points are plain
   await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/3`, 10_000, 'its review');
   assert.equal(await page.locator('.pull-card').count(), 0);
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });

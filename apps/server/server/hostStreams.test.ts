@@ -39,16 +39,16 @@ async function pair() {
 }
 
 /** What a browser gets when a host answers with these frames. */
-async function answered(frames: Array<string | Buffer>, before: (near: WebSocket) => Promise<void> = async () => {}): Promise<{ type?: string; csp?: string; body: string; cut: boolean }> {
+async function answered(frames: Array<string | Buffer>, before: (near: WebSocket) => Promise<void> = async () => {}, archive = false): Promise<{ type?: string; csp?: string; xfo?: string; body: string; cut: boolean }> {
   const p = await pair();
-  const web = createServer((_req, res) => void before(p.near).then(() => toResponse(p.near, res)));
+  const web = createServer((_req, res) => void before(p.near).then(() => toResponse(p.near, res, { archive })));
   web.listen(0, '127.0.0.1');
   await listening(web);
   try {
     return await new Promise((resolve) => {
       const req = get({ host: '127.0.0.1', port: port(web), timeout: 3000 }, (res: IncomingMessage) => {
         let body = '';
-        const end = (cut: boolean) => resolve({ type: res.headers['content-type'], csp: String(res.headers['content-security-policy']), body, cut });
+        const end = (cut: boolean) => resolve({ type: res.headers['content-type'], csp: String(res.headers['content-security-policy']), xfo: String(res.headers['x-frame-options'] ?? ''), body, cut });
         res.on('data', (d) => (body += d));
         res.on('end', () => end(false));
         res.on('error', () => end(true));
@@ -74,6 +74,14 @@ test('a host’s answer is never a page of this hub, and one that isn’t an ans
   // Thrown from a socket's listener, any of these ended the whole hub.
   for (const head of ['{', 'null', '"x"', '{}', '{"status":9999,"type":"text/plain"}', '{"status":101}', '{"status":"200"}']) assert.equal((await answered([head])).cut, true, head);
   assert.equal((await answered(['{"status":200,"type":"text/plain\\r\\nset-cookie: a=b"}', Buffer.from('x')])).type, 'application/octet-stream');
+  // Only a real folder-zip attachment may be framed by its own page.
+  const zipHead = JSON.stringify({ status: 200, type: 'application/zip', headers: { 'content-disposition': 'attachment; filename="Atlas.zip"' } });
+  const zip = await answered([zipHead, Buffer.from('zip')], async () => {}, true);
+  assert.deepEqual([zip.type, zip.xfo], ['application/zip', 'SAMEORIGIN']);
+  assert.match(zip.csp!, /frame-ancestors 'self'/);
+  const refused = await answered([JSON.stringify({ status: 409, type: 'application/json' }), Buffer.from('{}')], async () => {}, true);
+  assert.equal(refused.xfo, '', 'a refusal keeps the hub global DENY');
+  assert.doesNotMatch(refused.csp!, /frame-ancestors/);
 });
 
 test('a file is as long as the host said it is, or it’s cut off', async () => {

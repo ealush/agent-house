@@ -301,6 +301,7 @@ test('phone: an app left only its alerts says so, with the day they end, and sig
   await shot(page, 'security-4-alerts-only.png');
   await row.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('dialog').getByText('Its alerts stop now.', { exact: true }).waitFor();
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });
 

@@ -26,7 +26,8 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `look_again` | 503 | tmux's list of windows couldn't be read just then, so ah doesn't know what's on screen. | Try again. |
 | `choice_gone` | 409 | The picker row isn't on screen any more. | Refresh. |
 | `not_a_yes` | 409 | Approving would pick a row that isn't a plain yes ("Yes, and don't ask again", a trust prompt's "No, exit"), or no row can be read. | Pick the row you mean. |
-| `answer_first` | 409 | A prompt is on screen in front of what you asked for. | Show the prompt. |
+| `answer_first` | 409 | A prompt ah shows as a card is in front of what you asked for. | Show the prompt. |
+| `answer_in_terminal` | 409 | Its terminal asks something ah has no card for; the message stays queued. | Say so, and offer its terminal. |
 | `gate_first` | 409 | A sign-in, trust or setup screen is in front of the agent. | Show the gate. |
 | `setup_running` | 409 | Its checkout's setup is running, for the first time or once more. | Wait for it; the session's `setup` says when it's over. |
 | `setup_nowhere` | 409 | Its setup run again, and the checkout it was for isn't there any more, is another one by now, or another session's. Nothing was run, nowhere. | Show the message; `GET` there says the same (`now.why`). |
@@ -73,6 +74,13 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `never_started` | 503 | Nothing was started: it was lost on the way, or ah stopped before its agent ran, or is stopping now. | Start it again, as a new request. |
 | `launch_uncertain` | 504 | The host was asked to start it and the answer was lost. ah settles it when the host is back, and never starts it again. | Ask again with the same `requestId`. |
 | `request_reused` | 409 | That `requestId` was used for a different session. | Make a new one. |
+| `invalid_task` | 400 | The task id in `taskId` is malformed, `startEarly` is not a boolean, or `startEarly: true` was sent without `taskId`. | Send a task id from the task list and a boolean for `startEarly` if needed. |
+| `task_with_new_folder` | 400 | A start asked to create a folder and assign a task. Nothing was made. | Choose an existing folder for the session. |
+| `task_not_found` | 404 | No task by that id. | Refresh the tasks. |
+| `task_space_mismatch` | 409 | The task and the new session are in different Spaces. | Start the session in the task's Space. |
+| `task_closed` | 409 | The task is done or cancelled. | Choose an open task. |
+| `task_already_assigned` | 409 | A live session has the task or a launch has reserved it. | Use the existing session, wait for the launch to settle, or change the assignee by hand. |
+| `task_waiting` | 409 | One or more direct predecessors are missing or have a status other than `done`. The reply names what is blocking the launch. | Retry with the same `requestId` once the task is ready, or ask to start early with `startEarly: true`. |
 | `session_busy` | 409 | It's working, waiting for an answer, or has messages queued, so it can't be moved. | Say so; move it once it's idle. |
 | `session_moving` | 409 | It's being moved to another machine. Nothing was done. | Try again in a moment. |
 | `same_host` | 400 | It already runs there. | Refresh. |
@@ -134,3 +142,5 @@ Trusted folders (`server/trusted.ts`): `404 not_trusted` (you haven't trusted th
 machine: refresh the list), `400 invalid_path` (not a whole path).
 
 Briefing (`GET /api/briefing`): `400 invalid_range` means `from` and `to` were not nonnegative epoch seconds in increasing order, at most 90,000 seconds apart. Clients send the selected local day’s two midnights (end exclusive), including daylight saving changes.
+
+Old attachments (`GET /api/fs/file`, `GET /api/fs/media`): `404 upload_removed` means the upload is missing and its dated filename is older than the host's active automatic attachment removal window (`error` is e.g. `"Removed after a month"`).

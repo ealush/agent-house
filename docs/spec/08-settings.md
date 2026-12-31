@@ -127,7 +127,12 @@ Rebuild.
   checkout moved on by hand without a build and a restart, or a page built
   before the checkout last moved, is said (`rebuild`) and built and restarted
   into by an update, through the same watchdog.
-- **Uploads**: size of the uploads folder; Clear.
+- **Uploads**: size of the uploads folder; Clear. Clear deletes pasted and dropped files that
+  nothing still needs: what a waiting message, a draft, a job, a note or your recent prompts
+  name stays, and so does everything from the last day. It says how many went and how many
+  stay, or whose words keep the whole folder ("the job “Sort pictures” works on the whole
+  folder"). The rules, and what a host before `uploads` 3 does, are in
+  [13-conductor.md](13-conductor.md#clear-v3).
 
 - **Developer**: logs for debugging, each switched on here and off by default.
   - *Host log*: JSON lines in `~/.local/state/ah/logs/<day>/server.jsonl`, a

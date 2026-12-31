@@ -690,9 +690,16 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                             .accessibilityActions {
                                 if session.isLive && block.hasText {
                                     let session = self.session, scene = self.scene
-                                    Button(block.isUser ? "Reuse in Composer" : "Quote in Composer") {
-                                        session.composer.addSnippet(kind: block.isUser ? .reuse : .quote, body: block.text)
+                                    Button("Quote in Composer") {
+                                        if block.isUser { session.composer.quoteOwn(block.text) }
+                                        else { session.composer.addSnippet(kind: .quote, body: block.text) }
                                         scene.requestFocus(.composer(session.key))
+                                    }
+                                    if block.isUser {
+                                        Button("Reuse in Composer") {
+                                            session.composer.addSnippet(kind: .reuse, body: block.text)
+                                            scene.requestFocus(.composer(session.key))
+                                        }
                                     }
                                     // The reactions a swipe left offers, to all of the reply (VIEW-5).
                                     if block.isAgent {
@@ -1595,8 +1602,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         place(force: true)
     }
 
-    /// Configures swipe-left-to-quote (the paragraph, list item or code block of an agent's reply
-    /// under the finger) or swipe-left-to-reuse (all of a user bubble) on a cell.
+    /// Configures swipe-right-to-quote (the paragraph, list item or code block of an agent's reply
+    /// under the finger, or all of a user bubble) on a cell.
     private func configureSwipe(on cell: TranscriptCell, for item: TranscriptItem) {
         guard session.isLive, case .block(let id) = item, let block = blocksByID[id]?.block, block.hasText else {
             cell.clearSwipe()
@@ -1609,7 +1616,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         let ink = UIColor(theme.accentInk)
         let muted = UIColor(theme.text2)
         cell.configureSwipe(
-            symbol: isUser ? "arrow.uturn.left" : "text.quote",
+            symbol: "text.quote",
             armedFill: accent,
             idleFill: tile,
             armedInk: ink,
@@ -1623,7 +1630,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             }
         ) { [weak self] quoted in
             guard let self else { return }
-            session.composer.addSnippet(kind: isUser ? .reuse : .quote, body: quoted)
+            if isUser { session.composer.quoteOwn(quoted) }
+            else { session.composer.addSnippet(kind: .quote, body: quoted) }
             scene.requestFocus(.composer(session.key))
             Haptics.tap()
         }
@@ -2006,7 +2014,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     /// A swipe the other way, to the left, on a reply's block: reacts to it (VIEW-5). Told what the
     /// block says and where it is in the cell (nil: all of the message).
     private var reactAction: ((String, CGRect?) -> Void)?
-    /// Which way this swipe goes: 1 right (quote, reuse), -1 left (react).
+    /// Which way this swipe goes: 1 right (quote), -1 left (react).
     private var swipeWay: CGFloat = 1
     private var swipeSymbol = "text.quote"
     /// All of the message's words, and whether a swipe takes the block under the finger instead.
@@ -2022,6 +2030,9 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private var armedInk: UIColor = .white
     private var idleInk: UIColor = .secondaryLabel
     private var swipeArmed = false
+    /// A diagonal drag let the swipe go: more travel up or down than sideways, so it's a
+    /// scroll that began sideways. Letting go then commits nothing. `SwipeTravel`.
+    private var swipeLetGo = false
     private var swipeInstalled = false
     /// The height the badge is held at: the dragged block's middle (nil: the message's), kept
     /// inside what's on screen. It stays through the snap-back, so the badge never jumps as it goes.
@@ -2158,6 +2169,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         putBack()
         swipeTarget = nil
         swipeArmed = false
+        swipeLetGo = false
         badgeMidY = nil
         badgeX = 22
     }
@@ -2238,7 +2250,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         guard gestureRecognizer === swipePan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         guard swipeAction != nil, !selection.isActive else { return false }
         let v = swipePan.velocity(in: self)
-        // Right quotes (or reuses); left, on a reply, reacts.
+        // Right quotes; left, on a reply, reacts.
         guard v.x > 0 || (v.x < 0 && reactAction != nil), abs(v.x) > abs(v.y) * 1.5 else { return false }
         swipeWay = v.x > 0 ? 1 : -1
         // Where the finger came down, not where it's got to.
@@ -2496,6 +2508,7 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         switch pan.state {
         case .began:
             swipeArmed = false
+            swipeLetGo = false
             settleBadge()
             badgeMidY = swipeTarget?.rect?.midY
             if let rect = swipeTarget?.rect { lift(rect, copy: swipeTarget?.copy) } else { putBack() }
@@ -2508,7 +2521,20 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             trace = SwipeTrace(quoted: swipeTarget?.source.count ?? 0, whole: swipeText.count, drawn: liftedDrawn, chipOut: liftedChipOut)
             #endif
         case .changed:
-            let raw = max(0, pan.translation(in: self).x * swipeWay)
+            let travel = pan.translation(in: self)
+            let raw = max(0, travel.x * swipeWay)
+            if !swipeLetGo && SwipeTravel.isScroll(sideways: raw, upDown: travel.y) {
+                swipeLetGo = true
+                swipeArmed = false
+                settleBadge()
+                badgeView.alpha = 0
+                badgeView.backgroundColor = idleFill
+                badgeIcon.tintColor = idleInk
+                badgeView.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
+                lifted?.transform = .identity
+                contentView.transform = .identity
+            }
+            if swipeLetGo { break }
             #if DEBUG
             if let shown = trace?.shown { trace?.shown = max(shown, drawnX - restX) }
             if lifted != nil, let rest = trace?.rest { trace?.rest = max(rest, abs(contentX - contentRestX)) }
@@ -2566,12 +2592,13 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
                 badgeView.transform = CGAffineTransform(scaleX: scale, y: scale)
             }
         case .ended, .cancelled, .failed:
-            let commit = pan.state == .ended && swipeArmed
+            let commit = pan.state == .ended && swipeArmed && !swipeLetGo
             let quoted = swipeTarget?.source ?? swipeText
             let place = swipeTarget?.rect
             let reacts = swipeWay < 0
             swipeTarget = nil
             swipeArmed = false
+            swipeLetGo = false
             settleBadge()
             #if DEBUG
             Self.lastSwipe = trace

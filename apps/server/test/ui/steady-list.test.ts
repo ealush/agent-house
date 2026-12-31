@@ -236,6 +236,8 @@ for (const [name, engine, path] of ENGINES) {
       const button = page.locator('.filter-btn'), heading = page.locator('.section-row');
       const says = async () => (await heading.innerText()).replace(/\s+/g, ' ').trim();
       // Off: a button among the round ones at the top, and nothing in the list for it.
+      // Its size settles as it comes: nothing is measured until that is over.
+      await button.evaluate(async (e) => { for (let same = 0, last = ''; same < 10; ) { await new Promise(requestAnimationFrame); const r = e.getBoundingClientRect(), now = `${r.x} ${r.y} ${r.width}`; same = now === last ? same + 1 : 0; last = now; } });
       const was = await place(page, '.filter-btn'), first = await place(page, '.inbox-lists .rows');
       assert.equal(await heading.count(), 0);
       assert.equal(await button.getAttribute('aria-label'), 'Filter sessions: All');
@@ -620,7 +622,7 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK]] as const) 
         const side = page.locator('.sidebar .side-row.of-team');
         assert.equal(await side.count(), 0);
         const more = page.locator('.side-more');
-        assert.match((await more.innerText()).trim(), /^19 workers · 1 needs you$/);
+        assert.match((await more.innerText()).replace(/\s+/g, ' ').trim(), /^Audit log needs you$/, 'the one that waits, named');
         assert.equal((await more.boundingBox())!.height, 32, 'one line, whatever its numbers');
         const pink = await more.locator('b').evaluate((el) => { const own = getComputedStyle(el).color; (el as HTMLElement).style.color = 'var(--accent)'; const accent = getComputedStyle(el).color; (el as HTMLElement).style.color = ''; return [own, accent, getComputedStyle(el.parentElement!).color]; });
         assert.ok(pink[0] === pink[1] && pink[0] !== pink[2], `in the color of what needs you: ${pink}`);
@@ -668,7 +670,7 @@ test("the sidebar has what's pinned in one group over the projects, in your orde
   const { ctx, page, errors, push } = await open(browser, dist, DESK, HOUSE);
   try {
     const reads = () => page.locator('.side-scroll').evaluate((el) => [...el.querySelectorAll('.side-label > .grow, .side-row .name, .side-more, .side-needs')].map((x) => x.textContent!.trim()));
-    const PINNED = ['Payments lead', '1 worker · 1 needs you', 'Release notes'];
+    const PINNED = ['Payments lead', 'Refund flow needs you', 'Release notes'];
     assert.deepEqual(await reads(), [...PINNED, 'Projects', 'orbit-api', 'Search is slow', 'orbit-web', 'Dark theme'], 'orbit-pay has nothing left to show');
     await push({ ...HOUSE, 'Dark theme': { ...HOUSE['Dark theme']!, pinned: true, order: 300 } });
     await until(page, async () => (await reads()).join() === [...PINNED, 'Dark theme', 'Projects', 'orbit-api', 'Search is slow'].join(), 'pinned: up there');

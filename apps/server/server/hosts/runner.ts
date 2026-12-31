@@ -7,6 +7,7 @@ import { DomainError, errorReply } from '../errors.ts';
 import type { Ask } from './asks.ts';
 import { CLOSE, FRAME_MAX, parseFrame, RUNNER_PROTOCOL, type Answer, type HostInfo, type Inventory, type ToHub, type Welcome } from './protocol.ts';
 import type { HostPreset } from './offers.ts';
+import type { BriefingRow } from './briefingProtocol.ts';
 import { HostError } from './store.ts';
 import type { Joined } from './joined.ts';
 
@@ -186,6 +187,21 @@ export class Runner {
     if (ws.bufferedAmount > FRAME_MAX / 4) return void (this.behind = frame);
     this.said = frame;
     ws.send(timed(frame));
+  }
+
+  /**
+   * One capture's finished Briefing rows, to the hub as they happen. False
+   * when there is no connection to say it on (or nothing to say): the pull
+   * on the next connection heals it, so nothing is queued here. A hub too
+   * old to know the frame ignores it.
+   */
+  tellBriefing(source: string, rows: BriefingRow[]): boolean {
+    const ws = this.ws;
+    if (!rows.length || !this.welcome || ws?.readyState !== WebSocket.OPEN) return false;
+    const frame = JSON.stringify({ t: 'briefing', source, now: Math.floor(Date.now() / 1000), rows } satisfies ToHub);
+    if (Buffer.byteLength(frame) > FRAME_MAX) return false;
+    ws.send(frame);
+    return true;
   }
 
   /** What this host can start now. When that's not what the hub was told, it's told all this host says of itself again. */

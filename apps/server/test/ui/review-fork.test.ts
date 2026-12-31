@@ -57,5 +57,6 @@ test("a fork's pull request: you choose the session, the agent is told to push n
   assert.match((await band.innerText()).replace(/\s+/g, ' '), /^\S.* finished\. It comes from a fork, so nothing was pushed: what it would change is in its session\. Open session$/);
   assert.equal(await band.evaluate((e) => e.classList.contains('needs')), false);
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   await ctx.close();
 });

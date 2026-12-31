@@ -5,8 +5,9 @@ import { actorUid, HttpError, ownerAsks, readJson, send, sessionAsking } from '.
 import { yoursOnly } from '../hosts/decision.ts';
 import { checkMailSend, hierarchyRelation, isAncestor, PERSON_ONLY, siblingGroupOf, type SupervisionGraph } from '../supervision.ts';
 import type { MailboxStore } from './mailbox.ts';
-import type { TaskStore } from './tasks.ts';
-import { ahSays, type Sender } from '../envelope.ts';
+import { mayManageTask, type TaskStore } from './tasks.ts';
+import { ahSays, unknownSender, type Sender } from '../envelope.ts';
+import { claimedIcon, claimedName } from '../names.ts';
 
 /** How much of a mail its wake-up note carries: the rest is a command away. */
 const MAIL_PREVIEW = 600;
@@ -66,6 +67,8 @@ export async function fleetApi(
     /** What a Space is called now, by any name it had. */
     spaceNow?: (name: string) => string;
     wake?: (uid: string, text: string, actorUid: string | null, from: Sender) => Promise<void>;
+    /** A claimed name checked against this host's sessions (Core.claimedSender). */
+    claimed?: (from: unknown, icon: unknown) => Sender;
     audit: Audit;
   },
 ): Promise<void> {
@@ -113,8 +116,11 @@ export async function fleetApi(
     // signed in. A body's `fromUid` without either is kept as a claim.
     const fromUid = sessionAsking(req);
     const you = !actor && ownerAsks(req);
-    const claimed = fromUid || you ? '' : (actor ?? (typeof body.fromUid === 'string' ? body.fromUid.trim() : ''));
-    if (claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
+    if ((body.from !== undefined || body.icon !== undefined) && (fromUid || you)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
+    if (body.icon !== undefined && body.from === undefined) throw new HttpError(400, 'icon stands beside a name: give from too, or leave both out', 'invalid_sender');
+    const said = body.from !== undefined || body.icon !== undefined ? (o.claimed ? o.claimed(body.from, body.icon) : unknownSender('', { ...(body.from !== undefined ? { claims: claimedName(body.from) } : {}), ...(body.icon !== undefined ? { icon: claimedIcon(body.icon) } : {}) })) : null;
+    const claimed = said?.claims ?? (fromUid || you ? '' : (actor ?? (typeof body.fromUid === 'string' ? body.fromUid.trim() : '')));
+    if (!said && claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
     const rawTo = String(body.toUid ?? '');
     const kind = typeof body.kind === 'string' ? body.kind : undefined;
     const targetSpace = rawTo && rawTo !== '*' && !rawTo.startsWith('siblings') ? o.spaceOf?.(rawTo) : undefined;
@@ -124,6 +130,7 @@ export async function fleetApi(
       fromUid,
       you,
       ...(claimed ? { claimed } : {}),
+      ...(said?.icon ? { icon: said.icon } : {}),
       toUid: check.resolvedTo,
       threadId: typeof body.threadId === 'string' ? body.threadId : null,
       kind,
@@ -139,9 +146,15 @@ export async function fleetApi(
         ? msg.body.length > MAIL_PREVIEW
           ? `${clip(msg.body, MAIL_PREVIEW)}\n\n(It goes on: ah mail show ${msg.id})`
           : msg.body || `(No words: ah mail show ${msg.id})`
-        : `You have mail${msg.sender === 'unknown' ? ', sender unknown' : ''}${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
-      const from: Sender = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
-      await o.wake(msg.toUid, note, actor, from).catch(() => {});
+        : `You have mail${said?.claims ? `, the sender says it is ${said.claims}` : msg.sender === 'unknown' ? ', sender unknown' : ''}${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
+      const from: Sender = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : said ? { ...unknownSender(msg.toUid, said), mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
+      try {
+        await o.wake(msg.toUid, note, actor, from);
+        if (msg.fromUid && msg.body.length <= MAIL_PREVIEW && /^[\w-]{1,40}$/.test(msg.toUid)) {
+          const count = await o.mailbox.read([msg.id], msg.toUid, siblingGroupOf(msg.toUid, g));
+          if (count) o.audit(req, 'fleet.mail.read', { count, recipient: msg.toUid });
+        }
+      } catch {} // A wake that failed has not handed the mail to its recipient.
     }
     return send(res, 201, msg);
   }
@@ -163,6 +176,7 @@ export async function fleetApi(
         throw new HttpError(403, `session ${actor} cannot read mail belonging to ${existing.toUid}`, 'upward_control_denied');
       }
     }
+    if (actor && await o.mailbox.read([existing.id], actor, siblingGroupOf(actor, supGraph()))) o.audit(req, 'fleet.mail.read', { count: 1, recipient: actor });
     return send(res, 200, existing);
   }
   if ((m = route('POST', `/mailbox/${MAIL}/ack`))) {
@@ -278,11 +292,7 @@ export async function fleetApi(
       const existing = await o.tasks.get(m[1]);
       const g = supGraph();
       const actorSup = g.get(actor);
-      const ownsOrSupervises =
-        existing.ownerUid === actor ||
-        (existing.ownerUid !== null && isAncestor(actor, existing.ownerUid, g)) ||
-        (existing.assignedUid !== null && isAncestor(actor, existing.assignedUid, g)) ||
-        (actorSup?.role === 'chief' && (!actorSup.space || existing.space === actorSup.space) && existing.ownerUid === null);
+      const ownsOrSupervises = mayManageTask(actor, existing, g);
       const isAssignee = existing.assignedUid === actor;
       if (!ownsOrSupervises && !isAssignee) {
         throw new HttpError(403, `session ${actor} cannot modify task ${existing.id} it does not own or supervise`, 'upward_control_denied');

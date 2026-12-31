@@ -79,10 +79,13 @@ test('revoking a host ends its connection even when that can’t be written down
   await ensureMigrated(path);
   const real = getDb(path);
   let busy = false;
-  const db = { host: { findMany: real.host.findMany, findUnique: real.host.findUnique, create: real.host.create, update: async (a: Parameters<typeof real.host.update>[0]) => {
-    if (busy) throw new Error('database is locked');
-    return real.host.update(a);
-  } }, $transaction: real.$transaction.bind(real) } as unknown as typeof real;
+  // Revoking writes in one transaction now (the host, and its Briefing rows
+  // purged with it), so a locked database is that transaction failing.
+  const db = { host: { findMany: real.host.findMany, findUnique: real.host.findUnique, create: real.host.create, update: real.host.update },
+    $transaction: async (...a: Parameters<typeof real.$transaction>) => {
+      if (busy) throw new Error('database is locked');
+      return (real.$transaction as (...x: unknown[]) => Promise<unknown>)(...a);
+    } } as unknown as typeof real;
   const store = new HostStore(db);
   await store.load();
   const { host, token } = await store.enroll({ name: 'far', os: 'linux' });
@@ -404,5 +407,49 @@ test('a host that connects again as another version, without having been away, i
     assert.notEqual(JSON.stringify(h.links.view(h.row)), before);
   } finally {
     h.close();
+  }
+});
+
+test('a Briefing push is heard under the socket host, never a host the frame names', async () => {
+  const h = await hub();
+  try {
+    const heard: Array<[string, unknown, boolean]> = [];
+    h.links.briefingPush = (hostId, frame, current) => heard.push([hostId, frame, current()]);
+    const far = await h.dial();
+    await until(() => h.links.online('far'), 'connected');
+    far.ws.send(JSON.stringify({ t: 'briefing', hostId: 'forged', source: 'runner-db', now: 1, rows: [] }));
+    await until(() => heard.length, 'the push');
+    assert.deepEqual(heard, [['far', { t: 'briefing', hostId: 'forged', source: 'runner-db', now: 1, rows: [] }, true]]);
+  } finally {
+    h.close();
+  }
+});
+
+test('a joined host pushes a capture to its hub, and only while connected', async () => {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise((r) => server.once('listening', r));
+  const said: any[] = [];
+  server.on('connection', (ws) => ws.on('message', (m) => {
+    const f = JSON.parse(m.toString());
+    said.push(f);
+    if (f.t === 'hello') ws.send(JSON.stringify({ t: 'welcome', protocol: 1, hostId: 'far', generation: 1, pingMs: 1000 }));
+  }));
+  let up = 0;
+  const runner = new Runner({ joined: { hub: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hostId: 'far', token: 'x', name: 'far', roots: [] }, info: async () => hello().info, connected: () => up++, ops: {} } as unknown as ConstructorParameters<typeof Runner>[0]);
+  const rows = [{ uid: 'u1', id: 2, turn: 2, createdAt: 10, promptExcerpt: 'Check', project: 'Press', changes: null }];
+  assert.equal(runner.tellBriefing('runner-db', rows), false, 'not connected: backfill will heal it');
+  runner.start();
+  try {
+    await until(() => up, 'connected');
+    assert.equal(runner.tellBriefing('runner-db', rows), true);
+    assert.equal(runner.tellBriefing('runner-db', []), false);
+    await until(() => said.some((f) => f.t === 'briefing'), 'the push');
+    const frame = said.find((f) => f.t === 'briefing');
+    assert.deepEqual([frame.source, frame.rows], ['runner-db', rows]);
+    assert.ok(Number.isInteger(frame.now) && frame.now > 0);
+  } finally {
+    runner.stop();
+    for (const c of server.clients) c.terminate();
+    server.close();
   }
 });

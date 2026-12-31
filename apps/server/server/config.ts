@@ -550,7 +550,8 @@ export const DEFAULT_PRESETS: Preset[] = [
     waitingPatterns: ['^\\s*\\d+/\\d+:select\\s', '^\\s*Tab:next answer\\b', '\\ba:approve\\s+│\\s+q:quit plan\\b'],
     interruptKeys: ['Escape'],
     spaceContext: {
-      addDirArgs: ['--add-dir', '{dir}'],
+      // Not `--add-dir`: Grok lists it, but starts no conversation with it ("additionalDirectories is not
+      // supported: a session works only in its cwd", 1.0.116). The rules say where the Space's folder is.
       promptArgs: ['--rules', '{pointer}'],
     },
   },

@@ -8,6 +8,7 @@ import { continuedOf } from '../continued.ts';
 import { TURNS, type Own, type Went } from '../jobs/turn.ts';
 import type { HistoryItem } from '../sessions.ts';
 import { parseOffers, type HostPreset } from './offers.ts';
+import type { BriefingPush } from './briefingProtocol.ts';
 
 /** The runner protocol versions this build speaks. 2: a host passes on what its sessions ask of the hub, and its hub says who a message is from. */
 export const RUNNER_PROTOCOL = { min: 1, max: 2 } as const;
@@ -97,7 +98,7 @@ export type AskFrame = { t: 'ask'; id: string; uid: string; method: string; path
 export type Answer = { t: 'answer'; id: string; status: number; body: unknown; stream?: string };
 
 export type ToRunner = Welcome | Call | Answer;
-export type ToHub = Hello | InfoFrame | Result | Inventory | AskFrame;
+export type ToHub = Hello | InfoFrame | Result | Inventory | AskFrame | BriefingPush;
 
 /** The highest version both speak, or null. */
 export function negotiate(a: Range, b: Range): number | null {

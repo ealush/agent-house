@@ -190,8 +190,13 @@ older pages on demand). Same live session; switching views restarts nothing.
   block, a table), as it was written: that block alone slides with the finger,
   its chips with it (from a chip too), the rest of the message stays. A block wider than the message (code, a table)
   scrolls back first; at its start, the swipe quotes it. A tool's step has
-  nothing to quote. A swipe on your own bubble slides all of it and puts it
-  back in the box to edit. Selected words quote the same way (their edit
+  nothing to quote. A swipe right on your own bubble slides all of it and quotes
+  it the same way (`> ` lines, at the caret; a picture's "[Image #3]" marker is
+  left out, and a message of pictures alone quotes as "Picture"), never bare
+  ahead of your words: putting it back to send again is its menu's **Edit &
+  Send Again** / **Reuse in Composer**, which stays, with **Quote in
+  Reply** beside it quoting it the same way. A drag that travels more
+  up or down than sideways lets the swipe go and commits nothing. Selected words quote the same way (their edit
   menu's Quote in Reply). Words in a reply select as on a web page: hold on a
   word (or double tap it) and drag on, or drag a handle, and the selection runs
   across the reply's paragraphs, code blocks and tables (a table's cells whole),
@@ -653,6 +658,23 @@ else in the box of the next line you open. Footer: branch · files · +/−. She
 
 Browse the host from the session's folder, within `files.roots` (Go to… a
 root), go up, the session folder, show hidden files, new folder; download a file, preview it (CSP sandboxed);
+Download is written on every file row and in its preview, including conversation links.
+Select files downloads several in one action; a device may ask to allow several downloads.
+Only from a home screen on iPhone or iPad, Download prepares up to 50 MB for a separate tap
+that opens the system sheet (Save to Files on iPad); everywhere else, and for larger files,
+Download uses the browser's download manager. A preview keeps the file's name large with its
+folder small under it, cut first; the name is said once.
+With `fileArchives` 1, **Download folder** first shows the folder's file count and source size, with
+an explicit choice to include `.git` and `node_modules` (left out by default). Links and special
+files are never followed; a file ah can't read is left out, counted and said, while the folder
+itself unreadable refuses. The ZIP64 streams with backpressure, even above 4 GB, and executable
+files keep their mark. Download asks for the plan again on the press and goes on when only files
+changed; a refusal is said in the sheet. The plan's revision binds the download to what was
+shown (409 if it changed) for clients that send it; the page doesn't send it. A file that grew while being sent goes in at its
+announced length; a replaced or shorter file may end the transfer incomplete. Each joined
+machine uses its own file roots. The zip answer alone may be framed by its own page
+(`SAMEORIGIN`, `frame-ancestors 'self'`), so Safari starts it; every other answer keeps
+`DENY` / `frame-ancestors 'none'`.
 **Upload here** from this device into any folder; **Insert** a file or folder
 path into the session (as an `@mention` for agents, quoted for shells).
 

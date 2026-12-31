@@ -99,7 +99,9 @@ struct InboxView: View {
         } else {
             // They stand first, and each has its pin.
             if !lists.pinned.isEmpty { section("Pinned", lists.pinned, on: "pinned", inbox: lists, space: space, headed: false) }
-            if !lists.chiefs.isEmpty { section("Chiefs", lists.chiefs, on: "chiefs", inbox: lists, space: space) }
+            // No heading over the Chiefs: the badge on the row says it. After what's pinned, a card's
+            // own step from it; first, the room a headless card keeps from what's over the list.
+            if !lists.chiefs.isEmpty { section("Chiefs", lists.chiefs, on: "chiefs", inbox: lists, space: space, headed: false, lead: lists.pinned.isEmpty ? 24 : InboxView.cardStep, label: "Chiefs") }
             if !lists.rest.isEmpty { section("Sessions", lists.rest, on: "sessions", inbox: lists, space: space) }
             if !lists.older.isEmpty {
                 let open = scene.app.preferences.olderOpen
@@ -123,8 +125,9 @@ struct InboxView: View {
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { page.choose(standing, of: now) }
     }
 
-    /// Not `headed`: its rows' pins say what its heading would.
-    @ViewBuilder private func section(_ title: String, _ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, headed: Bool = true) -> some View {
+    /// Not `headed`: what its rows carry (a pin, the "Chief" badge) says what its heading would, and
+    /// `label` is what a screen reader hears the group called. `lead` is the room over its first card.
+    @ViewBuilder private func section(_ title: String, _ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, headed: Bool = true, lead: CGFloat = 24, label: String? = nil) -> some View {
         if headed {
             AhSection {
                 group(rows, on: name, inbox: inbox, space: space, heading: title)
@@ -134,10 +137,11 @@ struct InboxView: View {
             .flatSection()
         } else {
             AhSection {
-                InboxLead(height: 24)
+                InboxLead(height: lead)
                 group(rows, on: name, inbox: inbox, space: space, heading: title)
             }
             .flatSection()
+            .groupLabel(label)
         }
     }
 
@@ -1235,10 +1239,10 @@ struct SessionRowView: View, Equatable {
             // names alone, without pinning a session to keep track of it.
             Text(row.title).font(Font.ah(dense ? .callout : .body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(primary(onAccent)).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             // The one session that reaches down to others, by its name. Its workers are
-            // sessions like any other.
+            // sessions like any other. No heading says it now, so the badge always does.
             if crown {
                 Image(systemName: "crown.fill").font(.ah(.caption)).foregroundStyle(theme.accent).accessibilityHidden(true)
-            } else if row.isChief, heading != "Chiefs" {
+            } else if row.isChief {
                 Text("Chief")
                     .font(.ah(.caption).weight(.semibold))
                     .foregroundStyle(onAccent ? .white : theme.text2)
@@ -2882,6 +2886,11 @@ struct InboxTextEdge: ViewModifier {
 }
 
 extension View {
+    /// A group with no heading a screen reader still hears named, its rows their own elements.
+    @ViewBuilder func groupLabel(_ label: String?) -> some View {
+        if let label { accessibilityElement(children: .contain).accessibilityLabel(label) } else { self }
+    }
+
     func inboxHeading() -> some View {
         modifier(InboxTextEdge())
         #if !targetEnvironment(macCatalyst)

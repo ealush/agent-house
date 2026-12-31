@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered as answered, findLanded, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
+import { conversationAnswered as answered, findLanded, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
 import { linkHints } from '../sessionLinks.ts';
 import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
@@ -370,6 +370,37 @@ test('a prompt may still be handed back until its answer begins, or the turn is 
     writeFileSync(file, user('before') + agentSays('Done.') + user('look at the logs') + agentSays('Looking.'));
     assert.equal(await may(), false, 'answered');
     assert.equal(await mayComeBack(file, [{ mark: { ...there, size: 1 << 30 }, text: 'look at the logs' }]), false, "can't tell: not waited for");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the last thing a person said may come back only while nothing of the agent stands after it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    const may = () => lastSaidMayComeBack(file, 'claude');
+    const line = (type: string, content: unknown) => JSON.stringify({ type, timestamp: new Date().toISOString(), message: { role: type, content } }) + '\n';
+    writeFileSync(file, '');
+    assert.equal(await may(), false, "nothing said: can't tell, not waited for");
+    writeFileSync(file, agentSays('Ready.'));
+    assert.equal(await may(), false, 'no person said anything');
+    writeFileSync(file, user('before') + agentSays('Done.') + user('look at the logs'));
+    assert.equal(await may(), true, 'the person has the last word, nothing after it');
+    appendFileSync(file, line('assistant', [{ type: 'thinking', thinking: 'Hmm.' }]));
+    assert.equal(await may(), false, 'thinking after it ends the wait');
+    writeFileSync(file, user('look at the logs') + line('assistant', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }]));
+    assert.equal(await may(), false, 'a tool step after it, no word said');
+    appendFileSync(file, line('user', [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]));
+    assert.equal(await may(), false, "the tool's result is not the person speaking again");
+    writeFileSync(file, user('look at the logs') + agentSays('Looking.'));
+    assert.equal(await may(), false, 'a word of answer');
+    writeFileSync(file, user('look at the logs') + user('[Request interrupted by user]'));
+    assert.equal(await may(), false, 'written down as interrupted: kept, not handed back');
+    writeFileSync(file, user('look at the logs') + agentSays('Looking.') + user('and the tests?'));
+    assert.equal(await may(), true, 'a newer prompt with nothing after it');
+    assert.equal(await lastSaidMayComeBack(join(dir, 'gone.jsonl'), 'claude'), false, "no conversation to ask: can't tell");
+    assert.equal(await lastSaidMayComeBack(file, 'no-such-agent'), false, "an agent ah can't read: can't tell");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
