@@ -344,6 +344,9 @@
 .gui .from-claims { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gui .from-unverified { flex: none; color: var(--muted); font-weight: 400; }
 .gui .from-chip-icon { font-size: var(--type-15); line-height: 1; }
+/* The host's picture for a claimed sender: pixel art, kept crisp at the size it stands. */
+.claimed-avatar { display: block; object-fit: contain; image-rendering: pixelated; flex: none; }
+.gui .from-icon .claimed-avatar { display: inline-block; vertical-align: -4px; }
 /* Where the margin chip stands, the emoji is in it, not beside the name too. */
 @container feed (min-width: 828px) {
   .gui .from-icon { display: none; }

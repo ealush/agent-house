@@ -13,6 +13,7 @@ import { draftParts, type Drafts, type DraftWriter } from '../drafts.ts';
 import { route, type Audit, type Route } from './router.ts';
 import { DomainError, failure } from '../errors.ts';
 import { markYours } from '../yours.ts';
+import { avatarBytes } from '../avatars.ts';
 
 export type InputRouteDeps = {
   audit: Audit;
@@ -42,6 +43,14 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     return { by: { kind: 'unknown' }, name: SENDER_UNKNOWN };
   };
   return [
+    // A claimed sender's picture, as this host resolved it (server/avatars.ts): versioned, so
+    // its bytes never change and a client may keep it for good. Any other name is not here.
+    route('GET', /^\/api\/avatars\/v1\/([\w.-]+)$/, async ({ res, m }) => {
+      const bytes = await avatarBytes(m[1]);
+      if (!bytes) throw new HttpError(404, 'no such avatar');
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length, 'cache-control': 'private, max-age=31536000, immutable' });
+      return res.end(bytes);
+    }),
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/send$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
       // `id`: the client's name for this message, so a retry (an answer lost on a phone's
@@ -52,8 +61,9 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const prompt = promptSeen(body);
       // A claimed name is read only for a caller ah can't name; known callers are refused, never silently renamed.
       const says = saysWho(req);
-      if ((body.from !== undefined || body.icon !== undefined) && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
-      const by = isUnknown(says) && (body.from !== undefined || body.icon !== undefined) ? core.claimedSender(body.from, body.icon) : says;
+      const claimed = body.from !== undefined || body.icon !== undefined || body.type !== undefined || body.intent !== undefined;
+      if (claimed && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
+      const by = isUnknown(says) && claimed ? core.claimedSender(body.from, body.icon, body.type, body.intent) : says;
       let out;
       try {
         out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });

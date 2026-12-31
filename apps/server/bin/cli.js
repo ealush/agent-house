@@ -72,7 +72,7 @@ export const HELP = `usage: ah <command>
                                               an effort or a mode that asks: start it in ah
                                               --task requires its predecessors to be done, unless you use --start-early
   attach <target>                             open a session in this terminal
-  send <target> <text…|-> [--from "Name" [--icon 🪐]] [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
+  send <target> <text…|-> [--from "Name" [--type muse [--intent question]] [--icon 🪐]] [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               type in now, queue if busy, resume if dead (also: write).
                                               --no-enter is for a shell: only you, signed in, leave words in an agent's box
   write <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
@@ -202,7 +202,7 @@ export const HELP = `usage: ah <command>
                                               supervisor for its own workers. Muting, escalation and tags: from here too
   audit [--session TARGET] [--event PREFIX] [-n LIMIT] [--json]
                                               inspect the host's audit log (including cross-session actor attribution)
-  mail send <target|siblings|*> <body…|-> [--from "Name" [--icon 🪐]] [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
+  mail send <target|siblings|*> <body…|-> [--from "Name" [--type muse [--intent question]] [--icon 🪐]] [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
   mail broadcast <body…|-> [--fleet] [--subject "…"] [--kind message|report|blocker|handoff] [--thread ID] [--json]
   mail inbox [target=self] [--all] [--thread ID] [--json] | mail show|ack|delete <id> [--json]
                                               asynchronous durable cross-session mailbox
@@ -404,22 +404,32 @@ function currentSessionToken() {
   return process.env.AH_SESSION_TOKEN?.trim() || null;
 }
 
-/** Who a sender without a session says it is (`--from`, else $AH_FROM; `--icon`, else $AH_FROM_ICON): said, never checked.
- * Only what was typed out may be refused: a default is dropped where the sender is known (a session,
- * or sign-in off, where a caller counts as the owner), so $AH_FROM never breaks a send. */
+/** Who a sender without a session says it is (`--from`, else $AH_FROM; `--type`, else $AH_TYPE;
+ * `--intent`, else $AH_INTENT; `--icon`, else $AH_ICON or $AH_FROM_ICON): said, never checked.
+ * A type says what kind of agent it is and the host picks its picture; an explicit icon stands
+ * instead. Only what was typed out may be refused: a default is dropped where the sender is
+ * known (a session, or sign-in off, where a caller counts as the owner), so $AH_FROM never
+ * breaks a send. */
 async function claimedFrom(args) {
   const from = opt(args, '--from', undefined);
   const icon = opt(args, '--icon', undefined);
-  const typed = from !== undefined || icon !== undefined;
+  const type = opt(args, '--type', undefined);
+  const intent = opt(args, '--intent', undefined);
+  const typed = from !== undefined || icon !== undefined || type !== undefined || intent !== undefined;
   if (typed && currentSessionUid())
     fail('--from is only for a sender without a session: this session already has a name');
   const name = from ?? (process.env.AH_FROM?.trim() || undefined);
-  let mark = icon ?? (process.env.AH_FROM_ICON?.trim() || undefined);
+  let mark = icon ?? (process.env.AH_ICON?.trim() || process.env.AH_FROM_ICON?.trim() || undefined);
+  let kind = type ?? (process.env.AH_TYPE?.trim() || undefined);
+  let doing = intent ?? (process.env.AH_INTENT?.trim() || undefined);
   if (icon !== undefined && !name) fail('--icon stands beside a name: give --from too, or leave both out');
-  if (!typed && mark && !name) mark = undefined;
+  if (type !== undefined && !name) fail('--type stands beside a name: give --from too, or leave both out');
+  if (intent !== undefined && !kind) fail('--intent stands beside a type: give --type too, or leave both out');
+  if (!typed && !name) { mark = undefined; kind = undefined; doing = undefined; }
+  if (!typed && !kind) doing = undefined;
   if (currentSessionUid()) return {};
-  if (!typed && (name || mark) && !(await signInOn())) return {};
-  return { ...(name ? { from: name } : {}), ...(mark ? { icon: mark } : {}) };
+  if (!typed && (name || mark || kind) && !(await signInOn())) return {};
+  return { ...(name ? { from: name } : {}), ...(mark ? { icon: mark } : {}), ...(kind ? { type: kind } : {}), ...(doing ? { intent: doing } : {}) };
 }
 
 /** Expand a `~` path using a target host's home directory (never the local machine's when using --host). */

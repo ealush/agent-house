@@ -98,8 +98,14 @@ struct MessageFrom: Codable, Equatable, Sendable {
     let claims: String?
     /// One emoji that sender chose to stand beside its claimed name.
     let icon: String?
+    /// What kind of agent it says it is, and what it's doing (`messageFrom` 5): said, never checked.
+    let type: String?
+    let intent: String?
+    /// The picture the host chose for that type and intent: a path on the host, drawn as sent.
+    /// This app knows no list of types, so a new kind of agent needs no new app.
+    let avatar: String?
 
-    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil, claims: String? = nil, icon: String? = nil) {
+    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil, claims: String? = nil, icon: String? = nil, type: String? = nil, intent: String? = nil, avatar: String? = nil) {
         self.kind = kind
         self.session = session
         self.title = title
@@ -114,10 +120,13 @@ struct MessageFrom: Codable, Equatable, Sendable {
         self.run = run
         self.claims = claims
         self.icon = icon
+        self.type = type
+        self.intent = intent
+        self.avatar = avatar
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, session, title, agent, role, space, event, subject, mail, by, question, run, claims, icon
+        case kind, session, title, agent, role, space, event, subject, mail, by, question, run, claims, icon, type, intent, avatar
     }
 
     init(from decoder: any Decoder) throws {
@@ -138,6 +147,9 @@ struct MessageFrom: Codable, Equatable, Sendable {
         // "Sender unknown", never yours.
         claims = try? c.decodeIfPresent(String.self, forKey: .claims)
         icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        type = try? c.decodeIfPresent(String.self, forKey: .type)
+        intent = try? c.decodeIfPresent(String.self, forKey: .intent)
+        avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
     }
 
     var isEvent: Bool { kind == "event" }
@@ -191,6 +203,15 @@ struct MessageFrom: Codable, Equatable, Sendable {
                     && mark.unicodeScalars.contains(where: { $0.value == 0xFE0F }))
         else { return nil }
         return mark
+    }
+    /// The host's picture for a claimed sender, as a path on the host: only the host's own
+    /// avatar route, beside a claimed name and never beside its chosen emoji (that stands
+    /// instead). Anything else is no picture: the emoji, or the terminal mark, stands.
+    var claimedAvatar: String? {
+        guard claimedName != nil, claimedIcon == nil, let avatar,
+              avatar.range(of: #"^/api/avatars/[\w-]+(/[\w-]+)*\.png$"#, options: .regularExpression) != nil
+        else { return nil }
+        return avatar
     }
     /// As VoiceOver says it, one sentence: the claim and the doubt together.
     var spoken: String {

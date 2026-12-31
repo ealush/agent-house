@@ -42,6 +42,7 @@ const ELSEWHERE = {
   'POST /api/jobs/runs/(jr-[0-9a-f]{8})/withdraw': 'The asking session takes its own question back; in the app you close it by answering (`decide`).',
   'GET /api/notices': 'The same as `notices` in the state, for the CLI and tools.',
   'POST /api/notices': 'Raised by agent sessions (`notify_user`, `ah notify`).',
+  'GET /api/avatars/v1/([\\w.-]+)': 'A claimed sender\'s picture: the app fetches the path the host resolved and sent with the message (`MessageFrom.claimedAvatar`), knowing no list of types.',
   'GET /api/system/audit': 'Filtered audit log query for the CLI and fleet forensics; the app reads recent activity from `/api/auth/overview`.',
 };
 // Host to host: the host a session moves from calls these on the one it moves to.

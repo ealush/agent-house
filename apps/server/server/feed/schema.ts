@@ -103,6 +103,13 @@ export type MessageFrom = {
   claims?: string;
   /** One emoji that sender chose to stand beside its claimed name. */
   icon?: string;
+  /** What kind of agent it says it is (`muse`, …), beside a claimed name only: said, never checked. */
+  type?: string;
+  /** What it says it's doing (`question`, …), beside a `type` only. */
+  intent?: string;
+  /** The picture this host chose for that type and intent: a path on this host, drawn as sent.
+   *  Clients know no list of types; an explicit `icon` stands instead, and this is left out. */
+  avatar?: string;
 };
 
 /** Server → client stream messages (SSE event name = `type`). */

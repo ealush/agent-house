@@ -97,6 +97,7 @@ import { SetupRuns, type Said } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { claimedIcon, claimedName, clipped, namedSession, titleAmong } from './names.ts';
+import { avatarPath, claimedIntent, claimedType } from './avatars.ts';
 import { DomainError } from './errors.ts';
 import { jobSession, ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
@@ -2423,11 +2424,25 @@ export class Core {
     return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by ${namedSession(this.registry.get(by.session)?.title, by.session)}`;
   }
 
-  /** A name (and emoji) a sender without a session says is its own, checked against every session here: said, never known. */
-  claimedSender(from: unknown, icon: unknown): Sender {
+  /**
+   * A name a sender without a session says is its own, checked against every session here: said,
+   * never known. Beside it an emoji of its choosing, or what kind of agent it says it is and what
+   * it's doing: then this host's picture for that stands, unless the emoji was chosen explicitly.
+   */
+  claimedSender(from: unknown, icon: unknown, type?: unknown, intent?: unknown): Sender {
     if (icon !== undefined && from === undefined) throw new DomainError(400, 'icon stands beside a name: give from too, or leave both out', 'invalid_sender');
+    if (type !== undefined && from === undefined) throw new DomainError(400, 'type stands beside a name: give from too, or leave both out', 'invalid_sender');
+    if (intent !== undefined && type === undefined) throw new DomainError(400, 'intent stands beside a type: give type too, or leave both out', 'invalid_sender');
     const sessions = this.registry.everywhere().map((r) => [r.id, r.title] as const);
-    return unknownSender('', { ...(from !== undefined ? { claims: claimedName(from, sessions) } : {}), ...(icon !== undefined ? { icon: claimedIcon(icon) } : {}) });
+    const kind = type !== undefined ? claimedType(type) : undefined;
+    const doing = kind ? (intent !== undefined ? claimedIntent(intent) : 'idle') : undefined;
+    const mark = icon !== undefined ? claimedIcon(icon) : undefined;
+    return unknownSender('', {
+      ...(from !== undefined ? { claims: claimedName(from, sessions) } : {}),
+      ...(mark ? { icon: mark } : {}),
+      ...(kind ? { type: kind, intent: doing } : {}),
+      ...(kind && !mark ? { avatar: avatarPath(kind, doing) } : {}),
+    });
   }
 
   private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {

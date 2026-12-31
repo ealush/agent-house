@@ -200,6 +200,37 @@ test('a sender without a session may say who it is; the name opens nothing and p
   assert.equal((await http(ah, 'POST', '/api/fleet/mailbox', { ...as(one), body: { toUid: two.uid, body: 'x', from: 'Cosmo' } })).status, 400, 'session mail');
 });
 
+test('a sender may say what kind of agent it is and what it is doing; the host picks the picture', async () => {
+  const nobody = { token: ah.localToken() };
+  const words = 'Cosmo asks, which one';
+  await post(`/api/sessions/${one.uid}/send`, nobody, { text: words, from: 'Cosmo', type: 'muse', intent: 'question' });
+  const e = await entry(one.uid, words);
+  assert.deepEqual(e.from, { ...UNKNOWN(one.uid), claims: 'Cosmo', type: 'muse', intent: 'question', avatar: '/api/avatars/v1/muse-question.png' });
+  // No intent is idle; an explicit icon stands instead of the picture, the type still said.
+  await post(`/api/sessions/${one.uid}/send`, nobody, { text: 'Cosmo idle words', from: 'Cosmo', type: 'duet' });
+  assert.deepEqual((await entry(one.uid, 'Cosmo idle words')).from, { ...UNKNOWN(one.uid), claims: 'Cosmo', type: 'duet', intent: 'idle', avatar: '/api/avatars/v1/duet-idle.png' });
+  await post(`/api/sessions/${one.uid}/send`, nobody, { text: 'Cosmo icon words', from: 'Cosmo', type: 'muse', intent: 'panic', icon: '🪐' });
+  assert.deepEqual((await entry(one.uid, 'Cosmo icon words')).from, { ...UNKNOWN(one.uid), claims: 'Cosmo', icon: '🪐', type: 'muse', intent: 'panic' });
+  // Refused plainly: a type or intent alone, one this host has no picture for, a known caller.
+  for (const body of [{ type: 'muse' }, { intent: 'question' }, { from: 'Cosmo', intent: 'question' }, { from: 'Cosmo', type: 'claude' }, { from: 'Cosmo', type: 'muse', intent: 'happy' }, { from: 'Cosmo', type: 3 }])
+    assert.equal((await http(ah, 'POST', `/api/sessions/${one.uid}/send`, { ...nobody, body: { text: 'x', ...body } })).status, 400, JSON.stringify(body));
+  assert.equal((await http(ah, 'POST', `/api/sessions/${one.uid}/send`, { cookie, body: { text: 'x', from: 'Cosmo', type: 'muse' } })).status, 400, 'owner');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${two.uid}/send`, { ...as(one), body: { text: 'x', from: 'Cosmo', type: 'muse' } })).status, 400, 'session');
+  // Mail keeps the claim and the picture; its wake-up note carries them.
+  const mail = await post('/api/fleet/mailbox', nobody, { toUid: two.uid, body: 'avatar mail words', from: 'Cosmo', type: 'hermes', intent: 'working', wake: true });
+  assert.deepEqual([mail.claimedFrom, mail.claimedType, mail.claimedIntent, mail.claimedAvatar], ['Cosmo', 'hermes', 'working', '/api/avatars/v1/hermes-working.png']);
+  const woken = await entry(two.uid, mail.id);
+  assert.deepEqual([woken.from.claims, woken.from.type, woken.from.intent, woken.from.avatar], ['Cosmo', 'hermes', 'working', '/api/avatars/v1/hermes-working.png']);
+  // The picture itself: this host's, kept for good; no other name is here.
+  const pic = await http(ah, 'GET', '/api/avatars/v1/muse-question.png', { cookie });
+  assert.equal(pic.status, 200);
+  assert.equal(pic.headers['content-type'], 'image/png');
+  assert.match(String(pic.headers['cache-control']), /immutable/);
+  assert.ok(pic.body.length > 100);
+  assert.equal((await http(ah, 'GET', '/api/avatars/v1/claude-idle.png', { cookie })).status, 404);
+  assert.equal((await http(ah, 'GET', '/api/avatars/v1/muse-question.png', { token: 'nope' })).status, 401, 'signed in only');
+});
+
 test('a claimed message waits in the queue over a restart, and Send now keeps its name and emoji', { timeout: 120_000 }, async () => {
   await post(`/api/sessions/${two.uid}/send`, { cookie }, { text: 'SLOW 600000 rebuild the index' });
   // Busy alone could be an earlier turn, with SLOW still queued behind it: wait until SLOW

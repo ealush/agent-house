@@ -722,6 +722,19 @@ import ImageIO
     // A Hebrew claimed name reads as claimed, right to left and all.
     let hebrew = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "קוסמו", icon: "🪐")
     #expect(hebrew.heading == "קוסמו · name not verified" && hebrew.spoken == "Message from קוסמו, name not verified.")
+    // The host's picture for a claimed type and intent, drawn as sent: this app knows no
+    // list of types, so a kind it has never heard of stands the same. Only the host's own
+    // avatar route, beside a claimed name, and never beside a chosen emoji.
+    let pictured = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Cosmo","type":"muse","intent":"question","avatar":"/api/avatars/v1/muse-question.png"}"#.utf8))
+    #expect(pictured.claimedAvatar == "/api/avatars/v1/muse-question.png" && pictured.heading == "Cosmo · name not verified")
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "New", type: "someday", intent: "dancing", avatar: "/api/avatars/v2/someday-dancing.png").claimedAvatar == "/api/avatars/v2/someday-dancing.png")
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", icon: "🪐", avatar: "/api/avatars/v1/muse-idle.png").claimedAvatar == nil)
+    for bad in ["https://example.com/i.png", "/api/fs/file?path=/etc/passwd", "/api/avatars/../secret.png", "/api/avatars/v1/muse-idle.svg", "api/avatars/v1/muse-idle.png"] {
+        #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", avatar: bad).claimedAvatar == nil, "\(bad)")
+    }
+    #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", avatar: "/api/avatars/v1/muse-idle.png").claimedAvatar == nil)
+    let wrongAvatar = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Cosmo","avatar":7}"#.utf8))
+    #expect(wrongAvatar.isUnknown && wrongAvatar.claimedName == "Cosmo" && wrongAvatar.claimedAvatar == nil)
     // Another session's message by that name is still that session's.
     #expect(!MessageFrom(kind: "message", session: "a1", title: "Sender unknown").isUnknown)
     // A claim beside a named session is not read: it is that session's message.

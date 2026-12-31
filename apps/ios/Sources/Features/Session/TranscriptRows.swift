@@ -754,6 +754,36 @@ struct AhGlyph: View {
     }
 }
 
+/// A claimed sender's picture, as the host resolved it: fetched from the host and kept by
+/// path, so a conversation of one sender asks once. It never opens anything; where it won't
+/// load (an older host, a type it doesn't have) the emoji or terminal mark stands instead.
+struct ClaimedAvatar: View {
+    let path: String
+    let size: CGFloat
+    @Environment(\.hostFiles) private var hostFiles
+    @State private var image: UIImage?
+
+    private static let kept = NSCache<NSString, UIImage>()
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
+            } else {
+                Image(systemName: "terminal").font(.system(size: size * 0.75))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+        .task(id: path) {
+            if let kept = Self.kept.object(forKey: path as NSString) { image = kept; return }
+            guard let load = hostFiles?.avatar, let data = await load(path), let drawn = UIImage(data: data) else { return }
+            Self.kept.setObject(drawn, forKey: path as NSString)
+            image = drawn
+        }
+    }
+}
+
 /// Whose a message is, before its line: ah's own mark, or its agent's; a terminal's for nobody known.
 struct FromMark: View {
     let from: MessageFrom?
@@ -762,6 +792,8 @@ struct FromMark: View {
     var body: some View {
         if from?.isAh == true {
             AhGlyph(size: size)
+        } else if let avatar = from?.claimedAvatar {
+            ClaimedAvatar(path: avatar, size: size * 1.25)
         } else if let icon = from?.claimedIcon {
             // Its chosen emoji stands where the terminal mark was.
             Text(icon).font(.system(size: size * 0.9)).frame(width: size, height: size).accessibilityHidden(true)

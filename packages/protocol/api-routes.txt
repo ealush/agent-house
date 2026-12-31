@@ -50,6 +50,7 @@ DELETE ^\/api\/hosts\/([\w-]{1,40})$
 GET    ^\/api\/kept$
 GET    ^\/api\/kept\/([\w-]{1,40})\/([\w-]{1,40})$
 DELETE ^\/api\/kept\/([\w-]{1,40})\/([\w-]{1,40})$
+GET    ^\/api\/avatars\/v1\/([\w.-]+)$
 POST   ^\/api\/sessions\/([\w:.-]{1,80})\/send$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/answer$
 GET    ^\/api\/sessions\/([\w-]{1,40})\/commands$

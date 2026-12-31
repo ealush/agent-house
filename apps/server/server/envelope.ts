@@ -26,7 +26,7 @@ const KINDS = new Set(['event', 'message', 'mail', 'answer']);
 /** Every attribute, in the order written and signed. */
 const FIELDS = ['kind', 'event', 'session', 'title', 'agent', 'role', 'space', 'subject', 'mail'] as const;
 /** What ah says itself carries. Signed only where they're set: tags written before them still hold. */
-const OWN = ['by', 'question', 'run', 'claims', 'icon'] as const;
+const OWN = ['by', 'question', 'run', 'claims', 'icon', 'type', 'intent', 'avatar'] as const;
 const CARRIED = [...FIELDS, ...OWN] as const;
 /** For the agent only: how to take it, how to read the session, how to answer. Not signed, not carried. */
 const HINTS = ['means', 'read', 'reply'] as const;
@@ -41,9 +41,9 @@ export const ahSays = (session: string, o: { kind: 'event' | 'answer' } & Pick<M
  * from before this names it so too. `session`: the one it's typed into (Core.senderOf), never a sender.
  */
 export const SENDER_UNKNOWN = 'Sender unknown';
-export const unknownSender = (session = '', said?: { claims?: string; icon?: string; mail?: string; subject?: string }): MessageFrom => ({ kind: 'message', event: 'unknown', session, title: SENDER_UNKNOWN, ...(said?.claims ? { claims: said.claims } : {}), ...(said?.icon ? { icon: said.icon } : {}), ...(said?.mail ? { mail: said.mail } : {}), ...(said?.subject ? { subject: said.subject } : {}) });
+export const unknownSender = (session = '', said?: { claims?: string; icon?: string; type?: string; intent?: string; avatar?: string; mail?: string; subject?: string }): MessageFrom => ({ kind: 'message', event: 'unknown', session, title: SENDER_UNKNOWN, ...(said?.claims ? { claims: said.claims } : {}), ...(said?.icon ? { icon: said.icon } : {}), ...(said?.type ? { type: said.type } : {}), ...(said?.intent ? { intent: said.intent } : {}), ...(said?.avatar ? { avatar: said.avatar } : {}), ...(said?.mail ? { mail: said.mail } : {}), ...(said?.subject ? { subject: said.subject } : {}) });
 /** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
-export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run' | 'claims' | 'icon'>;
+export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run' | 'claims' | 'icon' | 'type' | 'intent' | 'avatar'>;
 /**
  * Whose words are being sent. Everything that sends must say (there's no default): the owner's go in
  * bare, so words whose sender was left out would read as theirs.
