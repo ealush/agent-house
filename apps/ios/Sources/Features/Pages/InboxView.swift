@@ -21,6 +21,8 @@ struct InboxView: View {
     @State private var jobs: JobsModel?
     /// The interrupted cards' Restore and Dismiss (`interruptions`).
     @State private var interruptions: InterruptionsModel?
+    /// Outside agents waiting to join this host (`externalAgents`).
+    @State private var outside: OutsideAgentsModel?
     @State private var standing = InboxStanding()
     /// The notes instead of the sessions: a tap apart, so a note isn't under every session.
     private var showsNotes: Bool { scene.inboxShowsNotes }
@@ -198,7 +200,8 @@ struct InboxView: View {
         // Sessions cut off together (a tmux stop, a restart).
         let interrupted = waits.interrupted
         // Nothing comes in over the lists while a finger is on them: it would take every row to another place.
-        let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews).filter { page.still.lets($0.id) }
+        let outsideAsks = project == nil && hub.state(host: nil)?.supports("externalAgents") == true ? outside?.pending ?? [] : []
+        let needs = NeedsYou.list(outside: outsideAsks, interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews).filter { page.still.lets($0.id) }
         let notices = waits.notices.flatMap { page.still.lets("notices") ? $0 : nil }
         // Sessions or notes, when there are notes to show (a Space can always have one).
         let switches = space != nil || !notes.isEmpty
@@ -281,7 +284,8 @@ struct InboxView: View {
                     SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: drawn, page: page, filtered: page.pick != nil)
                 }
                 if !needs.isEmpty {
-                    NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, standing: standing)
+                    NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, outside: outside, standing: standing)
+                        .environment(\.hostFiles, HostFiles(place: hub.api.place, load: { _ in nil }, avatar: { [api = hub.api] path in try? await api.send(api.request("GET", path)) }))
                 } else if project != nil, waits.count == 0, let words = SpaceNeeds.elsewhere(all.count) {
                     // On the page, not a card: it's no request.
                     AhSection {
@@ -428,7 +432,7 @@ struct InboxView: View {
         // …and the connection's banner comes and goes the same way.
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: hub.awaitingState)
-        .refreshable { await hub.resyncAndWait() }
+        .refreshable { await hub.resyncAndWait(); await outside?.load(again: true) }
         .onChange(of: searchFocused) { _, focused in if focused { scene.searchOpen = true } }
         .onChange(of: search.query) { _, query in
             // A phone's search is the Search tab's: this one keeps still.
@@ -454,6 +458,8 @@ struct InboxView: View {
         .onAppear {
             if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
+            if outside == nil { outside = OutsideAgentsModel(api: hub.api) }
+            if hub.state(host: nil)?.supports("externalAgents") == true { Task { await outside?.load() } }
             if let saved = scene.search, search.query.q.isEmpty, saved != search.query { search.query = saved }
             // Asked for by name (⌘F, a link) on its way here.
             if searching, showsSearchField, scene.focusRequest?.target == .search { searchFocused = true }
@@ -785,6 +791,7 @@ extension ReviewStateDTO.Alert: Hashable {
 
 /// One thing that waits on you, whatever asked.
 enum NeedsYou: Identifiable {
+    case outside(OutsideRequest)
     case interrupted(InterruptedIncident)
     case ask(SessionRow)
     case decision(JobsStateDTO.Waiting)
@@ -792,6 +799,7 @@ enum NeedsYou: Identifiable {
 
     var id: String {
         switch self {
+        case .outside(let ask): return "outside:\(ask.id)"
         case .interrupted(let incident): return "interrupted:\(incident.id)"
         case .ask(let row): return "ask:\(row.key)"
         case .decision(let decision): return "decision:\(decision.runId)"
@@ -802,8 +810,8 @@ enum NeedsYou: Identifiable {
     /// Whether it's answered here; a review is read on its own page.
     var opens: Bool { if case .review = self { return false } else { return true } }
 
-    static func list(interrupted: [InterruptedIncident], asks: [SessionRow], decisions: [JobsStateDTO.Waiting], reviews: [ReviewStateDTO.Alert]) -> [NeedsYou] {
-        interrupted.map(NeedsYou.interrupted) + asks.map(NeedsYou.ask) + decisions.map(NeedsYou.decision) + reviews.map(NeedsYou.review)
+    static func list(outside: [OutsideRequest] = [], interrupted: [InterruptedIncident], asks: [SessionRow], decisions: [JobsStateDTO.Waiting], reviews: [ReviewStateDTO.Alert]) -> [NeedsYou] {
+        outside.map(NeedsYou.outside) + interrupted.map(NeedsYou.interrupted) + asks.map(NeedsYou.ask) + decisions.map(NeedsYou.decision) + reviews.map(NeedsYou.review)
     }
 }
 
@@ -816,6 +824,7 @@ private struct NeedsYouSection: View {
     let hub: HubStore
     let jobs: JobsModel?
     let interruptions: InterruptionsModel?
+    let outside: OutsideAgentsModel?
     let standing: InboxStanding
     @Environment(\.inboxCards) private var cards
     @Environment(\.theme) private var theme
@@ -881,6 +890,8 @@ private struct NeedsYouSection: View {
 
     @ViewBuilder private func card(_ need: NeedsYou) -> some View {
         switch need {
+        case .outside(let ask):
+            if let outside { OutsideApprovalCard(ask: ask, spaces: outside.spaces, model: outside) }
         case .interrupted(let incident):
             if let interruptions { InterruptedCard(incident: incident, model: interruptions) { row in scene.open(row.id) } }
         case .ask(let row):
@@ -894,6 +905,10 @@ private struct NeedsYouSection: View {
 
     @ViewBuilder private func row(_ need: NeedsYou) -> some View {
         switch need {
+        case .outside(let ask):
+            NeedsYouRow(title: "\(ask.name) wants to join Agent House", line: "outside agent", open: { choose(need) }) {
+                OutsideMark(avatarPath: ask.avatarPath, icon: ask.icon, size: InboxView.rowMark)
+            }
         case .interrupted(let incident):
             NeedsYouRow(title: incident.title, line: incident.next, open: { choose(need) }) { symbol("arrow.clockwise") }
         case .ask(let row):
@@ -1652,7 +1667,7 @@ struct SessionListView: View {
         // Under all that moves its rows: order, workers and projects opened or folded, a banner over them.
         .background { RowsInPlace(after: order + [scene.app.preferences.sidebarTeams, scene.app.preferences.collapsedGroups, [ConnectionBanner.shows(hub.phase, cached: hub.showingCached), HostBehindBanner.shows(hub)].map { $0 ? "over" : "" }]) }
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
-        .refreshable { await hub.resyncAndWait() }
+        .refreshable { await hub.resyncAndWait(); await outside?.load(again: true) }
         .focused($listFocused)
         .modifier(SidebarRows())
         .onChange(of: scene.focusRequest) { _, request in if request?.target == .sidebar { listFocused = true } }
