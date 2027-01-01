@@ -54,6 +54,15 @@ struct OutsideApprovalCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(words).font(.ah(.callout)).foregroundStyle(theme.text2)
                     .frame(maxWidth: 740, alignment: .leading)
+                if ask.wasRevoked {
+                    Text("An agent with this name was revoked here before. Approving starts a new agent under the name: it inherits none of the old agent’s threads, inbox or history, and the old key stays retired.")
+                        .font(.ah(.callout)).foregroundStyle(theme.text2)
+                        .frame(maxWidth: 740, alignment: .leading)
+                }
+                if let claimed = model.claimed {
+                    Text(claimed.words).font(.ah(.caption)).foregroundStyle(theme.muted)
+                        .frame(maxWidth: 740, alignment: .leading)
+                }
                 if let about = ask.about {
                     Text(about).font(.ah(.callout)).foregroundStyle(theme.text2)
                         .frame(maxWidth: 740, alignment: .leading)
@@ -135,6 +144,7 @@ struct OutsideAgentPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @State private var agent: OutsideAgent?
+    @State private var claimed: ClaimedState?
     @State private var asked = false
 
     private var name: String { agent?.name ?? from.claimedName ?? "Outside agent" }
@@ -168,6 +178,9 @@ struct OutsideAgentPage: View {
                         if let fingerprint = agent.fingerprint {
                             fact("Key", fingerprint)
                         }
+                        if let claimed {
+                            Text(claimed.words).font(.ah(.caption)).foregroundStyle(theme.muted)
+                        }
                         Text("What it sent, and replies to it, stand here once the native thread layer serves its timeline.")
                             .font(.ah(.callout)).foregroundStyle(theme.text2)
                     } else {
@@ -189,7 +202,9 @@ struct OutsideAgentPage: View {
             }
         }
         .task {
-            agent = (try? await api.outsideAgents())?.agents.first { $0.id == from.external }
+            let list = try? await api.outsideAgents()
+            agent = list?.agents.first { $0.id == from.external }
+            claimed = list?.claimed
             asked = true
         }
     }

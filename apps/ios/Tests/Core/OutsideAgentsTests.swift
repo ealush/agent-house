@@ -43,9 +43,10 @@ private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
 
 @Test func outsideAgentsAreReadDefensively() throws {
     let data = try JSONDecoder().decode(OutsideAgents.self, from: Data(#"""
-    {"pending":[{"id":"xr-1","name":"Cosmo","type":"muse","askedSpaceIds":["atlas"],"requestedPermissions":["receive replies"],"expiresAt":"2030-01-01T00:00:00Z"},{"id":"","name":"blank"},null],
+    {"pending":[{"id":"xr-1","name":"Cosmo","type":"muse","askedSpaceIds":["atlas"],"requestedPermissions":["receive replies"],"expiresAt":"2030-01-01T00:00:00Z","wasRevoked":true},{"id":"","name":"blank"},null],
      "agents":[{"id":"xa-1","name":"Carti","grants":[{"spaceId":"atlas"},{}]}],
-     "spaces":[{"id":"atlas","name":"Atlas"},{"id":"x"}]}
+     "spaces":[{"id":"atlas","name":"Atlas"},{"id":"x"}],
+     "claimed":{"open":true,"flipAt":1803859200}}
     """#.utf8))
     #expect(data.pending.map(\.id) == ["xr-1"])
     #expect(data.pending[0].avatarType == "muse" && data.pending[0].askedSpaceIds == ["atlas"])
@@ -53,6 +54,12 @@ private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
     #expect(data.pending[0].avatarPath == "/api/avatars/v1/muse-idle.png")
     #expect(data.agents[0].spaceIds == ["atlas"] && data.agents[0].state == "active")
     #expect(data.spaces.map(\.id) == ["atlas"])
+    #expect(data.pending[0].wasRevoked, "the card can say this name was revoked")
+    #expect(data.claimed?.words.contains("still open on this host until 1 March 2027") == true, "\(data.claimed?.words ?? "none")")
+    // An older host says neither: no revoked line, no claimed words, nothing invented.
+    let older = try JSONDecoder().decode(OutsideAgents.self, from: Data(#"{"pending":[{"id":"xr-2","name":"Old"}],"agents":[],"spaces":[]}"#.utf8))
+    #expect(older.pending[0].wasRevoked == false && older.claimed == nil)
+    #expect(ClaimedState(open: false, flipAt: nil).words.contains("are closed on this host"))
     // A type that isn't a plain word names no picture, never a path.
     #expect(OutsideAgentMark.path(type: "../etc") == nil && OutsideAgentMark.path(type: nil) == nil)
 }

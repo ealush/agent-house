@@ -21,6 +21,8 @@ struct OutsideRequest: Decodable, Equatable, Identifiable, Sendable {
     let permissions: [String]
     /// Epoch seconds, as the host says it.
     let expiresAt: Double?
+    /// This name was an agent here before, and was revoked: approving starts a new agent.
+    let wasRevoked: Bool
 
     var askedSpaceIds: [String] { spaceIds }
     var expires: Date? { expiresAt.map { Date(timeIntervalSince1970: $0 < 1e12 ? $0 : $0 / 1000) } }
@@ -29,7 +31,7 @@ struct OutsideRequest: Decodable, Equatable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, avatarType, type, icon, about, fingerprint, source, spaceIds, askedSpaceIds
-        case permissions, requestedPermissions, expiresAt
+        case permissions, requestedPermissions, expiresAt, wasRevoked
     }
 
     init(from decoder: any Decoder) throws {
@@ -44,14 +46,15 @@ struct OutsideRequest: Decodable, Equatable, Identifiable, Sendable {
         spaceIds = Self.words(c, .askedSpaceIds) ?? Self.words(c, .spaceIds) ?? []
         permissions = Self.words(c, .permissions) ?? Self.words(c, .requestedPermissions) ?? []
         expiresAt = Self.number(c, .expiresAt)
+        wasRevoked = ((try? c.decodeIfPresent(Bool.self, forKey: .wasRevoked)) ?? nil) == true
     }
 
     init(id: String, name: String, avatarType: String? = nil, icon: String? = nil, about: String? = nil,
          fingerprint: String? = nil, source: String? = nil, spaceIds: [String] = [],
-         permissions: [String] = [], expiresAt: Double? = nil) {
+         permissions: [String] = [], expiresAt: Double? = nil, wasRevoked: Bool = false) {
         self.id = id; self.name = name; self.avatarType = avatarType; self.icon = icon
         self.about = about; self.fingerprint = fingerprint; self.source = source
-        self.spaceIds = spaceIds; self.permissions = permissions; self.expiresAt = expiresAt
+        self.spaceIds = spaceIds; self.permissions = permissions; self.expiresAt = expiresAt; self.wasRevoked = wasRevoked
     }
 
     private static func word(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
@@ -115,17 +118,40 @@ enum OutsideAgentMark {
     }
 }
 
+/// The legacy claimed-sender door on this host: open or closed, and when its default flips.
+struct ClaimedState: Decodable, Equatable, Sendable {
+    let open: Bool
+    /// Epoch seconds, as the host says it; absent where the owner set it either way.
+    let flipAt: Double?
+
+    /// The door in words, for the card and the agent page (the web's `claimedWords`).
+    var words: String {
+        if !open {
+            return "Claimed senders are closed on this host: a sender nobody can name writes nothing here. Registered agents, your sessions and you still can."
+        }
+        var until = ""
+        if let flipAt {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_GB"); f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "d MMMM yyyy"
+            until = " until \(f.string(from: Date(timeIntervalSince1970: flipAt < 1e12 ? flipAt : flipAt / 1000)))"
+        }
+        return "Claimed senders are still open on this host\(until): a name said with the host token is taken at its word. Registering replaces that with a key you approve."
+    }
+}
+
 /// `GET /api/external/agents`, read defensively as the web reads it: a row missing its id
 /// or name is no row at all rather than a card nobody can decide on.
 struct OutsideAgents: Decodable, Equatable, Sendable {
     var pending: [OutsideRequest] = []
     var agents: [OutsideAgent] = []
     var spaces: [OutsideSpace] = []
+    var claimed: ClaimedState?
 
-    private enum CodingKeys: String, CodingKey { case pending, requests, agents, approved, spaces }
+    private enum CodingKeys: String, CodingKey { case pending, requests, agents, approved, spaces, claimed }
 
-    init(pending: [OutsideRequest] = [], agents: [OutsideAgent] = [], spaces: [OutsideSpace] = []) {
-        self.pending = pending; self.agents = agents; self.spaces = spaces
+    init(pending: [OutsideRequest] = [], agents: [OutsideAgent] = [], spaces: [OutsideSpace] = [], claimed: ClaimedState? = nil) {
+        self.pending = pending; self.agents = agents; self.spaces = spaces; self.claimed = claimed
     }
 
     init(from decoder: any Decoder) throws {
@@ -135,6 +161,7 @@ struct OutsideAgents: Decodable, Equatable, Sendable {
         spaces = (Self.rows(c, .spaces) ?? []).filter { !$0.id.isEmpty && !$0.name.isEmpty }
         pending = pending.filter { !$0.id.isEmpty && !$0.name.isEmpty }
         agents = agents.filter { !$0.id.isEmpty && !$0.name.isEmpty }
+        claimed = (try? c.decodeIfPresent(ClaimedState.self, forKey: .claimed)) ?? nil
     }
 
     /// Rows one by one: one bad row doesn't take the rest with it.

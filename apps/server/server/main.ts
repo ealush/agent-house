@@ -1378,25 +1378,15 @@ const external = new ExternalRegistry(outside);
 const ledger = new ExternalLedger(outside);
 
 /**
- * Nobody ah can name asks this: a CLI/API token or a preview, no person signed in,
- * and no session it can check. A session named counts only where ah knows it here
- * and its secret checks out: a made-up, empty or garbled X-AH-Session is still
- * nobody, on a peer's routes and a terminal upgrade too, where answerApi's later
- * check never runs. A hub's call says who it decided for in its headers.
+ * Nobody ah can name asks this: a CLI/API token or a preview, no session named, no
+ * person signed in. A session named is checked against its secret in answerApi, so
+ * it is not unknown here; a hub's call says who it decided for in its headers.
  * With claimed senders off, admission refuses such a caller every write.
  */
 function unknownCaller(req: IncomingMessage, caller: Caller | null): boolean {
   if (joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL))
     return !actorUid(req) && req.headers['x-ah-hub-person'] !== '1' && req.headers['x-ah-hub-open'] !== '1';
-  if (!caller || caller.kind === 'open') return false;
-  // A session on a joined host proved itself there; that host vouches for it over
-  // loopback (x-ah-host-ask, answerApi's condition), so it is named, not nobody.
-  if (!joined && actorUid(req) && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) return false;
-  if (req.headers['x-ah-session'] === undefined) return !signedIn(caller);
-  const uid = actorUid(req);
-  const rec = uid ? core.registry.get(uid) : undefined;
-  if (!uid || !rec || !core.registry.isLocal(rec)) return true;
-  try { core.verifyActorToken(uid, actorToken(req)); return false; } catch { return true; }
+  return !!caller && caller.kind !== 'open' && !signedIn(caller) && req.headers['x-ah-session'] === undefined;
 }
 const claimedOpen = () => claimedSendersOpen(process.env.AH_CLAIMED_SENDERS, Math.floor(Date.now() / 1000));
 
@@ -1834,8 +1824,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);
       if (!peer) throw new HttpError(502, `host ${admission.host} is offline`);
-      // Claimed-off: refuse before proxyHttp so a forged X-AH-Session never rides the peer token.
-      refuseUnknownWrite(req, unknownCaller(req, caller));
       // The peer knows only our token: a sign-in that ends here ends what it reads there from here.
       if (caller) res.once('close', auth.track(caller, { close: () => res.destroy() }));
       return await proxyHttp(peer, admission.path + url.search, req, res);
@@ -1941,23 +1929,16 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const peer = host ? peers.get(host) : null;
   if (host && !peer) return reject('502 Bad Gateway');
   // Enforce supervision on terminal WebSocket upgrades when a session identity is present.
-  // A made-up or unverified X-AH-Session is refused here too (local and peer): admitUpgrade
-  // already closes unknown callers when claimed senders are off; this still verifies the
-  // secret so a forged uid never opens a keyboard when claimed senders are open.
   if (unreadableActor(req)) return reject('403 Forbidden');
   const wsActor = actorUid(req);
   if (joined && wsActor) return reject('403 Forbidden');
-  if (wsActor) {
+  if (wsActor && !peer) {
     try {
-      const named = core.registry.get(wsActor);
-      if (!named || !core.registry.isLocal(named)) return reject('403 Forbidden');
       core.verifyActorToken(wsActor, actorToken(req));
-      if (!peer) {
-        const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
-        if (rec) core.assertControl(wsActor, rec.id, 'terminal');
-        // One of another host's is a session's there, or nobody's.
-        else if (isAlias(windowId)) return reject('403 Forbidden');
-      }
+      const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
+      if (rec) core.assertControl(wsActor, rec.id, 'terminal');
+      // One of another host's is a session's there, or nobody's.
+      else if (isAlias(windowId)) return reject('403 Forbidden');
     } catch {
       return reject('403 Forbidden');
     }

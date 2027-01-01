@@ -19,6 +19,7 @@ final class OutsideAgentsModel {
 
     var pending: [OutsideRequest] { data?.pending ?? [] }
     var spaces: [OutsideSpace] { data?.spaces ?? [] }
+    var claimed: ClaimedState? { data?.claimed }
 
     /// Once, when the Inbox first shows it; `again` after a decision or a pull to refresh.
     func load(again: Bool = false) async {
