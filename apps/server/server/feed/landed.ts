@@ -14,8 +14,11 @@ import type { Entry } from './schema.ts';
  * yet (a new session's first prompt): then whatever it writes from `at` on is after the mark.
  * `conversation`: its agent's own id for it, where ah knew that: its file is found by it later on.
  * `unread`: a store that couldn't be read just then, as its agent wrote in it. That isn't "nothing in it yet".
+ * `eol`: this size was the start of a line, or the file was empty. A later mid-line offset means the
+ * file was rewritten. Absent, the size was taken in the middle of a line still being written, and
+ * turns before it are not this send.
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true };
 
 /** How long a conversation was that couldn't be read then: nothing in it is known to come after. */
 export const UNREAD = Number.MAX_SAFE_INTEGER;
@@ -29,7 +32,12 @@ export const confirms = (adapter: string | undefined): adapter is string => !!ad
 export async function markConversation(adapter: string, file: string | null): Promise<ConversationMark> {
   const at = Date.now();
   if (!file) return { adapter, file: null, size: 0, seq: 0, at };
-  if (ADAPTERS[adapter]) return { adapter, file, size: (await stat(file).catch(() => null))?.size ?? 0, seq: 0, at };
+  if (ADAPTERS[adapter]) {
+    const size = (await stat(file).catch(() => null))?.size ?? 0;
+    // On a newline, a later mid-line offset is a rewrite. Mid-line already, the agent is still
+    // writing this line, and bytes before the size are not the send about to happen.
+    return { adapter, file, size, seq: 0, at, ...(await lineBoundary(file, size) ? { eol: true as const } : {}) };
+  }
   const entries = await DOC_ADAPTERS[adapter]!(file).catch(() => null);
   return { adapter, file, size: 0, seq: entries?.at(-1)?.seq ?? 0, at, ...(entries ? {} : { unread: true }) };
 }
@@ -253,13 +261,15 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since, queued: [] };
   }
   const size = (await stat(file).catch(() => null))?.size ?? 0;
-  // Mid-line, the file was rewritten under the mark (Grok rewrites chat_history.jsonl, and the
-  // old offset lands inside a longer line). Bytes from there on are not what was typed after:
-  // read from the start. An exact turn is the message. The boundary is gone, so a miss is not
-  // typed again, and the same words said earlier can confirm a later send of them.
+  // A mark taken on a newline that now sits mid-line: the file was rewritten under it (Grok
+  // rewrites chat_history.jsonl, and the old offset lands inside a longer line). Bytes from
+  // there on are not what was typed after: read from the start. An exact turn is the message.
+  // The boundary is gone, so a miss is not typed again, and the same words said earlier can
+  // confirm a later send of them. A mark taken mid-line was not a rewrite. The line was still
+  // being written, bytes before it are older, and an earlier copy of those words is not this send.
   const placed = await Promise.all(marks.map(async (mark) => {
     const at = mark.file === file ? mark.size : 0;
-    const stale = mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
+    const stale = mark.eol === true && mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
     return { at, stale };
   }));
   const turns = new Map<number, Entry>();
@@ -282,8 +292,9 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
   return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since, queued: [...queued].map(([key, text]) => ({ key, text })) };
 }
 
-/** Whether `at` is still the start of a line: the byte before it is a newline. */
+/** Whether `at` is the start of a line: the start of the file, or the byte before it is a newline. */
 async function lineBoundary(file: string, at: number): Promise<boolean> {
+  if (at <= 0) return true;
   const fh = await open(file, 'r').catch(() => null);
   if (!fh) return false;
   try {

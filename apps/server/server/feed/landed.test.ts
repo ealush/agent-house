@@ -124,6 +124,7 @@ test('a transcript rewritten under the mark still has the message; one that is n
     const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
     writeFileSync(file, line({ type: 'assistant', content: 'P'.repeat(4000) }));
     const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, true, 'the file ended on a newline, so a later mid-line offset is a rewrite');
     const said = 'Opened separate draft PR #1784.';
     const userLine = grokUser(said);
     assert.ok(userLine.length < mark.size, 'the delivery has to sit wholly before the old offset');
@@ -134,6 +135,31 @@ test('a transcript rewritten under the mark still has the message; one that is n
     assert.ok(buf.indexOf(said) < mark.size, 'the delivery itself is before the mark');
     assert.equal(await conversationHas(mark, file, said), true);
     assert.equal(await landing(mark, file, 'never typed this'), 'unsure', 'the boundary is gone: not typed again, nor said to be there');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a mark taken mid-line is not a rewrite: an older identical turn is not this send', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    const partial = line({ type: 'assistant', content: 'R'.repeat(2000) });
+    // The agent is still writing the assistant line, so the size falls inside it.
+    writeFileSync(file, grokUser('continue') + partial.slice(0, -1));
+    const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, undefined, 'taken mid-line');
+    const buf0 = readFileSync(file);
+    assert.equal(mark.size, buf0.length);
+    assert.notEqual(buf0[buf0.length - 1], 0x0a);
+    // The line finishes. Nothing else is written: the new "continue" never arrives.
+    writeFileSync(file, grokUser('continue') + partial);
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark still sits mid-line');
+    assert.equal(await landing(mark, file, 'continue'), 'no');
+    assert.equal(await conversationAnswered(mark, file, 'continue'), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
