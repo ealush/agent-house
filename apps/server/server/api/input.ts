@@ -65,7 +65,7 @@ export function inputRoutes({ audit, core, drafts, external }: InputRouteDeps): 
       const claimed = body.from !== undefined || body.icon !== undefined || body.type !== undefined || body.intent !== undefined;
       if (claimed && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
       const by = isUnknown(says) && claimed ? core.claimedSender(body.from, body.icon, body.type, body.intent) : says;
-      if (typeof by === 'object' && by?.claims) await external.allowClaim(by.claims);
+      if (isUnknown(says)) await external.allowClaim(typeof by === 'object' ? by?.claims : undefined);
       let out;
       try {
         out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });

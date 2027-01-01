@@ -39,8 +39,10 @@ export type OutsideAgent = {
 export type OutsideAgents = { pending: OutsideRequest[]; agents: OutsideAgent[]; spaces: OutsideSpace[] };
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+// The host says epoch seconds; the card draws a Date, so milliseconds here.
 const num = (v: unknown): number | undefined =>
-  typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined;
+  typeof v === 'number' && Number.isFinite(v) ? (v < 1e12 ? v * 1000 : v)
+    : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined;
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const rows = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [];

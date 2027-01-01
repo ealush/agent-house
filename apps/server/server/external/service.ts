@@ -14,6 +14,8 @@ type Deps = {
   now: () => number;
   sessions: () => Iterable<readonly [string, string | null | undefined]>;
   spaces: () => Promise<string[]>;
+  spaceRows?: () => Promise<{ id: string; name: string }[]>;
+  claimedSenders?: () => boolean;
   targets: () => Promise<Target[]>;
 };
 type Tx = Prisma.TransactionClient;
@@ -49,8 +51,10 @@ export class ExternalRegistry {
     return tx.externalAudit.create({ data: { id: randomUUID(), at: this.d.now(), actorId, actorKind, event, agentId, spaceId, decision: event, revision } });
   }
 
-  async allowClaim(name: string) {
-    if (await this.d.db.externalAgent.findUnique({ where: { nameKey: senderNameKey(name) }, select: { id: true } })) throw reserved();
+  async allowClaim(name?: string) {
+    if (this.d.claimedSenders && !this.d.claimedSenders())
+      throw new DomainError(403, 'outside senders must register and be approved before they can send', 'agent_unregistered');
+    if (name && await this.d.db.externalAgent.findUnique({ where: { nameKey: senderNameKey(name) }, select: { id: true } })) throw reserved();
   }
 
   async code(device: string) {
@@ -76,7 +80,7 @@ export class ExternalRegistry {
     for (const [id, ch] of this.challenges) if (ch.expires <= now) this.challenges.delete(id);
     if (this.challenges.size >= 128) throw new DomainError(429, 'too many challenges', 'agent_limit');
     const challenge = secret();
-    this.challenges.set(challenge, { host: hostId, source: token ?? 'code', hash, expires: now + 120 });
+    this.challenges.set(challenge, { host: hostId, source: token ? 'token:' + digest(token) : 'code', hash, expires: now + 120 });
     return { hostId, challenge };
   }
 
@@ -92,7 +96,7 @@ export class ExternalRegistry {
     if (typeof challenge !== 'string' || typeof publicKey !== 'string' || typeof signature !== 'string') throw refused();
     const ch = this.challenges.get(challenge);
     this.challenges.delete(challenge);
-    if (!ch || ch.host !== host || ch.expires <= this.d.now() || ch.source !== (token ?? 'code') ||
+    if (!ch || ch.host !== host || ch.expires <= this.d.now() || ch.source !== (token ? 'token:' + digest(token) : 'code') ||
         ch.hash !== (code ? digest(code) : null) || !!token === (code !== undefined)) throw refused();
     if (typeof about !== 'string' || about.length > 1000 || typeof type !== 'string' || typeof icon !== 'string') throw invalid();
     const p: Registration = { publicKey, name: this.name(body.name), type: type ? claimedType(type) : '',
@@ -111,8 +115,8 @@ export class ExternalRegistry {
       if (previous && (previous.state !== 'revoked' || previous.name !== p.name)) throw reserved();
       const ids = { id: 'xr-' + randomUUID(), agentId: previous?.id ?? 'xa-' + randomUUID(), keyId: 'xk-' + randomUUID() };
       await tx.externalRequest.create({ data: { ...ids, name: p.name, avatarType: p.type || null, icon: p.icon || null, about: about || null,
-        publicKey, fingerprint, askedSpaceIdsJson: JSON.stringify(p.spaceIds), source: ch.source, state: 'pending', expiresAt: now + 86400, createdAt: now } });
-      await this.audit(tx, ch.source, 'request', ids.agentId, undefined, 'registration');
+        publicKey, fingerprint, askedSpaceIdsJson: JSON.stringify(p.spaceIds), source: ch.source === 'code' ? 'a one-time code' : 'a local token', state: 'pending', expiresAt: now + 86400, createdAt: now } });
+      await this.audit(tx, ch.source === 'code' ? 'code' : 'token', 'request', ids.agentId, undefined, 'registration');
       return ids;
     });
   }
@@ -129,9 +133,12 @@ export class ExternalRegistry {
       const grants = await tx.externalGrant.findMany({ where: { revokedAt: null } });
       const keys = await tx.externalKey.findMany({ orderBy: [{ createdAt: 'asc' }, { revokedAt: 'desc' }] });
       const fingerprints = new Map(keys.map(k => [k.agentId, digest(Buffer.from(k.publicKey, 'base64url'))]));
+      const spaces = this.d.spaceRows ? await this.d.spaceRows() : (await this.d.spaces()).map(id => ({ id, name: id }));
       return {
-        pending: requests.map(({ askedSpaceIdsJson, ...r }) => ({ ...r, spaceIds: JSON.parse(askedSpaceIdsJson) })),
+        pending: requests.map(({ askedSpaceIdsJson, ...r }) => ({ ...r, spaceIds: JSON.parse(askedSpaceIdsJson),
+          permissions: ['message sessions in the Spaces you choose', 'receive replies'] })),
         agents: agents.map(a => ({ ...a, fingerprint: fingerprints.get(a.id), spaceIds: grants.filter(g => g.agentId === a.id).map(g => g.spaceId) })),
+        spaces,
       };
     });
   }

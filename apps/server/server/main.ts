@@ -1352,12 +1352,14 @@ setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 // Enable with the externalAgents feature only after the readers and web approval surface ship.
-const externalAgentsReady = false;
+const externalAgentsReady = process.env.AH_EXTERNAL_AGENTS === '1';
 const outside = {
   db: getDb(), enabled: () => externalAgentsReady && auth.enabled && !joined, host: () => core.registry.hostId,
   now: () => Math.floor(Date.now() / 1000),
   sessions: () => core.registry.everywhere().map(r => [r.id, r.title] as const),
   spaces: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [s.id] : []),
+  spaceRows: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [{ id: s.id, name: s.name }] : []),
+  claimedSenders: () => process.env.AH_CLAIMED_SENDERS !== '0',
   targets: async () => {
     const byName = new Map((await spaces.list()).spaces.filter(s => s.id && !spaces.removingSpace(s.id)).map(s => [s.name, s.id]));
     return (await core.current()).windows.flatMap(w => {

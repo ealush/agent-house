@@ -53,10 +53,10 @@ test('the owner API answer is read defensively, row by row', () => {
     ],
   });
   assert.deepEqual(data.pending, [
-    { id: 'xr-1', name: 'Cosmo', avatarType: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123 },
+    { id: 'xr-1', name: 'Cosmo', avatarType: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123000 },
   ]);
   assert.deepEqual(data.agents, [
-    { id: 'xa-1', name: 'Cosmo', avatarType: undefined, icon: undefined, about: undefined, state: 'active', fingerprint: undefined, lastSeenAt: 456, spaceIds: ['ah', ''] },
+    { id: 'xa-1', name: 'Cosmo', avatarType: undefined, icon: undefined, about: undefined, state: 'active', fingerprint: undefined, lastSeenAt: 456000, spaceIds: ['ah', ''] },
   ]);
   assert.deepEqual(data.spaces, [{ id: 'ah', name: 'Ah' }]);
   assert.deepEqual(readOutsideAgents(null), { pending: [], agents: [], spaces: [] });

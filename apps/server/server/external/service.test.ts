@@ -346,3 +346,16 @@ test('registration vector pins the profile, purpose, host, challenge and ordered
   assert.ok(verifies(v.profile.publicKey, v.signature, bytes));
   assert.ok(!verifies(v.profile.publicKey, v.signature, registrationBytes(v.hostId, v.challenge, { ...v.profile, spaceIds: [] })));
 });
+
+test('legacy claimed senders can be switched off, and a request never shows its token', async () => {
+  const { registry, deps } = fixture();
+  const a = agent(registry, 'Carti');
+  await registry.request(await a.request(), 'local');
+  const listed = await registry.list();
+  assert.equal(listed.pending[0].source, 'a local token');
+  assert.deepEqual(listed.spaces, [{ id: 'sp-one', name: 'sp-one' }, { id: 'sp-two', name: 'sp-two' }]);
+  assert.ok(listed.pending[0].permissions.length);
+  const closed = new ExternalRegistry({ ...deps, claimedSenders: () => false });
+  await assert.rejects(closed.allowClaim(), { code: 'agent_unregistered' });
+  await assert.rejects(closed.allowClaim('Anyone'), { code: 'agent_unregistered' });
+});
