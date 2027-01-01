@@ -98,6 +98,20 @@ test('register, approve, send and mail as the agent, reply from the session, rea
     assert.equal(await upgrade('/ws/@1', said), 403, `terminal x-ah-session ${JSON.stringify(said)}`);
     assert.equal(await upgrade('/h/otherhost/ws/@1', said), 403, `peer terminal x-ah-session ${JSON.stringify(said)}`);
   }
+  // Control: the same upgrade as the signed-in owner is not refused, so the rows
+  // above are the claimed-off gate, not some other upgrade rule.
+  const ownerUpgrade = (path: string) => new Promise<number>((resolve) => {
+    const req = request({ host: '127.0.0.1', port: ah.port, path, headers: {
+      host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, cookie,
+      connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+      'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode ?? 0); });
+    req.on('error', () => resolve(0));
+    req.end();
+  });
+  assert.notEqual(await ownerUpgrade('/ws/@1'), 403, 'the owner still opens a terminal');
+  assert.notEqual(await ownerUpgrade('/h/otherhost/ws/@1'), 403, 'the owner still reaches a peer terminal (502 offline is fine)');
   const ownerMail = await http(ah, 'POST', '/api/fleet/mailbox', { cookie, body: { toUid: uid, body: 'owner mail words' } });
   assert.equal(ownerMail.status, 201, ownerMail.body);
 
