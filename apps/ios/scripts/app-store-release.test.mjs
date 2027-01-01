@@ -88,9 +88,10 @@ test('only a successful main-branch build is selected', () => {
     run('ref-tag-main', ['tag-build']),
     run('ref-feature', ['branch-build']),
     run('ref-main', ['failed-build'], { completionStatus: 'FAILED' }),
-    run('ref-main', ['main-build']),
+    run('ref-main', ['main-build'], { sourceCommit: { commitSha: 'a'.repeat(40) } }),
   ];
   assert.equal(selectMainBuild(candidates, runs, refs).id, 'main-build');
+  assert.equal(selectMainBuild(candidates, runs, refs).sourceCommitSha, 'a'.repeat(40));
   assert.equal(selectMainBuild(candidates.slice(0, 3), runs, refs), null);
   assert.equal(selectMainBuild([{ id: 'main-build' }], [run('ref-main', ['main-build'], { isPullRequestBuild: true })], refs), null);
 });
@@ -163,6 +164,7 @@ function sandbox(t) {
     },
     on: (branch, path = 'apps/ios/project.yml') => onOrigin('show', `${branch}:${path}`),
     sha: branch => onOrigin('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)?.trim() ?? null,
+    tag: name => onOrigin('rev-parse', '--verify', '--quiet', `refs/tags/${name}^{commit}`)?.trim() ?? null,
     changed: (from, to) => onOrigin('diff', '--name-only', from, to).trim().split('\n'),
     branches: () => onOrigin('for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n'),
     run(options = {}, args = [], { armed = true, meanwhile, through } = {}) {
@@ -202,6 +204,9 @@ for (const lostResponse of [false, true]) {
     assert.deepEqual(retry.attempts, lostResponse ? ['review'] : ['review', 'review']);
     assert.deepEqual(retry.writes, lostResponse ? [] : ['PATCH /v1/reviewSubmissions/review']);
     assert.equal(machine.on(BUMP), project('1.1.7'), retry.log);
+    // The confirmed submission is tagged on the commit its build came from,
+    // so Settings → System's app releases cannot go stale again.
+    assert.equal(machine.tag('ios/v1.1.6'), machine.sha('main'), retry.log);
   });
 }
 
