@@ -228,6 +228,8 @@ test('relaunch with interrupt stops the turn in the old window, then asks the ag
   const order: string[] = [];
   c.stopTurn = async (uid: string) => {
     order.push(`stop ${uid}`);
+    // The window can die while the turn is being stopped. It is already ended on purpose.
+    assert.equal(endedBy(c.registry.get(uid)!), 'you');
     return true;
   };
   c.launch = async (o: any) => {

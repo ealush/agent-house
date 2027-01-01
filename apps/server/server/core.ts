@@ -3871,21 +3871,24 @@ export class Core {
         // which isn't ready for it, so nothing is delivered into the old one as it stops.
         beforeCommand: () =>
           this.withInput(uid, async () => {
-            if (opts.interrupt) stopped = await this.stopTurn(uid);
-            else if (this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
-            // Closed on purpose. The conversation goes on under the new id, so this end
-            // isn't an interruption to restore. Marked first; taken back if the window stays.
+            if (!opts.interrupt && this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
+            // Closed on purpose, before the turn is stopped. An agent that dies while it
+            // is being stopped is this end, not a window that vanished mid-turn. The
+            // conversation goes on under the new id. Taken back if the window stays.
             const was = this.registry.get(uid);
             const mine = !!was && endedBy(was) === null;
             if (mine) this.registry.setMeta(uid, 'ah.endedBy', endMark(was, opts.by ?? 'you'));
             try {
-              await t.killWindow(w.id);
-            } catch {
-              // A check that fails can't say it's gone: cancel rather than risk two agents.
-              if (await t.windowExists(w.id).catch(() => true)) {
-                if (mine) this.registry.setMeta(uid, 'ah.endedBy', undefined);
-                throw new CoreError(409, "the old window wouldn't stop, so the relaunch was cancelled; nothing changed");
+              if (opts.interrupt) stopped = await this.stopTurn(uid);
+              try {
+                await t.killWindow(w.id);
+              } catch {
+                // A check that fails can't say it's gone: cancel rather than risk two agents.
+                if (await t.windowExists(w.id).catch(() => true)) throw new CoreError(409, "the old window wouldn't stop, so the relaunch was cancelled; nothing changed");
               }
+            } catch (err) {
+              if (mine && (await t.windowExists(w.id).catch(() => true))) this.registry.setMeta(uid, 'ah.endedBy', undefined);
+              throw err;
             }
           }),
       });
