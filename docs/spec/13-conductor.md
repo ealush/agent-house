@@ -1016,7 +1016,7 @@ The last step is the newest assistant entry in the transcript's last 256 KB: its
 tool call with its main argument (command, file, path, pattern, URL, query), else the start
 of its text, on one line and clipped. One that had finished is resumed without a message.
 `note: false` restores without the note. Restoring twice, or concurrently, restores once;
-any way back (Resume, sending to it, recovery) clears the interruption. A conversation that already runs under another id (relaunched, or resumed elsewhere) isn't started beside itself: the interruption is cleared, the note that would have told the new process is dropped, and the answer is the window it runs in. Dismissing clears
+any way back (Resume, sending to it, recovery) clears the interruption. A conversation that already runs under another id (relaunched, or resumed elsewhere), or whose restore does not start a process, isn't started beside itself: the interruption is cleared, the note is dropped unless the process this restore actually started has it, and the answer is the window it runs in. Dismissing clears
 it and drops an unsent note, leaving your prompts. With automatic recovery on (CND-5), a
 mid-turn session's recovery attempt goes through the same restore (the note under the
 attempt's id); restoring it yourself settles its recovery.

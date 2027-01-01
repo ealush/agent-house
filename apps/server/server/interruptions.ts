@@ -365,13 +365,14 @@ export class Interruptions {
     // closed) isn't that incident's to bring back.
     if (o.incident && i.incident !== o.incident) throw new InterruptionError(409, 'not_interrupted', 'it was interrupted again since, by something else');
     let noted = false;
+    let noteId: string | undefined;
     if (i.midTurn && o.note !== false) {
-      const id = o.id ?? `interrupted-${i.at}`;
-      if (!this.deps.queue.items(uid).some((q) => q.id === id || isNote(q, i))) {
+      noteId = o.id ?? `interrupted-${i.at}`;
+      if (!this.deps.queue.items(uid).some((q) => q.id === noteId || isNote(q, i))) {
         const t = await this.deps.transcript(uid).catch(() => null);
         const step = t ? await lastStep(t.file, t.adapter).catch(() => null) : null;
         this.stillInterrupted(uid, i);
-        this.deps.queue.first(uid, { id, text: wrapMessage(ahSays(uid, { kind: 'event', event: 'interrupted' }), noteFor(i, step)), enter: true, at: now() });
+        this.deps.queue.first(uid, { id: noteId, text: wrapMessage(ahSays(uid, { kind: 'event', event: 'interrupted' }), noteFor(i, step)), enter: true, at: now() });
       }
       noted = true;
     }
@@ -379,16 +380,25 @@ export class Interruptions {
     // resume gets its checkout and Space ready: it stays so (checked again just before it starts).
     this.stillInterrupted(uid, i);
     const out = await this.deps.resume(uid, () => this.stillInterrupted(uid, i));
-    // Already running under another id (relaunched, or resumed elsewhere): not a second agent
-    // on the conversation, and not a card that stays. The note was for the one that would start.
-    if (!out.resumed && out.uid !== uid) {
-      for (const q of this.deps.queue.items(uid)) if (isNote(q, i)) this.deps.queue.clear(uid, q.id);
+    // The note is for a process this restore starts. One already running, or one that came
+    // back as itself without starting, does not get it. A start that was already under way
+    // under another id keeps the note only if that process has it. The card does not stay here.
+    if (!(out.resumed && out.uid === uid)) {
+      await this.dropNotes(uid, i, noteId);
+      if (!out.resumed) await this.dropNotes(out.uid, i, noteId);
       this.deps.setMeta(uid, INTERRUPTED, undefined);
-      noted = false;
+      noted = out.resumed && this.deps.queue.items(out.uid).some((q) => q.id === noteId || isNote(q, i));
     }
     if (o.by !== 'recovery') await this.deps.settle(uid, 'restored after an interruption').catch(() => {});
     this.deps.changed();
     return { ...out, noted, midTurn: i.midTurn };
+  }
+
+  /** The note queued for a process that will not start. `clear` may persist, so its rejection is not left loose. */
+  private async dropNotes(uid: string, i: Interrupted, id: string | undefined) {
+    for (const q of this.deps.queue.items(uid)) {
+      if (q.id === id || isNote(q, i)) await Promise.resolve(this.deps.queue.clear(uid, q.id)).catch(() => {});
+    }
   }
 
   private stillInterrupted(uid: string, i: Interrupted) {

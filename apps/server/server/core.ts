@@ -7,7 +7,7 @@ import type { ReviewState } from './review/service.ts';
 import type { JobsState } from './jobs/scheduler.ts';
 import type { Went } from './jobs/turn.ts';
 import type { RecoveryView } from './recovery/engine.ts';
-import { endMark, endedBy } from './ending.ts';
+import { endMark, endedBy, INTERRUPTED } from './ending.ts';
 import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
@@ -3878,6 +3878,9 @@ export class Core {
             const was = this.registry.get(uid);
             const mine = !!was && endedBy(was) === null;
             if (mine) this.registry.setMeta(uid, 'ah.endedBy', endMark(was, opts.by ?? 'you'));
+            // A close noticed while the new window was being made, before this mark, is this
+            // relaunch too. The card would stay: the conversation goes on under the new id.
+            if (this.registry.get(uid)?.meta[INTERRUPTED]) this.registry.setMeta(uid, INTERRUPTED, undefined);
             try {
               if (opts.interrupt) stopped = await this.stopTurn(uid);
               try {
