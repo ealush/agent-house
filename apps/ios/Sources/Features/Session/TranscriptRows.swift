@@ -483,6 +483,7 @@ struct FromCard: View {
     let scene: SceneModel
     /// Nil until you fold or unfold it: then events are folded, messages and mail open.
     @State private var open: Bool?
+    @State private var showsOutside = false
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
 
@@ -504,9 +505,21 @@ struct FromCard: View {
             HStack(spacing: 8) {
                 FromMark(from: from, size: 18)
                 if let claimed = from.claimedName {
-                    ClaimedSenderLine(name: claimed, beside: from.isOutsideAgent ? "outside agent" : "name not verified",
-                                      nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
-                                      doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                    if from.isOutsideAgent {
+                        // A registered outside agent's name opens its page; a claimed name opens nothing.
+                        Button { showsOutside = true } label: {
+                            ClaimedSenderLine(name: claimed, beside: "outside agent",
+                                              nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.accent,
+                                              doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(claimed), outside agent")
+                        .accessibilityHint("Opens its page")
+                    } else {
+                        ClaimedSenderLine(name: claimed, beside: "name not verified",
+                                          nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
+                                          doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                    }
                 } else if from.isUnknown {
                     Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
@@ -544,6 +557,7 @@ struct FromCard: View {
             .contentShape(Rectangle())
             // The head folds and unfolds it; the name is its own button, which opens the session.
             .onTapGesture { toggle() }
+            .sheet(isPresented: $showsOutside) { OutsideAgentPage(from: from, api: session.api) }
             if isOpen {
                 MarkdownView(text, compact: true, keepingLineBreaks: true)
                     .said()
