@@ -34,6 +34,7 @@ private final class OutsideHost: HTTPTransport, @unchecked Sendable {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
+@MainActor
 private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
     OutsideAgentsModel(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host,
                                       credentials: AccountCredentials(token: "t", onRejected: {}),
