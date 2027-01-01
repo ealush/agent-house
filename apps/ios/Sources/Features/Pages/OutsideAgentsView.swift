@@ -80,20 +80,41 @@ struct OutsideApprovalCard: View {
                 if !rows.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Spaces it may message in").font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
+                        Text(ticked.isEmpty ? "None ticked yet." : "Ticked: \(rows.filter { ticked.contains($0.id) }.map(\.name).joined(separator: ", ")).")
+                            .font(.ah(.caption)).foregroundStyle(theme.muted)
+                        // Checkboxes, not switches: a switch here rendered every Space as on,
+                        // overlapping its neighbours, while none was ticked. A ticked box is
+                        // the only state that grants a Space, and it reads at a glance.
                         ForEach(rows) { space in
-                            Toggle(isOn: Binding(
-                                get: { ticked.contains(space.id) },
-                                set: { on in if on { ticked.insert(space.id) } else { ticked.remove(space.id) } }
-                            )) {
-                                HStack(spacing: 6) {
+                            let on = ticked.contains(space.id)
+                            Button {
+                                if on { ticked.remove(space.id) } else { ticked.insert(space.id) }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: on ? "checkmark.square.fill" : "square")
+                                        .font(.ah(.title3))
+                                        .foregroundStyle(on ? theme.accent : theme.muted)
+                                        .accessibilityHidden(true)
                                     Text(space.name).font(.ah(.callout)).foregroundStyle(theme.text)
                                     if ask.askedSpaceIds.contains(space.id) {
                                         Text("· asked for").font(.ah(.caption)).foregroundStyle(theme.muted)
                                     }
+                                    Spacer(minLength: 0)
                                 }
+                                .padding(.horizontal, 10)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .background(on ? theme.accentTint : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(on ? theme.accentLine : theme.line, lineWidth: 1)
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .toggleStyle(.switch)
+                            .buttonStyle(.plain)
                             .disabled(busy)
+                            .accessibilityLabel(space.name)
+                            .accessibilityValue(on ? "Ticked" : "Not ticked")
+                            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                             .accessibilityIdentifier("outside-space-\(space.id)")
                         }
                     }
@@ -123,6 +144,8 @@ struct OutsideApprovalCard: View {
             .modifier(InboxTextEdge())
         }
         .settles(as: ask.id, by: door)
+        // A new request starts with nothing ticked, never the last card's ticks.
+        .id(ask.id)
         .decisionCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("outside-ask-\(ask.id)")
