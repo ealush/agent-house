@@ -960,7 +960,7 @@
         "\\ba:approve\\s+│\\s+q:quit plan\\b"
       ],
       "interruptKeys": [
-        "Escape"
+        "C-c"
       ],
       "spaceContext": {
         "promptArgs": [
