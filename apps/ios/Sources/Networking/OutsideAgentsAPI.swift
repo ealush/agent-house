@@ -155,11 +155,11 @@ struct OutsideAgents: Decodable, Equatable, Sendable {
             if (try? c.decode(Bool.self)) != nil { return }
             if (try? c.decode(Double.self)) != nil { return }
             if (try? c.decode(String.self)) != nil { return }
-            if var list = try? c.nestedUnkeyedContainer() {
+            if var list = try? decoder.unkeyedContainer() {
                 while !list.isAtEnd { _ = try? list.decode(Ignored.self) }
                 return
             }
-            if let map = try? c.nestedContainer(keyedBy: AnyKey.self) {
+            if let map = try? decoder.container(keyedBy: AnyKey.self) {
                 for key in map.allKeys { _ = try? map.decode(Ignored.self, forKey: key) }
             }
         }
