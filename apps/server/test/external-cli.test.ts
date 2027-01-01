@@ -14,6 +14,7 @@ let ah: Ah;
 let cookie: string;
 
 before(async () => {
+  process.env.AH_CLAIMED_SENDERS = '0';
   ah = await startAh({ presets: [{ id: 'claude', name: 'Claude Code', command: echoAgent(mkdtempSync(join(tmpdir(), 'ah-ext-echo-')), 'claude'), feed: 'claude', match: '^claude$' }, { id: 'shell', name: 'Shell', command: '' }] });
   cookie = await signIn(ah);
 });
@@ -40,6 +41,19 @@ test('register, approve, send and mail as the agent, reply from the session, rea
   assert.equal(state, 'pending');
   const profileFile = join(ah.dir, 'config', 'ah', 'agents', 'cosmo.json');
   assert.equal(statSync(profileFile).mode & 0o777, 0o600);
+
+  // Claimed senders are off on this host: nameless mail and claimed mail are both refused,
+  // while the owner's own mail still goes.
+  const nameless = await http(ah, 'POST', '/api/fleet/mailbox', { token: ah.localToken(), body: { toUid: uid, body: 'nameless words' } });
+  assert.equal(nameless.status, 403, nameless.body);
+  assert.equal(nameless.json().code, 'agent_unregistered');
+  const claimedMail = await http(ah, 'POST', '/api/fleet/mailbox', { token: ah.localToken(), body: { toUid: uid, body: 'claimed words', from: 'Anyone' } });
+  assert.equal(claimedMail.status, 403, claimedMail.body);
+  assert.equal(claimedMail.json().code, 'agent_unregistered');
+  const namelessNotice = await http(ah, 'POST', '/api/notices', { token: ah.localToken(), body: { text: 'nameless notice' } });
+  assert.equal(namelessNotice.status, 403, namelessNotice.body);
+  const ownerMail = await http(ah, 'POST', '/api/fleet/mailbox', { cookie, body: { toUid: uid, body: 'owner mail words' } });
+  assert.equal(ownerMail.status, 201, ownerMail.body);
 
   // Nothing sends before approval, and a missing profile never falls back to a claim.
   const early = await cli({}, 'send', uid, 'too soon', '--as', 'cosmo', '--json');
@@ -88,6 +102,10 @@ test('register, approve, send and mail as the agent, reply from the session, rea
   const stranger = await cli({ AH_SESSION_UID: 'nope1234', AH_SESSION_TOKEN: env.AH_SESSION_TOKEN }, 'agent', 'reply', receipt.threadId, 'mine now', '--json');
   assert.equal(stranger.code, 1);
 
+  // A session's own mail still goes with claimed senders off.
+  const sessionMail = await cli(own, 'mail', 'send', uid, 'session mail words', '--json');
+  assert.equal(sessionMail.code, 0, sessionMail.err);
+
   const inbox = await cli({}, 'agent', 'inbox', '--as', 'cosmo', '--json');
   assert.equal(inbox.code, 0, inbox.err);
   const messages = JSON.parse(inbox.out).messages;
@@ -100,6 +118,6 @@ test('register, approve, send and mail as the agent, reply from the session, rea
   // Unsigned claim of the registered name is refused.
   const claim = await cli({}, 'send', uid, 'echo impostor', '--from', 'Cosmo', '--json');
   assert.equal(claim.code, 1);
-  assert.match(claim.err, /outside agent|registered/i);
+  assert.match(claim.err, /register and be approved/i);
   assert.ok(agentId.startsWith('xa-'));
 });
