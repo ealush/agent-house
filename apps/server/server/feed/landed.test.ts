@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync } from
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered as answered, findLanded, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
+import { conversationAnswered as answered, copiesBefore, findLanded, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
 import { linkHints } from '../sessionLinks.ts';
 import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
@@ -160,6 +160,33 @@ test('a mark taken mid-line is not a rewrite: an older identical turn is not thi
     assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark still sits mid-line');
     assert.equal(await landing(mark, file, 'continue'), 'no');
     assert.equal(await conversationAnswered(mark, file, 'continue'), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a rewritten transcript needs one more copy than was already there', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    writeFileSync(file, grokUser('continue') + line({ type: 'assistant', content: 'P'.repeat(4000) }));
+    const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, true);
+    const prior = await copiesBefore(file, 'continue', 'grok');
+    assert.equal(prior, 1);
+    const marked = { ...mark, prior };
+    // Rewritten under the mark. The new "continue" never arrives; the old one is still before the offset.
+    writeFileSync(file, grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    assert.ok(buf.indexOf('continue') < mark.size);
+    assert.equal(await landing(marked, file, 'continue'), 'no');
+    assert.equal(await conversationAnswered(marked, file, 'continue'), false);
+    // The send did arrive, and the rewrite put that copy before the old offset.
+    writeFileSync(file, grokUser('continue') + grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    assert.equal(await conversationHas(marked, file, 'continue'), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

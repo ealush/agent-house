@@ -17,8 +17,10 @@ import type { Entry } from './schema.ts';
  * `eol`: this size was the start of a line, or the file was empty. A later mid-line offset means the
  * file was rewritten. Absent, the size was taken in the middle of a line still being written, and
  * turns before it are not this send.
+ * `prior`: user turns that were already this text when the mark was taken. A rewritten file
+ * confirms the send only when one more is there.
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number };
 
 /** How long a conversation was that couldn't be read then: nothing in it is known to come after. */
 export const UNREAD = Number.MAX_SAFE_INTEGER;
@@ -40,6 +42,25 @@ export async function markConversation(adapter: string, file: string | null): Pr
   }
   const entries = await DOC_ADAPTERS[adapter]!(file).catch(() => null);
   return { adapter, file, size: 0, seq: entries?.at(-1)?.seq ?? 0, at, ...(entries ? {} : { unread: true }) };
+}
+
+/**
+ * How many user turns in `file` are already `text`, word for word. Taken with the mark, before
+ * the send. A rewritten transcript confirms that send only when one more than this is there.
+ */
+export async function copiesBefore(file: string, text: string, adapter: string): Promise<number> {
+  if (!file || !ADAPTERS[adapter]) return 0;
+  const { turns } = await turnsAfter(file, [{ adapter, file, size: 0, seq: 0, at: 0 }]);
+  const want = reading(text);
+  if (!want.words) return 0;
+  const mails = mailsOf([text]);
+  let n = 0;
+  for (const turn of turns) {
+    if (turn.entry.role !== 'user') continue;
+    const said = turnReading(turn.entry, mails);
+    if (said.words === want.words && pictured(said, [want])) n++;
+  }
+  return n;
 }
 
 /** A message ah typed, to look for in its conversation. */
@@ -176,6 +197,9 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const messages = sought.map((s) => reading(s.text));
   const besides = sought.map((s) => (s.beside ? reading(s.beside) : null));
   const mails = mailsOf(sought.flatMap((s) => [s.text, ...(s.beside ? [s.beside] : [])]));
+  // Copies already there when a rewritten mark was taken. Each one is passed over, and it does
+  // not leave the send in doubt: it is an older turn, not this one.
+  const skip = since.map((s) => s.skip ?? 0);
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
   for (const turn of turns) {
@@ -186,10 +210,20 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
       const [m, b] = [messages[i], besides[i]];
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
     };
-    const one = open.find((i) => (messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i));
-    const are = one !== undefined ? [one] : joined(said, open, messages, sought);
+    const exact = (i: number) => (!!messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i);
+    const passed = new Set<number>();
+    const one = open.find((i) => {
+      if (!exact(i)) return false;
+      if (skip[i] > 0) {
+        skip[i]--;
+        passed.add(i);
+        return false;
+      }
+      return true;
+    });
+    const are = one !== undefined ? [one] : joined(said, open.filter((i) => !passed.has(i)), messages, sought);
     for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
-    if (!are.length) others.push({ turn, open: open.filter((i) => !said.words || besides[i]?.words !== said.words) });
+    if (!are.length) others.push({ turn, open: open.filter((i) => !passed.has(i) && (!said.words || besides[i]?.words !== said.words)) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
@@ -235,7 +269,14 @@ function joined(said: Reading, open: number[], messages: Reading[], sought: Soug
 }
 
 /** What came after a mark, by entry; `whole`: all of it could be read (else what isn't found may be there). */
-type Since = { came: (t: Turn) => boolean; whole: boolean; /** Where in a line transcript its mark is. */ from: number };
+type Since = {
+  came: (t: Turn) => boolean;
+  whole: boolean;
+  /** Where in a line transcript its mark is. */
+  from: number;
+  /** Exact copies already in the file when a rewritten mark was taken. They are not this send. */
+  skip?: number;
+};
 
 /** What an agent wrote down as taken into its own queue, and where. */
 type Queued = { key: number; text: string };
@@ -263,9 +304,9 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
   const size = (await stat(file).catch(() => null))?.size ?? 0;
   // A mark taken on a newline that now sits mid-line: the file was rewritten under it (Grok
   // rewrites chat_history.jsonl, and the old offset lands inside a longer line). Bytes from
-  // there on are not what was typed after: read from the start. An exact turn is the message.
-  // The boundary is gone, so a miss is not typed again, and the same words said earlier can
-  // confirm a later send of them. A mark taken mid-line was not a rewrite. The line was still
+  // there on are not what was typed after: read from the start. An exact turn is the message
+  // only when `prior` says it wasn't already there; otherwise the older copy is not this send,
+  // and a miss is typed again. A mark taken mid-line was not a rewrite. The line was still
   // being written, bytes before it are older, and an earlier copy of those words is not this send.
   const placed = await Promise.all(marks.map(async (mark) => {
     const at = mark.file === file ? mark.size : 0;
@@ -283,7 +324,9 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     ends.set(from, read);
   }
   const since = placed.map((p, i): Since => {
-    if (p.stale) return { whole: false, from: 0, came: () => true };
+    // `prior` was counted at the mark, so the whole file is accounted for: no new copy means it
+    // is not there. Without that count a miss stays unsure, and is not typed again.
+    if (p.stale) return { whole: typeof marks[i].prior === 'number', from: 0, came: () => true, skip: marks[i].prior ?? 0 };
     const { at: from } = p;
     const mark = marks[i];
     const whole = ends.get(from) === size;

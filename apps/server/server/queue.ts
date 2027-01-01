@@ -7,7 +7,7 @@
 // on the other.
 import { BoxHeld, PromptUp } from './tmux.ts';
 import { IMAGE_PATH } from './imagePaths.ts';
-import { couldBe, lengthAt, linesFor, squash, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { copiesBefore, couldBe, lengthAt, linesFor, squash, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
@@ -526,7 +526,11 @@ export class QueueManager {
 
   /** Before typing `item`: where to look for it afterwards (only what can be confirmed). */
   async markFor(w: WindowView, item: QueueItem): Promise<ConversationMark | null> {
-    return confirmable(item) ? this.rt.transcriptMark(w).catch(() => null) : null;
+    const mark = confirmable(item) ? await this.rt.transcriptMark(w).catch(() => null) : null;
+    if (!mark?.file) return mark;
+    // How many turns were already these words. After a rewrite, one more of them is this send.
+    const prior = await copiesBefore(mark.file, item.text, mark.adapter).catch(() => 0);
+    return prior > 0 ? { ...mark, prior } : mark;
   }
 
   /** What take() handed out is typed in, or back in the queue: no longer in hand. */
