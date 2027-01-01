@@ -5,6 +5,8 @@ import { lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
+import { request } from './api.ts';
+import type { OutsideAgents } from './outsideAgents.ts';
 import { useLate, withLate } from './ownAnswers.ts';
 import { Notices } from './Notices.tsx';
 import { partOf } from './part.tsx';
@@ -85,6 +87,8 @@ const SpaceSettingsDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m
 // Search's results: asked for once the Inbox is up, so the field's first tap doesn't wait on them.
 const loadSearch = () => import('./SearchResults.tsx');
 const SearchResults = lazyRetry(() => loadSearch().then((m) => ({ default: m.SearchResults })));
+// Registrations of outside agents waiting on you: their cards load only where one waits.
+const OutsideApprovals = lazyRetry(() => import('./OutsideAgents.tsx').then((m) => ({ default: m.OutsideApprovals })));
 
 export type InboxGroup = 'status' | 'host' | 'project';
 
@@ -184,6 +188,19 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
+  // Asked once when the Inbox opens; a host without the registry answers 404 and shows nothing.
+  const [outsideAsks, setOutsideAsks] = useState<OutsideAgents | null>(null);
+  const outsideBase = clientFor(all.hostname).base;
+  useEffect(() => {
+    let live = true;
+    request<unknown>('GET', `${outsideBase}/api/external/agents`)
+      .then(async (body) => {
+        const data = (await import('./outsideAgents.ts')).readOutsideAgents(body);
+        if (live && data.pending.length) setOutsideAsks(data);
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [outsideBase]);
   const [spaceDialog, setSpaceDialog] = useState<'settings' | null>(null);
   // The hosts that say which Space each session is in (`spaces` 3): there a project is never a Space.
   const spaced = new Set(all.hosts.map((h) => h.name).filter((h) => ((hostStateFor?.(h) ?? (h === all.hostname ? all : null))?.features?.spaces ?? 0) >= 3));
@@ -593,6 +610,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
                 <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
               </>
+            )}
+            {outsideAsks && (
+              <Suspense fallback={null}>
+                <OutsideApprovals base={outsideBase} first={outsideAsks} />
+              </Suspense>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
             </div>

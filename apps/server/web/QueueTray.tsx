@@ -10,7 +10,8 @@ import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
 import { placeOf } from './requeue.ts';
 import { dropAt } from './dropAt.ts';
-import { ahLabel, fromLine, fromPeek, fromWhat } from './messageFrom.ts';
+import { ahLabel, fromLine, fromPeek, fromWhat, isOutsideAgent } from './messageFrom.ts';
+import { OutsideName } from './outsideAgent.tsx';
 import { ClaimedAvatar } from './claimedAvatar.tsx';
 import { heldBy, heldLine } from './queueHeld.ts';
 import { calm, DUR, EASE } from './motion.ts';
@@ -394,7 +395,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             // Another session's, or the host's: who it's from and its line. It isn't yours to change or move, though yours move past it.
             <span className="queue-body">
               <span className="queue-from">
-                {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <>{q.from.claims && (q.from.avatar || q.from.icon) ? <><ClaimedAvatar from={q.from} base={client.base} size={18} /> </> : null}<b>{q.from.claims ? q.from.claims : q.from.title || q.from.session}</b> {q.from.claims ? 'name not verified' : fromWhat(q.from)}</>}
+                {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <>{q.from.claims && (q.from.avatar || q.from.icon) ? <><ClaimedAvatar from={q.from} base={client.base} size={18} /> </> : null}{isOutsideAgent(q.from) ? <><OutsideName from={q.from} base={client.base} /> outside agent</> : <><b>{q.from.claims ? q.from.claims : q.from.title || q.from.session}</b> {q.from.claims ? 'name not verified' : fromWhat(q.from)}</>}</>}
               </span>
               <span className="queue-text" dir="auto" title={q.text}>{fromPeek(q.from, q.text)}</span>
             </span>
