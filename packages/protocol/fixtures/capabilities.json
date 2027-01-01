@@ -66,6 +66,7 @@
     "movePrepare": 1,
     "moveAccepted": 1,
     "messageFrom": 6,
+    "externalAgents": 1,
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1,

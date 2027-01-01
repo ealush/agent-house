@@ -71,7 +71,8 @@ before(async () => {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   }
-  ah = await startBed({ auth: {} }, { AH_DIST: dist, AH_HOSTNAME: 'studio' });
+  // Outside agents on, so the host announces them and the Inbox asks (the answers are mocked below).
+  ah = await startBed({ auth: {} }, { AH_DIST: dist, AH_HOSTNAME: 'studio', AH_EXTERNAL_AGENTS: '1' });
   ah.you = await signIn(ah);
   ({ uid } = await launch(ah, 'claude', ah.project, 'Outside agents'));
   await say(ah, uid, 'Look at the outside agent');

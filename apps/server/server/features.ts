@@ -183,6 +183,8 @@ export const FEATURES: Record<string, number> = {
   moveWork: 1,
   /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. 3: words sent without a session and by no one signed in: `kind: 'message'`, `event: 'unknown'`, titled "Sender unknown", `session` the one it's in; such a question, decision or notice has `unknown: true`, such a mail `sender: 'unknown'`, and a draft's `by` says who wrote it. 4: such a sender may say a name and one emoji (`claims`, `icon`, beside `event: 'unknown'` only; `title` stays "Sender unknown", the name is said, never checked, and opens nothing); mail keeps the name in `claimedFrom` (and `claimedIcon`). 5: it may also say what kind of agent it is and what it's doing (`type`, `intent`, beside a claimed name only); the host resolves that to its own picture (`avatar`, a path on this host, GET /api/avatars/v1/<type>-<intent>.png) unless an explicit `icon` stands instead. Clients render the path as sent and know no list of types, so a new type is a server change alone; mail keeps them in `claimedType`/`claimedIntent`/`claimedAvatar`. 6: a registered outside agent's words carry `external` (its `xa-…` id) and `message` (its ledger id) beside `event: 'unknown'`, its registered name in `claims` and the same picture fields; the host sets them alone, after checking the agent's key, and signs them. A reader that doesn't know them shows the claimed name, name not verified, as before; one that does says "outside agent" and opens its page. */
   messageFrom: 6,
+  /** Registered outside agents: Needs-you join approval, per-Space grants, signed queue-only send and reply inbox. Announced as 1 only where it's on (AH_EXTERNAL_AGENTS=1, sign-in on, host not joined) and 0 where it is off, so a page never asks a host that would answer 404. */
+  externalAgents: 1,
   /** An agent's folder-trust question is asked once per project: launch `trust` says yes only in a project you've trusted on that machine, and a yes by a person signed in makes it one (server/knownProjects.ts). Without it, `trust` says yes in any folder. */
   trustOnce: 1,
   /** GET /api/trust: the projects and Spaces whose folder you've trusted on this machine, since when and from which device; DELETE /api/trust `{ path, kind? }` takes one back. A conversation says each yes ah gave from it, as an `info` notice (server/trusted.ts). */
@@ -205,8 +207,13 @@ export const FEATURES: Record<string, number> = {
  */
 export const carriesWork = (): boolean => process.env.AH_MOVE_WORK !== '0';
 
+let externalReady: boolean | (() => boolean) = process.env.AH_EXTERNAL_AGENTS === '1';
+/** The composition root says whether outside agents can actually join here. */
+export const setExternalAgentsReady = (ready: boolean | (() => boolean)): void => { externalReady = ready; };
+
 /** What this machine announces: each has its own, as a House can have some that are off on one of them. */
 export function features(): Record<string, number> {
-  const { moveWork, ...rest } = FEATURES;
-  return carriesWork() ? { ...rest, moveWork } : rest;
+  const { moveWork, externalAgents, ...rest } = FEATURES;
+  const outside = typeof externalReady === 'function' ? externalReady() : externalReady;
+  return { ...rest, ...(carriesWork() ? { moveWork } : {}), externalAgents: outside ? externalAgents : 0 };
 }

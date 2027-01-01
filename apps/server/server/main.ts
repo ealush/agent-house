@@ -28,7 +28,7 @@ import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
 import { COME_BACK_MS } from './push.ts';
 import { CoreError, Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
-import { features } from './features.ts';
+import { features, setExternalAgentsReady } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, leadOn, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
@@ -1351,8 +1351,11 @@ core.onSent = (text) => void touchMentionedUploads(UPLOAD_DIR, text).catch(() =>
 setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
-// Enable with the externalAgents feature only after the readers and web approval surface ship.
+// The readers and the web Needs-you approval surface ship here. Still opt-in
+// (AH_EXTERNAL_AGENTS=1), and off where sign-in is off or on a joined host (register at
+// the hub); announced as 0 where it's off, so the Inbox never asks a host that answers 404.
 const externalAgentsReady = process.env.AH_EXTERNAL_AGENTS === '1';
+setExternalAgentsReady(() => externalAgentsReady && auth.enabled && !joined);
 const outside = {
   db: getDb(), enabled: () => externalAgentsReady && auth.enabled && !joined, host: () => core.registry.hostId,
   now: () => Math.floor(Date.now() / 1000),

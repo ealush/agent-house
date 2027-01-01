@@ -1,18 +1,20 @@
 // A registered outside agent's page, and the card that lets one in. Loaded on first use
 // only (outsideAgent.tsx): the conversation and the Inbox carry none of this in their
-// first load. Both read the owner API (`/api/external/*`); a host without the registry
-// answers 404 and the approval cards simply aren't there, while the page says so plainly
-// beside the name and picture the message itself carried.
+// first load. Both read the owner API (`/api/external/*`); the Inbox asks only where the
+// host announces `externalAgents`, and the page says plainly beside the name and picture
+// the message itself carried where a host answers 404.
 import { useEffect, useState } from 'react';
 import { ApiError, request } from './api.ts';
 import { AhDialog } from './AhDialog.tsx';
 import { ClaimedAvatar } from './claimedAvatar.tsx';
+import { SectionLabel } from './PageHead.tsx';
 import type { MessageFrom } from '../server/feed/schema.ts';
 import {
   approveBody,
   approvePath,
   denyPath,
   outsideAvatar,
+  pendingOutside,
   readOutsideAgents,
   type OutsideAgent,
   type OutsideAgents,
@@ -115,19 +117,39 @@ export function OutsideApprovalCard({ ask, spaces, base = '', onDecided }: { ask
   );
 }
 
-/** Every registration waiting on you, or nothing where this host has none to show. */
-export function OutsideApprovals({ base = '', first }: { base?: string; first: OutsideAgents }) {
-  const [data, setData] = useState(first);
-  if (!data.pending.length) return null;
+/**
+ * Every registration waiting on you, in Needs you: asked for once when the Inbox opens
+ * (only where the host announces `externalAgents`, so no host is asked what it would 404),
+ * and nothing where none waits. How many wait is told up, for the count of what needs you;
+ * where no session asks, this draws the section's label itself.
+ */
+export default function OutsideNeeds({ base, asks, onPending }: { base: string; asks: number; onPending: (n: number) => void }) {
+  const [data, setData] = useState<OutsideAgents | null>(null);
+  useEffect(() => {
+    let live = true;
+    pendingOutside(base).then(
+      (d) => { if (live) { setData(d); onPending(d?.pending.length ?? 0); } },
+      () => {},
+    );
+    return () => { live = false; };
+    // onPending is the Inbox's setState: the same every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+  if (!data?.pending.length) return null;
   return (
     <>
+      {asks === 0 && <SectionLabel count={data.pending.length} first flip="h:waiting">Needs you</SectionLabel>}
       {data.pending.map((ask) => (
         <OutsideApprovalCard
           key={ask.id}
           ask={ask}
           spaces={data.spaces}
           base={base}
-          onDecided={(id) => setData((d) => ({ ...d, pending: d.pending.filter((p) => p.id !== id) }))}
+          onDecided={(id) => {
+            const pending = data.pending.filter((p) => p.id !== id);
+            onPending(pending.length);
+            setData({ ...data, pending });
+          }}
         />
       ))}
     </>

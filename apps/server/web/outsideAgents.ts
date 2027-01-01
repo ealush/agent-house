@@ -1,8 +1,8 @@
-// Registered outside agents, as the owner API will say them (the registry core lands apart;
-// this reader is here first, so a host that starts signing `external` is read rightly from
-// its first message). Pure: the shapes, how an answer is read, and what approving sends.
-// Nothing here is fetched until a name is opened or the Inbox asks (outsideAgent.tsx), so
-// none of it rides in the page's first load beyond these few words.
+// Registered outside agents, as the owner API says them: the shapes, how an answer is
+// read, what approving sends, and the Inbox's one ask. Nothing here is fetched until a
+// name is opened or the Inbox asks (outsideAgent.tsx), so none of it rides in the page's
+// first load beyond these few words.
+import { request } from './api.ts';
 
 /** One Space an agent may be let into, as the approval card ticks it. */
 export type OutsideSpace = { id: string; name: string };
@@ -48,8 +48,7 @@ const rows = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [];
 
 /**
- * GET /api/external/agents, read defensively: a host without the registry answers 404 (the
- * caller shows nothing), and a row missing its id or name is no row at all rather than a
+ * GET /api/external/agents, read defensively: a row missing its id or name is no row at all rather than a
  * card nobody can decide on. Grants may come as ids or as rows naming their Space.
  */
 export function readOutsideAgents(body: unknown): OutsideAgents {
@@ -93,6 +92,12 @@ export const outsideAvatar = (type: string | undefined, base = ''): string | nul
 
 /** Approving sends exactly the Spaces ticked, and no others: none ticked is a plain yes. */
 export const approveBody = (spaceIds: Iterable<string>): { spaceIds: string[] } => ({ spaceIds: [...new Set(spaceIds)] });
+
+/** The registrations waiting on you, or null where none waits: what the Inbox asks once. */
+export const pendingOutside = async (base: string): Promise<OutsideAgents | null> => {
+  const data = readOutsideAgents(await request<unknown>('GET', `${base}/api/external/agents`));
+  return data.pending.length ? data : null;
+};
 
 export const approvePath = (id: string): string => `/api/external/requests/${encodeURIComponent(id)}/approve`;
 export const denyPath = (id: string): string => `/api/external/requests/${encodeURIComponent(id)}/deny`;
