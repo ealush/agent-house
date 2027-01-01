@@ -1,6 +1,6 @@
 import type { IconName } from './icons.tsx';
 import { hasHostsPage } from './machines.ts';
-import { SECTION_NAMES, type Section } from './settingsMenu.ts';
+import { sectionName, type Section } from './settingsMenu.ts';
 
 // In the order people come for them: what this device keeps, then what the host does for every
 // device. The desktop's list, the phone's and the palette's are all this one. It loads with them.
@@ -25,4 +25,4 @@ export const GROUPS = ['This device', 'This host'] as const;
 
 /** The sections an ah has. */
 export const sectionsOf = (features: Record<string, number> | undefined) =>
-  SECTIONS.filter((s) => (s.id !== 'hosts' || hasHostsPage(features)) && (s.id !== 'storage' || (features?.storage ?? 0) >= 1) && (s.id !== 'outside-agents' || (features?.externalAgents ?? 0) >= 1)).map((s) => ({ ...s, label: SECTION_NAMES[s.id] }));
+  SECTIONS.filter((s) => (s.id !== 'hosts' || hasHostsPage(features)) && (s.id !== 'storage' || (features?.storage ?? 0) >= 1) && (s.id !== 'outside-agents' || (features?.externalAgents ?? 0) >= 1)).map((s) => ({ ...s, label: sectionName(s.id) }));

@@ -108,16 +108,36 @@ struct OutsideAgent: Decodable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        avatarType = ((try? c.decodeIfPresent(String.self, forKey: .avatarType)) ?? nil) ?? ((try? c.decodeIfPresent(String.self, forKey: .type)) ?? nil)
-        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? nil
-        about = (try? c.decodeIfPresent(String.self, forKey: .about)) ?? nil
-        state = ((try? c.decodeIfPresent(String.self, forKey: .state)) ?? nil) ?? "active"
-        fingerprint = (try? c.decodeIfPresent(String.self, forKey: .fingerprint)) ?? nil
-        lastSeenAt = (try? c.decodeIfPresent(Double.self, forKey: .lastSeenAt)) ?? nil
-        let listed = ((try? c.decodeIfPresent([String].self, forKey: .spaceIds)) ?? nil)
-            ?? (((try? c.decodeIfPresent([Grant].self, forKey: .grants)) ?? nil)?.compactMap(\.spaceId) ?? [])
+        avatarType = Self.word(c, .avatarType) ?? Self.word(c, .type)
+        icon = Self.word(c, .icon)
+        about = Self.word(c, .about)
+        state = Self.word(c, .state) ?? "active"
+        fingerprint = Self.word(c, .fingerprint)
+        lastSeenAt = Self.number(c, .lastSeenAt)
+        let listed: [String] = Self.words(c, .spaceIds) ?? Self.grantSpaceIds(c)
         spaceIds = listed.filter { $0 != "*" }
-        allSpaces = (((try? c.decodeIfPresent(Bool.self, forKey: .allSpaces)) ?? nil) == true) || listed.contains("*")
+        allSpaces = Self.flag(c, .allSpaces) || listed.contains("*")
+    }
+
+    private static func word(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
+        let value: String?? = try? c.decodeIfPresent(String.self, forKey: key)
+        return value ?? nil
+    }
+    private static func words(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [String]? {
+        let value: [String]?? = try? c.decodeIfPresent([String].self, forKey: key)
+        return value ?? nil
+    }
+    private static func number(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double? {
+        let value: Double?? = try? c.decodeIfPresent(Double.self, forKey: key)
+        return value ?? nil
+    }
+    private static func flag(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Bool {
+        let value: Bool?? = try? c.decodeIfPresent(Bool.self, forKey: key)
+        return (value ?? nil) == true
+    }
+    private static func grantSpaceIds(_ c: KeyedDecodingContainer<CodingKeys>) -> [String] {
+        let grants: [Grant]?? = try? c.decodeIfPresent([Grant].self, forKey: .grants)
+        return (grants ?? nil)?.compactMap(\.spaceId) ?? []
     }
 }
 

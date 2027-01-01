@@ -14,7 +14,6 @@ import { SearchSettingsPanel } from './SearchSettings.tsx';
 import { AppearancePanel } from './Appearance.tsx';
 import { SystemPanel } from './System.tsx';
 import { AgentsPanel } from './AgentsSettings.tsx';
-import { OutsideAgentsPanel } from './OutsideAgents.tsx';
 import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
@@ -24,6 +23,7 @@ import { GROUPS, sectionsOf } from './settingsSections.ts';
 import { getMode } from './theme.ts';
 import { themeInUse } from './themeName.ts';
 const StoragePanel = lazy(() => import('./Storage.tsx'));
+const OutsideAgentsPanel = lazy(() => import('./OutsideAgents.tsx').then((m) => ({ default: m.OutsideAgentsPanel })));
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and
@@ -82,7 +82,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
             </div>
           )}
           {section === 'agents' && <AgentsPanel />}
-          {section === 'outside-agents' && <OutsideAgentsPanel />}
+          {section === 'outside-agents' && <Suspense fallback={<p className="hint">Loading outside agents…</p>}><OutsideAgentsPanel /></Suspense>}
           {section === 'subscriptions' && <SubscriptionsPanel />}
           {section === 'voice' && <VoicePanel features={features} />}
           {section === 'environment' && <EnvironmentPanel />}

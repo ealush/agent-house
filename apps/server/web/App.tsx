@@ -68,7 +68,7 @@ import { loadCommandViews, Shortcuts, shortcutTitle, useCommand, useCommandViews
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { cutOff, errorText } from './errors.ts';
-import { backToList, SECTION_NAMES, sectionHash, useSectionPart } from './settingsMenu.ts';
+import { backToList, sectionName, sectionHash, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewCalls.ts';
 import { ReviewContext } from './reviewContext.ts';
 import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
@@ -2179,7 +2179,7 @@ export function App({ onLock }: { onLock: () => void }) {
           className="settings-sheet"
           onClose={() => goBack({ page: sheetBase.current }, { still: true })}
           // A section is a page you went into, as in iOS Settings: its name, and Back to the list.
-          title={settingsPart ? SECTION_NAMES[settingsPart] : undefined}
+          title={settingsPart ? sectionName(settingsPart) : undefined}
           onBack={settingsPart ? backToList : undefined}
           backLabel="Settings"
         >
