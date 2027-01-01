@@ -1667,7 +1667,7 @@ struct SessionListView: View {
         // Under all that moves its rows: order, workers and projects opened or folded, a banner over them.
         .background { RowsInPlace(after: order + [scene.app.preferences.sidebarTeams, scene.app.preferences.collapsedGroups, [ConnectionBanner.shows(hub.phase, cached: hub.showingCached), HostBehindBanner.shows(hub)].map { $0 ? "over" : "" }]) }
         .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: hub.phase)
-        .refreshable { await hub.resyncAndWait(); await outside?.load(again: true) }
+        .refreshable { await hub.resyncAndWait() }
         .focused($listFocused)
         .modifier(SidebarRows())
         .onChange(of: scene.focusRequest) { _, request in if request?.target == .sidebar { listFocused = true } }
