@@ -1,19 +1,30 @@
 # Publishing the installer
 
-One package: `@ealush/agenthouse`, the one we tell people (`npx @ealush/agenthouse`;
-the command it installs is `agenthouse`). Scoped because npm refuses a new unscoped
-name that differs from an existing one in punctuation only, and `agent-house` is
-taken, so unscoped `agenthouse` can never be published
-(<https://blog.npmjs.org/post/168978377570/new-package-moniker-rules>). The unscoped
-alternatives (`ai-house`, `ahouse`) name the product wrongly and would still face
-npm's similarity check; there are no defensive aliases, so there is one publish
-surface to protect. Never publish with a stored token.
+One package, the one we tell people to run with `npx <name>`; the command it installs
+is always `agenthouse`. The owner's name preference, in order:
+
+1. `agenthouse`
+2. `ahouse`
+3. `ai-house`
+4. `@ealush/agenthouse`, only if all three unscoped names fail
+
+`agenthouse` is tried first despite the risk: npm refuses a new unscoped name that
+differs from an existing one in punctuation only
+(<https://blog.npmjs.org/post/168978377570/new-package-moniker-rules>), and
+`agent-house` is taken, so npm may reject it as too similar. Only a publish attempt
+settles whether it does. `ahouse` and `ai-house` (and their punctuation variants) are
+unregistered, so they pass that rule, but npm's wider similarity check is undisclosed
+and only an attempt settles those too. The scoped name cannot be refused that way,
+which is why it is the last resort rather than the plan. There are no defensive
+aliases: one name wins, the others are never published. Never publish with a stored
+token.
 
 A release is a tag. Installer version `X.Y.Z` installs the checkout at tag
-`installer/vX.Y.Z`, so the tag is pushed before that version reaches npm, from the
-merged commit it names. `.github/workflows/publish-installer.yml` runs only on that
-tag, refuses a tag that disagrees with `installer/package.json` or points off
-`main`, and publishes through npm trusted publishing with provenance.
+`installer/vX.Y.Z`, so the tag is pushed before that version reaches npm.
+`.github/workflows/publish-installer.yml` runs only on that tag, refuses a tag that
+disagrees with `installer/package.json`, a name outside the preference list above, or
+a tagged commit off `main`, and publishes through npm trusted publishing with
+provenance.
 
 ## GitHub environment, once
 
@@ -25,18 +36,18 @@ Repository **Settings → Environments → New environment**: name it `npm`, the
 - **Deployment branches and tags:** selected tags only, pattern `installer/v*`.
 - No secrets or variables in the environment. Trusted publishing needs none.
 
-## First publish, by hand, then trusted
+## First publish, by hand, trying names in order
 
 npm only attaches a trusted publisher to a package that already exists, so the first
-version is published by hand from a signed-in machine, in one sitting with the merge
-that puts `npx @ealush/agenthouse` in the install guide:
+version is published by hand from a signed-in machine. Do this before merging the
+change that puts the winning `npx <name>` in the install guide, so the guide never
+points at a name that failed. From the installer branch checkout:
 
 ```bash
-git checkout main && git pull --ff-only
 git tag installer/v0.1.0 && git push origin installer/v0.1.0
 cd installer
 npm login
-npm whoami            # must say ealush: the scope is that username
+npm whoami            # must say ealush
 npm test
 npm pack --dry-run
 npm publish --access public --provenance=false
@@ -48,8 +59,22 @@ the override fails. The tag push also starts the publish workflow; it cannot suc
 yet (no trusted publisher, and the version is about to exist), so reject it at the
 environment approval instead of approving it.
 
-Right after, on npmjs.com for `@ealush/agenthouse`: **Settings → Trusted Publisher →
-GitHub Actions**, fill in exactly:
+If npm refuses the name (for example `403 ... Package name too similar to existing
+package agent-house`), nothing was published and no version was consumed. Rename
+only `name` in `installer/package.json` to the next name in the preference order,
+`ahouse`, then `ai-house`, then `@ealush/agenthouse`, and retry the same publish
+command. Do not change the `bin` key: it stays `agenthouse` under every name, and
+`npx <name>` runs the package's single bin.
+
+When a name succeeds, that is the package. Before merging, rename the repository to
+match it if it is not `agenthouse`: `name` in `installer/package.json`, `PACKAGE` in
+`installer/lib/plan.js` (move the winning name to the front of `NAME_PREFERENCE`),
+`installer/README.md`, and the `npx <name>` command in `docs/install.md`. Then merge.
+
+## Trusted publisher, right after the first publish
+
+On npmjs.com, for the winning package: **Settings → Trusted Publisher → GitHub
+Actions**, fill in exactly:
 
 | Field | Value |
 |---|---|
@@ -79,4 +104,6 @@ Actions. That run publishes with provenance and validates the trusted publisher.
    exists or is needed.
 
 If a publish fails after the tag is pushed, fix forward with a new version: a tag
-and an npm version are both immutable once used.
+and an npm version are both immutable once used. A refused bootstrap name is the one
+exception above: nothing was published, so the same version retries under the next
+name.

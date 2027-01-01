@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { COMMAND, PACKAGE, PNPM_VERSION, atLeast, dirPlan, isRepoRemote, movePlan, parseArgs, planLines, prerequisites, releaseTag } from '../lib/plan.js';
+import { COMMAND, NAME_PREFERENCE, PACKAGE, PNPM_VERSION, atLeast, dirPlan, isRepoRemote, movePlan, parseArgs, planLines, prerequisites, releaseTag } from '../lib/plan.js';
 
-test('the package is scoped, because unscoped agenthouse differs from agent-house in punctuation only', () => {
+test('the package name follows the owner preference: agenthouse, ahouse, ai-house, scoped last', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(NAME_PREFERENCE, ['agenthouse', 'ahouse', 'ai-house', '@ealush/agenthouse']);
   assert.equal(pkg.name, PACKAGE);
-  assert.equal(PACKAGE, '@ealush/agenthouse');
+  assert.ok(NAME_PREFERENCE.includes(pkg.name));
   assert.deepEqual(Object.keys(pkg.bin), ['agenthouse']);
-  assert.equal(COMMAND, 'npx @ealush/agenthouse');
+  assert.equal(COMMAND, `npx ${PACKAGE}`);
+  // The publish workflow asserts the same list, so a fallback rename cannot drift.
+  const workflow = readFileSync(new URL('../../.github/workflows/publish-installer.yml', import.meta.url), 'utf8');
+  for (const name of NAME_PREFERENCE) assert.ok(workflow.includes(`"${name}"`), name);
   assert.equal(releaseTag(pkg.version), `installer/v${pkg.version}`);
   assert.match(PNPM_VERSION, /^\d+\.\d+\.\d+$/, 'the pnpm shim is pinned to an exact version');
 });
@@ -43,7 +47,7 @@ test('parseArgs: defaults, flags, setup word, unknown refused', () => {
     dir: '~/x', yes: true, dryRun: true, tailscale: false, help: false,
   });
   assert.equal(parseArgs(['--dir=/tmp/ah']).dir, '/tmp/ah');
-  assert.throws(() => parseArgs(['--dir']), /--dir needs a folder: npx @ealush\/agenthouse/);
+  assert.throws(() => parseArgs(['--dir']), /--dir needs a folder: npx agenthouse/);
   assert.throws(() => parseArgs(['--force']), /doesn't know/);
 });
 

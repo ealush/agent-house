@@ -1,6 +1,6 @@
 name: Publish installer to npm
 
-# Publishes @ealush/agenthouse, and only from its release tag: pushing
+# Publishes the installer package, and only from its release tag: pushing
 # installer/v<version> (installer/PUBLISHING.md) is the release. There is no manual
 # run and no package choice, so what publishes is always the tagged, merged commit,
 # and the tag is also what that installer version clones. The npm environment's
@@ -20,9 +20,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: npm
-      url: https://www.npmjs.com/package/@ealush/agenthouse
+    environment: npm
     permissions:
       contents: read
       id-token: write
@@ -41,7 +39,9 @@ jobs:
           node-version: 26
           registry-url: https://registry.npmjs.org
       # The tag, the package and main must agree, or nothing publishes: the tag names
-      # the version, the name is the scoped one, and the tagged commit is merged.
+      # the version, the name is one of the owner's preference order (agenthouse,
+      # ahouse, ai-house, scoped only if all fail; installer/PUBLISHING.md), and the
+      # tagged commit is merged.
       - name: The tag is the version, on main
         working-directory: .
         env:
@@ -51,7 +51,8 @@ jobs:
             const p = require("./installer/package.json");
             const want = `installer/v${p.version}`;
             if (process.env.TAG !== want) throw new Error(`tag ${process.env.TAG} is not ${want}`);
-            if (p.name !== "@ealush/agenthouse") throw new Error(`package name is ${p.name}`);
+            const names = ["agenthouse", "ahouse", "ai-house", "@ealush/agenthouse"];
+            if (!names.includes(p.name)) throw new Error(`package name is ${p.name}`);
             if (!p.bin?.agenthouse) throw new Error("the agenthouse bin is missing");
             console.log(`publishing ${p.name}@${p.version} from ${process.env.TAG}`);
           '

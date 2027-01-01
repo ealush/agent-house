@@ -38,7 +38,7 @@ a plain shell if you have none.
 ## 2. Set up the host
 
 ```bash
-npx @ealush/agenthouse
+npx agenthouse
 ```
 
 That checks the tools above, downloads the Agent House release that installer version
