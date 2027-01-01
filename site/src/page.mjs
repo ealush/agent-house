@@ -7,9 +7,9 @@ export const APP_STORE = 'https://apps.apple.com/app/agenthouse/id6834570872';
 const doc = (path) => `${REPO}/blob/main/${path}`;
 const features = (id) => doc(`docs/features.md#${id}`);
 
-export const TITLE = 'Agent House: one Inbox for all your coding agents';
+export const TITLE = 'Agent House: your coding agents, working as a team';
 export const DESCRIPTION =
-  'Run Claude Code, Codex and 14 more coding agents on your own computer. See them all in one Inbox and answer from your phone, tablet or desk. Free and open source.';
+  'Claude Code, Codex, Gemini and 13 more coding agents run on your own computer, talk to each other, and escalate only what needs you. Answer from your phone, iPad or browser. Free and open source.';
 
 /** Every agent with a preset: [logo, name]. */
 const AGENTS = [
@@ -45,9 +45,10 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 
 const FAQ = [
   ['What does it cost?', `Nothing. Agent House is free under the <a href="${doc('LICENSE')}">MIT license</a>. You keep using the agent subscriptions you already pay for.`],
-  ['Do I need new API keys?', `Your agents keep their own sign-ins. Only Side chat, the AI reviewer and the speech providers need <a href="${doc('docs/configuration.md#ai-providers')}">a key of yours</a>.`],
-  ['Does my computer have to stay on?', 'Yes, that’s where the agents run. If it restarts, Agent House starts again and brings interrupted sessions back.'],
+  ['Do I need new API keys?', `No, not for conversations. They use the subscriptions you already pay for, through each agent’s own sign-in. Only optional features, Side chat, the AI reviewer and the speech providers, need <a href="${doc('docs/configuration.md#ai-providers')}">a key of yours</a>.`],
+  ['Does my computer have to stay on?', 'Yes, that’s where the agents run. A home server or Mac mini is ideal, and your laptop can stay closed. If the host restarts, Agent House starts again and brings interrupted sessions back.'],
   ['Which agents work?', `${AGENTS.map(([, name]) => name).join(', ')}, any shell, and <a href="${doc('docs/agents.md#add-your-own')}">any other command-line agent you add</a>. All of them have a terminal view, and all but Crush and Qwen Code have a chat view too.`],
+  ['Is there an Android app?', `Not a native one. The web app works on Android, and added to the Home Screen it alerts you while it’s closed. The native app is for iPhone and iPad. <a href="${doc('docs/apps.md')}">Which client does what</a>`],
   ['Will my iPhone tell me when an agent needs me?', `Yes. For alerts while it’s closed, add the web app to your Home Screen. The App Store app can alert you only while it’s open. <a href="${doc('docs/apps.md#notifications')}">Which client does what</a>`],
 ];
 
@@ -103,9 +104,10 @@ export function page({ shot, logo }) {
 <main id="main">
 <section class="hero">
   <div class="wrap">
-    <h1><span>One Inbox</span> <span>for all your coding agents<i>.</i></span></h1>
+    <h1><span>Your coding agents,</span> <span>working as a team<i>.</i> You make the decisions.</span></h1>
     <div class="intro">
-      <p>Run Claude Code, Codex and 14 more on your own Linux computer or Mac, and answer them from any device.</p>
+      <p>Claude Code, Codex, Gemini and 13 more run on your own Linux computer or Mac, talk to each other, and escalate only what needs you. Answer from your phone, iPad or browser.</p>
+      <p>Agent House does not run its own model, and it is not just a dashboard. It runs the agent command-line tools you already subscribe to, and gives them a shared place to work.</p>
       <p class="go"><a class="btn" href="#install">Install Agent House</a><a class="quiet" href="${doc('LICENSE')}">Free and open source</a></p>
     </div>
 
@@ -159,7 +161,7 @@ export function page({ shot, logo }) {
     </div>
     <dl class="clients">
       <div><dt>iPhone and iPad</dt><dd>A native app, behind Face ID or Touch ID. It alerts you only while it’s open. iOS&nbsp;26 or later.</dd><dd>${apple}</dd></div>
-      <div><dt>Any browser</dt><dd>The whole of Agent House. On your Home Screen, it alerts you while it’s closed too.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
+      <div><dt>Any browser</dt><dd>The whole of Agent House, on Android too. On your Home Screen, it alerts you while it’s closed too.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
       <div><dt>Mac</dt><dd>A native app with panes and shortcuts. You build it with Xcode, for now.</dd><dd><a href="${doc('docs/install.md#the-mac-app')}">Build the Mac app</a></dd></div>
     </dl>
   </div>
@@ -169,6 +171,21 @@ export function page({ shot, logo }) {
   <h2>Bring the agents you already use</h2>
   <p>Agent House runs their real command-line tools, signed in to your own accounts and subscriptions. You can <a href="${doc('docs/agents.md#add-your-own')}">add your own</a>, too.</p>
   <ul>${AGENTS.map(([id, name]) => `<li>${logo(id)}${name}</li>`).join('')}</ul>
+</section>
+
+<section class="team wrap" id="team">
+  <h2>Let one agent run the others</h2>
+  <div class="part">
+    <p>Tell your <a href="${features('chief-of-staff')}">Chief of Staff</a> what you want. It starts the sessions, gives each its part and passes the results along. Claude Code can message Codex, Gemini can check Claude’s work, and the Chief brings you only the decisions that are yours.</p>
+    <p>The Chief is a normal session with instructions to manage the others, running in a Space. How much it decides alone is up to those instructions. Set it cautious and it will sometimes send back work you would have approved. That false block costs a glance. A false “done” costs the bug.</p>
+    ${shot('team1', 'You ask the Chief of Staff to ship saved searches. It starts three sessions: Search API in Claude Code and Search page in Codex on studio-linux, and Announcement in Claude Code on studio. The page waits for the API.', { cls: 'mist' })}
+    <p class="between">When the API is ready, its agent says so, and the next one starts.</p>
+    ${shot('team2', 'A message from Search API: the API is ready, 14 tests pass, the page can start. The Chief of Staff runs ah send and reports: I told Search page to start.', { cls: 'mist' })}
+    ${terms([
+      ['Messages and mail', 'Any session can talk to another, whatever agent each one runs. You see who said what.', features('agents-working-together')],
+      ['Spaces', 'Sessions for one client or product, with shared instructions, memory, files and tasks.', features('spaces')],
+    ])}
+  </div>
 </section>
 ${chapter('needs-you', 'Needs you', `
   <div class="pair first">
@@ -199,17 +216,6 @@ ${chapter('working', 'Working', `
     ['Subagents', 'Each one your agent starts has a conversation you can open.', features('sessions')],
     ['Split', 'Put as many sessions side by side as fit, and keep nine layouts.', features('workspace')],
   ])}
-  <div class="part">
-    <h3>Let one agent run the others</h3>
-    <p>Tell your <a href="${features('chief-of-staff')}">Chief of Staff</a> what you want. It starts the sessions, gives each its part and passes the results along.</p>
-    ${shot('team1', 'You ask the Chief of Staff to ship saved searches. It starts three sessions: Search API in Claude Code and Search page in Codex on studio-linux, and Announcement in Claude Code on studio. The page waits for the API.', { cls: 'mist' })}
-    <p class="between">When the API is ready, its agent says so, and the next one starts.</p>
-    ${shot('team2', 'A message from Search API: the API is ready, 14 tests pass, the page can start. The Chief of Staff runs ah send and reports: I told Search page to start.', { cls: 'mist' })}
-    ${terms([
-      ['Messages and mail', 'Any session can talk to another, whatever agent each one runs. You see who said what.', features('agents-working-together')],
-      ['Spaces', 'Sessions for one client or product, with shared instructions, memory, files and tasks.', features('spaces')],
-    ])}
-  </div>
   <div class="part">
       <h3>When Claude Code hits its limit</h3>
       <p>Carry on in Codex, or in most other agents. You see what will come along before you start, and the original stays as it was. <a href="${features('continue-in-another-agent')}">Switch agents</a></p>
@@ -255,6 +261,17 @@ ${chapter('quiet', 'Quiet', `
     ['Command line', 'Nearly everything has a command, for you and for your agents.', doc('docs/cli.md')],
   ])}`)}
 
+
+<section class="own wrap" id="different">
+  <h2>How this differs</h2>
+  <p>There are good tools in this wave, and some may fit you better. Agent House is the self-hosted one: your agents, your subscriptions, your computer, with sessions that can work together and a phone in your pocket for the decisions.</p>
+  <ol>
+    <li><b>Not a cloud agent</b><span>Nothing runs on someone else’s computer with someone else’s model. The agent tools you already pay for run on your machine, signed in as you.</span></li>
+    <li><b>Not only a desktop</b><span>The same sessions answer from a native iPhone and iPad app or any browser, so approvals do not wait for you to get back to your desk.</span></li>
+    <li><b>Not just a status screen</b><span>Sessions talk across models, one session can manage the others, and you assign, review and decide in the same place. No Agent House account, no analytics.</span></li>
+  </ol>
+</section>
+
 <section class="own wrap" id="how">
   <h2>Your computer runs the show</h2>
   <p>Agent House runs there, with no account and no analytics. Your sessions, code and files stay on your own computers. Your agents still talk to their own providers.</p>
@@ -269,6 +286,7 @@ ${chapter('quiet', 'Quiet', `
   <div class="wrap">
     <h2>Install Agent House</h2>
     <p class="need">You need a Linux computer or a Mac that stays on, with git, tmux, curl, a C compiler, Node 23.6+ and pnpm 11+. <a href="${doc('docs/install.md#1-get-the-tools')}">How to get them</a></p>
+    <p>A home server or Mac mini is ideal; your laptop can stay closed. Conversations use your existing subscriptions. API keys are only for optional features such as Side chat, the AI reviewer and speech.</p>
     <div class="code"><button type="button" class="copy" data-copy="cmd">Copy</button><pre id="cmd" tabindex="0" role="group" aria-label="Install commands"><code>${esc(INSTALL)}</code></pre></div>
     <div class="steps">
       <div>

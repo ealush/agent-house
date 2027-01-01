@@ -4,7 +4,7 @@
 
 <h1 align="center">Agent House</h1>
 
-<p align="center"><strong>Run your coding agents on your own computer. Steer them from anywhere.</strong></p>
+<p align="center"><strong>Your coding agents, working as a team. You make the decisions.</strong></p>
 
 <p align="center">
   <a href="https://ealush.com/agent-house/"><strong>Website</strong></a> ·
@@ -27,24 +27,28 @@
   </picture>
 </p>
 
-Coding agents work for minutes or hours, then stop to ask you something. Agent House (`ah`) puts all
-of them in one Inbox, with the ones that need you first. Start a task at your desk, approve the next
-step from your phone, and pick it up on your iPad.
+Claude Code, Codex, Gemini and [13 more](#supported-agents) run on your own computer, talk to each
+other, and escalate only what needs you. One session can manage the others. You assign, review and
+decide from your phone, iPad or browser.
 
-It works with Claude Code, Codex, Gemini, Cursor, Copilot and [11 more](#supported-agents). They run on
-your computer, with the accounts and settings you already have.
+Agent House (`ah`) does not run its own model, and it is not just a dashboard. It runs the real
+command-line tools you already subscribe to, signed in to your own accounts, and gives them a shared
+place to work. One Inbox shows who is waiting for you, who is working and who is done, with the ones
+that need you first.
 
 ## What you get
 
+- **Agents that work together.** They can start, message and wait for each other across models, or work
+  under one that runs the show and escalates only the decisions that are yours.
 - **One Inbox for every agent.** See who is waiting for you, who is working and who is done.
 - **Answer from anywhere.** Approve a command, pick an option or write back from a browser, iPhone,
   iPad, Mac or terminal.
 - **Sessions that don't die.** They live in [tmux](https://github.com/tmux/tmux). Close the laptop, lose
   the connection or restart Agent House, and they keep running.
 - **Agents that don't collide.** In a git project, each new session gets its own branch and folder.
-- **Agents that work together.** They can start, message and wait for each other, or work under one that
-  runs the show.
-- **Your subscriptions.** Agent House drives the real command-line tools. It never resells tokens.
+- **Your subscriptions.** Conversations use the subscriptions you already pay for. Agent House drives
+  the real command-line tools and never resells tokens. API keys are only for optional features such as
+  Side chat, the AI reviewer and speech.
 - **Private by design.** No account, no cloud, no tracking. Your devices connect over your own
   [Tailscale](https://tailscale.com) network and sign in with a passkey.
 
@@ -60,6 +64,21 @@ your computer, with the accounts and settings you already have.
   other agents, hands out the work, follows it and reports back.
 - **[Sessions talk to each other](docs/features.md#agents-working-together).** Claude Code can message Codex,
   even on another computer. You always see who said what.
+
+The Chief is a normal session with instructions to manage the others, running in a Space. How much it
+decides alone is up to those instructions. Set it cautious and it will sometimes send back work you
+would have approved. That false block costs a glance. A false "done" costs the bug.
+
+## How is this different?
+
+There are good tools in this wave, and some may fit you better. Agent House is the self-hosted one:
+
+- **Not a cloud agent.** Nothing runs on someone else's computer with someone else's model. Your agent
+  tools run on your machine, signed in as you, on your subscriptions.
+- **Not only a desktop.** The same sessions answer from a native iPhone and iPad app or any browser, so
+  approvals do not wait for you to get back to your desk.
+- **Not just a status screen.** Sessions talk across models, one session can manage the others, and you
+  assign, review and decide in the same place. No Agent House account, no analytics.
 
 ## Features
 
@@ -189,7 +208,10 @@ Tokens and estimated cost by model, provider and day. For Codex, also how much o
 
 You need a **Linux computer or a Mac** that stays on, with `git`, `tmux`, `curl`, a C compiler,
 [Node](https://nodejs.org) 23.6+ and [pnpm](https://pnpm.io/installation) 11+
-([how to get them](docs/install.md#1-get-the-tools)).
+([how to get them](docs/install.md#1-get-the-tools)). A home server or Mac mini is ideal; your laptop
+can stay closed. Conversations use your existing subscriptions, so no new API keys are needed for
+them. There is no native Android app: the web app works on Android, and the native app is for iPhone
+and iPad (iOS and iPadOS 26+). The Mac app is built with Xcode for now, with no download yet.
 
 ### 1. Your computer
 
