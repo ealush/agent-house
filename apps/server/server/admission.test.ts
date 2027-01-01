@@ -149,3 +149,29 @@ test('signing out comes from the app without an Origin also when its sign-in no 
   for (const path of ['/api/auth/logout/', '/api/auth/logout2', '/api/auth/logout/x', '/api/auth/Logout', '/api/auth/signout-all', '/api/auth/status', '/api/auth/login/options', '/api/push/relay', '/h/box/api/auth/logout', '/h/other/api/auth/logout'])
     assert.deepEqual(admitRequest({ ...idle, path }), refused, path);
 });
+
+test('claimed senders off: an unknown caller writes nothing, reads and signing in still work', () => {
+  const unknown: RequestFacts = { ...page, cookie: false, unknownCaller: true, claimedSenders: false, externalEnabled: true };
+  for (const path of ['/api/sessions/u1/send', '/api/windows', '/api/auth/tokens', '/api/external/codes', '/h/other/api/sessions/u1/send', '/h/box/api/windows', '/api/fleet/mailbox', '/api/jobs/ask', '/api/notes/x'])
+    assert.deepEqual(admitRequest({ ...unknown, path }),
+      { kind: 'deny', status: 403, reason: 'outside senders must register and be approved before they can send', code: 'agent_unregistered' }, path);
+  for (const method of ['PUT', 'PATCH', 'DELETE'])
+    assert.equal(admitRequest({ ...unknown, method, path: '/api/sessions/u1/space' }).kind, 'deny', method);
+  // Reads are not writes, signing in is the one write left, and claimed senders
+  // open (or a caller ah can name) changes nothing.
+  assert.equal(admitRequest({ ...unknown, method: 'GET', path: '/api/state' }).kind, 'api');
+  assert.equal(admitRequest({ ...unknown, path: '/api/auth/password/login' }).kind, 'api');
+  assert.equal(admitRequest({ ...unknown, path: '/h/box/api/auth/password/login' }).kind, 'api');
+  // The owner's terminal here can still get a device in and set the master
+  // password (local token only; each route checks again), and nothing else.
+  for (const path of ['/api/auth/code', '/api/auth/password'])
+    assert.equal(admitRequest({ ...unknown, localToken: true, path }).kind, 'api', path);
+  for (const path of ['/api/auth/tokens', '/api/windows'])
+    assert.equal(admitRequest({ ...unknown, localToken: true, path }).kind, 'deny', path);
+  assert.equal(admitRequest({ ...unknown, claimedSenders: true }).kind, 'api');
+  assert.equal(admitRequest({ ...unknown, unknownCaller: false }).kind, 'api');
+  // A terminal is typing: closed to the same caller, open to a person.
+  assert.deepEqual(admitUpgrade({ ...ws, unknownCaller: true, claimedSenders: false }), { kind: 'reject', status: '403 Forbidden' });
+  assert.equal(admitUpgrade({ ...ws, unknownCaller: true, claimedSenders: true }).kind, 'terminal');
+  assert.equal(admitUpgrade({ ...ws, unknownCaller: false, claimedSenders: false }).kind, 'terminal');
+});

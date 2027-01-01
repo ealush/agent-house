@@ -19,6 +19,7 @@ const TURNS = /[\u200f\u061c\u202b\u202d\u202e\u2066-\u2069]/;
 const wordsSeen = (name: string): string[] =>
   [...name.normalize('NFKC')].map((c) => ALIKE[c] ?? c).join('').normalize('NFKD').replace(/[\p{M}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const seen = (name: string): string => wordsSeen(name).join('');
+export const senderNameKey = seen;
 
 /** Drawn as a session's id (`Registry.newId`, 8 of 0-9a-f): o, i and l pass for digits beside a real one. A date isn't one. */
 const drawnAsId = (word: string): boolean =>

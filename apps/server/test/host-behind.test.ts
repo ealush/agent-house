@@ -13,7 +13,9 @@ test('the page says the server is older than it when that announces less, and on
   assert.equal(hostBehind(undefined), false, 'nothing heard yet');
   for (const name of Object.keys(FEATURES)) {
     const { [name]: version, ...rest } = FEATURES;
-    assert.equal(hostBehind(rest), true, `without ${name}`);
-    assert.equal(hostBehind({ ...rest, [name]: version - 1 }), true, `an older ${name}`);
+    // A host may have these off (server/features.ts): off is not older.
+    const conditional = name === 'moveWork' || name === 'externalAgents';
+    assert.equal(hostBehind(rest), !conditional, `without ${name}`);
+    assert.equal(hostBehind({ ...rest, [name]: version - 1 }), !conditional, `an older ${name}`);
   }
 });

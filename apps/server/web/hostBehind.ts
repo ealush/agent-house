@@ -1,5 +1,10 @@
-/** Every feature's version added up. A feature is never taken back and its version only rises (AGENTS.md), so an older ah has less. */
-export const featureSum = (features: Record<string, number>): number => Object.values(features).reduce((n, version) => n + version, 0);
+/**
+ * Every always-announced feature's version added up. A feature is never taken back and its
+ * version only rises (AGENTS.md), so an older ah has less. The ones a host may have off
+ * (`moveWork`, `externalAgents`: server/features.ts) count neither way: off is not older.
+ */
+export const featureSum = (features: Record<string, number>): number =>
+  Object.values(features).reduce((n, version) => n + version, 0) - (features.moveWork ?? 0) - (features.externalAgents ?? 0);
 
 /**
  * Whether the server running this page is older than it (the checkout was rebuilt, the server not

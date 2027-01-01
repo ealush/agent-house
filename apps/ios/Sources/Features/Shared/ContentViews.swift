@@ -11,6 +11,9 @@ struct HostFiles: Sendable {
     /// They're on a machine the host can't read them from: no file is linked, and no picture shown.
     var away = false
     let load: @Sendable (String) async -> Data?
+    /// A claimed sender's picture by its path on the host (`MessageFrom.claimedAvatar`); nil
+    /// where nothing can fetch it, and the emoji or terminal mark stands instead.
+    var avatar: (@Sendable (String) async -> Data?)? = nil
     /// Opens a host path (a link to a file, an attachment) or a picture that came inline: Quick
     /// Look in the app, once it's here. None where nothing opens (a review's pictures).
     var open: (@MainActor @Sendable (String) async -> Void)?

@@ -28,7 +28,7 @@ import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
 import { COME_BACK_MS } from './push.ts';
 import { CoreError, Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
-import { features } from './features.ts';
+import { features, setExternalAgentsReady } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, leadOn, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
@@ -51,18 +51,21 @@ import { importLegacyJson } from './migrate.ts';
 import { list, setArtifactRoots, setMediaRoots, setRemovedUploadMessage, setRoots, touchMentionedUploads, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
 import { SearchIndexer } from './search.ts';
-import { Auth, type Caller, safeEqual } from './auth.ts';
+import { Auth, type Caller, safeEqual, signedIn } from './auth.ts';
 import { Gate, LOOPBACK_BIND, servedAt } from './gate.ts';
 import { tailscaleBin } from './tailscale.ts';
 import { Apns } from './apns.ts';
 import { PushRelay } from './pushRelay.ts';
 import { errorReply } from './errors.ts';
+import { ExternalLedger } from './external/ledger.ts';
+import { ExternalRegistry, claimedSendersOpen, CLAIMED_SENDERS_FLIP_AT } from './external/service.ts';
+import { agentFacts, agentApi, registerApi } from './api/external.ts';
 import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { askerOf, byPerson, calledBy, nobodyKnown, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts, keepUploads } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -647,7 +650,10 @@ const spaces = new SpacesService({
     await core.tick();
   },
   refsIn: (name) => core.historyRefs(name),
-  forgetTrust: (id) => knownSpaces.forget(id),
+  forgetTrust: async (id) => {
+    await external.forgetSpace(id);
+    await knownSpaces.forget(id);
+  },
   notesIn: async (spaceAbsPath, spaceNameIn, roots) => {
     const pathSet = new Set<string>();
     if (spaceAbsPath) pathSet.add(spaceAbsPath.replace(/\/+$/, ''));
@@ -1253,7 +1259,7 @@ core.connect({
     if (!core.isRelaunching(r.id)) void scheduler.cancelByOwner(`system:chief:${r.id}`).catch(() => {});
   },
   onRekey: async (oldUid, newUid) => {
-    await Promise.all([drafts.rekey(oldUid, newUid), fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
+    await Promise.all([drafts.rekey(oldUid, newUid), fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid), ledger.rekey(oldUid, newUid)]);
   },
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
@@ -1345,7 +1351,76 @@ core.onSent = (text) => void touchMentionedUploads(UPLOAD_DIR, text).catch(() =>
 setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
+// Readers and the web Needs-you approval surface ship with the writer. Still off where
+// sign-in is off or on a joined host (register at the hub), and AH_EXTERNAL_AGENTS=0 turns
+// it off; announced as 0 where it's off, so the Inbox never asks a host that answers 404.
+const externalAgentsReady = process.env.AH_EXTERNAL_AGENTS !== '0';
+setExternalAgentsReady(() => externalAgentsReady && auth.enabled && !joined);
+const outside = {
+  db: getDb(), enabled: () => externalAgentsReady && auth.enabled && !joined, host: () => core.registry.hostId,
+  now: () => Math.floor(Date.now() / 1000),
+  sessions: () => core.registry.everywhere().map(r => [r.id, r.title] as const),
+  spaces: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [s.id] : []),
+  spaceRows: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [{ id: s.id, name: s.name }] : []),
+  claimedSenders: () => claimedSendersOpen(process.env.AH_CLAIMED_SENDERS, Math.floor(Date.now() / 1000)),
+  claimedFlipAt: () => process.env.AH_CLAIMED_SENDERS === '0' || process.env.AH_CLAIMED_SENDERS === '1' ? null : CLAIMED_SENDERS_FLIP_AT,
+  targets: async () => {
+    const byName = new Map((await spaces.list()).spaces.filter(s => s.id && !spaces.removingSpace(s.id)).map(s => [s.name, s.id]));
+    return (await core.current()).windows.flatMap(w => {
+      const name = core.spaceOf(w.uid);
+      const spaceId = name ? byName.get(name) : '';
+      if (!w.agent || w.host || spaceId === undefined || core.registry.get(w.uid)?.lifecycle !== 'live') return [];
+      return [{ uid: w.uid, title: w.title, agent: w.agent, spaceId, canMessage: core.canReceiveExternal(w) }];
+    });
+  },
+};
+const external = new ExternalRegistry(outside);
+const ledger = new ExternalLedger(outside);
+
+/**
+ * Nobody ah can name asks this: a CLI/API token or a preview, no person signed in,
+ * and no session it can check. A session named counts only where ah knows it here
+ * and its secret checks out: a made-up, empty or garbled X-AH-Session is still
+ * nobody, on a peer's routes and a terminal upgrade too, where answerApi's later
+ * check never runs. A hub's call says who it decided for in its headers.
+ * With claimed senders off, admission refuses such a caller every write.
+ */
+function unknownCaller(req: IncomingMessage, caller: Caller | null): boolean {
+  if (joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL))
+    return !actorUid(req) && req.headers['x-ah-hub-person'] !== '1' && req.headers['x-ah-hub-open'] !== '1';
+  if (!caller || caller.kind === 'open') return false;
+  // A session on a joined host proved itself there; that host vouches for it over
+  // loopback (x-ah-host-ask, answerApi's condition), so it is named, not nobody.
+  if (!joined && actorUid(req) && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) return false;
+  if (req.headers['x-ah-session'] === undefined) return !signedIn(caller);
+  const uid = actorUid(req);
+  const rec = uid ? core.registry.get(uid) : undefined;
+  if (!uid || !rec || !core.registry.isLocal(rec)) return true;
+  try { core.verifyActorToken(uid, actorToken(req)); return false; } catch { return true; }
+}
+const claimedOpen = () => claimedSendersOpen(process.env.AH_CLAIMED_SENDERS, Math.floor(Date.now() / 1000));
+
+/** Admission's gate again at dispatch, where who asks is settled (a hub's decision, a session's secret). */
+function refuseUnknownWrite(req: IncomingMessage, unknown: boolean, path = ''): void {
+  const hereBootstrap = askerOf(req).kind === 'terminal' && (path === '/api/auth/code' || path === '/api/auth/password');
+  if (unknown && !hereBootstrap && !claimedOpen() && req.method !== 'GET' && req.method !== 'HEAD')
+    throw new HttpError(403, 'outside senders must register and be approved before they can send', 'agent_unregistered');
+}
+let drainingOutside = false;
+core.afterTick.add(async () => {
+  if (!external.enabled() || drainingOutside) return;
+  drainingOutside = true;
+  try {
+    await ledger.drain(item => core.sendExternal(item, () => {
+      const name = core.spaceOf(item.uid);
+      return item.spaceId ? !spaces.removingSpace(item.spaceId) && spaces.nameOf(item.spaceId) === name : !name;
+    }));
+  } finally {
+    drainingOutside = false;
+  }
+});
 const { auth: authTable, routes } = apiRoutes({
+  external, ledger,
   briefing,
   briefingHouse: () => {
     const id = core.registry.hostId;
@@ -1474,13 +1549,17 @@ async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, pa
   knownActor(req);
   // From this host's hub (hosts/execute.ts): it decided who asks, and may.
   const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1', open: req.headers['x-ah-hub-open'] === '1', device: fromHeader(req.headers['x-ah-hub-device']) }) : null;
-  if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
+  if (by) {
+    refuseUnknownWrite(req, !by.actor && !by.person && !by.open);
+    return await decision.run(by, () => dispatch(req, res, url, path, caller));
+  }
   const claims = actorUid(req);
   if (claims && !core.registry.get(claims)) unknownSession(req);
   // Verify per-session launch secret whenever a request claims a launched session identity.
   // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
   if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
   else core.verifyActorToken(actorUid(req), actorToken(req));
+  refuseUnknownWrite(req, nobodyKnown(req) && !(vouched.has(req) && actorUid(req)), path);
   if (await askHub(req, res, url)) return;
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
@@ -1513,7 +1592,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
   if (path.startsWith('/api/review/')) return reviewApi(req, res, url, path, review, audit);
   if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit, caller);
   if (path === '/api/migrations' || path.startsWith('/api/migrations/')) return migrateApi(req, res, path, caller, migrations, audit);
-  if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
+  if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid), () => external.allowClaim());
   if (path === '/api/fleet' || path.startsWith('/api/fleet/')) return fleetApi(req, res, url, path, {
     mailbox,
     tasks: fleetTasks,
@@ -1521,7 +1600,8 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
     spaceOf: (uid) => core.spaceOf(uid),
     spaceNow: (name) => spaces.nameNow(name),
     wake: wakeWithMail,
-    claimed: (from, icon) => core.claimedSender(from, icon),
+    allowClaim: name => external.allowClaim(name),
+    claimed: (from, icon, type, intent) => core.claimedSender(from, icon, type, intent),
     audit,
   });
   if (path === '/api/notes' || path.startsWith('/api/notes/')) return notesApi(req, res, url, path, caller, {
@@ -1529,6 +1609,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
       handoffs,
       host: hostName,
       audit,
+      allowClaim: () => external.allowClaim(),
       session: async (ref) => {
         const uid = sessions.uidOf(ref);
         const rec = uid ? core.registry.get(uid) : undefined;
@@ -1726,9 +1807,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   const method = req.method ?? 'GET';
   try {
-    const caller = auth.identify(req);
+    const credentials = agentFacts(req);
+    const caller = credentials.agent ? null : auth.identify(req);
     const decoded = safeDecode(url.pathname);
     const admission = admitRequest({
+      ...credentials, externalEnabled: external.enabled(), rawTarget: req.url, registrationToken: caller?.kind === 'token',
       method,
       path: decoded,
       origin: req.headers.origin !== undefined,
@@ -1738,11 +1821,21 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       signedIn: !!caller,
       native: auth.isNative(caller),
       self: hostName(),
+      unknownCaller: unknownCaller(req, caller),
+      claimedSenders: claimedOpen(),
+      localToken: caller?.kind === 'token' && caller.token.id === 'local' && req.headers['x-ah-session'] === undefined,
     });
-    if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason);
+    if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason, admission.code);
+    if (admission.kind === 'agent') return await agentApi(req, res, external, ledger);
+    if (admission.kind === 'registration') {
+      calledBy(req, caller);
+      return await registerApi(req, res, caller, { external, audit, ledger });
+    }
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);
       if (!peer) throw new HttpError(502, `host ${admission.host} is offline`);
+      // Claimed-off: refuse before proxyHttp so a forged X-AH-Session never rides the peer token.
+      refuseUnknownWrite(req, unknownCaller(req, caller));
       // The peer knows only our token: a sign-in that ends here ends what it reads there from here.
       if (caller) res.once('close', auth.track(caller, { close: () => res.destroy() }));
       return await proxyHttp(peer, admission.path + url.search, req, res);
@@ -1804,7 +1897,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   };
   const verdict = gate.check(req);
   if (!verdict.ok) return reject(`${verdict.status} Forbidden`);
-  const caller = auth.identify(req);
+  const credentials = agentFacts(req);
+  const caller = credentials.agent || credentials.code ? null : auth.identify(req);
   let url: URL | null = null;
   try {
     url = new URL(req.url ?? '/', 'http://x');
@@ -1812,6 +1906,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const runner = hosts.byToken(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1]);
   const holds = runner && hosts.holding(runner.id);
   const admission = admitUpgrade({
+    ...credentials,
     path: url && safeDecode(url.pathname),
     origin: req.headers.origin !== undefined,
     cookie: req.headers.cookie !== undefined,
@@ -1820,6 +1915,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     native: auth.isNative(caller),
     self: hostName(),
     runner: !!runner,
+    unknownCaller: unknownCaller(req, caller),
+    claimedSenders: claimedOpen(),
   });
   if (admission.kind === 'runner' && runner && holds) return hostWss.handleUpgrade(req, socket, head, (ws) => {
     ws.on('error', (err) => console.warn(`host ${runner.name}: socket closed on error: ${err.message}`));
@@ -1844,16 +1941,23 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const peer = host ? peers.get(host) : null;
   if (host && !peer) return reject('502 Bad Gateway');
   // Enforce supervision on terminal WebSocket upgrades when a session identity is present.
+  // A made-up or unverified X-AH-Session is refused here too (local and peer): admitUpgrade
+  // already closes unknown callers when claimed senders are off; this still verifies the
+  // secret so a forged uid never opens a keyboard when claimed senders are open.
   if (unreadableActor(req)) return reject('403 Forbidden');
   const wsActor = actorUid(req);
   if (joined && wsActor) return reject('403 Forbidden');
-  if (wsActor && !peer) {
+  if (wsActor) {
     try {
+      const named = core.registry.get(wsActor);
+      if (!named || !core.registry.isLocal(named)) return reject('403 Forbidden');
       core.verifyActorToken(wsActor, actorToken(req));
-      const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
-      if (rec) core.assertControl(wsActor, rec.id, 'terminal');
-      // One of another host's is a session's there, or nobody's.
-      else if (isAlias(windowId)) return reject('403 Forbidden');
+      if (!peer) {
+        const rec = core.registry.everywhere().find((r) => r.tmux?.windowId === windowId);
+        if (rec) core.assertControl(wsActor, rec.id, 'terminal');
+        // One of another host's is a session's there, or nobody's.
+        else if (isAlias(windowId)) return reject('403 Forbidden');
+      }
     } catch {
       return reject('403 Forbidden');
     }

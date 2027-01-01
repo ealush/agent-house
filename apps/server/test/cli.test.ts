@@ -859,12 +859,23 @@ test('a claimed name on the command line: defaults never break a send, typed-out
     const typedIcon = await ahCli('send', uid, 'echo icon', '--icon', '🪐', '--json');
     assert.equal(typedIcon.code, 1);
     assert.match(typedIcon.err, /--icon stands beside a name/);
+    // A type and intent, typed or default; alone, each is refused plainly.
+    const typedType = await ahCli('send', uid, 'echo type', '--from', 'Cosmo', '--type', 'muse', '--intent', 'question', '--json');
+    assert.equal(typedType.code, 0, typedType.err);
+    const typeDefaults = await ahCliEnv({ AH_FROM: 'Cosmo', AH_TYPE: 'muse', AH_INTENT: 'working' }, 'send', uid, 'echo type defaults', '--json');
+    assert.equal(typeDefaults.code, 0, typeDefaults.err);
+    const typeAlone = await ahCli('send', uid, 'echo type alone', '--type', 'muse', '--json');
+    assert.equal(typeAlone.code, 1);
+    assert.match(typeAlone.err, /--type stands beside a name/);
+    const intentAlone = await ahCli('send', uid, 'echo intent alone', '--from', 'Cosmo', '--intent', 'panic', '--json');
+    assert.equal(intentAlone.code, 1);
+    assert.match(intentAlone.err, /--intent stands beside a type/);
 
     const own = await sessionEnv(uid);
     const inSession = await ahCliEnv(own, 'send', uid, 'echo mine', '--from', 'Cosmo', '--json');
     assert.equal(inSession.code, 1);
     assert.match(inSession.err, /this session already has a name/);
-    const sessionDefaults = await ahCliEnv({ ...own, AH_FROM: 'Cosmo', AH_FROM_ICON: '🪐' }, 'send', uid, 'echo session defaults stand', '--json');
+    const sessionDefaults = await ahCliEnv({ ...own, AH_FROM: 'Cosmo', AH_TYPE: 'muse', AH_INTENT: 'idle' }, 'send', uid, 'echo session defaults stand', '--json');
     assert.equal(sessionDefaults.code, 0, sessionDefaults.err);
   } finally {
     await ahCli('terminate', uid);

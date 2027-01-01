@@ -30,6 +30,7 @@ const SPELLED: Record<string, string[]> = {
   job: ['pause', 'resume', 'cancel', 'run'],
   recovery: ['retry', 'pause', 'resume', 'cancel'],
   session: ['approve', 'deny'],
+  external: ['approve', 'deny', 'pause', 'resume', 'revoke'],
   'system.desktop': ['install', 'uninstall'],
   'system.hooks': ['install', 'uninstall'],
 };
@@ -44,7 +45,7 @@ test('every event the server writes to the security log has words of its own in 
       for (const at of line.matchAll(/\b(?:audit|newCode)\(|\baudit: /g)) {
         const said = line.slice(at.index, at.index + 160).split('{')[0];
         for (const [, event] of said.matchAll(/'([a-z]+\.[\w.-]+)'/g)) events.add(event);
-        const spelled = line.slice(at.index).match(/^audit\(req, `([a-z.]+)\.\$\{/);
+        const spelled = line.slice(at.index).match(/^audit\((?:c\.)?req, `([a-z.]+)\.\$\{/);
         if (spelled) open.add(spelled[1]);
       }
     }

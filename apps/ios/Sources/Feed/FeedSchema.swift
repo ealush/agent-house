@@ -98,8 +98,19 @@ struct MessageFrom: Codable, Equatable, Sendable {
     let claims: String?
     /// One emoji that sender chose to stand beside its claimed name.
     let icon: String?
+    /// What kind of agent it says it is, and what it's doing (`messageFrom` 5): said, never checked.
+    let type: String?
+    let intent: String?
+    /// The picture the host chose for that type and intent: a path on the host, drawn as sent.
+    /// This app knows no list of types, so a new kind of agent needs no new app.
+    let avatar: String?
+    /// A registered outside agent's id (`xa-…`, `messageFrom` 6), set by the host alone beside
+    /// its registered name in `claims`; `message` is that word's ledger id. An older host never
+    /// sends them, and a sender can't claim them for itself: only the host signs them in.
+    let external: String?
+    let message: String?
 
-    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil, claims: String? = nil, icon: String? = nil) {
+    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil, claims: String? = nil, icon: String? = nil, type: String? = nil, intent: String? = nil, avatar: String? = nil, external: String? = nil, message: String? = nil) {
         self.kind = kind
         self.session = session
         self.title = title
@@ -114,10 +125,15 @@ struct MessageFrom: Codable, Equatable, Sendable {
         self.run = run
         self.claims = claims
         self.icon = icon
+        self.type = type
+        self.intent = intent
+        self.avatar = avatar
+        self.external = external
+        self.message = message
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, session, title, agent, role, space, event, subject, mail, by, question, run, claims, icon
+        case kind, session, title, agent, role, space, event, subject, mail, by, question, run, claims, icon, type, intent, avatar, external, message
     }
 
     init(from decoder: any Decoder) throws {
@@ -138,6 +154,11 @@ struct MessageFrom: Codable, Equatable, Sendable {
         // "Sender unknown", never yours.
         claims = try? c.decodeIfPresent(String.self, forKey: .claims)
         icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        type = try? c.decodeIfPresent(String.self, forKey: .type)
+        intent = try? c.decodeIfPresent(String.self, forKey: .intent)
+        avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+        external = try? c.decodeIfPresent(String.self, forKey: .external)
+        message = try? c.decodeIfPresent(String.self, forKey: .message)
     }
 
     var isEvent: Bool { kind == "event" }
@@ -192,9 +213,24 @@ struct MessageFrom: Codable, Equatable, Sendable {
         else { return nil }
         return mark
     }
-    /// As VoiceOver says it, one sentence: the claim and the doubt together.
+    /// The host's picture for a claimed sender, as a path on the host: only the host's own
+    /// avatar route, beside a claimed name and never beside its chosen emoji (that stands
+    /// instead). Anything else is no picture: the emoji, or the terminal mark, stands.
+    var claimedAvatar: String? {
+        guard claimedName != nil, claimedIcon == nil, let avatar,
+              avatar.range(of: #"^/api/avatars/[\w-]+(/[\w-]+)*\.png$"#, options: .regularExpression) != nil
+        else { return nil }
+        return avatar
+    }
+    /// A registered outside agent: the host checked its key and named it in `claims`.
+    /// Anything shaped otherwise stays a claimed name with its doubt, exactly as before.
+    var isOutsideAgent: Bool {
+        guard isUnknown, claimedName != nil, let external else { return false }
+        return external.range(of: #"^xa-[\w-]{1,64}$"#, options: .regularExpression) != nil
+    }
+    /// As VoiceOver says it, one sentence: the name and what it is, together.
     var spoken: String {
-        if let claimedName { return "Message from \(claimedName), name not verified." }
+        if let claimedName { return isOutsideAgent ? "Message from \(claimedName), outside agent." : "Message from \(claimedName), name not verified." }
         return heading
     }
     /// What you answered, which is your word whoever typed it.
@@ -223,7 +259,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
     /// Who and what, over its words in the queue: "Chips padding finished its turn", "You answered
     /// Which version?".
     var heading: String {
-        if let claimedName { return "\(claimedName) · name not verified" }
+        if let claimedName { return isOutsideAgent ? "\(claimedName) · outside agent" : "\(claimedName) · name not verified" }
         if isUnknown { return Self.senderUnknown }
         guard isAh else { return "\(title ?? session) \(what)" }
         return isAnswer ? [ahLabel, asked].compactMap(\.self).joined(separator: " ") : ahLabel

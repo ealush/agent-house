@@ -8,6 +8,7 @@ import type { MailboxStore } from './mailbox.ts';
 import { mayManageTask, type TaskStore } from './tasks.ts';
 import { ahSays, unknownSender, type Sender } from '../envelope.ts';
 import { claimedIcon, claimedName } from '../names.ts';
+import { avatarPath, claimedIntent, claimedType } from '../avatars.ts';
 
 /** How much of a mail its wake-up note carries: the rest is a command away. */
 const MAIL_PREVIEW = 600;
@@ -68,7 +69,8 @@ export async function fleetApi(
     spaceNow?: (name: string) => string;
     wake?: (uid: string, text: string, actorUid: string | null, from: Sender) => Promise<void>;
     /** A claimed name checked against this host's sessions (Core.claimedSender). */
-    claimed?: (from: unknown, icon: unknown) => Sender;
+    allowClaim?: (name?: string) => Promise<void>;
+    claimed?: (from: unknown, icon: unknown, type?: unknown, intent?: unknown) => Sender;
     audit: Audit;
   },
 ): Promise<void> {
@@ -116,11 +118,27 @@ export async function fleetApi(
     // signed in. A body's `fromUid` without either is kept as a claim.
     const fromUid = sessionAsking(req);
     const you = !actor && ownerAsks(req);
-    if ((body.from !== undefined || body.icon !== undefined) && (fromUid || you)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
+    const claimedAny = body.from !== undefined || body.icon !== undefined || body.type !== undefined || body.intent !== undefined;
+    if (claimedAny && (fromUid || you)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
     if (body.icon !== undefined && body.from === undefined) throw new HttpError(400, 'icon stands beside a name: give from too, or leave both out', 'invalid_sender');
-    const said = body.from !== undefined || body.icon !== undefined ? (o.claimed ? o.claimed(body.from, body.icon) : unknownSender('', { ...(body.from !== undefined ? { claims: claimedName(body.from) } : {}), ...(body.icon !== undefined ? { icon: claimedIcon(body.icon) } : {}) })) : null;
+    if (body.type !== undefined && body.from === undefined) throw new HttpError(400, 'type stands beside a name: give from too, or leave both out', 'invalid_sender');
+    if (body.intent !== undefined && body.type === undefined) throw new HttpError(400, 'intent stands beside a type: give type too, or leave both out', 'invalid_sender');
+    const said = claimedAny
+      ? o.claimed
+        ? o.claimed(body.from, body.icon, body.type, body.intent)
+        : unknownSender('', {
+            ...(body.from !== undefined ? { claims: claimedName(body.from) } : {}),
+            ...(body.icon !== undefined ? { icon: claimedIcon(body.icon) } : {}),
+            ...(body.type !== undefined
+              ? { type: claimedType(body.type), intent: body.intent !== undefined ? claimedIntent(body.intent) : 'idle', ...(body.icon === undefined ? { avatar: avatarPath(claimedType(body.type), body.intent !== undefined ? claimedIntent(body.intent) : 'idle') } : {}) }
+              : {}),
+          })
+      : null;
     const claimed = said?.claims ?? (fromUid || you ? '' : (actor ?? (typeof body.fromUid === 'string' ? body.fromUid.trim() : '')));
     if (!said && claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
+    // Nobody ah can name sends only where claimed senders are allowed: a nameless mail is
+    // still an outside sender, so the switch is asked even with no name to check.
+    if (!fromUid && !you) await o.allowClaim?.(claimed || undefined);
     const rawTo = String(body.toUid ?? '');
     const kind = typeof body.kind === 'string' ? body.kind : undefined;
     const targetSpace = rawTo && rawTo !== '*' && !rawTo.startsWith('siblings') ? o.spaceOf?.(rawTo) : undefined;
@@ -131,6 +149,7 @@ export async function fleetApi(
       you,
       ...(claimed ? { claimed } : {}),
       ...(said?.icon ? { icon: said.icon } : {}),
+      ...(said?.type ? { type: said.type, intent: said.intent, ...(said.avatar ? { avatar: said.avatar } : {}) } : {}),
       toUid: check.resolvedTo,
       threadId: typeof body.threadId === 'string' ? body.threadId : null,
       kind,
@@ -257,6 +276,7 @@ export async function fleetApi(
     const owner = sessionAsking(req);
     const ownerUid = owner ?? (ownerAsks(req) ? forWhom : null);
     const claimedOwner = ownerUid ? null : (actor ?? forWhom);
+    if (!owner && !ownerAsks(req)) await o.allowClaim?.(claimedOwner || undefined);
     const space = requestedSpace ?? (actor ? g.get(actor)?.space ?? o.spaceOf?.(actor) ?? null : null);
     const task = await o.tasks.create({
       title: typeof body.title === 'string' ? body.title : '',
@@ -287,6 +307,7 @@ export async function fleetApi(
     return send(res, 200, task);
   }
   if ((m = route('PATCH', `/tasks/${TASK}`))) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await o.allowClaim?.();
     const body = await readJson(req, 256 * 1024);
     if (actor) {
       const existing = await o.tasks.get(m[1]);
@@ -328,6 +349,7 @@ export async function fleetApi(
   // Deleting a task, and its Undo: whoever may do the one may do the other.
   const restoring = route('POST', `/tasks/${TASK}/restore`);
   if ((m = restoring ?? route('DELETE', `/tasks/${TASK}`))) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await o.allowClaim?.();
     if (actor) {
       const existing = restoring ? o.tasks.justRemoved(m[1]) : await o.tasks.get(m[1]);
       const g = supGraph();

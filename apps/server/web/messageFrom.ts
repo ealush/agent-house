@@ -5,11 +5,19 @@ import { SENDER_UNKNOWN } from './senderUnknown.ts';
 
 export const isUnknown = (from: MessageFrom): boolean => from.kind === 'message' && from.event === 'unknown';
 
+/**
+ * A registered outside agent (`messageFrom` 6): the host checked its key and set `external`
+ * beside its registered name. Anything shaped otherwise is a claimed name with its doubt,
+ * exactly as before: a sender can't dress itself up as registered by saying so.
+ */
+export const isOutsideAgent = (from: MessageFrom): boolean =>
+  isUnknown(from) && !!from.claims && /^xa-[\w-]{1,64}$/.test(from.external ?? '');
+
 /** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
 export function fromLine(from: MessageFrom): string {
   const who = from.title || from.session;
   if (from.kind === 'answer') return `User, answering “${from.question ?? ''}”`;
-  if (isUnknown(from)) return from.claims ? `${from.icon ? `${from.icon} ` : ''}${from.claims} · name not verified` : SENDER_UNKNOWN;
+  if (isUnknown(from)) return from.claims ? `${from.icon ? `${from.icon} ` : ''}${from.claims} · ${isOutsideAgent(from) ? 'outside agent' : 'name not verified'}` : SENDER_UNKNOWN;
   if (from.by) return `${who}: ${ahLabel(from)}`;
   if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
   if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;

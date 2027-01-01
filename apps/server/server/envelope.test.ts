@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ahSays, forOlderHost, unknownSender, isEnvelopeLine, setEnvelopeKey, unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
+import { ahSays, externalSender, forOlderHost, unknownSender, isEnvelopeLine, setEnvelopeKey, unwrapMessage, wrapMessage, type MessageFrom } from './envelope.ts';
 import { linesFor } from './feed/landed.ts';
 import { ADAPTERS } from './feed/feed.ts';
 import { lastSaid } from './replies.ts';
@@ -131,4 +131,31 @@ test('a sender without a session may say a name and an emoji, signed as said and
   assert.equal(unwrapMessage(sent.replace('Cosmo', 'Owner')), null, 'changed claim');
   assert.equal(unwrapMessage(sent.replace(' claims="Cosmo"', '')), null, 'claim taken off');
   assert.deepEqual(forOlderHost(from, 'hi').from, from, 'not stripped here: an older host picks only the fields it knows, and signs with its own key');
+});
+
+test('a claimed type, intent and the host picture for them are signed as said too', () => {
+  const from = unknownSender('ef4a94b9', { claims: 'Cosmo', type: 'muse', intent: 'question', avatar: '/api/avatars/v1/muse-question.png' });
+  const sent = wrapMessage(from, 'Which one?');
+  assert.match(sent, /claims="Cosmo" type="muse" intent="question" avatar="\/api\/avatars\/v1\/muse-question\.png"/);
+  assert.deepEqual(unwrapMessage(sent), { from, body: 'Which one?' });
+  assert.equal(unwrapMessage(sent.replace('muse-question', 'muse-panic')), null, 'picture swapped');
+  assert.equal(unwrapMessage(sent.replace(' type="muse"', '')), null, 'type taken off');
+});
+
+test('a registered outside agent is signed as one, and still reads as nobody known to an older reader', () => {
+  const from = externalSender('ef4a94b9', { external: 'xa-0123abcd', message: 'xm-4567efgh', claims: 'Cosmo', type: 'muse', intent: 'question', avatar: '/api/avatars/v1/muse-question.png' });
+  // The old shape stands whole: an older reader shows the claimed name, name not verified.
+  assert.deepEqual(
+    { kind: from.kind, event: from.event, title: from.title, claims: from.claims },
+    { kind: 'message', event: 'unknown', title: 'Sender unknown', claims: 'Cosmo' },
+  );
+  const sent = wrapMessage(from, 'Which one?');
+  assert.match(sent, /claims="Cosmo" type="muse" intent="question" avatar="\/api\/avatars\/v1\/muse-question\.png" external="xa-0123abcd" message="xm-4567efgh"/);
+  assert.deepEqual(unwrapMessage(sent), { from, body: 'Which one?' });
+  assert.equal(unwrapMessage(sent.replace('xa-0123abcd', 'xa-99999999')), null, 'another agent named');
+  assert.equal(unwrapMessage(sent.replace(' external="xa-0123abcd"', '')), null, 'registration taken off');
+  assert.equal(unwrapMessage(sent.replace('xm-4567efgh', 'xm-99999999')), null, 'another ledger row named');
+  // A claimed sender can't dress itself up: the same tag without this host's signature is yours as typed.
+  const claimed = wrapMessage(unknownSender('ef4a94b9', { claims: 'Cosmo' }), 'Which one?').replace(' sig=', ' external="xa-0123abcd" message="xm-4567efgh" sig=');
+  assert.equal(unwrapMessage(claimed), null, 'external added by hand');
 });
