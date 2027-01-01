@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { request } from 'node:http';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +62,41 @@ test('register, approve, send and mail as the agent, reply from the session, rea
     const refused = await http(ah, 'POST', path, { token: ah.localToken(), body });
     assert.equal(refused.status, 403, `${path}: ${refused.body}`);
     assert.equal(refused.json().code, 'agent_unregistered', path);
+  }
+  // A made-up, empty or garbled session name is still nobody: the gate holds on
+  // this host, through a peer's prefix (refused before any proxying), and a terminal.
+  for (const said of ['madeup99', '', 'not a uid!']) {
+    const forged = await http(ah, 'POST', `/api/sessions/${uid}/send`, { token: ah.localToken(), headers: { 'x-ah-session': said }, body: { text: 'forged session words' } });
+    assert.equal(forged.status, 403, `x-ah-session ${JSON.stringify(said)}: ${forged.body}`);
+    assert.equal(forged.json().code, 'agent_unregistered', JSON.stringify(said));
+    const peer = await http(ah, 'POST', `/h/otherhost/api/sessions/${uid}/send`, { token: ah.localToken(), headers: { 'x-ah-session': said }, body: { text: 'forged peer words' } });
+    assert.equal(peer.status, 403, `peer x-ah-session ${JSON.stringify(said)}: ${peer.body}`);
+    assert.equal(peer.json().code, 'agent_unregistered', JSON.stringify(said));
+  }
+  // A real session's uid with no secret, or a wrong one, is nobody too.
+  for (const secret of [undefined, 'wrong-secret']) {
+    const headers: Record<string, string> = { 'x-ah-session': uid, ...(secret ? { 'x-ah-session-token': secret } : {}) };
+    for (const path of [`/api/sessions/${uid}/send`, `/h/otherhost/api/sessions/${uid}/send`]) {
+      const refused = await http(ah, 'POST', path, { token: ah.localToken(), headers, body: { text: 'borrowed name words' } });
+      assert.equal(refused.status, 403, `${path} secret=${secret}: ${refused.body}`);
+      assert.equal(refused.json().code, 'agent_unregistered', path);
+    }
+  }
+  // And a terminal is typing: the upgrade refuses the same forged names, local and peer.
+  const upgrade = (path: string, said: string) => new Promise<number>((resolve) => {
+    const req = request({ host: '127.0.0.1', port: ah.port, path, headers: {
+      host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`,
+      authorization: `Bearer ${ah.localToken()}`, 'x-ah-session': said,
+      connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
+      'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode ?? 0); });
+    req.on('error', () => resolve(0));
+    req.end();
+  });
+  for (const said of ['madeup99', '', uid]) {
+    assert.equal(await upgrade('/ws/@1', said), 403, `terminal x-ah-session ${JSON.stringify(said)}`);
+    assert.equal(await upgrade('/h/otherhost/ws/@1', said), 403, `peer terminal x-ah-session ${JSON.stringify(said)}`);
   }
   const ownerMail = await http(ah, 'POST', '/api/fleet/mailbox', { cookie, body: { toUid: uid, body: 'owner mail words' } });
   assert.equal(ownerMail.status, 201, ownerMail.body);
