@@ -103,6 +103,20 @@ export type MessageFrom = {
   claims?: string;
   /** One emoji that sender chose to stand beside its claimed name. */
   icon?: string;
+  /** What kind of agent it says it is (`muse`, …), beside a claimed name only: said, never checked. */
+  type?: string;
+  /** What it says it's doing (`question`, …), beside a `type` only. */
+  intent?: string;
+  /** The picture this host chose for that type and intent: a path on this host, drawn as sent.
+   *  Clients know no list of types; an explicit `icon` stands instead, and this is left out. */
+  avatar?: string;
+  /** A registered outside agent's id (`xa-…`, `messageFrom` 6), set by the host alone beside
+   *  `event: 'unknown'` and its registered name in `claims`: the same key sent it, which says
+   *  nothing about who or what is behind the key. A reader that doesn't know it shows the
+   *  claimed name with its doubt, as before; one that does says "outside agent" instead. */
+  external?: string;
+  /** That message's id in the host's outside-agent ledger, beside `external` only. */
+  message?: string;
 };
 
 /** Server → client stream messages (SSE event name = `type`). */

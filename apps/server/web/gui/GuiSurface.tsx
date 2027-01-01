@@ -21,7 +21,9 @@ import { adopt, arrived, isDelivering } from '../outboxFeed.ts';
 import { uploadWords } from '../outboxQueue.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText, sameList, type Item } from './reducer.ts';
-import { ahLabel, fromPeek, fromWhat, isUnknown } from '../messageFrom.ts';
+import { ahLabel, fromPeek, fromWhat, isOutsideAgent, isUnknown } from '../messageFrom.ts';
+import { OutsideName } from '../outsideAgent.tsx';
+import { ClaimedAvatar } from '../claimedAvatar.tsx';
 import { SENDER_UNKNOWN } from '../senderUnknown.ts';
 import { useFeed, type Older } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
@@ -296,16 +298,17 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   const live = gui.sessions?.lookup.get(from.session);
   const name = live?.title || from.title || from.session;
   const unknown = isUnknown(from);
+  const outside = isOutsideAgent(from);
   const what = fromWhat(from);
   const peek = fromPeek(from, text);
   return (
-    <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
+    <div className={`msg from ${from.kind}${outside ? ' outside' : ''}`} data-seq={seq} tabIndex={-1}>
       <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>
-        {unknown ? (from.icon ? <span className="from-chip-icon" aria-hidden>{from.icon}</span> : <Icon name="terminal" size={14} />) : <AgentLogo id={from.agent ?? null} size={18} />}
+        {unknown ? (from.avatar || from.icon ? <ClaimedAvatar from={from} base={gui.hostBase} /> : <Icon name="terminal" size={14} />) : <AgentLogo id={from.agent ?? null} size={18} />}
       </span>
-      <div className="from-card">
+      <div className={`from-card${outside ? ' outside' : ''}`}>
         <div className="from-head">
-          {unknown && from.claims ? <span className="from-claimed-label" title="Sent without a session: from the command line, or with an API token">{from.icon && <span className="from-icon" aria-hidden>{from.icon}</span>}<b className="from-claims">{from.claims}</b><span className="from-unverified">name not verified</span></span> : unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
+          {outside ? <span className="from-claimed-label">{(from.avatar || from.icon) && <span className="from-icon"><ClaimedAvatar from={from} base={gui.hostBase} size={18} /></span>}<OutsideName from={from} base={gui.hostBase}><b className="from-claims">{from.claims}</b></OutsideName><span className="from-unverified">outside agent</span></span> : unknown && from.claims ? <span className="from-claimed-label" title="Sent without a session: from the command line, or with an API token">{(from.avatar || from.icon) && <span className="from-icon"><ClaimedAvatar from={from} base={gui.hostBase} size={18} /></span>}<b className="from-claims">{from.claims}</b><span className="from-unverified">name not verified</span></span> : unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
             className="mention-chip session-chip"
             href={`#${encodeURIComponent(from.session)}`}
             title={`Open session ${name} (${from.session})`}
@@ -328,7 +331,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
             <UserParts parts={block.parts} />
           </div>
         ) : (
-          <button className="from-peek" dir="auto" aria-label={unknown && from.claims ? `${from.claims}, name not verified: ${peek}` : undefined} onClick={() => setOpen(true)}>{peek}</button>
+          <button className="from-peek" dir="auto" aria-label={outside ? `${from.claims}, outside agent: ${peek}` : unknown && from.claims ? `${from.claims}, name not verified: ${peek}` : undefined} onClick={() => setOpen(true)}>{peek}</button>
         )}
         {open && <MsgCopy text={text} />}
       </div>
@@ -1031,6 +1034,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     () => ({
       reply: (text) => void client.send(w.uid, text, true).catch((e) => showError(e, "Couldn't send")),
       fileUrl: (path) => (filesThere ? client.fs.url(path) : ''),
+      hostBase: client.base,
       resolvePath: (p) => (p.startsWith('/') || p.startsWith('~') ? p : `${w.cwd.replace(/\/$/, '')}/${p.replace(/^\.\//, '')}`),
       displayPath: (p) => {
         const root = w.projectPath.replace(/\/$/, '');

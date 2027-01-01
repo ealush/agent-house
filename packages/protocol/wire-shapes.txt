@@ -31,6 +31,7 @@ GET /api/capabilities.features.cwdGone: number
 GET /api/capabilities.features.draftOver: number
 GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
+GET /api/capabilities.features.externalAgents: number
 GET /api/capabilities.features.fileArchives: number
 GET /api/capabilities.features.fleet: number
 GET /api/capabilities.features.folderFiles: number
@@ -43,6 +44,7 @@ GET /api/capabilities.features.live: number
 GET /api/capabilities.features.logging: number
 GET /api/capabilities.features.media: number
 GET /api/capabilities.features.messageFrom: number
+GET /api/capabilities.features.externalAgents: number
 GET /api/capabilities.features.migration: number
 GET /api/capabilities.features.moveAccepted: number
 GET /api/capabilities.features.movePrepare: number
@@ -145,6 +147,7 @@ GET /api/hello.features.cwdGone: number
 GET /api/hello.features.draftOver: number
 GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
+GET /api/hello.features.externalAgents: number
 GET /api/hello.features.fileArchives: number
 GET /api/hello.features.fleet: number
 GET /api/hello.features.folderFiles: number
@@ -157,6 +160,7 @@ GET /api/hello.features.live: number
 GET /api/hello.features.logging: number
 GET /api/hello.features.media: number
 GET /api/hello.features.messageFrom: number
+GET /api/hello.features.externalAgents: number
 GET /api/hello.features.migration: number
 GET /api/hello.features.moveAccepted: number
 GET /api/hello.features.movePrepare: number
@@ -301,6 +305,7 @@ GET /api/state.features.cwdGone: number
 GET /api/state.features.draftOver: number
 GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
+GET /api/state.features.externalAgents: number
 GET /api/state.features.fileArchives: number
 GET /api/state.features.fleet: number
 GET /api/state.features.folderFiles: number
@@ -313,6 +318,7 @@ GET /api/state.features.live: number
 GET /api/state.features.logging: number
 GET /api/state.features.media: number
 GET /api/state.features.messageFrom: number
+GET /api/state.features.externalAgents: number
 GET /api/state.features.migration: number
 GET /api/state.features.moveAccepted: number
 GET /api/state.features.movePrepare: number
@@ -835,6 +841,7 @@ House GET /api/state.features.cwdGone: number
 House GET /api/state.features.draftOver: number
 House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
+House GET /api/state.features.externalAgents: number
 House GET /api/state.features.fileArchives: number
 House GET /api/state.features.fleet: number
 House GET /api/state.features.folderFiles: number
@@ -847,6 +854,7 @@ House GET /api/state.features.live: number
 House GET /api/state.features.logging: number
 House GET /api/state.features.media: number
 House GET /api/state.features.messageFrom: number
+House GET /api/state.features.externalAgents: number
 House GET /api/state.features.migration: number
 House GET /api/state.features.moveAccepted: number
 House GET /api/state.features.movePrepare: number
@@ -1291,6 +1299,7 @@ SSE /api/events state.features.cwdGone: number
 SSE /api/events state.features.draftOver: number
 SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
+SSE /api/events state.features.externalAgents: number
 SSE /api/events state.features.fileArchives: number
 SSE /api/events state.features.fleet: number
 SSE /api/events state.features.folderFiles: number
@@ -1303,6 +1312,7 @@ SSE /api/events state.features.live: number
 SSE /api/events state.features.logging: number
 SSE /api/events state.features.media: number
 SSE /api/events state.features.messageFrom: number
+SSE /api/events state.features.externalAgents: number
 SSE /api/events state.features.migration: number
 SSE /api/events state.features.moveAccepted: number
 SSE /api/events state.features.movePrepare: number

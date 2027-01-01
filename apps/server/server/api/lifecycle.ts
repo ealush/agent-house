@@ -35,6 +35,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { route, type Audit, type Route } from './router.ts';
 import { markYours, withYoursMeta } from '../yours.ts';
+import { isUnknown } from '../envelope.ts';
 
 /** `hidden`: removed Spaces' folders (server/spaces), short paths. */
 export async function projectSuggestions(config: Config, windowPaths: string[], hidden: Set<string> = new Set()): Promise<string[]> {
@@ -71,6 +72,7 @@ export type LifecycleRouteDeps = {
   settleHere: (row: LaunchRow) => Promise<Record<string, unknown>>;
   spaces: SpacesService;
   terminals: AttachedTerminals;
+  external: import('../external/service.ts').ExternalRegistry;
   /** Auto-subscribes a newly started Chief of Staff to Space worker events (waiting / finished). */
   subscribeChief?: (o: { uid: string; space: string | null }) => Promise<void>;
 };
@@ -104,7 +106,7 @@ function placementOf(body: Record<string, unknown>): string | null {
   return id;
 }
 
-export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, places, moves, launches, fleetTasks, settleHere, spaces, terminals, subscribeChief }: LifecycleRouteDeps): Route[] {
+export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, places, moves, launches, fleetTasks, settleHere, spaces, terminals, subscribeChief, external }: LifecycleRouteDeps): Route[] {
   /** Starts a session on this machine: what `POST /api/windows` answers. */
   const start = async (req: IncomingMessage, body: Record<string, unknown>, uid: string, log: Log, reserveTask?: ReserveTask, person = false): Promise<Record<string, unknown>> => {
     const preset = await withCatalog(core.preset(str(body.preset, 'preset', 40)));
@@ -416,6 +418,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
           throw new HttpError(403, 'only the human user may fork a session into a dangerous/bypass permission mode', 'upward_control_denied');
         }
       }
+      if (opt('prompt', MESSAGE_MAX) && isUnknown(saysWho(req))) await external.allowClaim();
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {

@@ -25,6 +25,11 @@ export type MailView = {
   claimedFrom?: string;
   /** One emoji beside a claimed name. */
   claimedIcon?: string;
+  /** What kind of agent it says it is, and what it's doing: said, never checked. */
+  claimedType?: string;
+  claimedIntent?: string;
+  /** The picture this host chose for that type and intent, a path on this host. */
+  claimedAvatar?: string;
   toUid: string;
   threadId: string | null;
   kind: MailKind;
@@ -69,7 +74,7 @@ function ackedMap(meta: Record<string, unknown>): Record<string, number> {
 }
 
 function view(r: MessageRow, forUid?: string | null): MailView {
-  const { [SENT_BY]: sent, [READ_BY]: _readBy, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string; icon?: string } };
+  const { [SENT_BY]: sent, [READ_BY]: _readBy, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string; icon?: string; type?: string; intent?: string; avatar?: string } };
   const perRecipient = forUid && isBroadcast(r.toUid) ? ackedMap(meta)[forUid] ?? null : null;
   const effectiveAcked = isBroadcast(r.toUid) && forUid ? (perRecipient ?? r.ackedAt) : r.ackedAt;
   return {
@@ -78,6 +83,9 @@ function view(r: MessageRow, forUid?: string | null): MailView {
     sender: r.fromUid ? 'session' : sent?.you === true ? 'you' : 'unknown',
     ...(!r.fromUid && typeof sent?.claimed === 'string' ? { claimedFrom: sent.claimed } : {}),
     ...(!r.fromUid && typeof sent?.icon === 'string' ? { claimedIcon: sent.icon } : {}),
+    ...(!r.fromUid && typeof sent?.type === 'string' ? { claimedType: sent.type } : {}),
+    ...(!r.fromUid && typeof sent?.intent === 'string' ? { claimedIntent: sent.intent } : {}),
+    ...(!r.fromUid && typeof sent?.avatar === 'string' ? { claimedAvatar: sent.avatar } : {}),
     toUid: r.toUid,
     threadId: r.threadId,
     kind: (MAIL_KINDS as readonly string[]).includes(r.kind) ? (r.kind as MailKind) : 'message',
@@ -154,6 +162,9 @@ export class MailboxStore {
     you?: boolean;
     claimed?: string;
     icon?: string;
+    type?: string;
+    intent?: string;
+    avatar?: string;
     toUid: string;
     threadId?: string | null;
     kind?: string;
@@ -183,7 +194,7 @@ export class MailboxStore {
     delete meta[SENT_BY];
     delete meta[READ_BY];
     delete meta.ackedBy;
-    if (!fromUid && (input.you || input.claimed || input.icon)) meta[SENT_BY] = input.you ? { you: true } : { ...(input.claimed ? { claimed: input.claimed.slice(0, 40) } : {}), ...(input.icon ? { icon: input.icon } : {}) };
+    if (!fromUid && (input.you || input.claimed || input.icon || input.type)) meta[SENT_BY] = input.you ? { you: true } : { ...(input.claimed ? { claimed: input.claimed.slice(0, 40) } : {}), ...(input.icon ? { icon: input.icon } : {}), ...(input.type ? { type: input.type, ...(input.intent ? { intent: input.intent } : {}), ...(input.avatar ? { avatar: input.avatar } : {}) } : {}) };
     const row = await this.db.mailboxMessage.create({
       data: {
         id: makeId('mb'),

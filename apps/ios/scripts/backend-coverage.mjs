@@ -42,6 +42,7 @@ const ELSEWHERE = {
   'POST /api/jobs/runs/(jr-[0-9a-f]{8})/withdraw': 'The asking session takes its own question back; in the app you close it by answering (`decide`).',
   'GET /api/notices': 'The same as `notices` in the state, for the CLI and tools.',
   'POST /api/notices': 'Raised by agent sessions (`notify_user`, `ah notify`).',
+  'GET /api/avatars/v1/([\\w.-]+)': 'A claimed sender\'s picture: the app fetches the path the host resolved and sent with the message (`MessageFrom.claimedAvatar`), knowing no list of types.',
   'GET /api/system/audit': 'Filtered audit log query for the CLI and fleet forensics; the app reads recent activity from `/api/auth/overview`.',
 };
 // Host to host: the host a session moves from calls these on the one it moves to.
@@ -55,6 +56,13 @@ ELSEWHERE['POST /api/auth/host/join'] = 'A machine joining this House calls it (
 // map as gaps (docs/native/PARITY.md tracks them) and don't fail the check; a route with
 // neither a call, a reason nor an entry here does.
 const PENDING = {
+  'GET /api/external/session/threads': 'Outside-agent threads are answered from the session they named, on web/CLI/MCP.',
+  'POST /api/external/threads/([\\w-]{1,40})/session-reply': 'Outside-agent replies are sent from the session they named, on web/CLI/MCP.',
+  'GET /api/external/agents/([\\w-]{1,40})/thread': 'Outside agent timeline awaits the native thread layer.',
+  'POST /api/external/threads/([\\w-]{1,40})/reply': 'Owner replies await the native thread layer.',
+  'POST /api/external/codes': 'Outside agent pairing awaits the native settings layer.',
+  'PUT /api/external/agents/([\\w-]{1,40})/grants': 'Outside agent grants await the native settings layer.',
+  'POST /api/external/agents/([\\w-]{1,40})/(pause|resume|revoke)': 'Outside agents await the native settings layer.',
   'GET /api/briefing': 'Briefing: the web page ships first; the native Briefing page is pending.',
   'GET /api/fs/archive/plan': 'Folder zip downloads: the native client follows the server and web stack (fileArchives 1).',
   'GET /api/fs/archive': 'Folder zip downloads: the native client follows the server and web stack (fileArchives 1).',

@@ -106,7 +106,7 @@ async function inside(path: string, roots: string[]): Promise<boolean> {
   return false;
 }
 
-const FROM = ['session', 'title', 'agent', 'role', 'space', 'event', 'subject', 'mail', 'question', 'run', 'claims', 'icon'] as const;
+const FROM = ['session', 'title', 'agent', 'role', 'space', 'event', 'subject', 'mail', 'question', 'run', 'claims', 'icon', 'type', 'intent', 'avatar'] as const;
 
 /** Who the hub says a message is from, as this ah writes it on the message; null for you. */
 /** The message a run of the hub's asks about. */
@@ -120,7 +120,7 @@ function saidBy(v: unknown): MessageFrom | null {
   const f = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   if (!['event', 'message', 'mail', 'answer'].includes(String(f.kind)) || typeof f.session !== 'string' || !/^[\w-]{1,40}$/.test(f.session)) return null;
   const unknown = f.kind === 'message' && f.event === 'unknown';
-  return { kind: f.kind, ...(f.by === 'ah' ? { by: 'ah' } : {}), ...Object.fromEntries(FROM.filter((k) => typeof f[k] === 'string' && (unknown || (k !== 'claims' && k !== 'icon'))).map((k) => [k, (f[k] as string).slice(0, k === 'claims' ? 40 : 300)])) } as MessageFrom;
+  return { kind: f.kind, ...(f.by === 'ah' ? { by: 'ah' } : {}), ...Object.fromEntries(FROM.filter((k) => typeof f[k] === 'string' && (unknown || !['claims', 'icon', 'type', 'intent', 'avatar'].includes(k))).map((k) => [k, (f[k] as string).slice(0, k === 'claims' ? 40 : 300)])) } as MessageFrom;
 }
 
 export function operations(d: ExecuteDeps): Record<string, Op> {

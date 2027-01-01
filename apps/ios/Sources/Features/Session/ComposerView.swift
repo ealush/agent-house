@@ -3011,7 +3011,7 @@ struct QueueTrayView: View {
                 HStack(spacing: 5) {
                     FromMark(from: item.from, size: 14)
                     if let claimed = item.from?.claimedName {
-                        ClaimedSenderLine(name: claimed, nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
+                        ClaimedSenderLine(name: claimed, beside: item.from?.isOutsideAgent == true ? "outside agent" : "name not verified", nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
                                           doubtFont: .ah(.caption), doubtColor: theme.muted)
                     } else {
                         Text(theirLine(item)).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)

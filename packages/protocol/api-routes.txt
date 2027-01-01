@@ -27,6 +27,15 @@ POST   ^\/api\/auth\/password$
 GET    ^\/api\/state$
 GET    ^\/api\/capabilities$
 GET    ^\/api\/events$
+GET    ^\/api\/external\/session\/threads$
+POST   ^\/api\/external\/threads\/([\w-]{1,40})\/session-reply$
+GET    ^\/api\/external\/agents\/([\w-]{1,40})\/thread$
+POST   ^\/api\/external\/threads\/([\w-]{1,40})\/reply$
+GET    ^\/api\/external\/agents$
+POST   ^\/api\/external\/codes$
+POST   ^\/api\/external\/requests\/([\w-]{1,40})\/(approve|deny)$
+PUT    ^\/api\/external\/agents\/([\w-]{1,40})\/grants$
+POST   ^\/api\/external\/agents\/([\w-]{1,40})\/(pause|resume|revoke)$
 GET    ^\/api\/briefing$
 GET    ^\/api\/projects$
 GET    ^\/api\/dir$
@@ -50,6 +59,7 @@ DELETE ^\/api\/hosts\/([\w-]{1,40})$
 GET    ^\/api\/kept$
 GET    ^\/api\/kept\/([\w-]{1,40})\/([\w-]{1,40})$
 DELETE ^\/api\/kept\/([\w-]{1,40})\/([\w-]{1,40})$
+GET    ^\/api\/avatars\/v1\/([\w.-]+)$
 POST   ^\/api\/sessions\/([\w:.-]{1,80})\/send$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/answer$
 GET    ^\/api\/sessions\/([\w-]{1,40})\/commands$
@@ -217,3 +227,11 @@ GET    ^\/api\/storage\/attachments$
 PUT    ^\/api\/storage\/attachments$
 GET    ^\/api\/trust$
 DELETE ^\/api\/trust$
+POST   ^\/api\/agent\/v1\/messages$  [agent]
+GET    ^\/api\/agent\/v1\/messages\/xm-[\w-]{1,40}$  [agent]
+GET    ^\/api\/agent\/v1\/inbox$  [agent]
+POST   ^\/api\/agent\/v1\/register\/challenge$  [registration]
+POST   ^\/api\/agent\/v1\/register$  [registration]
+GET    ^\/api\/agent\/v1\/register\/xr-[\w-]{1,40}\/status$  [agent]
+GET    ^\/api\/agent\/v1\/me$  [agent]
+GET    ^\/api\/agent\/v1\/targets$  [agent]

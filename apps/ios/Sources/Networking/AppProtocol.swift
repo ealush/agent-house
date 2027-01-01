@@ -70,6 +70,8 @@ enum AppProtocol {
         "askUser": 2,
         // What Send To used last: without it each device keeps its own.
         "summaryUsed": 1,
+        // Outside agents joining: a host can have it turned off (`AH_EXTERNAL_AGENTS=0`), which no update changes.
+        "externalAgents": 1,
         // END optional
     ]
 

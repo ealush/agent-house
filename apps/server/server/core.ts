@@ -42,6 +42,8 @@ import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
 import { queuedForGood, queueSaved } from './queued.ts';
+import type { ExternalDelivery } from './external/ledger.ts';
+import { deliverExternal } from './external/delivery.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
@@ -97,6 +99,7 @@ import { SetupRuns, type Said } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { claimedIcon, claimedName, clipped, namedSession, titleAmong } from './names.ts';
+import { avatarPath, claimedIntent, claimedType } from './avatars.ts';
 import { DomainError } from './errors.ts';
 import { jobSession, ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
@@ -2423,11 +2426,25 @@ export class Core {
     return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by ${namedSession(this.registry.get(by.session)?.title, by.session)}`;
   }
 
-  /** A name (and emoji) a sender without a session says is its own, checked against every session here: said, never known. */
-  claimedSender(from: unknown, icon: unknown): Sender {
+  /**
+   * A name a sender without a session says is its own, checked against every session here: said,
+   * never known. Beside it an emoji of its choosing, or what kind of agent it says it is and what
+   * it's doing: then this host's picture for that stands, unless the emoji was chosen explicitly.
+   */
+  claimedSender(from: unknown, icon: unknown, type?: unknown, intent?: unknown): Sender {
     if (icon !== undefined && from === undefined) throw new DomainError(400, 'icon stands beside a name: give from too, or leave both out', 'invalid_sender');
+    if (type !== undefined && from === undefined) throw new DomainError(400, 'type stands beside a name: give from too, or leave both out', 'invalid_sender');
+    if (intent !== undefined && type === undefined) throw new DomainError(400, 'intent stands beside a type: give type too, or leave both out', 'invalid_sender');
     const sessions = this.registry.everywhere().map((r) => [r.id, r.title] as const);
-    return unknownSender('', { ...(from !== undefined ? { claims: claimedName(from, sessions) } : {}), ...(icon !== undefined ? { icon: claimedIcon(icon) } : {}) });
+    const kind = type !== undefined ? claimedType(type) : undefined;
+    const doing = kind ? (intent !== undefined ? claimedIntent(intent) : 'idle') : undefined;
+    const mark = icon !== undefined ? claimedIcon(icon) : undefined;
+    return unknownSender('', {
+      ...(from !== undefined ? { claims: claimedName(from, sessions) } : {}),
+      ...(mark ? { icon: mark } : {}),
+      ...(kind ? { type: kind, intent: doing } : {}),
+      ...(kind && !mark ? { avatar: avatarPath(kind, doing) } : {}),
+    });
   }
 
   private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {
@@ -2846,6 +2863,42 @@ export class Core {
     if (!this.agentSession(w.uid)) return false;
     const command = await t.paneCommand(w.id).catch(() => null);
     return command !== null && shellPromptCommand(command);
+  }
+
+  canReceiveExternal(w: WindowView) {
+    const rec = this.registry.get(w.uid);
+    return !!w.agent && !w.host && !!rec && this.registry.isLocal(rec) && rec.lifecycle === 'live' &&
+      this.agentSession(w.uid) && !this.agentGone(w) && confirms(this.feedOf(w.uid, w.agent));
+  }
+
+  /** A ledger delivery never resolves a fuzzy ref, resumes a session or calls send(). */
+  async sendExternal(item: ExternalDelivery, inScope: () => boolean) {
+    return this.withInput(item.uid, async () => {
+      const window = () => this.state?.windows.find(x => x.uid === item.uid);
+      const w = window();
+      if (!w) return 'refused' as const;
+      return deliverExternal(item, {
+        alive: () => !this.stopping && !this.stopped && window()?.id === w.id && window()?.agent === w.agent && this.canReceiveExternal(w) && inScope(),
+        idle: () => {
+          const current = window();
+          return w.status === 'idle' && !!current && current.status === 'idle' && !current.ask && !current.askId && !starting(current) &&
+            !this.atLimit(current) && !this.justSent(item.uid) && !this.queues.watching(item.uid) &&
+            !this.queues.items(item.uid).length && !this.queues.leftIn(item.uid).length;
+        },
+        blocked: async () => await this.exitedSince(w) || !!(await this.asksFirst(w)) || (await this.inputBox(w.id)) !== '',
+        mark: async () => {
+          await this.snapshots.turnStart(item.uid, item.text);
+          return this.transcriptMark(w);
+        },
+        landed: async mark => (await this.landed(item.uid, [{ text: item.text, mark }]))[0]?.landed === 'yes',
+        paste: async () => {
+          this.markSent(item.uid);
+          this.clocks.begin(item.uid);
+          await t.pasteText(w.id, item.text, true, { agent: true,
+            asks: (tail, before) => takesEnter(tail, this.preset(w.agent!), item.text, before) });
+        },
+      });
+    });
   }
 
   /** What must hold before a message is typed, looked at now: throws what's in its way. */
