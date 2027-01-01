@@ -307,6 +307,7 @@ export async function fleetApi(
     return send(res, 200, task);
   }
   if ((m = route('PATCH', `/tasks/${TASK}`))) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await o.allowClaim?.();
     const body = await readJson(req, 256 * 1024);
     if (actor) {
       const existing = await o.tasks.get(m[1]);
@@ -348,6 +349,7 @@ export async function fleetApi(
   // Deleting a task, and its Undo: whoever may do the one may do the other.
   const restoring = route('POST', `/tasks/${TASK}/restore`);
   if ((m = restoring ?? route('DELETE', `/tasks/${TASK}`))) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await o.allowClaim?.();
     if (actor) {
       const existing = restoring ? o.tasks.justRemoved(m[1]) : await o.tasks.get(m[1]);
       const g = supGraph();
