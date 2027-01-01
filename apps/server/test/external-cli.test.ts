@@ -52,6 +52,16 @@ test('register, approve, send and mail as the agent, reply from the session, rea
   assert.equal(claimedMail.json().code, 'agent_unregistered');
   const namelessNotice = await http(ah, 'POST', '/api/notices', { token: ah.localToken(), body: { text: 'nameless notice' } });
   assert.equal(namelessNotice.status, 403, namelessNotice.body);
+  for (const [path, body] of [
+    [`/api/sessions/${uid}/send`, { text: 'nameless send' }],
+    ['/api/fleet/tasks', { title: 'nameless task' }],
+    ['/api/jobs/ask', { question: 'nameless ask?' }],
+    [`/api/sessions/${uid}/fork`, { prompt: 'nameless fork words' }],
+  ] as const) {
+    const refused = await http(ah, 'POST', path, { token: ah.localToken(), body });
+    assert.equal(refused.status, 403, `${path}: ${refused.body}`);
+    assert.equal(refused.json().code, 'agent_unregistered', path);
+  }
   const ownerMail = await http(ah, 'POST', '/api/fleet/mailbox', { cookie, body: { toUid: uid, body: 'owner mail words' } });
   assert.equal(ownerMail.status, 201, ownerMail.body);
 
