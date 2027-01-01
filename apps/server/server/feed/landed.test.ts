@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,6 +111,29 @@ test("a new session's first prompt is found in a transcript that stamps no times
     writeFileSync(file, grokUser('Reply with exactly the word PONG1 and nothing else.', 0));
     assert.equal(await conversationHas(mark, file, 'Reply with exactly the word PONG1 and nothing else.'), true);
     assert.equal(await conversationHas(mark, file, 'something never said'), false, 'still only what it says');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a transcript rewritten under the mark still has the message; one that is not there is never typed again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    writeFileSync(file, line({ type: 'assistant', content: 'P'.repeat(4000) }));
+    const mark = await markConversation('grok', file);
+    const said = 'Opened separate draft PR #1784.';
+    const userLine = grokUser(said);
+    assert.ok(userLine.length < mark.size, 'the delivery has to sit wholly before the old offset');
+    // One long line after the delivery, so the old offset falls inside it rather than on a newline.
+    writeFileSync(file, userLine + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    assert.ok(buf.indexOf(said) < mark.size, 'the delivery itself is before the mark');
+    assert.equal(await conversationHas(mark, file, said), true);
+    assert.equal(await landing(mark, file, 'never typed this'), 'unsure', 'the boundary is gone: not typed again, nor said to be there');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -52,8 +52,9 @@ export type Sought = {
 /**
  * - `yes`: a turn of yours is this message, or is made of messages ah typed, this one among them.
  * - `unsure`: a turn could be it (`couldBe`: "Do not merge PR #801" has all of "merge PR #801"),
- *   or the conversation can't be read from its mark. Never typed again unasked, and never said
- *   to have arrived.
+ *   or the conversation can't be read from its mark (it shrank past the mark, or the mark sits
+ *   mid-line after a rewrite and no turn is the message). Never typed again unasked, and never
+ *   said to have arrived.
  * - `no`: no turn could be it. Only then may it be typed again.
  */
 export type Landing = {
@@ -252,23 +253,46 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since, queued: [] };
   }
   const size = (await stat(file).catch(() => null))?.size ?? 0;
-  const start = (mark: ConversationMark) => (mark.file === file ? mark.size : 0);
+  // Mid-line, the file was rewritten under the mark (Grok rewrites chat_history.jsonl, and the
+  // old offset lands inside a longer line). Bytes from there on are not what was typed after:
+  // read from the start. An exact turn is the message. The boundary is gone, so a miss is not
+  // typed again, and the same words said earlier can confirm a later send of them.
+  const placed = await Promise.all(marks.map(async (mark) => {
+    const at = mark.file === file ? mark.size : 0;
+    const stale = mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
+    return { at, stale };
+  }));
   const turns = new Map<number, Entry>();
   const queued = new Map<number, string>();
   const ends = new Map<number, number>();
   let read = 0;
-  for (const from of [...new Set(marks.map(start))].sort((a, b) => a - b)) {
+  for (const from of [...new Set(placed.map((p) => (p.stale ? 0 : p.at)))].sort((a, b) => a - b)) {
     // Shrunk below the mark: rewritten, and nobody can tell what came after it.
     if (from > size) continue;
     if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued);
     ends.set(from, read);
   }
-  const since = marks.map((mark): Since => {
-    const from = start(mark);
+  const since = placed.map((p, i): Since => {
+    if (p.stale) return { whole: false, from: 0, came: () => true };
+    const { at: from } = p;
+    const mark = marks[i];
     const whole = ends.get(from) === size;
     return { whole, from, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
   });
   return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since, queued: [...queued].map(([key, text]) => ({ key, text })) };
+}
+
+/** Whether `at` is still the start of a line: the byte before it is a newline. */
+async function lineBoundary(file: string, at: number): Promise<boolean> {
+  const fh = await open(file, 'r').catch(() => null);
+  if (!fh) return false;
+  try {
+    const buf = Buffer.alloc(1);
+    const { bytesRead } = await fh.read(buf, 0, 1, at - 1);
+    return bytesRead === 1 && buf[0] === 0x0a;
+  } finally {
+    await fh.close();
+  }
 }
 
 /** The entries of a line transcript between two offsets, each by where its line starts. */
