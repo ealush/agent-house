@@ -57,7 +57,7 @@ const feed = {
 const agents = {
   pending: [{
     id: 'xr-1', name: 'Carti', avatarType: 'muse', about: 'Shoham’s Muse, asking to message the chief.',
-    fingerprint: 'SHA256:9f2c1ab4', source: 'the command line', askedSpaceIds: ['ah'],
+    fingerprint: 'SHA256:9f2c1ab4', source: 'the command line', askedSpaceIds: ['ah'], permissions: ['message sessions', 'receive replies'], expiresAt: Date.now() + 86_400_000,
   }],
   agents: [{ id: 'xa-0123abcd', name: 'Cosmo', avatarType: 'muse', about: 'Evyatar’s Muse.', state: 'active', fingerprint: 'SHA256:77aa10c3', lastSeenAt: Date.now(), spaceIds: ['ah'] }],
   spaces: [{ id: 'ah', name: 'Ah' }, { id: 'home', name: 'Home' }],
@@ -152,7 +152,11 @@ for (const [name, options] of [
         await page.goto(`http://localhost:${ah.port}/#sessions`);
         const card = page.locator('.outside-ask', { hasText: 'Carti' });
         await card.waitFor({ timeout: 20_000 });
-        assert.match(await card.innerText(), /Carti\s+outside agent/);
+        assert.match(await page.locator('body').innerText(), /Needs you/);
+        assert.match(await card.innerText(), /Carti wants to join Agent House\s+outside agent/);
+        assert.match(await card.innerText(), /Until you approve, it cannot send anything/);
+        assert.match(await card.innerText(), /Requested: message sessions, receive replies/);
+        assert.match(await card.innerText(), /This request expires/);
         assert.match(await card.innerText(), /unsigned words claiming the name are refused/);
         assert.match(await card.innerText(), /Ah\s+· asked for/);
         assert.equal(await card.locator('input[type=checkbox]:checked').count(), 0, 'none pre-ticked');

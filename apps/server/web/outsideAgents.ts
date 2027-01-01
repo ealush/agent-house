@@ -18,6 +18,7 @@ export type OutsideRequest = {
   source?: string;
   /** The Spaces it asked for, by id: marked on the card, never pre-ticked. */
   askedSpaceIds: string[];
+  permissions: string[];
   expiresAt?: number;
 };
 
@@ -38,7 +39,8 @@ export type OutsideAgent = {
 export type OutsideAgents = { pending: OutsideRequest[]; agents: OutsideAgent[]; spaces: OutsideSpace[] };
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const num = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined;
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const rows = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [];
@@ -61,6 +63,7 @@ export function readOutsideAgents(body: unknown): OutsideAgents {
       fingerprint: str(r.fingerprint),
       source: str(r.source),
       askedSpaceIds: strs(r.askedSpaceIds ?? r.spaceIds),
+      permissions: strs(r.permissions ?? r.requestedPermissions),
       expiresAt: num(r.expiresAt),
     }));
   const agents = rows(b.agents ?? b.approved)

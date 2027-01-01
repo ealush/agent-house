@@ -60,14 +60,15 @@ export function OutsideApprovalCard({ ask, spaces, base = '', onDecided }: { ask
       <div className="card-head">
         <Mark type={ask.avatarType} icon={ask.icon} base={base} />
         <span className="card-title">
-          <b>{ask.name}</b> <span className="outside-quiet">outside agent</span>
+          <b>{ask.name} wants to join Agent House</b> <span className="outside-quiet">outside agent</span>
         </span>
       </div>
       <p className="outside-words">
-        {ask.name} asks to message your sessions from outside Agent House{ask.source ? ` (${ask.source})` : ''}. Approving registers its key under this name: messages signed with
-        that key stand as {ask.name}, and unsigned words claiming the name are refused. Sessions it messages may act on what it says.
+        {ask.name}{ask.avatarType ? ` (${ask.avatarType})` : ''} asks to communicate with Agent House{ask.source ? ` from ${ask.source}` : ''}. Until you approve, it cannot send anything. Approving registers its key under this name: messages signed with that key stand as {ask.name}, and unsigned words claiming the name are refused. Sessions it messages may act on what it says.
       </p>
       {ask.about && <p className="outside-words" dir="auto">{ask.about}</p>}
+      <p className="outside-words">Requested: {ask.permissions.length ? ask.permissions.join(', ') : 'message sessions in the Spaces you choose, and receive replies'}.</p>
+      {ask.expiresAt && <p className="outside-words outside-quiet">This request expires {new Date(ask.expiresAt).toLocaleString()}.</p>}
       {ask.fingerprint && (
         <p className="outside-words outside-fingerprint">
           Key <code>{ask.fingerprint}</code>

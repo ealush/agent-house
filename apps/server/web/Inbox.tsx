@@ -310,7 +310,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     } catch {}
   };
   const order = [by, only, asking.map((w) => w.key), teams.map((t) => [t.w.key, t.workers.map((w) => w.key)]), recently.map((w) => w.key), quietOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
-  const needs = asking.length + cards;
+  const needs = asking.length + cards + (outsideAsks?.pending.length ?? 0);
   // For the menu: how many need you in each Space, also in one you're not looking at.
   const needsThere = needsBy(all, (x) => `${x.host}\n${placedSpace(x, spaced)}`);
   // What needs you, most urgent first: the first two open, each other one line that opens in place.
@@ -603,11 +603,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
 
             <div className="inbox-col">
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
-            {asks.length === 0 && columns && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
+            {asks.length === 0 && !outsideAsks?.pending.length && columns && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
+            {asks.length === 0 && !!outsideAsks?.pending.length && <SectionLabel count={outsideAsks.pending.length} first flip="h:waiting">Needs you</SectionLabel>}
             {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
-                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
+                {needs > 0 ? <SectionLabel count={needs} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
                 <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
               </>
             )}
