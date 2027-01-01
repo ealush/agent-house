@@ -735,6 +735,18 @@ import ImageIO
     #expect(MessageFrom(kind: "message", session: "a1", event: "unknown", avatar: "/api/avatars/v1/muse-idle.png").claimedAvatar == nil)
     let wrongAvatar = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Cosmo","avatar":7}"#.utf8))
     #expect(wrongAvatar.isUnknown && wrongAvatar.claimedName == "Cosmo" && wrongAvatar.claimedAvatar == nil)
+    // A registered outside agent (`messageFrom` 6): the host's `external` beside its name
+    // stands as "outside agent", never with the claimed name's doubt.
+    let registered = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Cosmo","type":"muse","intent":"question","avatar":"/api/avatars/v1/muse-question.png","external":"xa-0123abcd","message":"xm-4567efgh"}"#.utf8))
+    #expect(registered.isOutsideAgent && registered.heading == "Cosmo · outside agent" && registered.spoken == "Message from Cosmo, outside agent.")
+    #expect(registered.claimedAvatar == "/api/avatars/v1/muse-question.png")
+    // Anything shaped otherwise keeps the doubt: no id, a malformed one, a wrong-typed one.
+    for external in ["", "xa-", "cosmo", "xa-../etc"] {
+        let dressed = MessageFrom(kind: "message", session: "a1", event: "unknown", claims: "Cosmo", external: external)
+        #expect(!dressed.isOutsideAgent && dressed.heading == "Cosmo · name not verified", "\(external)")
+    }
+    let wrongExternal = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown","claims":"Cosmo","external":7}"#.utf8))
+    #expect(!wrongExternal.isOutsideAgent && wrongExternal.heading == "Cosmo · name not verified")
     // Another session's message by that name is still that session's.
     #expect(!MessageFrom(kind: "message", session: "a1", title: "Sender unknown").isUnknown)
     // A claim beside a named session is not read: it is that session's message.

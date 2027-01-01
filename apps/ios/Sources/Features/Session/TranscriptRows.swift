@@ -419,6 +419,8 @@ struct RadialTransferRing: View {
 /// some room and nothing after it is pushed out.
 struct ClaimedSenderLine: View {
     let name: String
+    /// What stands beside the name: its doubt, or, for a registered outside agent, what it is.
+    var beside: String = "name not verified"
     let nameFont: Font
     let nameColor: Color
     let doubtFont: Font
@@ -434,7 +436,7 @@ struct ClaimedSenderLine: View {
             .accessibilityIdentifier("claimed-name")
     }
     private var doubt: some View {
-        Text("name not verified")
+        Text(beside)
             .font(doubtFont)
             .foregroundStyle(doubtColor)
             // On its own line at the largest sizes it wraps: never cut, and never wider than what holds it.
@@ -502,7 +504,8 @@ struct FromCard: View {
             HStack(spacing: 8) {
                 FromMark(from: from, size: 18)
                 if let claimed = from.claimedName {
-                    ClaimedSenderLine(name: claimed, nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
+                    ClaimedSenderLine(name: claimed, beside: from.isOutsideAgent ? "outside agent" : "name not verified",
+                                      nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
                                       doubtFont: .ah(.footnote), doubtColor: theme.muted)
                 } else if from.isUnknown {
                     Text(MessageFrom.senderUnknown)

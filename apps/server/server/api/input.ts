@@ -19,12 +19,13 @@ export type InputRouteDeps = {
   audit: Audit;
   core: Core;
   drafts: Drafts;
+  external: import('../external/service.ts').ExternalRegistry;
 };
 
 /** The prompt the caller saw (`askId`) and answers, optional: older clients send none. */
 const promptSeen = (body: any): string | undefined => (body.prompt === undefined || body.prompt === null ? undefined : str(body.prompt, 'prompt', 64));
 
-export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
+export function inputRoutes({ audit, core, drafts, external }: InputRouteDeps): Route[] {
   /** A yes that's yours alone, asked for by someone else: by which rule, never the command (its session's conversation has it). */
   const refused = (req: IncomingMessage, uid: string) => (err: unknown): never => {
     if (err instanceof DomainError && err.code === 'guardrail_blocked') audit(req, 'session.approve.refused', { uid, rule: err.more?.rule });
@@ -64,6 +65,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const claimed = body.from !== undefined || body.icon !== undefined || body.type !== undefined || body.intent !== undefined;
       if (claimed && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
       const by = isUnknown(says) && claimed ? core.claimedSender(body.from, body.icon, body.type, body.intent) : says;
+      if (isUnknown(says)) await external.allowClaim(typeof by === 'object' ? by?.claims : undefined);
       let out;
       try {
         out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
@@ -202,6 +204,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req);
       const title = body.title === undefined ? undefined : str(body.title, 'title', 200);
       const note = body.note === undefined ? undefined : str(body.note, 'note', 1000);
+      if (isUnknown(saysWho(req))) await external.allowClaim();
       const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req), by: saysWho(req) });
       audit(req, 'session.forward', { uid: m[1], hasAsk: !!out.ask, answerable: out.answerable });
       return send(res, 200, out);

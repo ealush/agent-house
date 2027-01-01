@@ -69,6 +69,7 @@ export async function fleetApi(
     spaceNow?: (name: string) => string;
     wake?: (uid: string, text: string, actorUid: string | null, from: Sender) => Promise<void>;
     /** A claimed name checked against this host's sessions (Core.claimedSender). */
+    allowClaim?: (name?: string) => Promise<void>;
     claimed?: (from: unknown, icon: unknown, type?: unknown, intent?: unknown) => Sender;
     audit: Audit;
   },
@@ -135,6 +136,9 @@ export async function fleetApi(
       : null;
     const claimed = said?.claims ?? (fromUid || you ? '' : (actor ?? (typeof body.fromUid === 'string' ? body.fromUid.trim() : '')));
     if (!said && claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
+    // Nobody ah can name sends only where claimed senders are allowed: a nameless mail is
+    // still an outside sender, so the switch is asked even with no name to check.
+    if (!fromUid && !you) await o.allowClaim?.(claimed || undefined);
     const rawTo = String(body.toUid ?? '');
     const kind = typeof body.kind === 'string' ? body.kind : undefined;
     const targetSpace = rawTo && rawTo !== '*' && !rawTo.startsWith('siblings') ? o.spaceOf?.(rawTo) : undefined;
@@ -272,6 +276,7 @@ export async function fleetApi(
     const owner = sessionAsking(req);
     const ownerUid = owner ?? (ownerAsks(req) ? forWhom : null);
     const claimedOwner = ownerUid ? null : (actor ?? forWhom);
+    if (!owner && !ownerAsks(req)) await o.allowClaim?.(claimedOwner || undefined);
     const space = requestedSpace ?? (actor ? g.get(actor)?.space ?? o.spaceOf?.(actor) ?? null : null);
     const task = await o.tasks.create({
       title: typeof body.title === 'string' ? body.title : '',
@@ -302,6 +307,7 @@ export async function fleetApi(
     return send(res, 200, task);
   }
   if ((m = route('PATCH', `/tasks/${TASK}`))) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await o.allowClaim?.();
     const body = await readJson(req, 256 * 1024);
     if (actor) {
       const existing = await o.tasks.get(m[1]);
@@ -343,6 +349,7 @@ export async function fleetApi(
   // Deleting a task, and its Undo: whoever may do the one may do the other.
   const restoring = route('POST', `/tasks/${TASK}/restore`);
   if ((m = restoring ?? route('DELETE', `/tasks/${TASK}`))) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await o.allowClaim?.();
     if (actor) {
       const existing = restoring ? o.tasks.justRemoved(m[1]) : await o.tasks.get(m[1]);
       const g = supGraph();
