@@ -132,3 +132,12 @@ test('a sender without a session may say a name and an emoji, signed as said and
   assert.equal(unwrapMessage(sent.replace(' claims="Cosmo"', '')), null, 'claim taken off');
   assert.deepEqual(forOlderHost(from, 'hi').from, from, 'not stripped here: an older host picks only the fields it knows, and signs with its own key');
 });
+
+test('a claimed type, intent and the host picture for them are signed as said too', () => {
+  const from = unknownSender('ef4a94b9', { claims: 'Cosmo', type: 'muse', intent: 'question', avatar: '/api/avatars/v1/muse-question.png' });
+  const sent = wrapMessage(from, 'Which one?');
+  assert.match(sent, /claims="Cosmo" type="muse" intent="question" avatar="\/api\/avatars\/v1\/muse-question\.png"/);
+  assert.deepEqual(unwrapMessage(sent), { from, body: 'Which one?' });
+  assert.equal(unwrapMessage(sent.replace('muse-question', 'muse-panic')), null, 'picture swapped');
+  assert.equal(unwrapMessage(sent.replace(' type="muse"', '')), null, 'type taken off');
+});

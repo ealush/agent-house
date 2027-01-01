@@ -7899,6 +7899,10 @@ ul.queue-items {
   margin-block: 0;
 }
 
+/* The host's picture for a claimed sender: pixel art, kept crisp at the size it stands. */
+.claimed-avatar { display: block; object-fit: contain; image-rendering: pixelated; flex: none; }
+.queue-from .claimed-avatar { display: inline-block; vertical-align: -4px; margin-right: 4px; }
+
 /* What another session or the host sent, in its place in the queue (server/queue.ts). */
 .queue-from {
   overflow: hidden;

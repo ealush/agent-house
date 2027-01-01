@@ -329,6 +329,7 @@ extension HostFiles {
             place: session.filesAPI.place,
             away: !session.reach.files,
             load: { [session] path in await session.readFile(path) },
+            avatar: { [api = session.api] path in try? await api.send(api.request("GET", path)) },
             open: session.reach.files ? open : nil,
             browse: session.reach.files ? browse : nil,
             kept: session.files,

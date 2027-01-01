@@ -39,6 +39,7 @@ before(async () => {
   assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Leave the search out of the notes' } })).status, 200);
   assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Cosmo words here', from: 'Cosmo', icon: '🪐' } })).status, 200);
   assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Name only words', from: 'Helper' } })).status, 200);
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Cosmo asks which', from: 'Cosmo', type: 'muse', intent: 'question' } })).status, 200);
   assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { ...nobody, body: { text: 'Long name words', from: 'A'.repeat(40) } })).status, 200);
   await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/feed?limit=50`)).json().entries.some((e: any) => e.from), 30_000, 'heard');
   // One at work holds what it's sent in its queue.
@@ -47,6 +48,7 @@ before(async () => {
   await until(async () => (await windows(ah)).find((w) => w.uid === busy)?.status === 'busy', 20_000, 'working');
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { ...nobody, body: { text: 'Then delete the old index' } })).json().outcome, 'queued');
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { ...nobody, body: { text: 'Then tell the chief', from: 'Cosmo', icon: '🪐' } })).json().outcome, 'queued');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { ...nobody, body: { text: 'Then ask the chief', from: 'Cosmo', type: 'muse', intent: 'panic' } })).json().outcome, 'queued');
   assert.equal((await http(ah, 'POST', '/api/jobs/ask', { ...nobody, body: { question: 'Ship the release today?', options: ['Yes', 'Wait'] } })).status < 300, true);
   assert.ok((await http(ah, 'POST', '/api/notices', { ...nobody, body: { text: 'The docs build is green' } })).status < 300);
   browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] }));
@@ -188,6 +190,14 @@ for (const [engine, type, path] of [['Chromium', chromium, chrome], ['WebKit', w
           assert.equal(await cosmo.locator('.chip').evaluate((e) => getComputedStyle(e).display), 'none', 'no margin chip on a phone');
           assert.equal(await cosmo.locator('a').count(), 0, 'no session to open');
           assert.match(await page.locator('.msg.from', { hasText: 'Name only words' }).innerText(), /Helper\s+name not verified/);
+          // A claimed type and intent: the host's picture stands beside the name, loaded from the host.
+          const pictured = page.locator('.msg.from', { hasText: 'Cosmo asks which' });
+          assert.match(await pictured.innerText(), /Cosmo\s+name not verified/);
+          const pic = pictured.locator('.from-icon img.claimed-avatar');
+          await pic.waitFor({ timeout: 20_000 });
+          assert.match(await pic.getAttribute('src') ?? '', /\/api\/avatars\/v1\/muse-question\.png$/);
+          assert.ok(await pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 'the picture loaded');
+          assert.equal(await pictured.locator('a').count(), 0, 'the picture opens nothing');
           assert.match(await page.locator('.msg.from', { hasText: 'Leave the search out' }).innerText(), /^Sender unknown/);
           const long = page.locator('.msg.from', { hasText: 'Long name words' });
           assert.match(await long.innerText(), /A{40}\s+name not verified/);
@@ -198,6 +208,9 @@ for (const [engine, type, path] of [['Chromium', chromium, chrome], ['WebKit', w
           const queued = page.locator('.queue-row.theirs', { hasText: 'Then tell the chief' });
           await queued.waitFor({ timeout: 20_000 });
           assert.equal((await queued.locator('.queue-from').innerText()).trim(), '🪐 Cosmo name not verified');
+          const queuedPic = page.locator('.queue-row.theirs', { hasText: 'Then ask the chief' });
+          assert.equal((await queuedPic.locator('.queue-from').innerText()).trim(), 'Cosmo name not verified');
+          assert.match(await queuedPic.locator('img.claimed-avatar').getAttribute('src') ?? '', /muse-panic\.png$/);
         } finally { await ctx.close(); }
       }
     } finally { if (own !== browser) await own.close(); }

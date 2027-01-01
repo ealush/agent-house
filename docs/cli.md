@@ -33,8 +33,12 @@ ah terminate "flaky login"               # end it. The conversation stays in his
 
 The agent reads `--prompt`, and what `ah send` says, as from "Sender unknown": a command line looks the same
 whoever typed it. Only words you send in ah, signed in, are [yours](../SECURITY.md). A program without a
-session may say who it is: `ah send <target> "…" --from "Cosmo" --icon 🪐` (the same on `ah mail send`, or
-`AH_FROM` / `AH_FROM_ICON` set once; an icon stands beside a name, never alone). The name is shown as said, with "name not verified": it opens nothing,
+session may say who it is: `ah send <target> "…" --from "Cosmo" --type muse --intent question` (the same on
+`ah mail send`, or `AH_FROM` / `AH_TYPE` / `AH_INTENT` set once). The type says what kind of agent it is
+(`muse`, `grokbot`, `duet`, `dots`, `instinct`, `hermes`, `openclaw`) and the intent what it's doing
+(`idle`, `question`, `panic`, `notice`, `working`, `done`, `error`, `sleeping`); the host picks the picture
+beside the name, so clients need no list of types. An explicit `--icon 🪐` (or `AH_ICON`) stands instead of
+the picture. A type or an icon stands beside a name, never alone; an intent beside a type. The name is shown as said, with "name not verified": it opens nothing,
 answers nothing, and never counts as yours or a session's. In a session `--from` is refused: it has its own name.
 A default from `AH_FROM` never breaks a send: where the sender is known (a session, or sign-in off) it is dropped.
 
