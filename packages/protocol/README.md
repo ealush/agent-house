@@ -143,10 +143,9 @@ really sends, and decoding those exact bytes in the app, catches drift in both d
 without rewriting either side. Once routes declare their schemas in code, generate the
 manifest (and an OpenAPI document for the HTTP part) from those declarations.
 
-### Outside agent protocol v1 (disabled pending approval UI)
+### Outside agent protocol v1
 
-The registry uses its own routes in [api-routes.txt](api-routes.txt). It does not change
-API_VERSION or advertise a feature yet. Neither the agent key nor a registration code is
+The registry uses its own routes in [api-routes.txt](api-routes.txt). It does not change API_VERSION. The CLI is `ah agent register|status|targets|inbox`, `ah send|mail send --as PROFILE`, and inside a session `ah agent threads|reply` (MCP: `external_threads`, `external_reply`). Neither the agent key nor a registration code is
 accepted as a sign-in. Every base64url value here is unpadded and canonical.
 
 1. POST `/api/agent/v1/register/challenge` with `X-AH: 1` and either the CLI/API bearer or
@@ -191,7 +190,10 @@ refused targets included.
 
 The owner can GET `/api/external/agents/<id>/thread?targetUid=<uid>` (omit the filter
 for all targets, use `before` for older pages) and POST `/api/external/threads/<id>/reply`
-with `{body,clientId}`. The answer goes directly to the outside agent, even if the target
-has stopped. An agent signs GET `/api/agent/v1/inbox?after=0&wait=25` with the exact
+with `{body,clientId}`; the session a thread named answers through
+POST `/api/external/threads/<id>/session-reply` the same way (`ah agent reply`, MCP
+`external_reply`), and no other session may. A reply's `clientId` stands for one reply
+for seven days, like a signed message's request ID. The answer goes directly to the
+outside agent, even if the target has stopped. An agent signs GET `/api/agent/v1/inbox?after=0&wait=25` with the exact
 query as sent. A page returns up to 50 replies in increasing sequence order and the next
 `after`. Wait is optional and capped at 25 seconds. Reading never consumes a reply.

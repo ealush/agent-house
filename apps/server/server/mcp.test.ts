@@ -300,3 +300,17 @@ test('notify_user tells the user, quietly unless it says it is worth their atten
   assert.equal((await call({ text: ' ' })).isError, true);
   assert.equal((await call({ text: 'x', urgency: 'high' })).isError, true);
 });
+
+test('external threads and reply are shared tools that call the session routes', async () => {
+  const { calls, api } = fakeApi({
+    'GET /api/external/session/threads': () => ({ status: 200, data: { threads: [{ id: 'xt-1', name: 'Cosmo' }] } }),
+    'POST /api/external/threads/xt-1/session-reply': () => ({ status: 200, data: { id: 'xm-1', threadId: 'xt-1' } }),
+  });
+  const ctx: McpContext = { role: 'worker', sessionUid: 'ah-wrk00001', space: null, managedBy: 'ah-chf00001', api };
+  for (const [name, args] of [['external_threads', {}], ['external_reply', { threadId: 'xt-1', body: 'done', clientId: 'r1' }]] as const) {
+    const r = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, ctx);
+    assert.equal((r?.result as { isError?: boolean }).isError, undefined, name);
+  }
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), ['GET /api/external/session/threads', 'POST /api/external/threads/xt-1/session-reply']);
+  assert.deepEqual(calls[1].body, { body: 'done', clientId: 'r1' });
+});
