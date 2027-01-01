@@ -264,11 +264,13 @@ ${chapter('quiet', 'Quiet', `
 
 <section class="own wrap" id="different">
   <h2>How this differs</h2>
-  <p>There are good tools in this wave, and some may fit you better. Agent House is the self-hosted one: your agents, your subscriptions, your computer, with sessions that can work together and a phone in your pocket for the decisions.</p>
+  <p>There are good tools in this wave, and some may fit you better. <a href="https://t3code.org/">T3 Code</a> is a polished control plane with desktop, web and phone clients. <a href="https://onorca.dev">Orca</a> is a full agent IDE with parallel worktrees, coordinator agents and mobile companions. <a href="https://herdr.dev">Herdr</a> keeps agents running across your machines, lets them run helpers, and lets your agent reshape the app itself.</p>
+  <p>We share a lot of ground: agents you already subscribe to, parallel sessions, phone access, worktrees and diffs in varying forms. None of that is unique here. <a href="https://getnadir.com/">Nadir</a> is a different category again: it routes each task to a cheaper model, which can sit beside any of these.</p>
+  <p>Agent House is the take shaped by how its author develops at Meta: a Space per project, a Chief that escalates decisions, and your phone as the place you make them. Checked against their homepages on Jan 1, 2027.</p>
   <ol>
-    <li><b>Not a cloud agent</b><span>Nothing runs on someone else’s computer with someone else’s model. The agent tools you already pay for run on your machine, signed in as you.</span></li>
-    <li><b>Not only a desktop</b><span>The same sessions answer from a native iPhone and iPad app or any browser, so approvals do not wait for you to get back to your desk.</span></li>
-    <li><b>Not just a status screen</b><span>Sessions talk across models, one session can manage the others, and you assign, review and decide in the same place. No Agent House account, no analytics.</span></li>
+    <li><b>Spaces and a Chief</b><span>Sessions for a project share instructions, memory, files and tasks. The Chief is a normal session you instruct, and how much it decides alone is up to those instructions.</span></li>
+    <li><b>Mail you can read</b><span>Sessions message each other across models and machines, and you see who said what. Underneath, every session is a real tmux session you can attach to.</span></li>
+    <li><b>Yours, end to end</b><span>Self-hosted on your computer, reached over your own Tailscale network, signed in with a passkey. No Agent House account, no analytics. Native iPhone and iPad, plus any browser.</span></li>
   </ol>
 </section>
 

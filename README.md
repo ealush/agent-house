@@ -71,14 +71,26 @@ would have approved. That false block costs a glance. A false "done" costs the b
 
 ## How is this different?
 
-There are good tools in this wave, and some may fit you better. Agent House is the self-hosted one:
+There are good tools in this wave, and some may fit you better.
+[T3 Code](https://t3code.org/) is a polished control plane with desktop, web and phone clients.
+[Orca](https://onorca.dev) is a full agent IDE with parallel worktrees, coordinator agents and mobile
+companions. [Herdr](https://herdr.dev) keeps agents running across your machines, lets them run
+helpers, and lets your agent reshape the app itself.
 
-- **Not a cloud agent.** Nothing runs on someone else's computer with someone else's model. Your agent
-  tools run on your machine, signed in as you, on your subscriptions.
-- **Not only a desktop.** The same sessions answer from a native iPhone and iPad app or any browser, so
-  approvals do not wait for you to get back to your desk.
-- **Not just a status screen.** Sessions talk across models, one session can manage the others, and you
-  assign, review and decide in the same place. No Agent House account, no analytics.
+We share a lot of ground: agents you already subscribe to, parallel sessions, phone access, worktrees
+and diffs in varying forms. None of that is unique here. [Nadir](https://getnadir.com/) is a
+different category again: it routes each task to a cheaper model, which can sit beside any of these.
+
+Agent House is the take shaped by how its author develops at Meta: a Space per project, a Chief that
+escalates decisions, and your phone as the place you make them. Checked against their homepages on
+Jan 1, 2027.
+
+- **Spaces and a Chief.** Sessions for a project share instructions, memory, files and tasks. The
+  Chief is a normal session you instruct, and how much it decides alone is up to those instructions.
+- **Mail you can read.** Sessions message each other across models and machines, and you see who said
+  what. Underneath, every session is a real tmux session you can attach to.
+- **Yours, end to end.** Self-hosted on your computer, reached over your own Tailscale network, signed
+  in with a passkey. No Agent House account, no analytics. Native iPhone and iPad, plus any browser.
 
 ## Features
 
