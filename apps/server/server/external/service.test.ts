@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { getDb } from '../db.ts';
-import { ExternalRegistry } from './service.ts';
+import { ExternalRegistry, claimedSendersOpen, CLAIMED_SENDERS_FLIP_AT, REQUEST_TTL } from './service.ts';
 import { agentBytes, registrationBytes, verifies } from './signing.ts';
 
 function fixture() {
@@ -32,8 +32,8 @@ function agent(registry: ExternalRegistry, name = 'Cosmo') {
   const publicKey = pair.publicKey.export({ format: 'jwk' }).x!;
   const profile = { name, publicKey, type: 'muse', icon: '', about: 'private description', spaceIds: ['sp-one'] };
   const signature = (bytes: Buffer) => sign(null, bytes, pair.privateKey).toString('base64url');
-  const request = async (code?: string) => {
-    const proof = await registry.challenge(code ? null : 'local', code);
+  const request = async (code?: string, token = 'local') => {
+    const proof = await registry.challenge(code ? null : token, code);
     return { ...profile, challenge: proof.challenge, signature: signature(registrationBytes(proof.hostId, proof.challenge, profile)) };
   };
   const signed = (ids: {agentId: string; keyId: string}, at = 1800000000, path = '/api/agent/v1/me') => {
@@ -100,9 +100,23 @@ test('denial, stale proofs, pending limit and session lookalikes', async () => {
   const old = await a.request();
   advance(121);
   await assert.rejects(registry.request(old, 'local'), { status: 401 });
-  for (let i = 0; i < 5; i++) await submit(agent(registry, 'Robot ' + i));
-  await assert.rejects(submit(agent(registry, 'Overflow')), { status: 429 });
-  advance(86401);
+  // One token leaves at most two waiting; another source still gets in, until
+  // five wait in all. A request lapses in hours, not a day.
+  const from = async (name: string, token: string) => {
+    const b = agent(registry, name);
+    return registry.request(await b.request(undefined, token), token);
+  };
+  await from('Robot 0', 'local');
+  await from('Robot 1', 'local');
+  await assert.rejects(from('Robot 2', 'local'), { status: 429 });
+  await from('Robot 2', 'api-one');
+  await from('Robot 3', 'api-one');
+  await from('Robot 4', 'api-two');
+  await assert.rejects(from('Overflow', 'api-three'), { status: 429 });
+  const listed = await registry.list();
+  assert.equal(listed.pending.length, 5);
+  assert.ok(!JSON.stringify(listed).includes('sourceKey'), 'which source asked never leaves the host');
+  advance(REQUEST_TTL + 1);
   assert.equal((await registry.list()).pending.length, 0);
 });
 
@@ -116,8 +130,8 @@ test('public Ed25519 vector covers exact raw bytes, host and path', () => {
   assert.ok(!verifies(v.publicKey, v.signature + '=', bytes()));
 });
 
-test('status is signed by the requesting key, grants are never recycled and rekey requires the owner', async () => {
-  const { db, registry } = fixture();
+test('status is signed by the requesting key, grants are never recycled and a revoked name rejoins as a new agent', async () => {
+  const { db, registry, deps } = fixture();
   const a = agent(registry);
   const ids = await registry.request(await a.request(), 'local');
   const status = '/api/agent/v1/register/' + ids.id + '/status';
@@ -132,14 +146,29 @@ test('status is signed by the requesting key, grants are never recycled and reke
   assert.equal(grants.length, 2);
   assert.notEqual(grants[0].id, grants[1].id);
   assert.equal(grants.filter(g => g.revokedAt === null).length, 1);
+  // Words and a reply stand in the old agent's thread before it is revoked.
+  const { ExternalLedger } = await import('./ledger.ts');
+  const ledger = new ExternalLedger(deps);
+  const body = Buffer.from(JSON.stringify({ to: 's0', body: 'old words' }));
+  const fields = { ...ids, method: 'POST', path: '/api/agent/v1/messages', at: deps.now(), requestId: randomUUID() };
+  const sent = await registry.dispatch({ ...fields, signature: a.signature(agentBytes('home', fields, body)) }, body, ledger) as unknown as { threadId: string };
+  await ledger.reply(sent.threadId, 'Mac', { body: 'old reply', clientId: 'old-reply' });
   await registry.change(ids.agentId, 'Mac', 'revoke');
   const b = agent(registry);
   const newer = await registry.request(await b.request(), 'local');
-  assert.equal(newer.agentId, ids.agentId);
+  assert.notEqual(newer.agentId, ids.agentId, 'a fresh id: the new key inherits no history');
+  const pending = (await registry.list()).pending.find(r => r.id === newer.id);
+  assert.equal(pending?.wasRevoked, true, 'the card can say this name was revoked');
   await assert.rejects(registry.read(b.signed(newer), Buffer.alloc(0)), { status: 401 });
-  await registry.decide(newer.id, 'Mac', []);
+  await registry.decide(newer.id, 'Mac', ['sp-one']);
   await assert.rejects(registry.read(a.signed(ids), Buffer.alloc(0)), { status: 401 });
   assert.partialDeepStrictEqual(await registry.read(b.signed(newer), Buffer.alloc(0)), { name: 'Cosmo' });
+  const inbox = await registry.dispatch(b.signed(newer, undefined, '/api/agent/v1/inbox'), Buffer.alloc(0), ledger);
+  assert.deepEqual(inbox, { messages: [], after: 0 }, 'the old reply is not the new agent’s');
+  assert.deepEqual(await ledger.thread(newer.agentId, 's0', 100), []);
+  assert.equal((await ledger.thread(ids.agentId, 's0', 100)).length, 2, 'the old thread stands, under the old id');
+  const agents = (await registry.list()).agents.filter(x => x.name === 'Cosmo');
+  assert.deepEqual(agents.map(x => x.state).sort(), ['active', 'revoked']);
 });
 
 test('in-flight grants cannot survive Space removal, and the read limit recovers', async () => {
@@ -196,6 +225,37 @@ test('ledger retries have one receipt and a queued turn dies with its original g
   assert.equal(await db.externalMessage.count({ where: { state: 'queued' } }), 0);
   fields.requestId = randomUUID();
   await assert.rejects(post(Buffer.from(JSON.stringify({ to: 's1', body: 'elsewhere' }))), { status: 403 });
+});
+
+test('a client ID stands for a week, and one agent queues and attempts only so much', async () => {
+  const { registry, db, deps, advance } = fixture();
+  const a = agent(registry);
+  const ids = await registry.request(await a.request(), 'local');
+  await registry.decide(ids.id, 'Mac', ['sp-one']);
+  const { ExternalLedger, CLIENT_ID_WINDOW, QUEUED_PER_AGENT } = await import('./ledger.ts');
+  const ledger = new ExternalLedger(deps);
+  const post = (requestId: string, text: string) => {
+    const bytes = Buffer.from(JSON.stringify({ to: 's0', body: text }));
+    const fields = { ...ids, method: 'POST', path: '/api/agent/v1/messages', at: deps.now(), requestId };
+    return registry.dispatch({ ...fields, signature: a.signature(agentBytes('home', fields, bytes)) }, bytes, ledger);
+  };
+  const first = await post('daily-report', 'monday') as unknown as { id: string };
+  assert.deepEqual(await post('daily-report', 'monday'), first, 'a retry inside the window is the same message');
+  await assert.rejects(post('daily-report', 'tuesday'), { status: 409 });
+  advance(CLIENT_ID_WINDOW + 1);
+  const again = await post('daily-report', 'tuesday') as unknown as { id: string };
+  assert.notEqual(again.id, first.id, 'past the window the ID names a new message, not an old receipt');
+  // Attempts count even when they only replay: sixty a minute, then wait.
+  for (let i = 0; i < 59; i++) await post('daily-report', 'tuesday');
+  await assert.rejects(post('daily-report', 'tuesday'), { status: 429 });
+  advance(61);
+  // The per-agent queue cap binds across targets, not only per target.
+  const thread = await db.externalThread.findFirstOrThrow();
+  await db.externalMessage.createMany({ data: Array.from({ length: QUEUED_PER_AGENT }, (_, i) => ({
+    id: 'xm-seed-' + i, threadId: thread.id, agentId: ids.agentId, targetUid: 'elsewhere-' + i, direction: 'in', author: 'agent',
+    body: 'seed', clientId: 'seed-' + i, bodyHash: 'x', state: 'queued', createdAt: deps.now(),
+  })) });
+  await assert.rejects(post(randomUUID(), 'one too many'), { status: 429 });
 });
 
 test('a committed delivery claim is never pasted twice, and a reply reaches only its agent', async () => {
@@ -358,4 +418,12 @@ test('legacy claimed senders can be switched off, and a request never shows its 
   const closed = new ExternalRegistry({ ...deps, claimedSenders: () => false });
   await assert.rejects(closed.allowClaim(), { code: 'agent_unregistered' });
   await assert.rejects(closed.allowClaim('Anyone'), { code: 'agent_unregistered' });
+  assert.deepEqual((await closed.list()).claimed, { open: false, flipAt: null });
+});
+
+test('the claimed-sender default flips on its date, and either setting wins over it', () => {
+  assert.equal(claimedSendersOpen(undefined, CLAIMED_SENDERS_FLIP_AT - 1), true);
+  assert.equal(claimedSendersOpen(undefined, CLAIMED_SENDERS_FLIP_AT), false);
+  assert.equal(claimedSendersOpen('0', CLAIMED_SENDERS_FLIP_AT - 1), false);
+  assert.equal(claimedSendersOpen('1', CLAIMED_SENDERS_FLIP_AT), true);
 });

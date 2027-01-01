@@ -51,21 +51,21 @@ import { importLegacyJson } from './migrate.ts';
 import { list, setArtifactRoots, setMediaRoots, setRemovedUploadMessage, setRoots, touchMentionedUploads, roots, safePath } from './files.ts';
 import { Peers, proxyHttp, proxyWs } from './peers.ts';
 import { SearchIndexer } from './search.ts';
-import { Auth, type Caller, safeEqual } from './auth.ts';
+import { Auth, type Caller, safeEqual, signedIn } from './auth.ts';
 import { Gate, LOOPBACK_BIND, servedAt } from './gate.ts';
 import { tailscaleBin } from './tailscale.ts';
 import { Apns } from './apns.ts';
 import { PushRelay } from './pushRelay.ts';
 import { errorReply } from './errors.ts';
 import { ExternalLedger } from './external/ledger.ts';
-import { ExternalRegistry } from './external/service.ts';
+import { ExternalRegistry, claimedSendersOpen, CLAIMED_SENDERS_FLIP_AT } from './external/service.ts';
 import { agentFacts, agentApi, registerApi } from './api/external.ts';
 import { admitRequest, admitUpgrade } from './admission.ts';
 import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { askerOf, byPerson, calledBy, nobodyKnown, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts, keepUploads } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -1362,7 +1362,8 @@ const outside = {
   sessions: () => core.registry.everywhere().map(r => [r.id, r.title] as const),
   spaces: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [s.id] : []),
   spaceRows: async () => (await spaces.list()).spaces.flatMap(s => s.id && !spaces.removingSpace(s.id) ? [{ id: s.id, name: s.name }] : []),
-  claimedSenders: () => process.env.AH_CLAIMED_SENDERS !== '0',
+  claimedSenders: () => claimedSendersOpen(process.env.AH_CLAIMED_SENDERS, Math.floor(Date.now() / 1000)),
+  claimedFlipAt: () => process.env.AH_CLAIMED_SENDERS === '0' || process.env.AH_CLAIMED_SENDERS === '1' ? null : CLAIMED_SENDERS_FLIP_AT,
   targets: async () => {
     const byName = new Map((await spaces.list()).spaces.filter(s => s.id && !spaces.removingSpace(s.id)).map(s => [s.name, s.id]));
     return (await core.current()).windows.flatMap(w => {
@@ -1375,6 +1376,25 @@ const outside = {
 };
 const external = new ExternalRegistry(outside);
 const ledger = new ExternalLedger(outside);
+
+/**
+ * Nobody ah can name asks this: a CLI/API token or a preview, no session named, no
+ * person signed in. A session named is checked against its secret in answerApi, so
+ * it is not unknown here; a hub's call says who it decided for in its headers.
+ * With claimed senders off, admission refuses such a caller every write.
+ */
+function unknownCaller(req: IncomingMessage, caller: Caller | null): boolean {
+  if (joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL))
+    return !actorUid(req) && req.headers['x-ah-hub-person'] !== '1' && req.headers['x-ah-hub-open'] !== '1';
+  return !!caller && caller.kind !== 'open' && !signedIn(caller) && req.headers['x-ah-session'] === undefined;
+}
+const claimedOpen = () => claimedSendersOpen(process.env.AH_CLAIMED_SENDERS, Math.floor(Date.now() / 1000));
+
+/** Admission's gate again at dispatch, where who asks is settled (a hub's decision, a session's secret). */
+function refuseUnknownWrite(req: IncomingMessage, unknown: boolean): void {
+  if (unknown && !claimedOpen() && req.method !== 'GET' && req.method !== 'HEAD')
+    throw new HttpError(403, 'outside senders must register and be approved before they can send', 'agent_unregistered');
+}
 let drainingOutside = false;
 core.afterTick.add(async () => {
   if (!external.enabled() || drainingOutside) return;
@@ -1518,13 +1538,17 @@ async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, pa
   knownActor(req);
   // From this host's hub (hosts/execute.ts): it decided who asks, and may.
   const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1', open: req.headers['x-ah-hub-open'] === '1', device: fromHeader(req.headers['x-ah-hub-device']) }) : null;
-  if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
+  if (by) {
+    refuseUnknownWrite(req, !by.actor && !by.person && !by.open);
+    return await decision.run(by, () => dispatch(req, res, url, path, caller));
+  }
   const claims = actorUid(req);
   if (claims && !core.registry.get(claims)) unknownSession(req);
   // Verify per-session launch secret whenever a request claims a launched session identity.
   // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
   if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
   else core.verifyActorToken(actorUid(req), actorToken(req));
+  refuseUnknownWrite(req, nobodyKnown(req) && !(vouched.has(req) && actorUid(req)));
   if (await askHub(req, res, url)) return;
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
@@ -1786,8 +1810,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       signedIn: !!caller,
       native: auth.isNative(caller),
       self: hostName(),
+      unknownCaller: unknownCaller(req, caller),
+      claimedSenders: claimedOpen(),
     });
-    if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason);
+    if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason, admission.code);
     if (admission.kind === 'agent') return await agentApi(req, res, external, ledger);
     if (admission.kind === 'registration') {
       calledBy(req, caller);
@@ -1875,6 +1901,8 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     native: auth.isNative(caller),
     self: hostName(),
     runner: !!runner,
+    unknownCaller: unknownCaller(req, caller),
+    claimedSenders: claimedOpen(),
   });
   if (admission.kind === 'runner' && runner && holds) return hostWss.handleUpgrade(req, socket, head, (ws) => {
     ws.on('error', (err) => console.warn(`host ${runner.name}: socket closed on error: ${err.message}`));

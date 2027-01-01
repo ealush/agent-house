@@ -801,7 +801,9 @@ model TrustedSpace {
 model ExternalAgent {
   id               String @id
   name             String
-  nameKey          String @unique
+  // Unique among agents not revoked (a partial index in the migration): a revoked
+  // name asked for again is a fresh agent, and the old row keeps its history.
+  nameKey          String
   avatarType       String?
   icon             String?
   about            String?
@@ -811,6 +813,7 @@ model ExternalAgent {
   lastSeenAt       Int?
   createdAt        Int
   revokedAt        Int?
+  @@index([nameKey])
 }
 
 model ExternalRequest {
@@ -825,6 +828,11 @@ model ExternalRequest {
   keyId             String
   askedSpaceIdsJson String
   source            String
+  // Which token or code asked, hashed: the per-source pending cap reads it, and
+  // it never leaves the host (list() omits it).
+  sourceKey         String?
+  // This name was an agent here before, and was revoked. The card says so.
+  wasRevoked        Boolean @default(false)
   state             String
   expiresAt         Int
   createdAt         Int
@@ -832,6 +840,7 @@ model ExternalRequest {
   decidedAt         Int?
   @@index([state, expiresAt])
   @@index([publicKey])
+  @@index([state, sourceKey])
 }
 
 model ExternalKey {

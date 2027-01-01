@@ -169,16 +169,25 @@ accepted as a sign-in. Every base64url value here is unpadded and canonical.
 
 Use the separate owner routes under `/api/external` to list pending proofs, grant exact
 Space IDs (empty string explicitly selects sessions with no Space), or deny, pause,
-resume and revoke. Approving the same exact revoked name with a fresh key restores its
-agent ID with only newly selected grants. A retired key stays retired.
+resume and revoke. One token or code leaves at most two requests pending (five on the
+host) and a request lapses after four hours. The list's pending rows carry `wasRevoked`
+where the name was an agent here before, and its `claimed` object says whether legacy
+claimed senders are open on this host and when that default flips (1 March 2027;
+`AH_CLAIMED_SENDERS=0` closes them now, `=1` keeps them open). Approving the same exact
+revoked name with a fresh key starts a new agent with a fresh ID and only newly selected
+grants: it inherits none of the old agent's threads, inbox or history. A retired key
+stays retired.
 
 **Signed messages and replies.** POST `/api/agent/v1/messages` with `X-AH: 1`, the five
 signature headers and a JSON object `{to,body,intent?}`. Use an exact local session UID
 and at most 131072 bytes for the whole request. The original receipt contains
 `id, threadId, seq, state`. Retrying signs the same bytes and request ID with a fresh
-timestamp. The response is the original receipt, even after delivery. GET
+timestamp. The response is the original receipt, even after delivery, for seven days:
+past that the request ID may name a new message again. GET
 `/api/agent/v1/messages/<id>` reads the current status. The queue accepts ten outstanding
-messages per target and twenty new messages per agent per minute.
+messages per target, fifty outstanding per agent across targets, twenty new messages
+per agent per minute, and sixty signed write attempts per agent per minute, replays and
+refused targets included.
 
 The owner can GET `/api/external/agents/<id>/thread?targetUid=<uid>` (omit the filter
 for all targets, use `before` for older pages) and POST `/api/external/threads/<id>/reply`

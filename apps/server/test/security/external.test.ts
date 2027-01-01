@@ -31,6 +31,39 @@ test('agent credentials never open ordinary routes, public endpoints, peers or u
   assert.equal(admitRequest({ ...facts, method: 'POST' }).kind, 'deny');
 });
 
+test('claimed senders off: every write in the route inventory refuses an unknown caller', () => {
+  const { auth, routes } = apiRoutes({} as ApiDeps);
+  // A CLI token's facts: signed in as a token, its own Origin, X-AH, nobody named.
+  const unknown = { ...facts, agent: false, signedIn: true, origin: true, sameOrigin: true, unknownCaller: true, claimedSenders: false };
+  let writes = 0;
+  for (const r of [...auth, ...routes]) {
+    if (r.method === 'GET') continue;
+    const path = sample(r);
+    const admission = admitRequest({ ...unknown, path, rawTarget: path, method: r.method });
+    if (r.public) {
+      assert.equal(admission.kind, 'api', `signing in stays open: ${r.method} ${path}`);
+    } else {
+      writes++;
+      assert.deepEqual(admission, { kind: 'deny', status: 403, code: 'agent_unregistered',
+        reason: 'outside senders must register and be approved before they can send' }, `${r.method} ${path}`);
+    }
+  }
+  assert.ok(writes > 80, `walked the inventory, not a sample of it (${writes} writes)`);
+  // The sub-routers api-routes.txt does not list, and a peer's writes through here.
+  for (const [method, path] of [['POST', '/api/fleet/mailbox'], ['POST', '/api/fleet/tasks'], ['POST', '/api/jobs/ask'],
+    ['PUT', '/api/notes/x'], ['POST', '/api/review/pulls/open'], ['POST', '/api/portable/conversations/x/continue'],
+    ['POST', '/api/migrations'], ['POST', '/h/other/api/windows'], ['DELETE', '/h/other/api/sessions/x']] as const) {
+    const admission = admitRequest({ ...unknown, path, rawTarget: path, method });
+    assert.equal(admission.kind, 'deny', `${method} ${path}`);
+    assert.equal(admission.kind === 'deny' && admission.code, 'agent_unregistered', `${method} ${path}`);
+  }
+  // Registration is how an unknown caller stops being one: still open to a token.
+  const challenge = '/api/agent/v1/register/challenge';
+  assert.equal(admitRequest({ ...unknown, path: challenge, rawTarget: challenge, method: 'POST', registrationToken: true, externalEnabled: true, origin: false, cookie: false, sameOrigin: false }).kind, 'registration');
+  // And with claimed senders open, the same caller writes as before.
+  assert.equal(admitRequest({ ...unknown, claimedSenders: true, path: '/api/windows', rawTarget: '/api/windows', method: 'POST' }).kind, 'api');
+});
+
 test('every management route refuses a token, session, preview, unnamed device or open host', async () => {
   const { routes } = apiRoutes({ external: { enabled: () => true } } as ApiDeps);
   const person = { kind: 'session', session: { via: 'passkey', label: 'Mac' } };

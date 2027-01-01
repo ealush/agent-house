@@ -12,6 +12,7 @@ import type { MessageFrom } from '../server/feed/schema.ts';
 import {
   approveBody,
   approvePath,
+  claimedWords,
   denyPath,
   outsideAvatar,
   pendingOutside,
@@ -41,7 +42,7 @@ function Mark({ type, icon, base, size = 28 }: { type?: string; icon?: string; b
  * approving with none ticked lets it message sessions outside any Space, and each tick adds
  * that Space. Sessions it messages may act on its words, which the card says before the yes.
  */
-export function OutsideApprovalCard({ ask, spaces, base = '', onDecided }: { ask: OutsideRequest; spaces: OutsideAgents['spaces']; base?: string; onDecided: (id: string) => void }) {
+export function OutsideApprovalCard({ ask, spaces, claimed, base = '', onDecided }: { ask: OutsideRequest; spaces: OutsideAgents['spaces']; claimed?: OutsideAgents['claimed']; base?: string; onDecided: (id: string) => void }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,13 @@ export function OutsideApprovalCard({ ask, spaces, base = '', onDecided }: { ask
       <p className="outside-words">
         {ask.name}{ask.avatarType ? ` (${ask.avatarType})` : ''} asks to communicate with Agent House{ask.source ? ` from ${ask.source}` : ''}. Until you approve, it cannot send anything. Approving registers its key under this name: messages signed with that key stand as {ask.name}, and unsigned words claiming the name are refused. Sessions it messages may act on what it says.
       </p>
+      {ask.wasRevoked && (
+        <p className="outside-words">
+          An agent with this name was revoked here before. Approving starts a new agent under the name: it inherits none of the old agent’s threads, inbox or history, and the old key stays retired.
+        </p>
+      )}
       {ask.about && <p className="outside-words" dir="auto">{ask.about}</p>}
+      {claimedWords(claimed) && <p className="outside-words outside-quiet">{claimedWords(claimed)}</p>}
       <p className="outside-words">Requested: {ask.permissions.length ? ask.permissions.join(', ') : 'message sessions in the Spaces you choose, and receive replies'}.</p>
       {ask.expiresAt && <p className="outside-words outside-quiet">This request expires {new Date(ask.expiresAt).toLocaleString()}.</p>}
       {ask.fingerprint && (
@@ -144,6 +151,7 @@ export default function OutsideNeeds({ base, asks, onPending }: { base: string; 
           key={ask.id}
           ask={ask}
           spaces={data.spaces}
+          claimed={data.claimed}
           base={base}
           onDecided={(id) => {
             const pending = data.pending.filter((p) => p.id !== id);
@@ -163,10 +171,15 @@ export default function OutsideNeeds({ base, asks, onPending }: { base: string; 
  */
 export function OutsideAgentPage({ from, base = '', onClose }: { from: MessageFrom; base?: string; onClose: () => void }) {
   const [agent, setAgent] = useState<OutsideAgent | null | 'missing'>(null);
+  const [claimed, setClaimed] = useState<OutsideAgents['claimed']>(undefined);
   useEffect(() => {
     let live = true;
     load(base)
-      .then((d) => live && setAgent(d.agents.find((a) => a.id === from.external) ?? 'missing'))
+      .then((d) => {
+        if (!live) return;
+        setClaimed(d.claimed);
+        setAgent(d.agents.find((a) => a.id === from.external) ?? 'missing');
+      })
       .catch((e) => live && setAgent(e instanceof ApiError && e.status === 404 ? 'missing' : 'missing'));
     return () => {
       live = false;
@@ -220,6 +233,7 @@ export function OutsideAgentPage({ from, base = '', onClose }: { from: MessageFr
               </div>
             )}
           </dl>
+          {claimedWords(claimed) && <p className="outside-words outside-quiet">{claimedWords(claimed)}</p>}
           <p className="outside-words">What it sent, and replies to it, stand here once the registry serves its timeline.</p>
         </>
       )}

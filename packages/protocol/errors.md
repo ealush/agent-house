@@ -150,6 +150,7 @@ Old attachments (`GET /api/fs/file`, `GET /api/fs/media`): `404 upload_removed` 
 | Code | HTTP | Meaning |
 |---|---|---|
 | `name_registered` | 409 | Use the registered key. An unsigned claim cannot use this name. |
+| `agent_unregistered` | 403 | Claimed senders are closed here: register and be approved, or ask as a named session or a signed-in person. |
 | `agent_unauthorized` | 401 | Registration or request credentials were rejected. |
 | `agent_clock` | 401 | The signed time is outside five minutes. Compare `serverTime` in seconds. |
 | `agent_limit` | 429 | Wait before trying again. |

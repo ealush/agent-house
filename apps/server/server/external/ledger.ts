@@ -56,9 +56,29 @@ export type ExternalDelivery = {
   authorized: () => Promise<boolean>;
 };
 
+/** How long a client ID stands for one message. Past it the ID may be used again. */
+export const CLIENT_ID_WINDOW = 7 * 86400;
+/** Queued signed messages one agent may leave outstanding, across every target. */
+export const QUEUED_PER_AGENT = 50;
+
 export class ExternalLedger {
   private readonly d: Deps;
   constructor(deps: Deps) { this.d = deps; }
+
+  /**
+   * The row a client ID already stands for, inside its window. An older row is
+   * retired under a name no client can say (`#` is outside the ID alphabet), so
+   * the ID is free again and the database unique still stops a concurrent pair
+   * queueing twice. Permanent uniqueness made a reused `--id` silently answer
+   * an old receipt, or conflict forever, months after the message it named.
+   */
+  private async prior(tx: Tx, agentId: string, clientId: string) {
+    const prior = await tx.externalMessage.findUnique({ where: { agentId_clientId: { agentId, clientId } } });
+    if (!prior) return null;
+    if (this.d.now() - prior.createdAt <= CLIENT_ID_WINDOW) return prior;
+    await tx.externalMessage.update({ where: { seq: prior.seq }, data: { clientId: clientId + '#' + prior.seq } });
+    return null;
+  }
 
   private log(tx: Tx, m: ExternalMessage, event: string, actorKind = 'host', actorId = 'queue') {
     return tx.externalAudit.create({ data: { id: randomUUID(), at: this.d.now(), event, actorKind, actorId,
@@ -73,7 +93,7 @@ export class ExternalLedger {
     const target = (await this.d.targets()).find(t => t.uid === input.to);
     return this.d.db.$transaction(async tx => {
       const a = await active(tx, agentId, keyId);
-      const prior = await tx.externalMessage.findUnique({ where: { agentId_clientId: { agentId, clientId } } });
+      const prior = await this.prior(tx, agentId, clientId);
       if (prior) {
         if (prior.bodyHash !== bodyHash || prior.direction !== 'in') throw conflict();
         return receipt(prior);
@@ -85,6 +105,7 @@ export class ExternalLedger {
       if (!grant) throw denied();
       const now = this.d.now();
       if (await tx.externalMessage.count({ where: { targetUid, state: 'queued' } }) >= 10 ||
+          await tx.externalMessage.count({ where: { agentId, state: 'queued' } }) >= QUEUED_PER_AGENT ||
           await tx.externalMessage.count({ where: { agentId, direction: 'in', createdAt: { gt: now - 60 } } }) >= 20) throw limit();
       const thread = await tx.externalThread.upsert({ where: { agentId_targetUid: { agentId, targetUid } },
         create: { id: 'xt-' + randomUUID(), agentId, targetUid, targetTitle, spaceId, createdAt: now, lastAt: now },
@@ -151,7 +172,7 @@ export class ExternalLedger {
       const { agentId, targetUid } = thread;
       const a = await tx.externalAgent.findUnique({ where: { id: agentId } });
       if (a?.state !== 'active') throw denied();
-      const prior = await tx.externalMessage.findUnique({ where: { agentId_clientId: { agentId, clientId } } });
+      const prior = await this.prior(tx, agentId, clientId);
       if (prior) {
         if (prior.bodyHash !== bodyHash || prior.threadId !== threadId) throw conflict();
         return receipt(prior);

@@ -58,9 +58,11 @@ const agents = {
   pending: [{
     id: 'xr-1', name: 'Carti', avatarType: 'muse', about: 'Shoham’s Muse, asking to message the chief.',
     fingerprint: 'SHA256:9f2c1ab4', source: 'the command line', askedSpaceIds: ['ah'], permissions: ['message sessions', 'receive replies'], expiresAt: Date.now() + 86_400_000,
+    wasRevoked: true,
   }],
   agents: [{ id: 'xa-0123abcd', name: 'Cosmo', avatarType: 'muse', about: 'Evyatar’s Muse.', state: 'active', fingerprint: 'SHA256:77aa10c3', lastSeenAt: Date.now(), spaceIds: ['ah'] }],
   spaces: [{ id: 'ah', name: 'Ah' }, { id: 'home', name: 'Home' }],
+  claimed: { open: true, flipAt: 1803859200 },
 };
 
 before(async () => {
@@ -159,6 +161,9 @@ for (const [name, options] of [
         assert.match(await card.innerText(), /Requested: message sessions, receive replies/);
         assert.match(await card.innerText(), /This request expires/);
         assert.match(await card.innerText(), /unsigned words claiming the name are refused/);
+        assert.match(await card.innerText(), /was revoked here before/);
+        assert.match(await card.innerText(), /inherits none of the old agent/);
+        assert.match(await card.innerText(), /Claimed senders are still open on this host until 1 March 2027/);
         assert.match(await card.innerText(), /Ah\s+· asked for/);
         assert.equal(await card.locator('input[type=checkbox]:checked').count(), 0, 'none pre-ticked');
         await shot(page, `approval-${name}-${colorScheme}`);

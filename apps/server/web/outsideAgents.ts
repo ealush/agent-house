@@ -20,6 +20,8 @@ export type OutsideRequest = {
   askedSpaceIds: string[];
   permissions: string[];
   expiresAt?: number;
+  /** This name was an agent here before, and was revoked: approving starts a new agent. */
+  wasRevoked?: boolean;
 };
 
 /** An agent the owner already decided on. */
@@ -36,7 +38,10 @@ export type OutsideAgent = {
   spaceIds: string[];
 };
 
-export type OutsideAgents = { pending: OutsideRequest[]; agents: OutsideAgent[]; spaces: OutsideSpace[] };
+/** The legacy claimed-sender door: open or closed here, and when its default flips. */
+export type ClaimedState = { open: boolean; flipAt?: number };
+
+export type OutsideAgents = { pending: OutsideRequest[]; agents: OutsideAgent[]; spaces: OutsideSpace[]; claimed?: ClaimedState };
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 // The host says epoch seconds; the card draws a Date, so milliseconds here.
@@ -66,6 +71,7 @@ export function readOutsideAgents(body: unknown): OutsideAgents {
       askedSpaceIds: strs(r.askedSpaceIds ?? r.spaceIds),
       permissions: strs(r.permissions ?? r.requestedPermissions),
       expiresAt: num(r.expiresAt),
+      wasRevoked: r.wasRevoked === true,
     }));
   const agents = rows(b.agents ?? b.approved)
     .filter((r) => str(r.id) && str(r.name))
@@ -83,8 +89,18 @@ export function readOutsideAgents(body: unknown): OutsideAgents {
   const spaces = rows(b.spaces)
     .filter((r) => str(r.id) && str(r.name))
     .map((r) => ({ id: r.id as string, name: r.name as string }));
-  return { pending, agents, spaces };
+  const c = (b.claimed && typeof b.claimed === 'object' ? b.claimed : null) as Record<string, unknown> | null;
+  const claimed = c && typeof c.open === 'boolean' ? { open: c.open, flipAt: num(c.flipAt) } : undefined;
+  return { pending, agents, spaces, claimed };
 }
+
+/** The legacy door in words, for the card and the agent page. Null where the host doesn't say. */
+export const claimedWords = (claimed: ClaimedState | undefined): string | null => {
+  if (!claimed) return null;
+  if (!claimed.open) return 'Claimed senders are closed on this host: a sender nobody can name writes nothing here. Registered agents, your sessions and you still can.';
+  const until = claimed.flipAt ? ` until ${new Date(claimed.flipAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}` : '';
+  return `Claimed senders are still open on this host${until}: a name said with the host token is taken at its word. Registering replaces that with a key you approve.`;
+};
 
 /** The host's picture for an approved type, the same catalog a claimed sender's stands from. */
 export const outsideAvatar = (type: string | undefined, base = ''): string | null =>

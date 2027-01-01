@@ -16,8 +16,29 @@ type Deps = {
   spaces: () => Promise<string[]>;
   spaceRows?: () => Promise<{ id: string; name: string }[]>;
   claimedSenders?: () => boolean;
+  /** When the legacy claimed-sender default flips off, or null where the owner set it either way. */
+  claimedFlipAt?: () => number | null;
   targets: () => Promise<Target[]>;
 };
+
+/**
+ * Legacy claimed senders (a name said, never checked) are open by default only until
+ * this day: 1 March 2027, UTC. `AH_CLAIMED_SENDERS=0` closes them now, `=1` keeps
+ * them open past it. The date is the migration window registration was built for,
+ * and the approval card says it while it stands (list() below).
+ */
+export const CLAIMED_SENDERS_FLIP_AT = 1803859200;
+
+export function claimedSendersOpen(value: string | undefined, now: number): boolean {
+  if (value === '0') return false;
+  if (value === '1') return true;
+  return now < CLAIMED_SENDERS_FLIP_AT;
+}
+
+/** Join requests one source may leave waiting, and how long one waits. */
+export const PENDING_PER_SOURCE = 2;
+export const PENDING_TOTAL = 5;
+export const REQUEST_TTL = 4 * 3600;
 type Tx = Prisma.TransactionClient;
 type Challenge = { expires: number; host: string; source: string; hash: string | null };
 
@@ -37,6 +58,7 @@ export class ExternalRegistry {
   private readonly challenges = new Map<string, Challenge>();
   private readonly seen = new Map<string, number>();
   private readonly reads = new Map<string, number[]>();
+  private readonly writes = new Map<string, number[]>();
   constructor(deps: Deps) { this.d = deps; }
 
   enabled() { return this.d.enabled(); }
@@ -54,7 +76,7 @@ export class ExternalRegistry {
   async allowClaim(name?: string) {
     if (this.d.claimedSenders && !this.d.claimedSenders())
       throw new DomainError(403, 'outside senders must register and be approved before they can send', 'agent_unregistered');
-    if (name && await this.d.db.externalAgent.findUnique({ where: { nameKey: senderNameKey(name) }, select: { id: true } })) throw reserved();
+    if (name && await this.d.db.externalAgent.findFirst({ where: { nameKey: senderNameKey(name) }, select: { id: true } })) throw reserved();
   }
 
   async code(device: string) {
@@ -108,14 +130,24 @@ export class ExternalRegistry {
       if (ch.expires <= now) throw refused();
       if (ch.hash && !(await tx.externalCode.deleteMany({ where: { hash: ch.hash, expiresAt: { gt: now } } })).count) throw refused();
       await this.expire(tx);
-      if (await tx.externalRequest.count({ where: { state: 'pending' } }) >= 5) throw new DomainError(429, 'five requests are already waiting', 'agent_limit');
+      // One token must not fill Needs you and lock every other join out: a source
+      // leaves at most PENDING_PER_SOURCE waiting, the host PENDING_TOTAL, and a
+      // request waits hours, not a day, before it lapses on its own.
+      const sourceKey = ch.source === 'code' ? 'code:' + ch.hash : ch.source;
+      if (await tx.externalRequest.count({ where: { state: 'pending', sourceKey } }) >= PENDING_PER_SOURCE)
+        throw new DomainError(429, 'requests from this source are already waiting', 'agent_limit');
+      if (await tx.externalRequest.count({ where: { state: 'pending' } }) >= PENDING_TOTAL) throw new DomainError(429, 'five requests are already waiting', 'agent_limit');
       if (await tx.externalRequest.findFirst({ where: { publicKey, state: { not: 'expired' } } }) ||
           await tx.externalKey.findUnique({ where: { publicKey } })) throw stale();
-      const previous = await tx.externalAgent.findUnique({ where: { nameKey: senderNameKey(p.name) } });
-      if (previous && (previous.state !== 'revoked' || previous.name !== p.name)) throw reserved();
-      const ids = { id: 'xr-' + randomUUID(), agentId: previous?.id ?? 'xa-' + randomUUID(), keyId: 'xk-' + randomUUID() };
+      const holders = await tx.externalAgent.findMany({ where: { nameKey: senderNameKey(p.name) } });
+      if (holders.some(a => a.state !== 'revoked' || a.name !== p.name)) throw reserved();
+      // A revoked name asked for again is a new agent, never the old one back: a
+      // fresh id, so the old key's threads, inbox and history stay the old agent's
+      // and the new key inherits none of them. The card says it was revoked.
+      const ids = { id: 'xr-' + randomUUID(), agentId: 'xa-' + randomUUID(), keyId: 'xk-' + randomUUID() };
       await tx.externalRequest.create({ data: { ...ids, name: p.name, avatarType: p.type || null, icon: p.icon || null, about: about || null,
-        publicKey, fingerprint, askedSpaceIdsJson: JSON.stringify(p.spaceIds), source: ch.source === 'code' ? 'a one-time code' : 'a local token', state: 'pending', expiresAt: now + 86400, createdAt: now } });
+        publicKey, fingerprint, askedSpaceIdsJson: JSON.stringify(p.spaceIds), source: ch.source === 'code' ? 'a one-time code' : 'a local token',
+        sourceKey, wasRevoked: holders.length > 0, state: 'pending', expiresAt: now + REQUEST_TTL, createdAt: now } });
       await this.audit(tx, ch.source === 'code' ? 'code' : 'token', 'request', ids.agentId, undefined, 'registration');
       return ids;
     });
@@ -128,7 +160,7 @@ export class ExternalRegistry {
   async list() {
     this.host();
     return this.d.db.$transaction(async tx => {
-      const requests = await tx.externalRequest.findMany({ where: { state: 'pending', expiresAt: { gt: this.d.now() } }, omit: { publicKey: true } });
+      const requests = await tx.externalRequest.findMany({ where: { state: 'pending', expiresAt: { gt: this.d.now() } }, omit: { publicKey: true, sourceKey: true } });
       const agents = await tx.externalAgent.findMany();
       const grants = await tx.externalGrant.findMany({ where: { revokedAt: null } });
       const keys = await tx.externalKey.findMany({ orderBy: [{ createdAt: 'asc' }, { revokedAt: 'desc' }] });
@@ -139,6 +171,9 @@ export class ExternalRegistry {
           permissions: ['message sessions in the Spaces you choose', 'receive replies'] })),
         agents: agents.map(a => ({ ...a, fingerprint: fingerprints.get(a.id), spaceIds: grants.filter(g => g.agentId === a.id).map(g => g.spaceId) })),
         spaces,
+        // The legacy door's state, for the card and the agent page to say plainly:
+        // open or closed here, and the day the default flips where nobody set it.
+        claimed: { open: this.d.claimedSenders ? this.d.claimedSenders() : true, flipAt: this.d.claimedFlipAt ? this.d.claimedFlipAt() : null },
       };
     });
   }
@@ -191,15 +226,11 @@ export class ExternalRegistry {
       if (ids) {
         if (ids.epoch !== this.spaceEpoch) throw stale();
         const nameKey = senderNameKey(this.name(r.name));
-        const previous = await tx.externalAgent.findUnique({ where: { nameKey } });
+        const holders = await tx.externalAgent.findMany({ where: { nameKey } });
+        if (holders.some(a => a.id === r.agentId || a.state !== 'revoked' || a.name !== r.name)) throw reserved();
         const profile = { avatarType: r.avatarType, icon: r.icon, about: r.about,
           state: 'active', approvedByDevice: device, approvedAt: now, revokedAt: null };
-        if (previous) {
-          if (previous.id !== r.agentId || previous.state !== 'revoked' || previous.name !== r.name) throw reserved();
-          await tx.externalAgent.update({ where: { id: r.agentId }, data: profile });
-        } else {
-          await tx.externalAgent.create({ data: { ...profile, id: r.agentId, name: r.name, nameKey, createdAt: now } });
-        }
+        await tx.externalAgent.create({ data: { ...profile, id: r.agentId, name: r.name, nameKey, createdAt: now } });
         await tx.externalKey.create({ data: { id: r.keyId, agentId: r.agentId, alg: 'ed25519', publicKey: r.publicKey, createdAt: now } });
         await this.setGrants(tx, r.agentId, device, ids.requested);
       }
@@ -262,8 +293,16 @@ export class ExternalRegistry {
     if (!publicKey || !verifies(publicKey, r.signature, agentBytes(host, r, body))) throw refused();
     const now = this.d.now();
     if (Math.abs(now - at) > 300) throw new DomainError(401, 'check the clock', 'agent_clock', { serverTime: now });
-    // POST retries use the durable unique client ID in the ledger.
-    if (write) return null;
+    // POST retries use the client ID in the ledger (bounded there), so no nonce
+    // here: an exact replay answers the first receipt and queues nothing twice.
+    // Attempts still count, replays and refused targets included, or a signed
+    // agent could hammer the ledger at whatever rate it liked.
+    if (write) {
+      const recent = (this.writes.get(agentId) ?? []).filter(t => t > now - 60);
+      if (recent.length >= 60) throw new DomainError(429, 'try again later', 'agent_limit');
+      this.writes.set(agentId, [...recent, now]);
+      return null;
+    }
     const nonce = agentId + '/' + requestId;
     for (const [id, until] of this.seen) if (until < now) this.seen.delete(id);
     if (this.seen.has(nonce)) throw refused();

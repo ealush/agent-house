@@ -76,12 +76,16 @@ export type RequestFacts = {
   registrationToken?: boolean;
   externalEnabled?: boolean;
   rawTarget?: string;
+  /** Nobody ah can name asks: a CLI/API token or a preview, with no session named and no person signed in. */
+  unknownCaller?: boolean;
+  /** Legacy claimed senders still accepted. False: an unknown caller writes nothing at all. */
+  claimedSenders?: boolean;
 };
 
 export type Admission =
   | { kind: 'agent' }
   | { kind: 'registration' }
-  | { kind: 'deny'; status: 401 | 403 | 404 | 405; reason: string }
+  | { kind: 'deny'; status: 401 | 403 | 404 | 405; reason: string; code?: string }
   | { kind: 'peer'; host: string; path: string }
   /** `path`: without this host's own `/h/<name>` prefix. */
   | { kind: 'api'; path: string }
@@ -122,6 +126,17 @@ export function admitRequest(f: RequestFacts): Admission {
     if (agentRoute && agentRoute.kind === 'registration' && f.csrfHeader && !f.origin && !f.cookie && !f.session &&
         (f.code ? !f.signedIn && !f.mixed : f.registrationToken)) return { kind: 'registration' };
     return { kind: 'deny', status: 403, reason: 'forbidden' };
+  }
+  // Claimed senders off: nobody ah can name writes anything, on any route, a peer's
+  // included. Not a list of word-carrying routes to keep in step: the gate is here,
+  // before routing, so a route added tomorrow is covered the day it lands. Signing
+  // in is the one write an unknown caller still makes; a registered outside agent
+  // and a session named (checked against its secret in main.ts) are not unknown.
+  if (!isRead(f.method) && f.claimedSenders === false && f.unknownCaller) {
+    const h = f.path.match(HOST_PREFIX);
+    const here = h && h[1] === f.self ? h[2] : f.path;
+    if (!PUBLIC_ROUTES.has(`${f.method} ${here}`))
+      return { kind: 'deny', status: 403, reason: 'outside senders must register and be approved before they can send', code: 'agent_unregistered' };
   }
   // CSRF: every write carries X-AH and comes from ah's own page (or is the native app).
   if (!isRead(f.method) && (!f.csrfHeader || !(f.sameOrigin || nativeWithoutOrigin(f)))) return { kind: 'deny', status: 403, reason: 'forbidden' };
@@ -183,6 +198,9 @@ export function admitUpgrade(f: UpgradeFacts): UpgradeAdmission {
   const m = f.path.match(TERMINAL);
   if (!m) return { kind: 'reject', status: '404 Not Found' };
   if (!f.signedIn) return { kind: 'reject', status: '401 Unauthorized' };
+  // A terminal is typing, so claimed senders off closes it to an unknown caller too:
+  // the HTTP write gate would mean little beside an open keyboard.
+  if (f.claimedSenders === false && f.unknownCaller) return { kind: 'reject', status: '403 Forbidden' };
   const [, host, windowId] = m;
   return { kind: 'terminal', host: host && host !== f.self ? host : null, windowId };
 }
