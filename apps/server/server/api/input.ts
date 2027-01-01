@@ -204,6 +204,7 @@ export function inputRoutes({ audit, core, drafts, external }: InputRouteDeps): 
       const body = await readJson(req);
       const title = body.title === undefined ? undefined : str(body.title, 'title', 200);
       const note = body.note === undefined ? undefined : str(body.note, 'note', 1000);
+      if (isUnknown(saysWho(req))) await external.allowClaim();
       const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req), by: saysWho(req) });
       audit(req, 'session.forward', { uid: m[1], hasAsk: !!out.ask, answerable: out.answerable });
       return send(res, 200, out);
