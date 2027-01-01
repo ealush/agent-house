@@ -8,6 +8,7 @@ export const SECTION_NAMES = {
   notifications: 'Notifications',
   shortcuts: 'Shortcuts',
   agents: 'Agents',
+  'outside-agents': 'Outside agents',
   subscriptions: 'Subscriptions',
   voice: 'Voice',
   environment: 'Environment',

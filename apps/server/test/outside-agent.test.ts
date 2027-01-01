@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fromLine, isOutsideAgent } from '../web/messageFrom.ts';
-import { approveBody, approvePath, denyPath, outsideAvatar, readOutsideAgents } from '../web/outsideAgents.ts';
+import { approveBody, approvePath, changePath, denyPath, grantsPath, letInto, outsideAvatar, readOutsideAgents } from '../web/outsideAgents.ts';
 import type { MessageFrom } from '../server/feed/schema.ts';
 
 const registered: MessageFrom = {
@@ -46,26 +46,32 @@ test('the owner API answer is read defensively, row by row', () => {
       { id: 'xr-2' },
       'junk',
     ],
-    agents: [{ id: 'xa-1', name: 'Cosmo', state: 'active', grants: [{ spaceId: 'ah' }, { spaceId: '' }, {}], lastSeenAt: 456 }],
+    agents: [{ id: 'xa-1', name: 'Cosmo', state: 'active', grants: [{ spaceId: 'ah' }, { spaceId: '' }, {}], lastSeenAt: 456 }, { id: 'xa-2', name: 'Carti', state: 'active', spaceIds: ['*'], allSpaces: true }],
     spaces: [
       { id: 'ah', name: 'Ah' },
       { id: 'x' },
     ],
   });
   assert.deepEqual(data.pending, [
-    { id: 'xr-1', name: 'Cosmo', avatarType: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123000 },
+    { id: 'xr-1', name: 'Cosmo', avatarType: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123000, wasRevoked: false },
   ]);
   assert.deepEqual(data.agents, [
-    { id: 'xa-1', name: 'Cosmo', avatarType: undefined, icon: undefined, about: undefined, state: 'active', fingerprint: undefined, lastSeenAt: 456000, spaceIds: ['ah', ''] },
+    { id: 'xa-1', name: 'Cosmo', avatarType: undefined, icon: undefined, about: undefined, state: 'active', fingerprint: undefined, lastSeenAt: 456000, spaceIds: ['ah', ''], allSpaces: false },
+    { id: 'xa-2', name: 'Carti', avatarType: undefined, icon: undefined, about: undefined, state: 'active', fingerprint: undefined, lastSeenAt: undefined, spaceIds: [], allSpaces: true },
   ]);
   assert.deepEqual(data.spaces, [{ id: 'ah', name: 'Ah' }]);
-  assert.deepEqual(readOutsideAgents(null), { pending: [], agents: [], spaces: [] });
-  assert.deepEqual(readOutsideAgents({ pending: 'no' }), { pending: [], agents: [], spaces: [] });
+  assert.deepEqual(readOutsideAgents(null), { pending: [], agents: [], spaces: [], claimed: undefined });
+  assert.deepEqual(readOutsideAgents({ pending: 'no' }), { pending: [], agents: [], spaces: [], claimed: undefined });
 });
 
 test('approving sends exactly the Spaces ticked, to the documented routes', () => {
-  assert.deepEqual(approveBody([]), { spaceIds: [] });
-  assert.deepEqual(approveBody(new Set(['ah', 'ah', 'home'])), { spaceIds: ['ah', 'home'] });
+  assert.deepEqual(approveBody([]), { spaceIds: [], allSpaces: false });
+  assert.deepEqual(approveBody(new Set(['ah', 'ah', 'home'])), { spaceIds: ['ah', 'home'], allSpaces: false });
+  assert.deepEqual(approveBody(new Set(['ah']), true), { spaceIds: [], allSpaces: true }, 'All spaces stands alone');
+  assert.equal(letInto({ spaceIds: [], allSpaces: true }, [{ id: 'ah', name: 'Ah' }]), 'All spaces (including future)');
+  assert.equal(letInto({ spaceIds: ['ah'], allSpaces: false }, [{ id: 'ah', name: 'Ah' }]), 'Ah');
+  assert.equal(grantsPath('xa-1'), '/api/external/agents/xa-1/grants');
+  assert.equal(changePath('xa-1', 'revoke'), '/api/external/agents/xa-1/revoke');
   assert.equal(approvePath('xr-1'), '/api/external/requests/xr-1/approve');
   assert.equal(denyPath('xr/1'), '/api/external/requests/xr%2F1/deny');
   assert.equal(outsideAvatar('muse'), '/api/avatars/v1/muse-idle.png');

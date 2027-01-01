@@ -56,15 +56,15 @@ export function externalRoutes({ external, audit, ledger }: ExternalDeps): Route
       const device = owner(c);
       const [, id, action] = c.m;
       const body = await readJson(c.req);
-      if (action === 'approve' && !Array.isArray(body.spaceIds)) throw new HttpError(400, 'choose the Spaces to grant');
-      const result = await external.decide(id, device, action === 'approve' ? body.spaceIds : null);
+      if (action === 'approve' && !Array.isArray(body.spaceIds) && body.allSpaces !== true) throw new HttpError(400, 'choose the Spaces to grant');
+      const result = await external.decide(id, device, action === 'approve' ? body : null);
       audit(c.req, `external.${action}`, { id, agentId: result.agentId });
       send(c.res, 200, result);
     }),
     route('PUT', /^\/api\/external\/agents\/([\w-]{1,40})\/grants$/, async c => {
       const device = owner(c);
       const agentId = c.m[1];
-      const result = await external.grants(agentId, device, (await readJson(c.req)).spaceIds);
+      const result = await external.grants(agentId, device, await readJson(c.req));
       audit(c.req, 'external.grants', { agentId });
       send(c.res, 200, result);
     }),

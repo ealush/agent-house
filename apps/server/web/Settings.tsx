@@ -14,6 +14,7 @@ import { SearchSettingsPanel } from './SearchSettings.tsx';
 import { AppearancePanel } from './Appearance.tsx';
 import { SystemPanel } from './System.tsx';
 import { AgentsPanel } from './AgentsSettings.tsx';
+import { OutsideAgentsPanel } from './OutsideAgents.tsx';
 import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
@@ -81,6 +82,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
             </div>
           )}
           {section === 'agents' && <AgentsPanel />}
+          {section === 'outside-agents' && <OutsideAgentsPanel />}
           {section === 'subscriptions' && <SubscriptionsPanel />}
           {section === 'voice' && <VoicePanel features={features} />}
           {section === 'environment' && <EnvironmentPanel />}
@@ -104,6 +106,7 @@ const TILE: Record<Section, string> = {
   security: '#1a73e8',
   hosts: '#3a5bc7',
   agents: '#c26a0a',
+  'outside-agents': '#7b3fc4',
   subscriptions: '#1e8e4e',
   voice: '#7b3fc4',
   environment: '#636b7a',
