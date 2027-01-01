@@ -37,12 +37,15 @@ a plain shell if you have none.
 
 ## 2. Set up the host
 
-> [!NOTE]
-> `npx agenthouse` is the short way in, once the installer package is published to npm;
-> until then use the clone below. It checks the tools above, downloads Agent House into
-> `~/code/ah`, then runs the same setup. A missing pnpm is covered by a temporary copy
-> for that run; nothing is installed globally. Options: `--dir DIR`, `--yes`,
-> `--no-tailscale`, `--dry-run`.
+```bash
+npx agenthouse
+```
+
+That checks the tools above, downloads Agent House into `~/code/ah`, then runs setup.
+A missing pnpm is covered by a temporary copy for that run; nothing is installed
+globally. Options: `--dir DIR`, `--yes`, `--no-tailscale`, `--dry-run`.
+
+Or clone it yourself:
 
 ```bash
 git clone --single-branch https://github.com/ealush/agent-house.git ~/code/ah
