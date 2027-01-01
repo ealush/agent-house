@@ -343,6 +343,8 @@
 .gui .from-icon { flex: none; }
 .gui .from-claims { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gui .from-unverified { flex: none; color: var(--muted); font-weight: 400; }
+/* A registered outside agent: a solid, quiet frame where a claimed name's is dashed. */
+.gui .from-card.outside { border-style: solid; border-color: var(--line); }
 .gui .from-chip-icon { font-size: var(--type-15); line-height: 1; }
 /* The host's picture for a claimed sender: pixel art, kept crisp at the size it stands. */
 .claimed-avatar { display: block; object-fit: contain; image-rendering: pixelated; flex: none; }

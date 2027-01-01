@@ -142,3 +142,56 @@ optional where older ones don't), which generated code would flatten. Pinning wh
 really sends, and decoding those exact bytes in the app, catches drift in both directions
 without rewriting either side. Once routes declare their schemas in code, generate the
 manifest (and an OpenAPI document for the HTTP part) from those declarations.
+
+### Outside agent protocol v1 (disabled pending approval UI)
+
+The registry uses its own routes in [api-routes.txt](api-routes.txt). It does not change
+API_VERSION or advertise a feature yet. Neither the agent key nor a registration code is
+accepted as a sign-in. Every base64url value here is unpadded and canonical.
+
+1. POST `/api/agent/v1/register/challenge` with `X-AH: 1` and either the CLI/API bearer or
+   `X-AH-Registration-Code`. Send neither cookies nor Origin or session headers. The response
+   carries `hostId` and a one-use `challenge` valid for 120 seconds.
+2. POST `/api/agent/v1/register` with the same credentials and a JSON object containing
+   `challenge, publicKey, name, type, icon, about, spaceIds, signature`. Use empty strings
+   for missing display fields. Sign five UTF-8 lines joined by LF with no final LF.
+   In order these are `ah-agent-register-v1`, challenge, hostId, raw 32-byte Ed25519 public
+   key in base64url, and `JSON.stringify([name,type,icon,about,spaceIds])` using canonical
+   display values. The 202 response contains `id, agentId, keyId`. No access until approval.
+3. Sign GET `/api/agent/v1/register/<id>/status` with the requesting key. Active keys can
+   GET `/api/agent/v1/me` or `/api/agent/v1/targets`. Signed requests carry `X-AH-Agent`,
+   `X-AH-Key`, `X-AH-Time`, `X-AH-Request-Id` and `X-AH-Signature` only for identity.
+   The nine lines are `ah-agent-v1`, hostId, agentId, keyId, uppercase method, exact request
+   target, decimal Unix seconds, request ID, lowercase hex SHA-256 of the raw body. The
+   Ed25519 signature is base64url. Use a fresh ID per read. The host accepts five minutes
+   of clock difference and remembers reads through expiry in memory, lost on restart.
+   [Public test vector](external-agent.json) covers a signed write with UTF-8 content.
+
+Use the separate owner routes under `/api/external` to list pending proofs, grant exact
+Space IDs (empty string explicitly selects sessions with no Space), or deny, pause,
+resume and revoke. One token or code leaves at most two requests pending (five on the
+host) and a request lapses after four hours. The list's pending rows carry `wasRevoked`
+where the name was an agent here before, and its `claimed` object says whether legacy
+claimed senders are open on this host and when that default flips (1 March 2027;
+`AH_CLAIMED_SENDERS=0` closes them now, `=1` keeps them open). Approving the same exact
+revoked name with a fresh key starts a new agent with a fresh ID and only newly selected
+grants: it inherits none of the old agent's threads, inbox or history. A retired key
+stays retired.
+
+**Signed messages and replies.** POST `/api/agent/v1/messages` with `X-AH: 1`, the five
+signature headers and a JSON object `{to,body,intent?}`. Use an exact local session UID
+and at most 131072 bytes for the whole request. The original receipt contains
+`id, threadId, seq, state`. Retrying signs the same bytes and request ID with a fresh
+timestamp. The response is the original receipt, even after delivery, for seven days:
+past that the request ID may name a new message again. GET
+`/api/agent/v1/messages/<id>` reads the current status. The queue accepts ten outstanding
+messages per target, fifty outstanding per agent across targets, twenty new messages
+per agent per minute, and sixty signed write attempts per agent per minute, replays and
+refused targets included.
+
+The owner can GET `/api/external/agents/<id>/thread?targetUid=<uid>` (omit the filter
+for all targets, use `before` for older pages) and POST `/api/external/threads/<id>/reply`
+with `{body,clientId}`. The answer goes directly to the outside agent, even if the target
+has stopped. An agent signs GET `/api/agent/v1/inbox?after=0&wait=25` with the exact
+query as sent. A page returns up to 50 replies in increasing sequence order and the next
+`after`. Wait is optional and capped at 25 seconds. Reading never consumes a reply.

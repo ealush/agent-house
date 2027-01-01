@@ -42,6 +42,8 @@ import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
 import { queuedForGood, queueSaved } from './queued.ts';
+import type { ExternalDelivery } from './external/ledger.ts';
+import { deliverExternal } from './external/delivery.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
@@ -2861,6 +2863,42 @@ export class Core {
     if (!this.agentSession(w.uid)) return false;
     const command = await t.paneCommand(w.id).catch(() => null);
     return command !== null && shellPromptCommand(command);
+  }
+
+  canReceiveExternal(w: WindowView) {
+    const rec = this.registry.get(w.uid);
+    return !!w.agent && !w.host && !!rec && this.registry.isLocal(rec) && rec.lifecycle === 'live' &&
+      this.agentSession(w.uid) && !this.agentGone(w) && confirms(this.feedOf(w.uid, w.agent));
+  }
+
+  /** A ledger delivery never resolves a fuzzy ref, resumes a session or calls send(). */
+  async sendExternal(item: ExternalDelivery, inScope: () => boolean) {
+    return this.withInput(item.uid, async () => {
+      const window = () => this.state?.windows.find(x => x.uid === item.uid);
+      const w = window();
+      if (!w) return 'refused' as const;
+      return deliverExternal(item, {
+        alive: () => !this.stopping && !this.stopped && window()?.id === w.id && window()?.agent === w.agent && this.canReceiveExternal(w) && inScope(),
+        idle: () => {
+          const current = window();
+          return w.status === 'idle' && !!current && current.status === 'idle' && !current.ask && !current.askId && !starting(current) &&
+            !this.atLimit(current) && !this.justSent(item.uid) && !this.queues.watching(item.uid) &&
+            !this.queues.items(item.uid).length && !this.queues.leftIn(item.uid).length;
+        },
+        blocked: async () => await this.exitedSince(w) || !!(await this.asksFirst(w)) || (await this.inputBox(w.id)) !== '',
+        mark: async () => {
+          await this.snapshots.turnStart(item.uid, item.text);
+          return this.transcriptMark(w);
+        },
+        landed: async mark => (await this.landed(item.uid, [{ text: item.text, mark }]))[0]?.landed === 'yes',
+        paste: async () => {
+          this.markSent(item.uid);
+          this.clocks.begin(item.uid);
+          await t.pasteText(w.id, item.text, true, { agent: true,
+            asks: (tail, before) => takesEnter(tail, this.preset(w.agent!), item.text, before) });
+        },
+      });
+    });
   }
 
   /** What must hold before a message is typed, looked at now: throws what's in its way. */

@@ -3,7 +3,7 @@
 // as starting a session (it will, later, unattended), so it's audited, and jobs only
 // ever launch configured agents.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { askerOf, assertOwner, actorUid, callerTag, HttpError, ownerAsks, readJson, send, str } from '../http.ts';
+import { askerOf, assertOwner, actorUid, callerTag, HttpError, ownerAsks, readJson, send, sessionAsking, str } from '../http.ts';
 import { jobSession, madeByUnknown } from '../envelope.ts';
 import { checkSessionControl, isAncestor, type SupervisionGraph } from '../supervision.ts';
 import { ANSWER_MAX, isQuestion } from './question.ts';
@@ -120,6 +120,7 @@ export async function jobsApi(
   audit: Audit,
   graph?: () => SupervisionGraph,
   spaceOf?: (uid: string) => string | null,
+  allowClaim?: () => Promise<void>,
 ): Promise<void> {
   const method = req.method ?? 'GET';
   const route = (verb: string, re: string) => (method === verb ? path.match(new RegExp(`^/api/jobs${re}$`)) : null);
@@ -128,6 +129,7 @@ export async function jobsApi(
   let m: RegExpMatchArray | null;
   if (route('GET', '')) return send(res, 200, { jobs: await svc.list(), state: svc.state() });
   if (route('POST', '')) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await allowClaim?.();
     const body = await readJson(req);
     const g = supGraph();
     checkJobAction(actor, body.action, g, spaceOf);
@@ -139,6 +141,7 @@ export async function jobsApi(
   }
   // Any session may ask you something, whatever its role: it's yours to answer, and nothing else comes of it.
   if (route('POST', '/ask')) {
+    if (!sessionAsking(req) && !ownerAsks(req)) await allowClaim?.();
     const body = await readJson(req);
     if (body.options !== undefined && !(Array.isArray(body.options) && body.options.every((o: unknown) => typeof o === 'string'))) throw new HttpError(400, 'options must be a list of labels', 'invalid_action');
     const { run, existed } = await svc.ask({ question: str(body.question, 'question', 500), context: body.context === undefined ? undefined : str(body.context, 'context', 16_000), options: body.options, expiresSeconds: body.expiresSeconds as number | undefined, createdBy: callerTag(req) });

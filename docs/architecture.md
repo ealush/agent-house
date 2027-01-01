@@ -164,6 +164,7 @@ running session's back.
 | Checkouts | Concurrent agent workspaces: automatic worktree isolation, atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, startup/periodic disk-pressure-aware GC (docs/spec/18-checkouts.md) | `checkouts/` (`settings.ts`, `model.ts`, `setupModel.ts` pure; `git.ts`; `service.ts`; `setup.ts`, what you agreed to have run and copied in a project's new checkouts, and `copyIn.ts`, which copies; `setupRun.ts` runs the command in the session's window, then starts its agent; `copied.ts` leaves those files out of whatever gathers a checkout's changes) | `CheckoutsService` (launch/resume/fork acquire & rollback, `api/checkouts.ts`, `CoreViews.checkouts`); `CheckoutSetups` |
 | Subagents | The agents a session's agent spawned, as a tree of sessions: identity, lifecycle, capabilities, where each child's transcript is (docs/spec/16-subagents.md) | `subagents/` (`model.ts`, `claude.ts`, `codex.ts` pure; `store.ts` reads; `service.ts`) | `SubagentService` (Core holds it), `Core.subagentTree`, child refs through `Core.feedSource` |
 | Review | Stacked PRs, reviewer chats, merges | `review/` (`view.ts`, `owners.ts`, `stack.ts` pure) | `ReviewService` deps |
+| Outside agents | Key proofs, reserved names, owner decisions, per-Space grants and scoped reads. Disabled until the approval UI ships. | `external/service.ts`, `external/signing.ts`, `api/external.ts` | `ExternalRegistry`, direct owner routes and separate admission results for registration and signed reads |
 | Identity & access | Passkeys, native devices, tokens, the gate, admission | `auth.ts`, `gate.ts`, `admission.ts` | `Auth.identify` → `Caller` |
 | Hosts | Peers, proxying `/h/<host>/…` | `peers.ts` | `Peers` |
 | Hosts of this House | Machines that joined this ah: pairing, their connection, the sessions on them | `hosts/`: `protocol.ts`, `operations.ts` pure; `hub.ts`, `elsewhere.ts` on the hub; `runner.ts`, `execute.ts` on the host; `api/hosts.ts` | `HostStore` (`Host`), `Launches` (`Launch`), `Elsewhere` (`RemoteWindow`, the last inventory) |
@@ -235,3 +236,22 @@ Space files are read through links (`spaces/uploadFiles.ts`): `AGENTS.md`, `memo
 files directly in `artifacts/`. Files inside folders under `artifacts/` are not read. A drafts
 file that can't be parsed is moved aside by `Drafts` at start and its raw text is still read;
 a single bad row is only left out.
+
+### Outside delivery (disabled pending web approval and compatible readers)
+
+`external/ledger.ts` uses the incoming message row as its queue item. One transaction
+checks the active agent, key and exact Space grant, records the thread, message and
+audit event, and reserves the client ID. Only the original grant ID can release that
+row. Pause, revoke, removal and grant withdrawal permanently refuse pending rows in
+their own transactions. The owner can answer into the agent’s durable inbox without
+typing into a session. Relaunch carries the thread forward and refuses any unsent
+message signed for the prior UID.
+
+After a tick, one drain looks at the first item per local session. `Core.sendExternal`
+takes the input lock. It requires a live agent, an idle session, a readable empty box,
+a clear screen and no outstanding ordinary input. There is no picker, answer, start,
+interrupt or send-now operation here. The queue commits the conversation mark before
+pasting. After that commit a restart only looks for the turn. A crash just before paste
+can lose the send. A positive transcript match alone means delivered. After five
+minutes an unresolved attempt becomes failed with reason `unconfirmed`, and is never
+retried automatically. A person should check the conversation before resending.

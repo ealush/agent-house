@@ -945,7 +945,7 @@ private struct QueuePanel: View {
                         HStack(spacing: 5) {
                             FromMark(from: from, size: 14)
                             if let claimed = from.claimedName {
-                                ClaimedSenderLine(name: claimed, nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
+                                ClaimedSenderLine(name: claimed, beside: from.isOutsideAgent ? "outside agent" : "name not verified", nameFont: .ah(.caption).weight(.semibold), nameColor: theme.accent,
                                                   doubtFont: .ah(.caption), doubtColor: theme.muted)
                             } else {
                                 Text(from.heading).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.accent).lineLimit(1)
