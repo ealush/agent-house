@@ -312,5 +312,7 @@ only until 1 March 2027. `AH_CLAIMED_SENDERS=0` closes them now; `=1` keeps them
 that date. The approval card and the agent page say which state the host is in. Closed means
 closed at admission, before routing: a caller nobody can name (a CLI/API token or a preview,
 no session named, no person signed in) is refused every write on every route, a peer's and a
-terminal WebSocket included, not only the routes that carry words. Signing in, registering,
+terminal WebSocket included, not only the routes that carry words. Signing in (and, from this
+machine's own terminal with the local token, making a device code or setting the master
+password, so the owner can always get in), registering,
 reads, a named session and a signed-in person are unaffected.

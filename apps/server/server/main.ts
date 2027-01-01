@@ -1401,8 +1401,9 @@ function unknownCaller(req: IncomingMessage, caller: Caller | null): boolean {
 const claimedOpen = () => claimedSendersOpen(process.env.AH_CLAIMED_SENDERS, Math.floor(Date.now() / 1000));
 
 /** Admission's gate again at dispatch, where who asks is settled (a hub's decision, a session's secret). */
-function refuseUnknownWrite(req: IncomingMessage, unknown: boolean): void {
-  if (unknown && !claimedOpen() && req.method !== 'GET' && req.method !== 'HEAD')
+function refuseUnknownWrite(req: IncomingMessage, unknown: boolean, path = ''): void {
+  const hereBootstrap = askerOf(req).kind === 'terminal' && (path === '/api/auth/code' || path === '/api/auth/password');
+  if (unknown && !hereBootstrap && !claimedOpen() && req.method !== 'GET' && req.method !== 'HEAD')
     throw new HttpError(403, 'outside senders must register and be approved before they can send', 'agent_unregistered');
 }
 let drainingOutside = false;
@@ -1558,7 +1559,7 @@ async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, pa
   // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
   if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
   else core.verifyActorToken(actorUid(req), actorToken(req));
-  refuseUnknownWrite(req, nobodyKnown(req) && !(vouched.has(req) && actorUid(req)));
+  refuseUnknownWrite(req, nobodyKnown(req) && !(vouched.has(req) && actorUid(req)), path);
   if (await askHub(req, res, url)) return;
   const about = req.method === 'GET' ? null : named(path);
   if (about && moves.moving(about)) throw new HttpError(409, 'it’s being moved to another machine', 'session_moving');
@@ -1822,6 +1823,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       self: hostName(),
       unknownCaller: unknownCaller(req, caller),
       claimedSenders: claimedOpen(),
+      localToken: caller?.kind === 'token' && caller.token.id === 'local' && req.headers['x-ah-session'] === undefined,
     });
     if (admission.kind === 'deny') throw new HttpError(admission.status, admission.reason, admission.code);
     if (admission.kind === 'agent') return await agentApi(req, res, external, ledger);

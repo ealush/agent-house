@@ -190,7 +190,10 @@ refused targets included.
 
 The owner can GET `/api/external/agents/<id>/thread?targetUid=<uid>` (omit the filter
 for all targets, use `before` for older pages) and POST `/api/external/threads/<id>/reply`
-with `{body,clientId}`. The answer goes directly to the outside agent, even if the target
-has stopped. An agent signs GET `/api/agent/v1/inbox?after=0&wait=25` with the exact
+with `{body,clientId}`; the session a thread named answers through
+POST `/api/external/threads/<id>/session-reply` the same way (`ah agent reply`, MCP
+`external_reply`), and no other session may. A reply's `clientId` stands for one reply
+for seven days, like a signed message's request ID. The answer goes directly to the
+outside agent, even if the target has stopped. An agent signs GET `/api/agent/v1/inbox?after=0&wait=25` with the exact
 query as sent. A page returns up to 50 replies in increasing sequence order and the next
 `after`. Wait is optional and capped at 25 seconds. Reading never consumes a reply.

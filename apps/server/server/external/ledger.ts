@@ -207,7 +207,7 @@ export class ExternalLedger {
       if (!thread || thread.closedAt !== null || thread.targetUid !== uid) throw missing();
       const a = await tx.externalAgent.findUnique({ where: { id: thread.agentId } });
       if (a?.state !== 'active') throw denied();
-      const prior = await tx.externalMessage.findUnique({ where: { agentId_clientId: { agentId: thread.agentId, clientId } } });
+      const prior = await this.prior(tx, thread.agentId, clientId);
       if (prior) {
         if (prior.bodyHash !== bodyHash || prior.threadId !== threadId) throw conflict();
         return receipt(prior);

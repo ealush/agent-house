@@ -218,6 +218,9 @@ export const HELP = `usage: ah <command>
                                               replies to a registered outside agent (cursor kept in its profile)
   agent threads [--json] | agent reply <thread> <text…|-> [--id ID] [--json]
                                               inside a session: outside-agent threads that named it, and answering one
+                                              (--id stands for one reply for seven days, then may be used again;
+                                              the same seven days hold for send --as --id. Claimed --from names
+                                              are open by default only until 1 March 2027)
   tasks [--status S] [--assigned TARGET] [--owner TARGET] [--space P] [--json]
   task add <title> [--desc "…"] [--assign TARGET] [--owner TARGET] [--space P] [--priority 0-3] [--depends ID,ID] [--verify "CMD"] [--json]
   task show|update|delete <id> … [--json]     durable fleet task ledger
