@@ -193,7 +193,14 @@ final class AnswerWatch: NSObject {
     func covers(of answer: UIView, in window: UIWindow, frame: (UIView, UIWindow) -> CGRect) -> [CGRect] {
         if isCovered(answer, in: window) { return [window.bounds] }
         var covers = covering.allObjects.compactMap { view -> CGRect? in
-            guard let over = view.window, over.windowScene === window.windowScene else { return nil }
+            guard let over = view.window, over.windowScene === window.windowScene, !over.isHidden, over.alpha > 0 else { return nil }
+            // Only a window that stands over the answer's own can lie over it: one beneath it
+            // (another scene's page, a window already passed) covers nothing here.
+            let windows = window.windowScene?.windows ?? []
+            let above = over.windowLevel > window.windowLevel
+                || (over.windowLevel == window.windowLevel
+                    && (windows.firstIndex(of: over) ?? 0) > (windows.firstIndex(of: window) ?? 0))
+            guard above else { return nil }
             return window.convert(frame(view, over), from: over)
         }
         if let keyboard { covers.append(window.convert(keyboard, from: window.screen.coordinateSpace)) }
