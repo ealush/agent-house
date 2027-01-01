@@ -7,6 +7,7 @@ import type { ReviewState } from './review/service.ts';
 import type { JobsState } from './jobs/scheduler.ts';
 import type { Went } from './jobs/turn.ts';
 import type { RecoveryView } from './recovery/engine.ts';
+import { endMark, endedBy } from './ending.ts';
 import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
@@ -3739,7 +3740,7 @@ export class Core {
    * launch flag, and it's wanted most with a prompt on screen): the turn is stopped, the
    * session restarts with the change, and the agent is asked to carry on, first in line.
    */
-  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
+  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean; /** Who ends the old window (`endedBy`). */ by?: string } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
     // No change is a plain restart: same flags, a fresh process (new environment).
     if (Number(change.model !== undefined) + Number(change.effort !== undefined) + Number(change.mode !== undefined) > 1) throw new CoreError(400, 'choose one setting to relaunch with');
     if (this.stopping) throw stoppingNow();
@@ -3872,11 +3873,19 @@ export class Core {
           this.withInput(uid, async () => {
             if (opts.interrupt) stopped = await this.stopTurn(uid);
             else if (this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
+            // Closed on purpose. The conversation goes on under the new id, so this end
+            // isn't an interruption to restore. Marked first; taken back if the window stays.
+            const was = this.registry.get(uid);
+            const mine = !!was && endedBy(was) === null;
+            if (mine) this.registry.setMeta(uid, 'ah.endedBy', endMark(was, opts.by ?? 'you'));
             try {
               await t.killWindow(w.id);
             } catch {
               // A check that fails can't say it's gone: cancel rather than risk two agents.
-              if (await t.windowExists(w.id).catch(() => true)) throw new CoreError(409, "the old window wouldn't stop, so the relaunch was cancelled; nothing changed");
+              if (await t.windowExists(w.id).catch(() => true)) {
+                if (mine) this.registry.setMeta(uid, 'ah.endedBy', undefined);
+                throw new CoreError(409, "the old window wouldn't stop, so the relaunch was cancelled; nothing changed");
+              }
             }
           }),
       });

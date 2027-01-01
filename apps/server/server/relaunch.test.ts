@@ -11,6 +11,7 @@ process.env.XDG_CONFIG_HOME = join(dir, 'config');
 process.env.TMUX_TMPDIR = dir;
 const { Core, CoreError } = await import('./core.ts');
 const { loadConfig } = await import('./config.ts');
+const { endedBy } = await import('./ending.ts');
 const { Registry } = await import('./registry.ts');
 let sequence = 0;
 
@@ -131,6 +132,8 @@ test('relaunch creates the new window before stopping the old one, and keeps the
   assert.equal(launched.meta['ah.launch.effort'], 'high');
   // An old window that is already gone is fine (no tmux server here at all).
   await launched.beforeCommand();
+  // Closed on purpose: a relaunch isn't a window that vanished mid-turn.
+  assert.equal(endedBy(c.registry.get('u1')!), 'you');
 });
 
 test('its draft moves whatever else of a relaunch goes wrong, and neither id stays the other’s', async () => {

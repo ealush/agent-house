@@ -209,6 +209,24 @@ test('restoring: mid-turn ones first, told before their queued prompts; idle one
   await assert.rejects(x.restore('e'), { code: 'not_interrupted', status: 409 });
 });
 
+test('a conversation that already runs under another id is not started again, and its card goes', async () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  b.records.set('old', rec('old', { status: 'busy', harnessId: 'conv' }));
+  end(b, x, b.records.get('old')!);
+  x.tick();
+  const i = x.list()[0];
+  b.deps.resume = async () => ({ uid: 'live', windowId: '@live', resumed: false });
+  const out = await x.restore('old');
+  assert.deepEqual([out.uid, out.windowId, out.resumed, out.noted], ['live', '@live', false, false]);
+  assert.equal(b.records.get('old')!.meta[INTERRUPTED], undefined, 'the card goes: it already runs');
+  assert.deepEqual(b.queues.get('old') ?? [], [], 'the note for the one that would have started is dropped');
+  assert.deepEqual(b.settled, ['old']);
+  assert.equal(i.midTurn, true);
+  assert.deepEqual(x.list(), []);
+});
+
 test('a closed window is an interruption only mid-turn; dismissing forgets it and its note', async () => {
   const b = bed();
   const x = new Interruptions(b.deps);

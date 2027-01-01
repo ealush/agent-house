@@ -7,7 +7,8 @@
 // - ah stopped it for a move that was cut off, and was back too late to start it again.
 // A window that closes while its agent is idle is someone closing it: an end, as before.
 // What ended it, when, and whether it was mid-turn stay on the session (registry meta
-// `ah.interrupted`) until it runs again, by any path, or you dismiss it.
+// `ah.interrupted`) until it runs again, by any path, its conversation already runs
+// under another id, or you dismiss it.
 //
 // Restoring is one step for one or all: mid-turn ones first, each resumed in its own
 // conversation with its own launch choices, its queued prompts kept in order. A mid-turn
@@ -378,6 +379,13 @@ export class Interruptions {
     // resume gets its checkout and Space ready: it stays so (checked again just before it starts).
     this.stillInterrupted(uid, i);
     const out = await this.deps.resume(uid, () => this.stillInterrupted(uid, i));
+    // Already running under another id (relaunched, or resumed elsewhere): not a second agent
+    // on the conversation, and not a card that stays. The note was for the one that would start.
+    if (!out.resumed && out.uid !== uid) {
+      for (const q of this.deps.queue.items(uid)) if (isNote(q, i)) this.deps.queue.clear(uid, q.id);
+      this.deps.setMeta(uid, INTERRUPTED, undefined);
+      noted = false;
+    }
     if (o.by !== 'recovery') await this.deps.settle(uid, 'restored after an interruption').catch(() => {});
     this.deps.changed();
     return { ...out, noted, midTurn: i.midTurn };
