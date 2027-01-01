@@ -43,6 +43,7 @@ test('the owner API answer is read defensively, row by row', () => {
   const data = readOutsideAgents({
     pending: [
       { id: 'xr-1', name: 'Cosmo', type: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123 },
+      { id: 'xr-3', name: 'Carti', askedSpaceIds: [], permissions: [], wasRevoked: true },
       { id: 'xr-2' },
       'junk',
     ],
@@ -53,14 +54,15 @@ test('the owner API answer is read defensively, row by row', () => {
     ],
   });
   assert.deepEqual(data.pending, [
-    { id: 'xr-1', name: 'Cosmo', avatarType: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123000 },
+    { id: 'xr-1', name: 'Cosmo', avatarType: 'muse', icon: '🪐', about: 'Evyatar’s Muse', fingerprint: 'SHA256:abc', source: 'the command line', askedSpaceIds: ['ah'], permissions: [], expiresAt: 123000, wasRevoked: false },
+    { id: 'xr-3', name: 'Carti', avatarType: undefined, icon: undefined, about: undefined, fingerprint: undefined, source: undefined, askedSpaceIds: [], permissions: [], expiresAt: undefined, wasRevoked: true },
   ]);
   assert.deepEqual(data.agents, [
     { id: 'xa-1', name: 'Cosmo', avatarType: undefined, icon: undefined, about: undefined, state: 'active', fingerprint: undefined, lastSeenAt: 456000, spaceIds: ['ah', ''] },
   ]);
   assert.deepEqual(data.spaces, [{ id: 'ah', name: 'Ah' }]);
-  assert.deepEqual(readOutsideAgents(null), { pending: [], agents: [], spaces: [] });
-  assert.deepEqual(readOutsideAgents({ pending: 'no' }), { pending: [], agents: [], spaces: [] });
+  assert.deepEqual(readOutsideAgents(null), { pending: [], agents: [], spaces: [], claimed: undefined });
+  assert.deepEqual(readOutsideAgents({ pending: 'no' }), { pending: [], agents: [], spaces: [], claimed: undefined });
 });
 
 test('approving sends exactly the Spaces ticked, to the documented routes', () => {
