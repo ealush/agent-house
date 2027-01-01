@@ -1,0 +1,105 @@
+// Outside agents end to end on a disposable host: CLI register, owner approval in
+// Needs you (the owner route the card posts to), signed send/mail, session reply, inbox.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startAh, cleanup, echoAgent, http, signIn, until, type Ah } from './helpers.ts';
+
+const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
+let ah: Ah;
+let cookie: string;
+
+before(async () => {
+  ah = await startAh({ presets: [{ id: 'claude', name: 'Claude Code', command: echoAgent(mkdtempSync(join(tmpdir(), 'ah-ext-echo-')), 'claude'), feed: 'claude', match: '^claude$' }, { id: 'shell', name: 'Shell', command: '' }] });
+  cookie = await signIn(ah);
+});
+after(async () => cleanup(ah));
+
+const cli = (extra: Record<string, string>, ...args: string[]) =>
+  new Promise<{ code: number; out: string; err: string }>((resolve) => {
+    execFile(process.execPath, [CLI, ...args], { env: { ...ah.env, AH_PORT: String(ah.port), ...extra } }, (e, out, err) =>
+      resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, out, err }));
+  });
+
+test('register, approve, send and mail as the agent, reply from the session, read the inbox', async () => {
+  assert.equal((await http(ah, 'POST', '/api/spaces', { cookie, body: { name: 'Atlas' } })).status, 201);
+  const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files`, label: 'atlas worker', space: 'Atlas' } });
+  assert.equal(made.status, 201, made.body);
+  const uid = made.json().uid as string;
+  await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.some((w: any) => w.uid === uid), 8000, 'worker in state');
+  assert.ok((await http(ah, 'PUT', `/api/sessions/${uid}/space`, { cookie, body: { space: 'Atlas' } })).status < 300);
+  await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === uid)?.space === 'Atlas', 8000, 'worker in Atlas');
+
+  const reg = await cli({}, 'agent', 'register', '--name', 'Cosmo', '--type', 'muse', '--space', 'Atlas', '--about', 'Evyatar’s assistant', '--json');
+  assert.equal(reg.code, 0, reg.err);
+  const { agentId, requestId, state } = JSON.parse(reg.out);
+  assert.equal(state, 'pending');
+  const profileFile = join(ah.dir, 'config', 'ah', 'agents', 'cosmo.json');
+  assert.equal(statSync(profileFile).mode & 0o777, 0o600);
+
+  // Nothing sends before approval, and a missing profile never falls back to a claim.
+  const early = await cli({}, 'send', uid, 'too soon', '--as', 'cosmo', '--json');
+  assert.equal(early.code, 1);
+  const missing = await cli({}, 'send', uid, 'hello', '--as', 'nobody', '--json');
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /register first/);
+
+  const pending = await cli({}, 'agent', 'status', 'cosmo', '--json');
+  assert.equal(JSON.parse(pending.out).state, 'pending');
+
+  const list = await http(ah, 'GET', '/api/external/agents', { cookie });
+  assert.equal(list.status, 200, list.body);
+  const ask = list.json().pending.find((r: any) => r.id === requestId);
+  assert.ok(ask, 'join request waits for the owner');
+  assert.equal(ask.name, 'Cosmo');
+  const spaceId = list.json().spaces.find((s: any) => s.name === 'Atlas').id;
+  const approved = await http(ah, 'POST', `/api/external/requests/${requestId}/approve`, { cookie, body: { spaceIds: [spaceId] } });
+  assert.equal(approved.status, 200, approved.body);
+
+  const status = await cli({}, 'agent', 'status', 'cosmo', '--json');
+  assert.equal(JSON.parse(status.out).state, 'active');
+  const targets = await cli({}, 'agent', 'targets', '--as', 'cosmo', '--json');
+  assert.deepEqual(JSON.parse(targets.out).targets.map((t: any) => t.uid), [uid]);
+
+  const sent = await cli({}, 'send', 'atlas worker', 'echo from cosmo', '--as', 'cosmo', '--intent', 'question', '--id', 'e2e-1', '--json');
+  assert.equal(sent.code, 0, sent.err);
+  const receipt = JSON.parse(sent.out);
+  assert.ok(receipt.threadId);
+  const retry = await cli({}, 'send', uid, 'echo from cosmo', '--as', 'cosmo', '--intent', 'question', '--id', 'e2e-1', '--json');
+  assert.equal(JSON.parse(retry.out).id, receipt.id, 'same id and body returns the first receipt');
+
+  const mailed = await cli({ AH_AGENT: 'cosmo' }, 'mail', 'send', uid, 'echo by mail', '--json');
+  assert.equal(mailed.code, 0, mailed.err);
+
+  // The session answers in its own thread; another session may not.
+  const win = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === uid);
+  const pid = ah.tmux('display-message', '-p', '-t', win.id, '#{pane_pid}').trim();
+  const env = Object.fromEntries(readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter((e) => e.includes('=')).map((e) => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)]));
+  const own = { AH_SESSION_UID: uid, AH_SESSION_TOKEN: env.AH_SESSION_TOKEN };
+  const threads = await cli(own, 'agent', 'threads', '--json');
+  assert.equal(threads.code, 0, threads.err);
+  assert.equal(JSON.parse(threads.out).threads[0].id, receipt.threadId);
+  const replied = await cli(own, 'agent', 'reply', receipt.threadId, 'done, echo seen', '--json');
+  assert.equal(replied.code, 0, replied.err);
+  const stranger = await cli({ AH_SESSION_UID: 'nope1234', AH_SESSION_TOKEN: env.AH_SESSION_TOKEN }, 'agent', 'reply', receipt.threadId, 'mine now', '--json');
+  assert.equal(stranger.code, 1);
+
+  const inbox = await cli({}, 'agent', 'inbox', '--as', 'cosmo', '--json');
+  assert.equal(inbox.code, 0, inbox.err);
+  const messages = JSON.parse(inbox.out).messages;
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].author, 'session');
+  assert.equal(messages[0].body, 'done, echo seen');
+  const again = await cli({}, 'mail', 'inbox', '--as', 'cosmo', '--json');
+  assert.deepEqual(JSON.parse(again.out).messages, [], 'cursor kept in the profile');
+
+  // Unsigned claim of the registered name is refused.
+  const claim = await cli({}, 'send', uid, 'echo impostor', '--from', 'Cosmo', '--json');
+  assert.equal(claim.code, 1);
+  assert.match(claim.err, /outside agent|registered/i);
+  assert.ok(agentId.startsWith('xa-'));
+});

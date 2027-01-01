@@ -143,10 +143,9 @@ really sends, and decoding those exact bytes in the app, catches drift in both d
 without rewriting either side. Once routes declare their schemas in code, generate the
 manifest (and an OpenAPI document for the HTTP part) from those declarations.
 
-### Outside agent protocol v1 (disabled pending approval UI)
+### Outside agent protocol v1
 
-The registry uses its own routes in [api-routes.txt](api-routes.txt). It does not change
-API_VERSION or advertise a feature yet. Neither the agent key nor a registration code is
+The registry uses its own routes in [api-routes.txt](api-routes.txt). It does not change API_VERSION. The CLI is `ah agent register|status|targets|inbox`, `ah send|mail send --as PROFILE`, and inside a session `ah agent threads|reply` (MCP: `external_threads`, `external_reply`). Neither the agent key nor a registration code is
 accepted as a sign-in. Every base64url value here is unpadded and canonical.
 
 1. POST `/api/agent/v1/register/challenge` with `X-AH: 1` and either the CLI/API bearer or

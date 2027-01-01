@@ -15,7 +15,22 @@ export function externalRoutes({ external, audit, ledger }: ExternalDeps): Route
         req.headers['x-ah-session-token'] !== undefined) throw new HttpError(403, 'sign in on this host to manage outside agents', 'person_only');
     return who.device;
   }
+  function session({ req }: Ctx) {
+    const who = askerOf(req);
+    if (!external.enabled()) throw new HttpError(404, 'not found');
+    if (who.kind !== 'session') throw new HttpError(403, 'only the session an outside agent wrote to may answer it', 'session_only');
+    return who.uid;
+  }
   return [
+    route('GET', /^\/api\/external\/session\/threads$/, async c => {
+      send(c.res, 200, { threads: await ledger.threadsForTarget(session(c)) });
+    }),
+    route('POST', /^\/api\/external\/threads\/([\w-]{1,40})\/session-reply$/, async c => {
+      const uid = session(c);
+      const result = await ledger.sessionReply(c.m[1], uid, await readJson(c.req, 131072));
+      audit(c.req, 'external.session-reply', { id: result.id, threadId: result.threadId });
+      send(c.res, 200, result);
+    }),
     route('GET', /^\/api\/external\/agents\/([\w-]{1,40})\/thread$/, async c => {
       owner(c);
       const q = c.url.searchParams;

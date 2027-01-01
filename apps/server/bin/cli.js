@@ -29,6 +29,10 @@ import {
   setupSays,
 } from '../server/cliHelpers.ts';
 import { asksHelp } from './serves.js';
+import { agentError, agentRequest, loadProfile, newKey, profileName, saveProfile, signRegistration } from '../server/external/client.ts';
+import { digest } from '../server/external/signing.ts';
+import { claimedType, claimedIntent } from '../server/avatars.ts';
+import { claimedIcon } from '../server/names.ts';
 import { fileURLToPath } from 'node:url';
 
 /** The entry point to link as `ah`: the repository's own. */
@@ -72,7 +76,7 @@ export const HELP = `usage: ah <command>
                                               an effort or a mode that asks: start it in ah
                                               --task requires its predecessors to be done, unless you use --start-early
   attach <target>                             open a session in this terminal
-  send <target> <text…|-> [--from "Name" [--type muse [--intent question]] [--icon 🪐]] [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
+  send <target> <text…|-> [--as PROFILE [--intent question] | --from "Name" [--type muse [--intent question]] [--icon 🪐]] [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               type in now, queue if busy, resume if dead (also: write).
                                               --no-enter is for a shell: only you, signed in, leave words in an agent's box
   write <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
@@ -202,10 +206,18 @@ export const HELP = `usage: ah <command>
                                               supervisor for its own workers. Muting, escalation and tags: from here too
   audit [--session TARGET] [--event PREFIX] [-n LIMIT] [--json]
                                               inspect the host's audit log (including cross-session actor attribution)
-  mail send <target|siblings|*> <body…|-> [--from "Name" [--type muse [--intent question]] [--icon 🪐]] [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
+  mail send <target|siblings|*> <body…|-> [--as PROFILE [--intent question] | --from "Name" [--type muse [--intent question]] [--icon 🪐]] [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
   mail broadcast <body…|-> [--fleet] [--subject "…"] [--kind message|report|blocker|handoff] [--thread ID] [--json]
   mail inbox [target=self] [--all] [--thread ID] [--json] | mail show|ack|delete <id> [--json]
                                               asynchronous durable cross-session mailbox
+  agent register --name "Name" [--type muse] [--icon 🪐] [--about "…"] [--space SPACE]… [--no-space] [--profile NAME]  (one-time code: $AH_REGISTRATION_CODE) [--wait SECS] [--json]
+                                              ask to join as an outside agent: makes a key here (0600), the owner approves
+                                              it in Needs you, and nothing can send before that
+  agent status [PROFILE] [--json]             this profile's registration and grants (also: agent targets|inbox [--as PROFILE])
+  agent inbox [--as PROFILE] [--after SEQ] [--wait SECS] [--json]
+                                              replies to a registered outside agent (cursor kept in its profile)
+  agent threads [--json] | agent reply <thread> <text…|-> [--id ID] [--json]
+                                              inside a session: outside-agent threads that named it, and answering one
   tasks [--status S] [--assigned TARGET] [--owner TARGET] [--space P] [--json]
   task add <title> [--desc "…"] [--assign TARGET] [--owner TARGET] [--space P] [--priority 0-3] [--depends ID,ID] [--verify "CMD"] [--json]
   task show|update|delete <id> … [--json]     durable fleet task ledger
@@ -430,6 +442,70 @@ async function claimedFrom(args) {
   if (currentSessionUid()) return {};
   if (!typed && (name || mark || kind) && !(await signInOn())) return {};
   return { ...(name ? { from: name } : {}), ...(mark ? { icon: mark } : {}), ...(kind ? { type: kind } : {}), ...(doing ? { intent: doing } : {}) };
+}
+
+
+/** A registered outside agent named by --as, else $AH_AGENT outside a session (inside one,
+ * the session's own identity stands unless --as is typed). A named profile that is missing
+ * or refused fails: it never falls back to a claimed name. */
+function asProfile(args) {
+  const typed = opt(args, '--as', undefined);
+  if (typed && currentSessionUid()) fail('--as is for a program outside a session: this session already has an identity');
+  const name = typed ?? (!currentSessionUid() ? process.env.AH_AGENT?.trim() || undefined : undefined);
+  if (!name) return null;
+  if (targetHost) fail('outside agents register and send on the hub host itself, not through --host');
+  try { return loadProfile(name); } catch (err) { fail(err.message); }
+}
+
+async function signed(profile, method, path, body, requestId) {
+  let r;
+  try { r = await agentRequest(BASE, profile, method, path, body, requestId); }
+  catch { fail(`ah isn't running on ${BASE} (\`ah doctor\` says what's missing)`); }
+  if (r.status >= 400) fail(agentError(r));
+  return r.data;
+}
+
+async function externalTarget(profile, target) {
+  const { targets } = await signed(profile, 'GET', '/api/agent/v1/targets');
+  const t = String(target ?? '').toLowerCase();
+  const hit = targets.find((x) => x.uid === target) ??
+    unique(targets.filter((x) => x.title.toLowerCase() === t), target) ??
+    unique(targets.filter((x) => x.title.toLowerCase().startsWith(t)), target);
+  if (!hit) fail(`no session "${target}" is in a Space ${profile.name} may message (ah agent targets --as ${profile.profile} lists them)`);
+  return hit;
+}
+
+async function sendAs(profile, target, text, intent, id) {
+  if (intent) { try { claimedIntent(intent); } catch (err) { fail(err.message); } }
+  if (id && !/^[\w-]{1,80}$/.test(id)) fail('--id takes letters, digits, dashes and underscores, up to 80');
+  const hit = await externalTarget(profile, target);
+  return signed(profile, 'POST', '/api/agent/v1/messages',
+    { to: hit.uid, body: text, ...(intent ? { intent } : {}) }, id || undefined);
+}
+
+async function agentInbox(profile, args, json) {
+  const afterOpt = opt(args, '--after', undefined);
+  const wait = Math.min(25, Math.max(0, Number(opt(args, '--wait', '0')) || 0));
+  const after = afterOpt === undefined ? profile.cursor : Number(afterOpt);
+  if (!Number.isSafeInteger(after) || after < 0) fail('--after takes the sequence number the last inbox read ended at');
+  const out = await signed(profile, 'GET', `/api/agent/v1/inbox?after=${after}${wait ? `&wait=${wait}` : ''}`);
+  if (json) console.log(JSON.stringify(out, null, 2));
+  else if (!out.messages.length) console.log('inbox empty');
+  else for (const m of out.messages) console.log(`${m.seq}  ${m.author}  thread=${m.threadId}\n${m.body}\n`);
+  if (afterOpt === undefined && out.after !== profile.cursor) saveProfile({ ...profile, cursor: out.after });
+}
+
+async function agentStatus(profile, json, quiet = false) {
+  if (!profile.requestId) fail(`profile "${profile.profile}" was left mid-registration: ah agent register --force asks again with a new key`);
+  const status = await signed(profile, 'GET', `/api/agent/v1/register/${profile.requestId}/status`);
+  let me = null;
+  if (status.state === 'approved') me = await signed(profile, 'GET', '/api/agent/v1/me');
+  const state = me ? 'active' : status.state;
+  if (state !== profile.state) saveProfile({ ...profile, state });
+  const out = { profile: profile.profile, name: profile.name, agentId: profile.agentId, state, ...(me ? { spaceIds: me.spaceIds } : {}) };
+  if (!quiet && json) console.log(JSON.stringify(out, null, 2));
+  else if (!quiet) console.log(`${profile.name} (${profile.profile})  ${state}${me ? `  Spaces: ${me.spaceIds.length}` : state === 'pending' ? '  waiting in Needs you for the owner to approve' : ''}`);
+  return out;
 }
 
 /** Expand a `~` path using a target host's home directory (never the local machine's when using --host). */
@@ -1703,11 +1779,21 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const shouldWait = flag(args, '--wait');
       const timeout = Number(opt(args, '--timeout', '0'));
       const id = opt(args, '--id', undefined);
-      const claimed = await claimedFrom(args);
+      const profile = asProfile(args);
+      const intent = opt(args, '--intent', undefined) ?? (profile ? process.env.AH_INTENT?.trim() || undefined : undefined);
+      if (!profile && intent !== undefined) args.unshift('--intent', intent);
+      const claimed = profile ? {} : await claimedFrom(args);
+      if (profile && ['--from', '--type', '--icon'].some((f) => args.includes(f))) fail('--as already says who this is: leave out --from, --type and --icon');
+      if (profile && (urgent || shouldWait || !enter)) fail('an outside agent queues only: leave out --now, --wait and --no-enter');
       const target = args.shift();
       let text = args.join(' ');
       if (text === '-' || (!text && !process.stdin.isTTY)) text = readFileSync(0, 'utf8').replace(/\n$/, '');
       if (!text) fail('nothing to send');
+      if (profile) {
+        const out = await sendAs(profile, target, text, intent, id);
+        if (json) return console.log(JSON.stringify(out, null, 2));
+        return console.log(`queued as ${profile.name} (${out.id})`);
+      }
       const found = await find(target, { history: true });
       const ref = found.live?.uid ?? found.past.ref;
       let out = await call('POST', `/api/sessions/${encodeURIComponent(ref)}/send`, { text, enter, ...(id ? { id } : {}), ...claimed });
@@ -3095,13 +3181,24 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const kind = opt(args, '--kind', 'message');
         const threadId = opt(args, '--thread', undefined);
         const wake = flag(args, '--wake');
-        const claimed = await claimedFrom(args);
+        const profile = asProfile(args);
+        const intent = opt(args, '--intent', undefined) ?? (profile ? process.env.AH_INTENT?.trim() || undefined : undefined);
+        if (!profile && intent !== undefined) args.unshift('--intent', intent);
+        const claimed = profile ? {} : await claimedFrom(args);
+        if (profile && ['--from', '--type', '--icon'].some((f) => args.includes(f))) fail('--as already says who this is: leave out --from, --type and --icon');
+        if (profile && (subject || kind !== 'message' || threadId || wake)) fail('an outside agent sends a plain message: leave out --subject, --kind, --thread and --wake');
         const rawTo = args.shift();
         if (!rawTo) fail('usage: ah mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind K] [--thread ID] [--wake]');
         const toUid = rawTo === '*' || rawTo === 'siblings' || rawTo.startsWith('siblings:') ? rawTo : await resolveRef(rawTo);
         let body = args.join(' ');
         if (body === '-' || (!body && !process.stdin.isTTY)) body = readFileSync(0, 'utf8').replace(/\n$/, '');
         if (!body) fail('nothing to send');
+        if (profile) {
+          if (rawTo === '*' || rawTo === 'siblings' || rawTo.startsWith('siblings:')) fail('an outside agent messages one session at a time');
+          const out = await sendAs(profile, rawTo, body, intent, undefined);
+          if (json) return console.log(JSON.stringify(out, null, 2));
+          return console.log(`${out.id}  → ${rawTo}  [outside agent ${profile.name}]`);
+        }
         const msg = await call('POST', '/api/fleet/mailbox', {
           toUid,
           kind,
@@ -3135,6 +3232,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return console.log(`${msg.id}  → ${msg.toUid}  [${msg.kind}]${msg.subject ? `  ${msg.subject}` : ''}`);
       }
       if (sub === 'inbox' || !sub) {
+        const profile = asProfile(args);
+        if (profile) return agentInbox(profile, args, json);
         const showAll = flag(args, '--all');
         const thread = opt(args, '--thread', undefined);
         const limit = opt(args, '-n', '50');
@@ -3176,6 +3275,102 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return console.log(`deleted ${id}`);
       }
       fail('usage: ah mail send|broadcast|inbox|show|ack|delete …');
+      return;
+    }
+    case 'agent': {
+      const json = flag(args, '--json');
+      const sub = args.shift();
+      if (sub === 'register') {
+        if (targetHost) fail('outside agents register on the hub host itself, not through --host');
+        if (currentSessionUid()) fail('a session already has an identity: register an outside agent from outside a session');
+        if (args.includes('--code')) fail('a registration code never goes on the command line: set AH_REGISTRATION_CODE');
+        const name = opt(args, '--name', undefined) || fail('usage: ah agent register --name "Name" [--type muse] [--space SPACE]…');
+        const type = opt(args, '--type', '') ?? '';
+        const icon = opt(args, '--icon', '') ?? '';
+        const about = opt(args, '--about', '') ?? '';
+        const code = process.env.AH_REGISTRATION_CODE?.trim() || undefined;
+        const waitSecs = Number(opt(args, '--wait', '0')) || 0;
+        const force = flag(args, '--force');
+        const profile = profileName(opt(args, '--profile', undefined) ?? name);
+        const spaceNames = opts(args, '--space');
+        const spaceIds = opts(args, '--space-id');
+        if (flag(args, '--no-space')) spaceIds.push('');
+        if (spaceNames.length && code) fail('with a registration code, name Spaces by id (--space-id), or ask for none and let the owner choose');
+        if (spaceNames.length) {
+          const spaces = (await call('GET', '/api/spaces')).spaces ?? [];
+          for (const wanted of spaceNames) {
+            const hit = spaces.find((x) => x.id === wanted || x.name.toLowerCase() === String(wanted).toLowerCase());
+            if (!hit?.id) fail(`no Space called "${wanted}" on this host (ah spaces lists them)`);
+            spaceIds.push(hit.id);
+          }
+        }
+        try { if (type) claimedType(type); if (icon) claimedIcon(icon); } catch (err) { fail(err.message); }
+        let existing = null;
+        try { existing = loadProfile(profile); } catch (err) { if (!/register first/.test(err.message)) fail(err.message); }
+        if (existing?.state === 'active') fail(`profile "${profile}" is already approved; its key is its identity and is not replaced here`);
+        if (existing && !force) {
+          if (existing.requestId) return agentStatus(existing, json);
+          fail(`profile "${profile}" was left mid-registration with no request id: --force asks again with a new key`);
+        }
+        const draft = { profile, name, type, icon, about, spaceIds: [...new Set(spaceIds)], hostId: '', requestId: '', agentId: '', keyId: '', state: 'asking', cursor: 0, ...newKey() };
+        const ask = async (path, body) => {
+          const res = await fetch(BASE + path, { method: 'POST', headers: {
+            'x-ah': '1', 'content-type': 'application/json',
+            ...(code ? { 'x-ah-registration-code': code } : { authorization: `Bearer ${localToken()}` }),
+          }, body: JSON.stringify(body ?? {}) }).catch(() => fail(`ah isn't running on ${BASE} (\`ah doctor\` says what's missing)`));
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) fail(data.error ?? `registration refused (${res.status})`);
+          return data;
+        };
+        saveProfile(draft); // key on disk before the host can commit a request for it
+        const { hostId, challenge } = await ask('/api/agent/v1/register/challenge');
+        const fields = { name, type, icon, about, spaceIds: draft.spaceIds };
+        const ids = await ask('/api/agent/v1/register', { challenge, publicKey: draft.publicKey, ...fields,
+          signature: signRegistration(draft, hostId, challenge, fields) });
+        const saved = { ...draft, hostId, requestId: ids.id, agentId: ids.agentId, keyId: ids.keyId, state: 'pending' };
+        const path = saveProfile(saved);
+        if (!json) console.log(`${name} asked to join Agent House. Approve it in Needs you; until then it cannot send anything.\nProfile ${profile} (key in ${path}, 0600)\nKey fingerprint ${digest(Buffer.from(saved.publicKey, 'base64url'))}`);
+        if (waitSecs > 0) {
+          const end = Date.now() + waitSecs * 1000;
+          for (;;) {
+            const out = await agentStatus(saved, false, true);
+            if (out.state !== 'pending' || Date.now() >= end) { if (json) console.log(JSON.stringify(out, null, 2)); else console.log(`${name}: ${out.state}`); return; }
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+        }
+        if (json) console.log(JSON.stringify({ profile, name, agentId: saved.agentId, requestId: saved.requestId, state: 'pending' }, null, 2));
+        return;
+      }
+      if (sub === 'status' || sub === 'targets' || sub === 'inbox') {
+        const named = sub === 'status' && args[0] && !args[0].startsWith('--') ? args.shift() : undefined;
+        if (named) args.unshift('--as', named);
+        const profile = asProfile(args) || fail(`usage: ah agent ${sub} --as PROFILE (or set AH_AGENT)`);
+        if (sub === 'status') return agentStatus(profile, json);
+        if (sub === 'targets') {
+          const out = await signed(profile, 'GET', '/api/agent/v1/targets');
+          if (json) return console.log(JSON.stringify(out, null, 2));
+          if (!out.targets.length) return console.log('no sessions in the Spaces this agent may message');
+          return table([['UID', 'AGENT', 'TITLE'], ...out.targets.map((t) => [t.uid, t.agent, t.title])]);
+        }
+        return agentInbox(profile, args, json);
+      }
+      if (sub === 'threads') {
+        const out = await call('GET', '/api/external/session/threads');
+        if (json) return console.log(JSON.stringify(out, null, 2));
+        if (!out.threads.length) return console.log('no outside agent has written to this session');
+        return table([['THREAD', 'AGENT', 'NAME'], ...out.threads.map((t) => [t.id, t.agentId, t.name ?? ''])]);
+      }
+      if (sub === 'reply') {
+        const id = opt(args, '--id', undefined);
+        const thread = args.shift() || fail('usage: ah agent reply <thread> <text…|->');
+        let text = args.join(' ');
+        if (text === '-' || (!text && !process.stdin.isTTY)) text = readFileSync(0, 'utf8').replace(/\n$/, '');
+        if (!text) fail('nothing to send');
+        const out = await call('POST', `/api/external/threads/${encodeURIComponent(thread)}/session-reply`, { body: text, clientId: id || randomUUID() });
+        if (json) return console.log(JSON.stringify(out, null, 2));
+        return console.log(`replied (${out.id})`);
+      }
+      fail('usage: ah agent register|status|targets|inbox|threads|reply …');
       return;
     }
     case 'tasks': {

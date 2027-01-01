@@ -188,6 +188,41 @@ export class ExternalLedger {
     });
   }
 
+  /** The threads that named this session, newest first: how it finds where to reply. */
+  async threadsForTarget(targetUid: string) {
+    const threads = await this.d.db.externalThread.findMany({ where: { targetUid, closedAt: null }, orderBy: { lastAt: 'desc' }, take: 50 });
+    const agents = await this.d.db.externalAgent.findMany({ where: { id: { in: threads.map(t => t.agentId) } } });
+    const names = new Map(agents.map(a => [a.id, a.name]));
+    return threads.map(t => ({ id: t.id, agentId: t.agentId, name: names.get(t.agentId) ?? null, targetUid: t.targetUid, lastAt: t.lastAt }));
+  }
+
+  /** Only the session a thread named may answer in it; a supervisor reads, never writes here. */
+  async sessionReply(threadId: string, uid: string, input: Record<string, unknown>) {
+    const body = text(input.body);
+    if (typeof input.clientId !== 'string' || !/^[\w-]{1,80}$/.test(input.clientId)) throw invalid();
+    const clientId = 'session:' + uid + ':' + input.clientId;
+    const bodyHash = digest(body);
+    return this.d.db.$transaction(async tx => {
+      const thread = await tx.externalThread.findUnique({ where: { id: threadId } });
+      if (!thread || thread.closedAt !== null || thread.targetUid !== uid) throw missing();
+      const a = await tx.externalAgent.findUnique({ where: { id: thread.agentId } });
+      if (a?.state !== 'active') throw denied();
+      const prior = await tx.externalMessage.findUnique({ where: { agentId_clientId: { agentId: thread.agentId, clientId } } });
+      if (prior) {
+        if (prior.bodyHash !== bodyHash || prior.threadId !== threadId) throw conflict();
+        return receipt(prior);
+      }
+      const now = this.d.now();
+      const row = await tx.externalMessage.create({ data: {
+        id: 'xm-' + randomUUID(), agentId: thread.agentId, targetUid: uid, threadId, body, clientId, bodyHash,
+        createdAt: now, direction: 'out', author: 'session', authorUid: uid, state: 'delivered',
+      } });
+      await tx.externalThread.update({ where: { id: threadId }, data: { lastAt: now } });
+      await this.log(tx, row, 'reply', 'session', uid);
+      return receipt(row);
+    });
+  }
+
   // Cursor is a lower bound, never a destructive read. A poll also ends on a pause
   // followed immediately by resume (the pause record is durable).
   async inbox(r: AgentRequest, after: number, wait: number, signal?: AbortSignal) {

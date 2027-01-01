@@ -1351,10 +1351,10 @@ core.onSent = (text) => void touchMentionedUploads(UPLOAD_DIR, text).catch(() =>
 setRemovedUploadMessage((path) => uploadAge.missingMessage(path));
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
-// The readers and the web Needs-you approval surface ship here. Still opt-in
-// (AH_EXTERNAL_AGENTS=1), and off where sign-in is off or on a joined host (register at
-// the hub); announced as 0 where it's off, so the Inbox never asks a host that answers 404.
-const externalAgentsReady = process.env.AH_EXTERNAL_AGENTS === '1';
+// Readers and the web Needs-you approval surface ship with the writer. Still off where
+// sign-in is off or on a joined host (register at the hub), and AH_EXTERNAL_AGENTS=0 turns
+// it off; announced as 0 where it's off, so the Inbox never asks a host that answers 404.
+const externalAgentsReady = process.env.AH_EXTERNAL_AGENTS !== '0';
 setExternalAgentsReady(() => externalAgentsReady && auth.enabled && !joined);
 const outside = {
   db: getDb(), enabled: () => externalAgentsReady && auth.enabled && !joined, host: () => core.registry.hostId,
