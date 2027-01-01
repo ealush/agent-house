@@ -68,6 +68,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'external.resume': 'Resumed an outside agent',
   'external.revoke': 'Removed an outside agent',
   'external.reply': 'Replied to an outside agent',
+  'external.session-reply': 'A session replied to an outside agent',
   'auth.device_added': 'Device added',
   'auth.device_removed': 'Device removed',
   'auth.preview_session': 'Opened a preview',

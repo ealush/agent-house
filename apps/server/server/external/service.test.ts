@@ -256,6 +256,13 @@ test('a client ID stands for a week, and one agent queues and attempts only so m
     body: 'seed', clientId: 'seed-' + i, bodyHash: 'x', state: 'queued', createdAt: deps.now(),
   })) });
   await assert.rejects(post(randomUUID(), 'one too many'), { status: 429 });
+  // A session's reply ID stands the same seven days, then may name a new reply.
+  const answered = await ledger.sessionReply(thread.id, 's0', { body: 'seen', clientId: 'daily-answer' });
+  assert.deepEqual(await ledger.sessionReply(thread.id, 's0', { body: 'seen', clientId: 'daily-answer' }), answered);
+  await assert.rejects(ledger.sessionReply(thread.id, 's0', { body: 'changed', clientId: 'daily-answer' }), { status: 409 });
+  advance(CLIENT_ID_WINDOW + 1);
+  const reanswered = await ledger.sessionReply(thread.id, 's0', { body: 'changed', clientId: 'daily-answer' });
+  assert.notEqual(reanswered.id, answered.id);
 });
 
 test('a committed delivery claim is never pasted twice, and a reply reaches only its agent', async () => {

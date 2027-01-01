@@ -288,9 +288,9 @@ write in a private window, whose storage the browser drops when it closes.
   includes `/tmp`.
 - Leave `peers` empty unless you use several computers, and prefer a list to `"auto"`.
 
-## Outside agent registry (disabled)
+## Outside agent registry
 
-The registry endpoints return 404 until the approval UI and compatible readers ship. An Ed25519
+The registry is on where sign-in is on and the host is not joined; `AH_EXTERNAL_AGENTS=0` turns it off. `ah agent register` makes the key locally (0600 profile), the owner approves the join request in Needs you, and nothing sends before that approval. An Ed25519
 proof identifies a key. It cannot identify a person or model. A registration code or a host
 token lets a program request access. Only a signed-in person on a named device can grant it.
 A grant names a Space on this host by ID. Removing the Space revokes that grant. Restoring
@@ -312,5 +312,7 @@ only until 1 March 2027. `AH_CLAIMED_SENDERS=0` closes them now; `=1` keeps them
 that date. The approval card and the agent page say which state the host is in. Closed means
 closed at admission, before routing: a caller nobody can name (a CLI/API token or a preview,
 no session named, no person signed in) is refused every write on every route, a peer's and a
-terminal WebSocket included, not only the routes that carry words. Signing in, registering,
+terminal WebSocket included, not only the routes that carry words. Signing in (and, from this
+machine's own terminal with the local token, making a device code or setting the master
+password, so the owner can always get in), registering,
 reads, a named session and a signed-in person are unaffected.

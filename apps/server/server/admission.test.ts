@@ -162,6 +162,12 @@ test('claimed senders off: an unknown caller writes nothing, reads and signing i
   assert.equal(admitRequest({ ...unknown, method: 'GET', path: '/api/state' }).kind, 'api');
   assert.equal(admitRequest({ ...unknown, path: '/api/auth/password/login' }).kind, 'api');
   assert.equal(admitRequest({ ...unknown, path: '/h/box/api/auth/password/login' }).kind, 'api');
+  // The owner's terminal here can still get a device in and set the master
+  // password (local token only; each route checks again), and nothing else.
+  for (const path of ['/api/auth/code', '/api/auth/password'])
+    assert.equal(admitRequest({ ...unknown, localToken: true, path }).kind, 'api', path);
+  for (const path of ['/api/auth/tokens', '/api/windows'])
+    assert.equal(admitRequest({ ...unknown, localToken: true, path }).kind, 'deny', path);
   assert.equal(admitRequest({ ...unknown, claimedSenders: true }).kind, 'api');
   assert.equal(admitRequest({ ...unknown, unknownCaller: false }).kind, 'api');
   // A terminal is typing: closed to the same caller, open to a person.

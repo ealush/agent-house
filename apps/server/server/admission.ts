@@ -80,6 +80,8 @@ export type RequestFacts = {
   unknownCaller?: boolean;
   /** Legacy claimed senders still accepted. False: an unknown caller writes nothing at all. */
   claimedSenders?: boolean;
+  /** This host's own CLI token, no session named: the owner's terminal here. */
+  localToken?: boolean;
 };
 
 export type Admission =
@@ -135,7 +137,11 @@ export function admitRequest(f: RequestFacts): Admission {
   if (!isRead(f.method) && f.claimedSenders === false && f.unknownCaller) {
     const h = f.path.match(HOST_PREFIX);
     const here = h && h[1] === f.self ? h[2] : f.path;
-    if (!PUBLIC_ROUTES.has(`${f.method} ${here}`))
+    // Signing in stays possible from this machine itself: making a device code and
+    // setting the master password are the owner's terminal's, local token only,
+    // and each route checks that again. Nothing else an unknown caller writes.
+    const hereBootstrap = f.localToken && (here === '/api/auth/code' || here === '/api/auth/password');
+    if (!PUBLIC_ROUTES.has(`${f.method} ${here}`) && !hereBootstrap)
       return { kind: 'deny', status: 403, reason: 'outside senders must register and be approved before they can send', code: 'agent_unregistered' };
   }
   // CSRF: every write carries X-AH and comes from ah's own page (or is the native app).

@@ -27,6 +27,8 @@ POST   ^\/api\/auth\/password$
 GET    ^\/api\/state$
 GET    ^\/api\/capabilities$
 GET    ^\/api\/events$
+GET    ^\/api\/external\/session\/threads$
+POST   ^\/api\/external\/threads\/([\w-]{1,40})\/session-reply$
 GET    ^\/api\/external\/agents\/([\w-]{1,40})\/thread$
 POST   ^\/api\/external\/threads\/([\w-]{1,40})\/reply$
 GET    ^\/api\/external\/agents$
