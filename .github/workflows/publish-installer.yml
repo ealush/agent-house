@@ -1,46 +1,67 @@
 name: Publish installer to npm
 
+# Publishes @ealush/agenthouse, and only from its release tag: pushing
+# installer/v<version> (installer/PUBLISHING.md) is the release. There is no manual
+# run and no package choice, so what publishes is always the tagged, merged commit,
+# and the tag is also what that installer version clones. The npm environment's
+# required reviewer (the owner) approves every run before anything publishes.
 on:
-  workflow_dispatch:
-    inputs:
-      package:
-        description: Package name to publish
-        required: true
-        type: choice
-        options:
-          - agenthouse
-          - ai-house
-          - ahouse
+  push:
+    tags: ['installer/v*']
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: publish-installer
+  cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    environment: npm
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@ealush/agenthouse
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: installer
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Actions are pinned to commit SHAs, not tags a third party can move: this job
+      # holds the OIDC identity npm trusts to publish.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
           registry-url: https://registry.npmjs.org
-      - name: Name the package
+      # The tag, the package and main must agree, or nothing publishes: the tag names
+      # the version, the name is the scoped one, and the tagged commit is merged.
+      - name: The tag is the version, on main
+        working-directory: .
         env:
-          PACKAGE: ${{ inputs.package }}
+          TAG: ${{ github.ref_name }}
         run: |
           node -e '
-            const fs = require("fs");
-            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            p.name = process.env.PACKAGE;
-            p.bin = { [process.env.PACKAGE]: "./bin/agenthouse.js" };
-            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+            const p = require("./installer/package.json");
+            const want = `installer/v${p.version}`;
+            if (process.env.TAG !== want) throw new Error(`tag ${process.env.TAG} is not ${want}`);
+            if (p.name !== "@ealush/agenthouse") throw new Error(`package name is ${p.name}`);
+            if (!p.bin?.agenthouse) throw new Error("the agenthouse bin is missing");
+            console.log(`publishing ${p.name}@${p.version} from ${process.env.TAG}`);
           '
+          git merge-base --is-ancestor HEAD origin/main
+          node --version
+          npm --version
       - run: npm test
       - run: npm pack --dry-run
+      # Trusted publishing: npm exchanges this job's OIDC identity for a publish
+      # credential. No NPM_TOKEN secret exists or is needed, and provenance ties the
+      # package to this workflow run and commit.
       - name: Publish with provenance
         run: npm publish --access public --provenance
