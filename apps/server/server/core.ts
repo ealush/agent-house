@@ -4165,7 +4165,8 @@ export class Core {
 
   /** How this window's input box is read: each agent draws its own. */
   private boxReader(windowId: string): (target: string) => Promise<string | null> {
-    return this.state?.windows.find((w) => w.id === windowId)?.agent === 'codex' ? t.codexBox : t.inputBox;
+    const agent = this.state?.windows.find((w) => w.id === windowId)?.agent;
+    return agent === 'codex' ? t.codexBox : agent === 'grok' ? t.grokBox : t.inputBox;
   }
 
   /** What sits unsent in the window's input box ('' empty, null unreadable). */
@@ -4199,7 +4200,7 @@ export class Core {
       else if (boxHoldsOnly(box, left)) {
         if (!(await t.clearInput(w.id, 1000, this.boxReader(w.id)))) throw new t.BoxHeld();
       } else if (box) {
-        const rows = await t.boxRows(w.id, w.agent === 'codex');
+        const rows = await t.boxRows(w.id, w.agent === 'grok' ? 'grok' : w.agent === 'codex');
         if (left.some((text) => leftStands(rows, text))) throw new t.BoxHeld();
       }
     } catch {

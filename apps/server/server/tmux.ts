@@ -1220,11 +1220,71 @@ export function codexInput(styled: string, between = ' '): string | null {
 /** What sits unsent in a Codex window's input box now (see codexInput). */
 export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then((s) => codexInput(s), () => null);
 
+/** Grok's rounded composer: "╭ … ╮" over "│ ❯ …", closed by "╰ … ╯". */
+const GROK_LID = /^\s*╭.*╮\s*$/;
+const GROK_FOOT = /^\s*╰.*╯\s*$/;
+const GROK_PROMPT = /^\s*│\s*[❯›>](?:\s|$)/;
+/** A plan to approve is told on the box's edge, or on the line over it, before its keys are drawn. */
+const GROK_PLAN = /· plan approval ─*╯\s*$/;
+const GROK_PLAN_OVER = /^\s*\S Waiting for plan approval$/;
+/**
+ * What only a request says under that box (the same words as agentgate.ts ASKED_BELOW). A mode line
+ * ("Shift+Tab:mode") is not one of them: the box is still the composer's.
+ */
+const GROK_ASKED = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
+/** How many lines may sit under the box. More than that and it is not the composer at the bottom. */
+const UNDER_GROK = 14;
+
+/** One row of Grok's box, borders off. '' is an empty row; null is a row that is not the box. */
+function grokRow(line: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed) return '';
+  if (!trimmed.startsWith('│')) return null;
+  let rest = trimmed.slice(1).trimStart();
+  if (rest.endsWith('│')) rest = rest.slice(0, -1).trimEnd();
+  return rest;
+}
+
+/**
+ * What sits unsent in Grok's input box. '' when the rounded composer is empty, the words when
+ * you've typed, null when there is no such box or a request stands where it does (a plan to
+ * approve, a question, keys under the box): then nobody knows, and nothing is typed in.
+ * An empty one is blank, not a dim hint. Words a plan screen leaves in the box ("Build anything")
+ * count as typed when that edge is not there.
+ */
+export function grokInput(screen: string, between = ' '): string | null {
+  const lines = screen.split('\n');
+  const round = lines.findLastIndex((l) => GROK_FOOT.test(l));
+  if (round < 0) return null;
+  const lid = lines.slice(0, round).findLastIndex((l) => GROK_LID.test(l));
+  if (lid < 0 || lid + 1 >= round) return null;
+  let above = lid - 1;
+  while (above >= 0 && !lines[above].trim()) above--;
+  if (GROK_PLAN.test(lines[round]) || GROK_PLAN_OVER.test(lines[above] ?? '')) return null;
+  const under = lines.slice(round + 1).filter((l) => l.trim());
+  if (under.length > UNDER_GROK || under.some((l) => GROK_ASKED.test(l))) return null;
+  const inner = lines.slice(lid + 1, round);
+  if (!GROK_PROMPT.test(inner[0] ?? '')) return null;
+  const rows: string[] = [];
+  for (const line of inner) {
+    const row = grokRow(line);
+    if (row === null) return null;
+    rows.push(row);
+  }
+  const glyph = /^[❯›>](?:\s|$)/.exec(rows[0] ?? '');
+  if (!glyph) return null;
+  return [rows[0].slice(glyph[0].length), ...rows.slice(1)].map((s) => s.trim()).join(between).trim();
+}
+/** What sits unsent in a Grok window's input box now (see grokInput). */
+export const grokBox = (target: string) => tmux('capture-pane', '-p', '-t', target).then((s) => grokInput(s), () => null);
+
 const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then((s) => pendingInput(s), () => null);
-/** The rows of that box, as drawn; none when there's no box to read. */
-export const boxRows = async (target: string, codex: boolean): Promise<string[]> => {
+/** The rows of that box, as drawn; none when there's no box to read. Codex is styled; Grok is rounded; otherwise Claude's. */
+export const boxRows = async (target: string, which: boolean | 'grok' = false): Promise<string[]> => {
+  const codex = which === true;
+  const read = which === 'grok' ? grokInput : codex ? codexInput : pendingInput;
   const s = await tmux('capture-pane', ...(codex ? ['-e'] : []), '-p', '-t', target);
-  return ((codex ? codexInput : pendingInput)(s, '\n') ?? '').split('\n');
+  return (read(s, '\n') ?? '').split('\n');
 };
 /** What sits unsent in the window's input box now (see pendingInput). */
 export const inputBox = screen;
