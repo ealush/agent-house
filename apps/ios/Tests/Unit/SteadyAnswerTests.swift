@@ -30,6 +30,10 @@ private final class Page {
     init?(top: CGFloat, over list: RowMoves? = nil) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         window = UIWindow(windowScene: scene)
+        // Above the app's own overlay window (normal + 1): its toasts and nudges stand at the
+        // bottom of the screen, where this page's answer may be, and they are not this test's cover.
+        // A test that puts a cover over the answer puts its window one above this one.
+        window.windowLevel = .normal + 10
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         host = UIHostingController(rootView: AnyView(Self.answer(top).environment(\.rowMoves, list).environment(\.overList, list == nil ? nil : "a")))
         host.safeAreaRegions = []
@@ -83,6 +87,12 @@ private final class Page {
 
     private static func ground(in view: UIView) -> SteadyGroundView? {
         (view as? SteadyGroundView) ?? view.subviews.lazy.compactMap(ground).first
+    }
+
+    /// What lies over the answer now, for saying so when it takes no tap.
+    var coverFrames: [CGRect] {
+        guard let ground else { return [] }
+        return AnswerWatch.shared.covers(of: ground, in: window) { $0.convert($0.bounds, to: $1) }
     }
 
     func close() { window.isHidden = true }
@@ -172,7 +182,7 @@ private final class Page {
     defer { over.isHidden = true; page.close() }
     // Till it takes a finger: a slow machine, or a cover just gone, may take longer than a moment.
     for _ in 0..<100 where page.takes(650) != true { page.wait(0.05) }
-    #expect(page.takes(650) == true)
+    #expect(page.takes(650) == true, "covers: \(page.coverFrames)")
     scene.toast("Sent to the agent, and it took it from there", duration: 60)
     page.wait(1.5)
     let up = try #require(scene.toasts.first)
@@ -182,7 +192,7 @@ private final class Page {
     page.wait(0.1)
     #expect(page.takes(650, came: gone) == false, "the toast was there a moment ago")
     for _ in 0..<100 where page.takes(650) != true { page.wait(0.05) }
-    #expect(page.takes(650) == true)
+    #expect(page.takes(650) == true, "covers: \(page.coverFrames)")
 }
 
 /// So does what a page presents: a sheet or a dialog that closes by itself. It sleeps instead of running the
