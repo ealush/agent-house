@@ -128,19 +128,25 @@ ah setup tailscale                       # prints the host's address
 
 ## The Mac app
 
-There is no download yet, so you build it. You need Xcode 26+ signed in to your Apple Account,
-XcodeGen (`brew install xcodegen`), and your own team and bundle ID in
-`apps/ios/Config/Local.xcconfig` (copy `Local.xcconfig.example`). Then:
+1. [Download Agent House for Mac](https://github.com/ealush/agent-house/releases/latest/download/Agent-House.dmg). It needs macOS 26 or later.
+2. Open the file and drag **Agent House** into **Applications**.
+3. Open it from Applications.
 
-```bash
-apps/ios/scripts/mac-install.sh          # builds it into /Applications
-```
+It's signed, and Apple has checked it: macOS only asks once whether to open a download. To update it, download it again and replace
+the old one: your sign-ins and settings stay. Every version is on the
+[releases page](https://github.com/ealush/agent-house/releases), with its SHA-256.
 
 It opens with two choices:
 
-- **This Mac** makes this Mac the host. It checks for the tools above, offers to install missing ones with
-  Homebrew, and uses `~/code/ah` or its own copy in `~/.local/share/ah/server`.
+- **This Mac** makes this Mac the host. **Set Up This Mac** installs what's missing first, in a terminal on
+  the page: Homebrew (it asks for your Mac password), then the tools above. It uses `~/code/ah` or its own
+  copy in `~/.local/share/ah/server`. Homebrew no longer installs on a Mac with an Intel processor: there,
+  install the tools yourself first.
 - **Another Host** connects to a host you already have, as on the iPhone.
+
+To build it yourself instead, you need Xcode 26+ signed in to your Apple Account, XcodeGen
+(`brew install xcodegen`), and your own team and bundle ID in `apps/ios/Config/Local.xcconfig` (copy
+`Local.xcconfig.example`). Then `apps/ios/scripts/mac-install.sh` builds it into `/Applications`.
 
 ## Update
 

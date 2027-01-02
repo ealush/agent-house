@@ -15,7 +15,7 @@ To install the app and set up a host for it, follow the [install guide](../../do
 ## Status
 
 - **iPhone and iPad:** [on the App Store](https://apps.apple.com/app/agenthouse/id6834570872).
-- **Mac:** built from source. No download is published yet.
+- **Mac:** [a DMG](https://github.com/ealush/agent-house/releases/latest/download/Agent-House.dmg), signed and notarized, on GitHub Releases.
 - **CI** builds the app, runs its unit tests on Linux and on an iOS simulator, and runs its client against a real `ah` server. UI tests that need a demo host are run by hand (`scripts/demo/`).
 
 ## On a Mac
@@ -29,7 +29,7 @@ brew install xcodegen
 ./scripts/mac-install.sh        # the Mac app, built and put in /Applications (--dmg: a DMG too)
 ```
 
-The Mac app ships outside the App Store, as a Developer ID-signed, notarized DMG on GitHub Releases (none published yet): [docs/native/MAC-RELEASE.md](docs/native/MAC-RELEASE.md).
+The Mac app ships outside the App Store, as a Developer ID-signed, notarized DMG on GitHub Releases: [docs/native/MAC-RELEASE.md](docs/native/MAC-RELEASE.md).
 
 To run it on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put in your own team and bundle ID. It needs a paid team: a free one can't sign Push Notifications or Time Sensitive Notifications. With a free one, take both out of `Config/AgentHubNative.entitlements`, and the app alerts you only while it runs. For notifications from your host, [give it your key](../../docs/apps.md#use-your-own-apple-key).
 

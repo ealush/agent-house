@@ -223,7 +223,7 @@ You need a **Linux computer or a Mac** that stays on, with `git`, `tmux`, `curl`
 ([how to get them](docs/install.md#1-get-the-tools)). A home server or Mac mini is ideal; your laptop
 can stay closed. Conversations use your existing subscriptions, so no new API keys are needed for
 them. There is no native Android app: the web app works on Android, and the native app is for iPhone
-and iPad (iOS and iPadOS 26+). The Mac app is built with Xcode for now, with no download yet.
+and iPad (iOS and iPadOS 26+). On a Mac (macOS 26+), [download the app](https://github.com/ealush/agent-house/releases/latest/download/Agent-House.dmg).
 
 ### 1. Your computer
 
