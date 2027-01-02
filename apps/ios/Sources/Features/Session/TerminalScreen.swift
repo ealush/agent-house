@@ -245,15 +245,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     }
 
     func apply(_ palette: TerminalPalette) {
-        view.nativeBackgroundColor = UIColor(hex: palette.background)
-        view.nativeForegroundColor = UIColor(hex: palette.foreground)
-        view.caretColor = UIColor(hex: palette.cursor)
-        view.selectedTextBackgroundColor = UIColor(hex: palette.selection)
-        let colors = palette.ansi.map { hex -> SwiftTerm.Color in
-            let c = hexComponents(hex) ?? (1, 1, 1, 1)
-            return SwiftTerm.Color(red: UInt16(c.r * 65535), green: UInt16(c.g * 65535), blue: UInt16(c.b * 65535))
-        }
-        if colors.count == 16 { view.installColors(colors) }
+        view.apply(palette)
     }
 
     func start() {
@@ -432,6 +424,20 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     }
 
     nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+}
+
+extension TerminalView {
+    func apply(_ palette: TerminalPalette) {
+        nativeBackgroundColor = UIColor(hex: palette.background)
+        nativeForegroundColor = UIColor(hex: palette.foreground)
+        caretColor = UIColor(hex: palette.cursor)
+        selectedTextBackgroundColor = UIColor(hex: palette.selection)
+        let colors = palette.ansi.map { hex -> SwiftTerm.Color in
+            let c = hexComponents(hex) ?? (1, 1, 1, 1)
+            return SwiftTerm.Color(red: UInt16(c.r * 65535), green: UInt16(c.g * 65535), blue: UInt16(c.b * 65535))
+        }
+        if colors.count == 16 { installColors(colors) }
+    }
 }
 
 /// SwiftTerm's view, with the app's keyboard commands taking their keys first and the
