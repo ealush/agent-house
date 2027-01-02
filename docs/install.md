@@ -28,7 +28,7 @@ If you don't have Node or pnpm, [mise](https://mise.jdx.dev) installs both:
 
 ```bash
 curl https://mise.run | sh
-~/.local/bin/mise use -g node@26 pnpm@latest
+~/.local/bin/mise use -g node@26 pnpm@11.29.2
 export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"   # add this line to your shell profile too
 ```
 
@@ -37,12 +37,18 @@ a plain shell if you have none.
 
 ## 2. Set up the host
 
-> [!NOTE]
-> `npx agenthouse` is the short way in, once the installer package is published to npm;
-> until then use the clone below. It checks the tools above, downloads Agent House into
-> `~/code/ah`, then runs the same setup. A missing pnpm is covered by a temporary copy
-> for that run; nothing is installed globally. Options: `--dir DIR`, `--yes`,
-> `--no-tailscale`, `--dry-run`.
+```bash
+npx ahouse
+```
+
+That checks the tools above, downloads the Agent House release that installer version
+is pinned to into `~/code/ah`, then runs setup. An existing checkout there is only
+updated when its origin is verified to be the Agent House repository, and never moved
+backwards. A missing pnpm is covered by a temporary, exact-version copy for that run;
+nothing is installed globally. Options: `--dir DIR`, `--yes`, `--no-tailscale`,
+`--dry-run`.
+
+Or clone it yourself:
 
 ```bash
 git clone --single-branch https://github.com/ealush/agent-house.git ~/code/ah

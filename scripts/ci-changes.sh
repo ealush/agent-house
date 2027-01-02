@@ -43,6 +43,7 @@ while IFS= read -r f; do
     apps/ios/*) ios=true; why="app" ;;
     packages/protocol/*) both; relay=true; why="contract: everything" ;;
     bin/*) server=true; why="server (its root entry points)" ;;
+    installer/*) why="installer (the contract job tests and packs it)" ;;
     .github/*|mise.toml|scripts/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml) both; relay=true; why="workspace: everything" ;;
     *) why="neither (docs)" ;;
   esac

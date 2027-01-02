@@ -1,0 +1,68 @@
+name: Publish installer to npm
+
+# Publishes the installer package, and only from its release tag: pushing
+# installer/v<version> (installer/PUBLISHING.md) is the release. There is no manual
+# run and no package choice, so what publishes is always the tagged, merged commit,
+# and the tag is also what that installer version clones. The npm environment's
+# required reviewer (the owner) approves every run before anything publishes.
+on:
+  push:
+    tags: ['installer/v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-installer
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      # Actions are pinned to commit SHAs, not tags a third party can move: this job
+      # holds the OIDC identity npm trusts to publish.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      # The tag, the package and main must agree, or nothing publishes: the tag names
+      # the version, the name is one of the owner's preference order (ahouse,
+      # ai-house, scoped only if both fail; installer/PUBLISHING.md), and the
+      # tagged commit is merged.
+      - name: The tag is the version, on main
+        working-directory: .
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const p = require("./installer/package.json");
+            const want = `installer/v${p.version}`;
+            if (process.env.TAG !== want) throw new Error(`tag ${process.env.TAG} is not ${want}`);
+            const names = ["ahouse", "ai-house", "@ealush/agenthouse"];
+            if (!names.includes(p.name)) throw new Error(`package name is ${p.name}`);
+            if (p.bin?.ahouse !== "bin/ahouse.js") throw new Error("the ahouse bin is missing or its path starts ./");
+            console.log(`publishing ${p.name}@${p.version} from ${process.env.TAG}`);
+          '
+          git merge-base --is-ancestor HEAD origin/main
+          node --version
+          npm --version
+      - run: npm test
+      - run: npm pack --dry-run
+      # Trusted publishing: npm exchanges this job's OIDC identity for a publish
+      # credential. No NPM_TOKEN secret exists or is needed, and provenance ties the
+      # package to this workflow run and commit.
+      - name: Publish with provenance
+        run: npm publish --access public --provenance

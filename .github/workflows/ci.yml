@@ -60,6 +60,9 @@ jobs:
       - run: node --test scripts/called-scripts.test.mjs
       # Both releases, with stand-ins for Apple, git and gh: nothing is built, sent or published.
       - run: node --test apps/ios/scripts/app-store-release.test.mjs apps/ios/scripts/mac-release.test.mjs
+      # The npx installer: its decisions, and that the package npm would receive packs.
+      - run: node --test installer/test/plan.test.js
+      - run: npm pack --dry-run ./installer
       - run: node packages/protocol/check-app.mjs
       - run: node apps/ios/scripts/backend-coverage.mjs
       - run: apps/ios/scripts/verify.sh --static
