@@ -21,3 +21,12 @@ test('an exact alias outranks a name that merely contains it', async () => {
   assert.deepEqual(both.slice(0, 2), ['/new', '/local:clear']);
   assert.equal(rankCommands(menu, 'clear')[0]?.value, '/new ');
 });
+
+test("only a built-in's description ends in its aliases: a skill that names a command isn't one", () => {
+  const list = [
+    { name: 'tidy', description: 'Like the built-in (/clear)', source: 'skill' },
+    { name: 'clear', description: 'Start over', source: 'built-in' },
+  ];
+  assert.deepEqual(rankCommands(list, 'clear').map((it) => it.label), ['/clear', '/tidy']);
+  assert.deepEqual(rankCommands(list, 'c').map((it) => it.label), ['/clear', '/tidy']);
+});

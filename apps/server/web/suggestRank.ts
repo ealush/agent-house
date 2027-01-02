@@ -33,7 +33,8 @@ function commandScore(c: RankableCommand, query: string): number {
   const name = c.name.toLowerCase();
   const byName = name.startsWith(query) ? 3 : name.includes(query) ? 2 : 0;
   const byText = c.description.toLowerCase().includes(query) ? 1 : 0;
-  return Math.max(byName, byText, aliasScore(c.description, query));
+  // Another's description may end in a command's name too: that's no alias of its own.
+  return Math.max(byName, byText, c.source === 'built-in' ? aliasScore(c.description, query) : 0);
 }
 
 /** 4 when the query is an alias, 2 when an alias starts with it. */

@@ -254,7 +254,8 @@ struct CompletionTrigger: Equatable, Sendable {
         let name = command.name.lowercased()
         let byName = name.hasPrefix(query) ? 3 : name.contains(query) ? 2 : 0
         let byText = command.description.lowercased().contains(query) ? 1 : 0
-        return max(byName, byText, aliasScore(command.description, query: query))
+        // Another's description may end in a command's name too: that's no alias of its own.
+        return max(byName, byText, command.source == "built-in" ? aliasScore(command.description, query: query) : 0)
     }
 
     /// 4 when the query is an alias, 2 when an alias starts with it.

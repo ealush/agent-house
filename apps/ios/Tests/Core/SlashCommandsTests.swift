@@ -41,6 +41,15 @@ import Testing
     #expect(CompletionTrigger.rank(commands, query: "c").first?.label == "/compact")
 }
 
+@Test func onlyABuiltInsDescriptionEndsInItsAliases() {
+    let commands = [
+        SlashCommand(name: "tidy", description: "Like the built-in (/clear)", source: "skill"),
+        SlashCommand(name: "clear", description: "Start over", source: "built-in"),
+    ]
+    #expect(CompletionTrigger.rank(commands, query: "clear").map(\.label) == ["/clear", "/tidy"])
+    #expect(CompletionTrigger.rank(commands, query: "c").map(\.label) == ["/clear", "/tidy"])
+}
+
 @Test func slashCompletesOnlyAtTheStartOfTheMessage() {
     #expect(CompletionTrigger.at("/eff", caret: 4)?.kind == .slash)
     #expect(CompletionTrigger.at("/eff", caret: 4)?.query == "eff")
