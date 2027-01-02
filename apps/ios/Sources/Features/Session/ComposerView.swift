@@ -858,7 +858,7 @@ struct ComposerFloat: View {
     /// still opens its suggestions.
     @ViewBuilder
     private var panels: some View {
-        let available = SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }
+        let available = SceneSnapshot.Panel.offered(session, narrow: scene.narrow)
         if !available.isEmpty {
             Menu {
                 // The open one checked, its glyph kept, as the iPad header's menu has them.

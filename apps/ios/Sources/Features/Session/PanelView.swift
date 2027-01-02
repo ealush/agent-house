@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-/// A session's side panel: diff, files, chat, queue, snapshots, preview, stack.
+/// A session's side panel: the Inbox, diff, files, chat, queue, snapshots, preview, stack.
 struct PanelView: View {
     let panel: SceneSnapshot.Panel
     let session: SessionModel
@@ -11,6 +11,7 @@ struct PanelView: View {
 
     var body: some View {
         switch panel {
+        case .inbox: InboxPanel(session: session, scene: scene)
         case .terminal: AttachedTerminalPanel(session: session, scene: scene)
         case .diff: DiffPanel(model: DiffModel(api: session.api, uid: session.ref), session: session, scene: scene)
         // Made again when the session moves: the other machine's folders.
@@ -393,7 +394,8 @@ private struct FilesPanel: View {
                         Button("Copy Path", systemImage: "doc.on.doc") { scene.copy(path, say: "the path") }
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    // The row's own ··· is beside it.
+                    Image(systemName: "folder.badge.gearshape")
                 }
                 .tint(.primary)
                 .accessibilityLabel("Folder actions")

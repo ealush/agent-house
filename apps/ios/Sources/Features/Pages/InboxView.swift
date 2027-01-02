@@ -830,7 +830,7 @@ enum NeedsYou: Identifiable {
 /// What needs you, one at a time: the open request as a card with its answers, the others as
 /// rows that say who asks and what, each a tap from being the open one. The open one stays open
 /// while others come and go; answered, the next takes its place (`OpenNeed`).
-private struct NeedsYouSection: View {
+struct NeedsYouSection: View {
     let needs: [NeedsYou]
     let scene: SceneModel
     let hub: HubStore

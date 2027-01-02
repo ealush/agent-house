@@ -97,10 +97,13 @@ final class SceneModel {
     /// You're looking at what needs you, and this session's request is there: a nudge would say it
     /// twice, over the Inbox's own title.
     func readsRequest(of row: SessionRow?) -> Bool {
-        guard inboxTopShown, route == .inbox, !searchOpen, !inboxShowsNotes, sheet == nil, !sheetUp else { return false }
+        guard sheet == nil, !sheetUp, inboxBeside || (inboxTopShown && route == .inbox && !searchOpen && !inboxShowsNotes) else { return false }
         guard let project = shownInboxProject else { return true }
         return row.map(project.holds) ?? false
     }
+
+    /// The Inbox is open beside the session you're in.
+    var inboxBeside: Bool { !narrow && workspace.focusedKey.flatMap(sessionIfOpen)?.panel == .inbox }
 
     /// The nudges for requests you've come to in the Inbox: they go, and don't come back as you leave it.
     var nudgesRead: [Int] {
@@ -1096,7 +1099,8 @@ final class SceneModel {
         // Made now, not when its screen first draws: the transcript, draft and queue are on
         // their way while the screen comes in. A new one says it's in focus as it opens.
         let opened = sessions[key] != nil
-        _ = session(key)
+        let next = session(key)
+        carryInbox(to: next)
         following {
             workspace.open(key)
             if workspace.layout == nil { route = .session(key) }
@@ -1105,6 +1109,14 @@ final class SceneModel {
         app.didShowSessions?([key])
         pruneSessions()
         scheduleSave()
+    }
+
+    /// The Inbox beside a session stays as you go from one to the next: closed there, it's closed. A session
+    /// with another panel of its own keeps that.
+    private func carryInbox(to next: SessionModel?) {
+        guard !narrow, workspace.layout == nil, let next, let last = workspace.selected.flatMap(sessionIfOpen), last !== next, last.panel == .inbox else { return }
+        if next.panel == nil { next.panel = .inbox }
+        last.panel = nil
     }
 
     /// The session a review names: by its uid. The key the host sends with it is its conversation's.
@@ -1654,7 +1666,7 @@ final class SceneModel {
         // Read only: nothing is sent to a subagent, and its conversation is its parent agent's to carry on.
         if s?.isSubagent == true, Self.writesToSession.contains(id.rawValue) { return false }
         if id.rawValue.hasPrefix("panel-"), let panel = SceneSnapshot.Panel(rawValue: String(id.rawValue.dropFirst(6))) {
-            return s.map { panel.applies(to: $0) } ?? false
+            return s.map { SceneSnapshot.Panel.offered($0, narrow: narrow).contains(panel) } ?? false
         }
         switch id.rawValue {
         case "go-to-session", "focus-follows-pointer": return true
@@ -1855,8 +1867,7 @@ final class SceneModel {
             if app.preferences.focusMode, let session = focusedSession { session.stepsShown.toggle() } else { app.preferences.stepsHidden.toggle() }
         case "toggle-panel":
             guard let s else { return }
-            s.panel = s.panel == nil ? (lastPanel[s.key] ?? .diff) : nil
-            if let p = s.panel { lastPanel[s.key] = p }
+            togglePanel(of: s)
         case "approve", "deny":
             // From the menu bar and the palette too: only to a request in sight, else it's that which comes.
             guard let s else { return }
@@ -1916,6 +1927,7 @@ final class SceneModel {
         case "pin": Task { await s?.togglePin() }
         case "reveal-in-finder": if let folder = localFolder { app.openFolder?(folder, .finder) }
         case "open-in-terminal": if let folder = localFolder { app.openFolder?(folder, .terminal) }
+        case "panel-inbox": togglePanel(.inbox)
         case "panel-diff": togglePanel(.diff)
         case "panel-files": togglePanel(.files)
         case "panel-chat": togglePanel(.chat)
@@ -1942,6 +1954,25 @@ final class SceneModel {
     }
 
     @ObservationIgnored private var lastPanel: [String: SceneSnapshot.Panel] = [:]
+
+    /// The panel that's on screen: a window drawn in to a phone's width keeps the Inbox for when it's wide again.
+    func shownPanel(of session: SessionModel) -> SceneSnapshot.Panel? {
+        session.panel.flatMap { narrow && $0 == .inbox ? nil : $0 }
+    }
+
+    /// How many others need you, in the chosen Space or anywhere: beside an open session, on the Inbox's tab.
+    func needsBeside(_ session: SessionModel) -> Int { narrow ? 0 : hub?.needs(beside: session.key, in: shownInboxProject).count ?? 0 }
+
+    /// Opens the panel where it was, or puts it away.
+    func togglePanel(of session: SessionModel) {
+        let offered = SceneSnapshot.Panel.offered(session, narrow: narrow)
+        guard let shown = shownPanel(of: session) else {
+            session.panel = lastPanel[session.key].flatMap { offered.contains($0) ? $0 : nil } ?? (offered.contains(.diff) ? .diff : offered.first)
+            return
+        }
+        lastPanel[session.key] = shown
+        session.panel = nil
+    }
 
     private func togglePanel(_ panel: SceneSnapshot.Panel) {
         guard let s = focusedSession else { return }
@@ -2807,7 +2838,7 @@ extension SceneSnapshot.Panel {
     /// Whether the host carries this panel for a session where `reach` says it is.
     func works(_ reach: MachineReach) -> Bool {
         switch self {
-        case .diff, .queue: return true
+        case .inbox, .diff, .queue: return true
         case .files: return reach.files
         case .terminal, .chat, .snapshots, .preview: return reach.actions
         case .stack: return reach.reviews
@@ -2818,16 +2849,26 @@ extension SceneSnapshot.Panel {
     /// an agent (a shell has neither).
     @MainActor
     func applies(to session: SessionModel) -> Bool {
+        if self == .inbox { return true }
         // A subagent works in its parent's folder, branch and queue: its parent's panels show them.
         guard !session.isSubagent, works(session.reach) else { return false }
         switch self {
         case .diff, .stack: return session.row?.dto.branch != nil
         case .queue, .snapshots: return session.isLive && !session.isShell
-        case .files, .chat, .preview: return true
+        case .inbox, .files, .chat, .preview: return true
         case .terminal:
             guard session.row != nil || session.history?.dto.kind == .ended else { return false }
             return session.hub.state(host: SessionKey(session.key)?.host)?.supports("attachedTerminal") ?? false
         }
+    }
+
+    /// The ones you go between, by name in the panel's row; the others are in its menu.
+    static let named: [Self] = [.diff, .files, .terminal, .preview]
+
+    /// This session's, where it's shown: on a phone the Inbox is a page away, and no panel.
+    @MainActor
+    static func offered(_ session: SessionModel, narrow: Bool) -> [Self] {
+        allCases.filter { $0.applies(to: session) && ($0 != .inbox || !narrow) }
     }
 }
 

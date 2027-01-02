@@ -102,13 +102,10 @@ struct MacPaneHeader: View {
             }
             PermissionShield(session: session, scene: scene)
             if !narrow {
-                Menu { panels } label: {
-                    Image(systemName: "sidebar.right").modifier(MacPaneGlyph()).modifier(PanelsGlyphDot(session: session))
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .help("Side Panel")
-                .accessibilityLabel("Side Panel")
+                PanelsButton(session: session, scene: scene) { Image(systemName: "sidebar.right").modifier(MacPaneGlyph()) }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .help(tip("Side Panel", "toggle-panel"))
             }
             Menu {
                 if narrow {
@@ -157,7 +154,7 @@ struct MacPaneHeader: View {
     private var switchLabel: String { other == .terminal ? "Show the Terminal" : "Show Messages" }
 
     private var panels: some View {
-        ForEach(SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }) { panel in
+        ForEach(SceneSnapshot.Panel.offered(session, narrow: scene.narrow)) { panel in
             Toggle(isOn: Binding(get: { session.panel == panel }, set: { session.panel = $0 ? panel : nil })) {
                 PanelLabel(panel: panel, session: session)
             }

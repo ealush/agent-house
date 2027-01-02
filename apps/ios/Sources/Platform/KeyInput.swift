@@ -95,7 +95,7 @@ enum MenuCommands {
         // The system's View ▸ Show Sidebar is Toggle Sidebar here (AppDelegate.buildMenu).
         (.system(.view), [
             .section(["toggle-view", "toggle-steps"]),
-            .submenu("Side Panel", "sidebar.right", ["toggle-panel", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "panel-terminal"]),
+            .submenu("Side Panel", "sidebar.right", ["toggle-panel", "panel-inbox", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "panel-terminal"]),
             .section(["text-bigger", "text-smaller", "text-reset"]),
             .submenu("Terminal Text", "terminal", ["terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset"]),
         ]),
@@ -154,7 +154,7 @@ enum MenuCommands {
             .section(["send-now", "clear-queue", "pick-model", "pick-effort"]),
             .section(["rename", "pin", "switch-branch", "fork", "send-to", "open-in-review"]),
             .section(["toggle-view", "toggle-steps", "jump-latest", "browse-messages", "copy-last"]),
-            .submenu("Side Panel", "sidebar.right", ["toggle-panel", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack"]),
+            .submenu("Side Panel", "sidebar.right", ["toggle-panel", "panel-inbox", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack"]),
             .submenu("Terminal", "terminal", ["toggle-keys", "terminal-text-bigger", "terminal-text-smaller", "terminal-text-reset", "scrollback", "copy-attach"]),
             .section(["session-menu", "terminate"]),
             .submenu("Note", "note.text", ["note-preview", "note-send", "note-insert", "note-new-session", "note-new-session-file", "note-save-file", "note-project", "note-duplicate", "note-delete"]),

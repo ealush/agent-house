@@ -36,7 +36,7 @@ extension SceneModel {
     func menuTitle(_ id: CommandID) -> String? {
         let s = focusedSession
         switch id.rawValue {
-        case "toggle-panel": return s?.panel != nil ? "Hide Side Panel" : "Show Side Panel"
+        case "toggle-panel": return s.flatMap(shownPanel) != nil ? "Hide Side Panel" : "Show Side Panel"
         case "toggle-view": return s?.surface == .terminal ? "Show Conversation" : "Show Terminal"
         case "toggle-steps": return stepsShown ? "Hide Steps" : "Show Steps"
         case "pin": return s?.row?.dto.pinned == true ? "Unpin" : "Pin"

@@ -1537,7 +1537,7 @@ struct SessionMenuSheet: View {
     }
 
     private var items: [Command] {
-        let ids: [CommandID] = ["rename", "pin", "toggle-view", "pick-model", "pick-effort", "switch-branch", "fork", "continue-in", "move-machine", "conversation-lineage", "session-usage", "send-to", "scrollback", "copy-attach", "copy-last", "panel-terminal", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "terminate"]
+        let ids: [CommandID] = ["rename", "pin", "toggle-view", "pick-model", "pick-effort", "switch-branch", "fork", "continue-in", "move-machine", "conversation-lineage", "session-usage", "send-to", "scrollback", "copy-attach", "copy-last", "panel-inbox", "panel-terminal", "panel-diff", "panel-files", "panel-chat", "panel-queue", "panel-snapshots", "panel-preview", "panel-stack", "terminate"]
         return ids.compactMap { id in scene.isAvailable(id) ? CommandCatalog.byID[id] : nil }
     }
 }

@@ -186,7 +186,7 @@ struct SessionScreen: View {
             // Not a text input: taking the keyboard puts the on-screen one away too.
             scene.requestFocus(.ask(session.key))
         }
-        .sheet(item: Binding(get: { narrow ? session.panel : nil }, set: { session.panel = $0 })) { panel in
+        .sheet(item: Binding(get: { narrow ? scene.shownPanel(of: session) : nil }, set: { session.panel = $0 })) { panel in
             NavigationStack {
                 PanelView(panel: panel, session: session, scene: scene)
                     .modifier(PanelChrome(panel: panel, session: session, scene: scene, sheet: true))
@@ -347,18 +347,17 @@ extension HostFiles {
     }
 }
 
-/// A panel's bar, beside the session or in a phone sheet: its name, a title menu that
-/// switches to any other panel this session offers, and a way out.
+/// A panel's bar. In a phone's sheet: its name, a title menu that switches to any other panel this session offers,
+/// and a way out. Beside the session, a row on the line of its header: the panels you go between by name.
 private struct PanelChrome: ViewModifier {
     let panel: SceneSnapshot.Panel
     let session: SessionModel
     let scene: SceneModel
     var sheet = false
     @Environment(\.theme) private var theme
-    @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
-        content
+        let ground = content
             // The theme's surface, like the session beside it: unset, the panel's stack and
             // its lists drew the system's black.
             .scrollContentBackground(.hidden)
@@ -366,108 +365,225 @@ private struct PanelChrome: ViewModifier {
             .containerBackground(theme.surface, for: .navigation)
             .navigationTitle(panel.title)
             .navigationBarTitleDisplayMode(.inline)
-            #if targetEnvironment(macCatalyst)
-            // A Mac's panel starts with its name, a menu of the others, and ends with its close, on
-            // a line with the pane's own header; the system's bar stood taller, its title centred.
-            .toolbar(.hidden, for: .navigationBar)
-            .contentMargins(.top, MacSpace.s, for: .scrollContent)
-            .safeAreaPadding(.top, 36)
-            .overlayPreferenceValue(PanelActionsKey.self, alignment: .top) { actions in
-                HStack(spacing: 2) {
-                    Menu { others } label: {
-                        HStack(spacing: MacSpace.xs) {
-                            // Quieter than the session's own title.
-                            Text(panel.title).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text2)
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.muted)
-                        }
-                        .padding(.horizontal, MacSpace.s)
-                        .frame(height: 28)
-                        .contentShape(Rectangle())
-                        .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        if sheet {
+            ground
+                .toolbarTitleMenu {
+                    ForEach(SceneSnapshot.Panel.offered(session, narrow: true)) { other in
+                        Button { session.panel = other } label: { PanelLabel(panel: other, session: session) }.disabled(other == panel)
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .accessibilityLabel("\(panel.title), choose a panel")
-                    .help("Choose a Panel")
-                    Spacer(minLength: 0)
-                    ForEach(actions.indices, id: \.self) { actions[$0] }
-                    Button { withAnimation(.moves(.snappy(duration: 0.18))) { session.panel = nil } } label: { Image(systemName: "xmark").modifier(MacPaneGlyph()) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(theme.text2)
-                        .accessibilityLabel("Close \(panel.title)")
-                        .help("Close \(panel.title)")
                 }
-                .padding(.horizontal, MacSpace.s)
-                .frame(height: 36)
-                .background(theme.surface)
-                .overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1 / displayScale) }
-            }
-            #else
-            .toolbarTitleMenu { others }
-            .toolbar {
-                // Leading, as every sheet's close in the app: the confirmation slot drew it
-                // prominent (a filled disc), and trailing it sat inside the panel's own menu.
-                ToolbarItem(placement: .cancellationAction) {
-                    Group {
-                        if sheet {
-                            Button(role: .close) { session.panel = nil }.keyboardShortcut(.cancelAction)
-                        } else {
-                            Button(role: .close) {
-                                withAnimation(.moves(.snappy(duration: 0.2))) { session.panel = nil }
-                            }
-                            .accessibilityLabel("Close \(panel.title)")
-                        }
+                .toolbar {
+                    // Leading, as every sheet's close in the app: the confirmation slot drew it
+                    // prominent (a filled disc), and trailing it sat inside the panel's own menu.
+                    ToolbarItem(placement: .cancellationAction) {
+                        // A bar glyph in the label color, as every other bar's is; the accent is
+                        // for the one primary action.
+                        Button(role: .close) { session.panel = nil }.keyboardShortcut(.cancelAction).tint(.primary)
                     }
-                    // A bar glyph in the label color, as every other bar's is; the accent is
-                    // for the one primary action.
-                    .tint(.primary)
                 }
-            }
-            #endif
-    }
-
-    /// Every panel this session offers.
-    private var others: some View {
-        ForEach(SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }, id: \.self) { other in
-            Button {
-                session.panel = other
-            } label: {
-                PanelLabel(panel: other, session: session)
-            }
-            .disabled(other == panel)
+        } else {
+            ground
+                // The system's bar stood taller than the session's header, its title centred.
+                .toolbar(.hidden, for: .navigationBar)
+                #if targetEnvironment(macCatalyst)
+                .contentMargins(.top, MacSpace.s, for: .scrollContent)
+                #endif
+                .environment(\.panelRow, true)
+                .safeAreaPadding(.top, PanelRow.height)
+                .overlayPreferenceValue(PanelActionsKey.self, alignment: .top) { actions in
+                    PanelRow(panel: panel, session: session, scene: scene, actions: actions)
+                }
         }
     }
 }
 
-/// What a panel puts in the Mac's panel header beside its close.
+/// The row over a panel beside a session, one order everywhere: the Inbox by its mark with how many others need you,
+/// a hairline, then this session's panels you go between by name; the rest in ···, each with the names while open.
+private struct PanelRow: View {
+    let panel: SceneSnapshot.Panel
+    let session: SessionModel
+    let scene: SceneModel
+    let actions: [AnyView]
+    @Environment(\.theme) private var theme
+    @Environment(\.displayScale) private var displayScale
+
+    static var height: CGFloat { MacCheck.on ? 36 : 52 }
+    private static var control: CGFloat { MacCheck.on ? 28 : 36 }
+
+    var body: some View {
+        let offered = SceneSnapshot.Panel.offered(session, narrow: false)
+        let named = SceneSnapshot.Panel.named.filter(offered.contains)
+        // Out of the menu while open, or while something's queued.
+        let out = offered.filter { $0 != .inbox && !named.contains($0) && ($0 == panel || ($0 == .queue && (session.row?.dto.queued ?? 0) > 0)) }
+        // As many names as there's room for, whole; the others are in the menu. The open one is always here.
+        ViewThatFits(in: .horizontal) {
+            ForEach((0...(named + out).count).reversed(), id: \.self) { count in
+                row((named + out).enumerated().filter { $0.offset < count || $0.element == panel }.map(\.element), of: offered)
+            }
+        }
+        .foregroundStyle(theme.text2)
+        .padding(.horizontal, 8)
+        .frame(height: Self.height)
+        .background(theme.surface)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1 / displayScale) }
+    }
+
+    private func row(_ tabs: [SceneSnapshot.Panel], of offered: [SceneSnapshot.Panel]) -> some View {
+        let more = offered.filter { $0 != .inbox && !tabs.contains($0) }
+        return HStack(spacing: 2) {
+            HStack(spacing: MacCheck.on ? 2 : 4) {
+                tab(.inbox)
+                Rectangle().fill(theme.line).frame(width: 1, height: 16).padding(.horizontal, 4).accessibilityHidden(true)
+                ForEach(tabs) { tab($0) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Side panels")
+            Spacer(minLength: 0)
+            ForEach(actions.indices, id: \.self) { actions[$0] }
+            if !more.isEmpty {
+                Menu {
+                    ForEach(more) { other in
+                        Button { go(other) } label: { PanelLabel(panel: other, session: session) }
+                    }
+                } label: { glyph("ellipsis") }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More panels")
+                    .help("More Panels")
+            }
+            Button { withAnimation(.moves(.snappy(duration: 0.18))) { scene.togglePanel(of: session) } } label: { glyph("xmark") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close \(panel.title)")
+                .help("Close \(panel.title)")
+        }
+    }
+
+    private func go(_ other: SceneSnapshot.Panel) {
+        guard other != panel else { return }
+        Haptics.selection()
+        session.panel = other
+    }
+
+    private func tab(_ other: SceneSnapshot.Panel) -> some View {
+        let on = other == panel, waits = other == .inbox ? scene.needsBeside(session) : 0
+        let queued = other == .queue ? session.row?.dto.queued ?? 0 : 0
+        return Button { go(other) } label: {
+            HStack(spacing: 5) {
+                if other == .inbox {
+                    Image(systemName: "tray").font(.ah(.subheadline).weight(.medium))
+                    if waits > 0 { NeedsCount(count: waits) }
+                } else {
+                    Text(other.title).font(.ah(MacCheck.on ? .callout : .subheadline).weight(.medium)).lineLimit(1).fixedSize()
+                    if queued > 0 { Text("\(queued)").font(.ah(.caption)).monospacedDigit().foregroundStyle(theme.muted) }
+                }
+            }
+            .foregroundStyle(on ? theme.text : theme.text2)
+            .padding(.horizontal, MacCheck.on ? 8 : 9)
+            .frame(height: Self.control)
+            .background(on ? theme.tile : .clear, in: RoundedRectangle(cornerRadius: MacCheck.on ? 6 : 10, style: .continuous))
+            .contentShape(Rectangle().inset(by: MacCheck.on ? 0 : -6))
+        }
+        .buttonStyle(.plain)
+        .ahHover(mac: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .accessibilityLabel(waits > 0 ? "\(other.title), \(waits) \(waits == 1 ? "needs" : "need") you elsewhere" : queued > 0 ? "\(other.title), \(queued) queued" : other.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("panel-tab-\(other.rawValue)")
+        .help([other.title, scene.app.keyBindings.hint(other.command)?.formatted()].compactMap { $0 }.joined(separator: "  "))
+    }
+
+    @ViewBuilder private func glyph(_ name: String) -> some View {
+        #if targetEnvironment(macCatalyst)
+        Image(systemName: name).modifier(MacPaneGlyph())
+        #else
+        Image(systemName: name).font(.ah(.subheadline).weight(.medium)).headerGlyph()
+        #endif
+    }
+}
+
+/// How many other sessions need you: on the Inbox's tab, and on the panel's button while it's closed.
+struct NeedsCount: View {
+    let count: Int
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Text("\(count)").font(.ah(.footnote).weight(.semibold)).monospacedDigit().foregroundStyle(theme.accent).fixedSize()
+    }
+}
+
+/// The panel's button in a session's header: a press opens the panel where it was, or puts it away; held, or with
+/// the other button, every panel by name.
+struct PanelsButton<Glyph: View>: View {
+    let session: SessionModel
+    let scene: SceneModel
+    @ViewBuilder let glyph: () -> Glyph
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let open = scene.shownPanel(of: session) != nil, waits = open ? 0 : scene.needsBeside(session)
+        Menu {
+            ForEach(SceneSnapshot.Panel.offered(session, narrow: scene.narrow)) { panel in
+                // The open one checked, as a menu marks what's on, its glyph kept (a checkmark
+                // stood in for it).
+                Toggle(isOn: Binding(get: { session.panel == panel }, set: { session.panel = $0 ? panel : nil })) {
+                    PanelLabel(panel: panel, session: session)
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                glyph().modifier(PanelsGlyphDot(session: session))
+                if waits > 0 { NeedsCount(count: waits).padding(.trailing, 4) }
+            }
+            .background(open ? theme.tile : .clear, in: RoundedRectangle(cornerRadius: MacCheck.on ? 6 : 10, style: .continuous))
+            .contentShape(Rectangle())
+        } primaryAction: {
+            withAnimation(.moves(.snappy(duration: 0.2))) { scene.togglePanel(of: session) }
+        }
+        .accessibilityLabel(waits > 0 ? "Side Panel, \(waits) \(waits == 1 ? "needs" : "need") you elsewhere" : "Side Panel")
+        .accessibilityAddTraits(open ? .isSelected : [])
+    }
+}
+
+/// What a panel puts in its row beside the session.
 struct PanelActionsKey: PreferenceKey {
     static var defaultValue: [AnyView] { [] }
     static func reduce(value: inout [AnyView], nextValue: () -> [AnyView]) { value += nextValue() }
 }
 
+extension EnvironmentValues {
+    /// Beside a session, under a `PanelRow`; else in a sheet with a bar of its own.
+    @Entry var panelRow = false
+}
+
 extension View {
-    /// A panel's own actions: in its bar, or in the Mac's panel header.
-    func panelActions<A: View>(@ViewBuilder _ actions: () -> A) -> some View {
-        #if targetEnvironment(macCatalyst)
-        preference(key: PanelActionsKey.self, value: [AnyView(actions().modifier(MacPanelAction()))])
-        #else
-        toolbar { ToolbarItemGroup(placement: .primaryAction, content: actions) }
-        #endif
+    /// A panel's own actions: in its row beside the session, or in a sheet's bar.
+    func panelActions<A: View>(@ViewBuilder _ actions: @escaping () -> A) -> some View {
+        modifier(PanelActions(actions: actions))
     }
 }
 
-#if targetEnvironment(macCatalyst)
-private struct MacPanelAction: ViewModifier {
+private struct PanelActions<A: View>: ViewModifier {
+    @ViewBuilder let actions: () -> A
+    @Environment(\.panelRow) private var inRow
+
+    func body(content: Content) -> some View {
+        if inRow {
+            content.preference(key: PanelActionsKey.self, value: [AnyView(actions().modifier(PanelRowAction()))])
+        } else {
+            content.toolbar { ToolbarItemGroup(placement: .primaryAction, content: actions) }
+        }
+    }
+}
+
+private struct PanelRowAction: ViewModifier {
     @Environment(\.theme) private var theme
     func body(content: Content) -> some View {
         content
             .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.plain)
-            .font(.system(size: 13, weight: .medium)).foregroundStyle(theme.text2)
-            .frame(width: 28, height: 28)
+            .font(.system(size: MacCheck.on ? 13 : 15, weight: .medium)).foregroundStyle(theme.text2)
+            .frame(width: MacCheck.on ? 28 : 34, height: MacCheck.on ? 28 : 36)
+            .contentShape(Rectangle())
     }
 }
-#endif
 
 extension SceneSnapshot.Panel: Identifiable {
     var id: String { rawValue }
@@ -550,7 +666,7 @@ private struct SessionHeader: View {
                 }
                 PermissionShield(session: session, scene: scene)
                     .transition(.moves(.scale.combined(with: .opacity)))
-                PanelsMenu(session: session)
+                PanelsButton(session: session, scene: scene) { Image(systemName: "sidebar.right").headerGlyph() }
                 if !scene.narrow && !tight {
                     Menu {
                         PaneMenuItems(scene: scene, path: pane)
@@ -851,29 +967,6 @@ struct PaneDragHandle: ViewModifier {
         }
     }
 }
-
-#if !targetEnvironment(macCatalyst)
-private struct PanelsMenu: View {
-    let session: SessionModel
-
-    var body: some View {
-        Menu {
-            // Only what this session has: no Diff or Stack without a branch, no Queue or
-            // Snapshots in a shell.
-            // The open one checked, as a menu marks what's on, its glyph kept (a checkmark
-            // stood in for it).
-            ForEach(SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }) { panel in
-                Toggle(isOn: Binding(get: { session.panel == panel }, set: { session.panel = $0 ? panel : nil })) {
-                    PanelLabel(panel: panel, session: session)
-                }
-            }
-        } label: {
-            Image(systemName: "sidebar.right").headerGlyph().modifier(PanelsGlyphDot(session: session))
-        }
-        .accessibilityLabel("Panels")
-    }
-}
-#endif
 
 /// A dangerous permission mode in force: a red shield whose menu says what it means, and the
 /// modes to switch to, each with what it lets the agent do. The phone's navigation bar has
