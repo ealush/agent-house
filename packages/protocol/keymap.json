@@ -38,7 +38,7 @@
     "fork": {"chords": ["ctrl+alt+f"]},
     "send-to": {"chords": ["ctrl+alt+t"]},
     "pin": {"chords": []},
-    "panel-inbox": {"chords": ["ctrl+alt+0"], "only": "web"},
+    "panel-inbox": {"chords": ["ctrl+alt+0"]},
     "panel-diff": {"chords": ["ctrl+alt+1"]},
     "panel-files": {"chords": ["ctrl+alt+2"]},
     "panel-chat": {"chords": ["ctrl+alt+3"]},

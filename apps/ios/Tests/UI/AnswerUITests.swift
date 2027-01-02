@@ -74,6 +74,50 @@ final class AnswerUITests: XCTestCase {
         try await answered("Yes, tapped on the Inbox's card", .once)
     }
 
+    /// Beside another session, on an iPad: the closed panel's button says one more needs you and opens nothing by
+    /// itself; the Inbox's tab has the request, its yes goes to the one that asked, and the session you're in stays.
+    func testYesInThePanelBesideAnotherSession() async throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("A phone has no side panel.") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let beside = "Users latency"
+        others.insert(beside)
+        try await host.reset(beside)
+        try launch(touch: true)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try tap(app.descendants(matching: .any).matching(identifier: "session:\(beside)").firstMatch)
+        guard app.textViews["composer"].waitForExistence(timeout: 15) else { throw Failure("\(beside) didn't open") }
+        let button = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Side Panel'")).firstMatch
+        guard button.waitForExistence(timeout: 10) else { throw Failure("no panel's button") }
+        // The demo's other questions count too.
+        let before = count(button)
+        try await ask("/rotate")
+        guard try await says(button, before + 1) else { throw Failure("the button says \(button.label), not one more than \(before)") }
+        let tab = app.buttons["panel-tab-inbox"].firstMatch, yes = answer("Yes")
+        guard !tab.exists, !yes.exists else { throw Failure("the panel opened by itself") }
+        attach("beside-1-closed")
+        try tap(button)
+        guard tab.waitForExistence(timeout: 10), try await says(tab, before + 1) else { throw Failure("the Inbox's tab says \(tab.exists ? tab.label : "nothing")") }
+        guard count(button) == 0 else { throw Failure("said twice: on the tab and on the button") }
+        if !tab.isSelected { try tap(tab) }
+        attach("beside-2-inbox")
+        try tap(yes)
+        try await answered("Yes, tapped in the panel", .once)
+        guard try await says(tab, before) else { throw Failure("answered, and the tab says \(tab.label)") }
+        guard tab.isSelected, app.textViews["composer"].exists, app.staticTexts[beside].firstMatch.exists else { throw Failure("it left the session you were in") }
+        attach("beside-3-answered")
+    }
+
+    /// The number in "Inbox, 2 need you elsewhere"; none: 0.
+    private func count(_ element: XCUIElement) -> Int { Int(element.label.filter(\.isNumber)) ?? 0 }
+
+    private func says(_ element: XCUIElement, _ number: Int) async throws -> Bool {
+        for _ in 0..<40 {
+            if count(element) == number { return true }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
     /// Two Spaces, one question: it's in its own Space's Inbox and in the whole one, not in the other's, and the
     /// menu says where it waits.
     func testAQuestionShowsInItsOwnSpaceAndTheWholeInboxOnly() async throws {

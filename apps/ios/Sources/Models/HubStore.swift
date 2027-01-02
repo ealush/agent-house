@@ -880,6 +880,22 @@ final class HubStore {
         InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, leading: project.flatMap { $0.isOutside ? nil : chiefs(of: $0) }, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
     }
 
+    /// What the Inbox beside an open session has (`project`: the chosen Space, or all): what the others need, and the
+    /// notices. What that session asks stands in its own conversation.
+    func needs(beside open: String, in project: InboxProject?) -> SpaceNeeds {
+        var waits = needs.narrowed(to: project)
+        let asks = waits.asks.filter { $0.key != open }
+        // In the Inbox's own order (`InboxSections`).
+        waits.asks = asks.filter(\.dto.pinned) + asks.filter { !$0.dto.pinned }
+        return waits
+    }
+
+    /// The Chiefs there, each with its workers, as a Space's page has them. Not the open one.
+    func chiefs(beside open: String, in project: InboxProject?, order: DevicePreferences.SessionOrder = .yours) -> InboxSections {
+        let led: [SessionRow] = if let project, !project.isOutside { chiefs(of: project) } else { rows.filter { $0.isChief && project?.holds($0) ?? true } }
+        return InboxSections(rows: [], among: rows, leading: led.filter { $0.key != open }, order: order, reviews: [], hostsOnline: 0, hostsTotal: 0, narrow: false)
+    }
+
     /// The Chiefs of Staff whose charge this Space is.
     func chiefs(of project: InboxProject) -> [SessionRow] {
         guard rows.contains(where: \.isChief) else { return [] }

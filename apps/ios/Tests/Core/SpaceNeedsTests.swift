@@ -364,6 +364,26 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(SpaceNeeds.elsewhere(0) == nil, "nothing to lead to")
 }
 
+// The Inbox beside an open session (docs/spec/04-session.md, VIEW-21).
+
+private func chief(_ uid: String, space: String) -> String {
+    window(uid, "idle", space: space).replacingOccurrences(of: #""statusSource":"hook""#, with: #""statusSource":"hook","supervision":{"role":"chief","space":"\#(space)"}"#)
+}
+
+@MainActor
+@Test func theInboxBesideASessionHasWhatTheOthersNeed() throws {
+    let hub = try desk(windows: [window("pears", "waiting", space: "Orchard"), window("peas", "waiting", space: "Garden"), chief("head", space: "Orchard")], questions: [question("Ship", from: "apples")], notices: [notice("n", from: "beans")])
+    let waits = hub.needs(beside: "pears", in: nil)
+    #expect(waits.asks.map(\.uid) == ["peas"], "what the open one asks is in its conversation")
+    #expect(waits.count == 2, "the other session and the question")
+    #expect(hub.needs(beside: "apples", in: nil).count == 3)
+    #expect(hub.needs(beside: "pears", in: orchard).count == 1 && hub.needs(beside: "pears", in: orchard).notices == nil)
+    #expect(hub.needs(beside: "pears", in: garden).asks.map(\.uid) == ["peas"])
+    #expect(hub.chiefs(beside: "pears", in: nil).leads.map(\.uid) == ["head"])
+    #expect(hub.chiefs(beside: "pears", in: garden).leads.isEmpty)
+    #expect(hub.chiefs(beside: "head", in: nil).leads.isEmpty, "an open Chief has no card beside itself")
+}
+
 /// A wide window on that desk.
 @MainActor private func deskScene() throws -> (AppModel, SceneModel) {
     let origin = "https://desk.example.ts.net"
@@ -379,4 +399,45 @@ private func notice(_ id: String, from uid: String?) -> String {
     let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
     try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
     return (app, scene)
+}
+
+@MainActor
+@Test func theInboxBesideASessionStaysFromOneToTheNext() throws {
+    let (app, scene) = try deskScene()
+    defer { withExtendedLifetime(app) {} }
+    scene.open("apples")
+    let first = try #require(scene.session("apples"))
+    #expect(scene.isAvailable("panel-inbox"))
+    scene.perform("panel-inbox")
+    #expect(first.panel == .inbox && scene.inboxBeside)
+    scene.open("beans")
+    let second = try #require(scene.session("beans"))
+    #expect(second.panel == .inbox && first.panel == nil)
+    scene.perform("toggle-panel")
+    #expect(second.panel == nil && !scene.inboxBeside, "closed there, it's closed")
+    scene.open("apples")
+    #expect(scene.session("apples")?.panel == nil && !scene.inboxBeside)
+    scene.open("beans")
+    scene.perform("toggle-panel")
+    #expect(scene.session("beans")?.panel == .inbox, "opened again where it was")
+    // Another panel is its session's own, and stays behind.
+    scene.perform("panel-files")
+    #expect(scene.session("beans")?.panel == .files)
+    scene.open("apples")
+    #expect(scene.session("apples")?.panel == nil)
+}
+
+@MainActor
+@Test func aPhoneHasNoInboxPanel() throws {
+    let (app, scene) = try deskScene()
+    defer { withExtendedLifetime(app) {} }
+    scene.open("apples")
+    let session = try #require(scene.session("apples"))
+    session.panel = .inbox
+    scene.narrow = true
+    #expect(!scene.isAvailable("panel-inbox") && scene.shownPanel(of: session) == nil && scene.needsBeside(session) == 0)
+    #expect(!SceneSnapshot.Panel.offered(session, narrow: true).contains(.inbox))
+    #expect(scene.menuTitle("toggle-panel") == "Show Side Panel")
+    scene.narrow = false
+    #expect(scene.shownPanel(of: session) == .inbox, "there again in a wide window")
 }

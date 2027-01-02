@@ -290,8 +290,9 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
     view, the side panel, ··· and close. Too narrow, the view and the panels go in
     ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
     frames, and the one the keys go to has a line along its top in the text's color.
-  - A side panel starts on the same line: its name (a menu of the other panels), its
-    own actions, close.
+  - A side panel starts on the same line: a row of its tabs as on the web (04-session, "Side
+    panels"), its own actions, ··· for the other panels, close. The header's panel button opens it
+    where it was or puts it away; held, or with the other button, it's a menu of every panel.
 - **New Session** is one group at most 720 pt wide: the agents (one 32 pt row, the one
   picked on a neutral tint), the folder and machine, the composer. The composer's
   middle stands at 49% of the window's height, and stays there. Every option, with its

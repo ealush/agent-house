@@ -75,11 +75,13 @@ struct SceneSnapshot: Codable, Equatable, Sendable {
     enum Surface: String, Codable, Sendable, Hashable { case gui, terminal }
 
     enum Panel: String, Codable, Sendable, Hashable, CaseIterable {
-        case diff, files, chat, queue, snapshots, preview, stack, terminal
+        /// The Inbox beside a session first: it's everybody's, the others are this session's.
+        case inbox, diff, files, chat, queue, snapshots, preview, stack, terminal
 
         var command: CommandID { CommandID(rawValue: "panel-\(rawValue)") }
         var title: String {
             switch self {
+            case .inbox: return "Inbox"
             case .terminal: return "Terminal"
             case .diff: return "Diff"
             case .files: return "Files"
@@ -92,6 +94,7 @@ struct SceneSnapshot: Codable, Equatable, Sendable {
         }
         var symbol: String {
             switch self {
+            case .inbox: return "tray"
             case .terminal: return "terminal"
             case .diff: return "plusminus"
             case .files: return "folder"

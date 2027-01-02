@@ -135,7 +135,8 @@ struct SpaceContextSheetHost: View {
 struct SpaceChiefCards: View {
     let scene: SceneModel
     let hub: HubStore
-    let project: InboxProject
+    /// Nil beside a session, with every Space shown: each Chief's row says its own.
+    let project: InboxProject?
     let portal: SpacePortalModel
     /// The page's, as they're drawn.
     let lists: InboxSections
@@ -147,10 +148,10 @@ struct SpaceChiefCards: View {
     @Environment(\.inboxCards) private var cards
     @Environment(\.rowMoves) private var moves
 
-    private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
+    private var hostParam: String? { project.flatMap { $0.host == hub.hostname ? nil : $0.host } }
     /// Sessions to adopt: none where the host's Chief owns its Space's sessions by itself.
     private var unmanaged: [SessionRow] {
-        guard hub.state(host: hostParam)?.supports("spaceChief") != true else { return [] }
+        guard let project, !project.isOutside, hub.state(host: hostParam)?.supports("spaceChief") != true else { return [] }
         return SpacePortalLogic.unmanagedInSpace(hub.rows, spaceName: project.name, host: project.host)
     }
 
@@ -188,14 +189,14 @@ struct SpaceChiefCards: View {
         let row = line.row, chief = line.chief, elsewhere = chief == nil ? row.chief(among: hub.rows)?.title : nil
         let open = { [moves] in if moves.takesTap { scene.openClicked(row.key) } }
         #if targetEnvironment(macCatalyst)
-        return MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: project.name, lit: lit == row.key, from: scene.from(row), under: chief, elsewhere: elsewhere, crown: chief == nil, open: open)
+        return MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: project?.name, lit: lit == row.key, from: scene.from(row), under: chief, elsewhere: elsewhere, crown: chief == nil, open: open)
             .padding(.leading, chief == nil ? 0 : 32)
             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
             .sessionSwipes(row: row, scene: scene, hub: hub)
             .modifier(MacSearchPlace())
         #else
-        return SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: project.name, isOpen: chief == nil, openOn: scene.openElsewhere(row.key), leads: chief == nil, under: chief, elsewhere: elsewhere, crown: chief == nil, open: open)
+        return SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: project?.name, isOpen: chief == nil, openOn: scene.openElsewhere(row.key), leads: chief == nil, under: chief, elsewhere: elsewhere, crown: chief == nil, open: open)
             .equatable()
             .draggable(SessionDrag(key: row.key, link: scene.dragLink(to: row.key)))
             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
