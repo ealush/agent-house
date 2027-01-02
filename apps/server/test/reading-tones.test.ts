@@ -26,7 +26,7 @@ const light = (c: string) => contrast(c, '#000000');
 
 test('reading is on the surface, and in a light theme on the lighter of surface and background', () => {
   const onBackground = themes.filter(({ vars }) => readingTones(vars)['--reading'] !== vars['--surface']);
-  assert.deepEqual(onBackground.map((t) => t.id), ['catppuccin-latte', 'gruvbox-light', 'solarized-light', 'e-ink']);
+  assert.deepEqual(onBackground.map((t) => t.id), ['catppuccin-latte', 'gruvbox-light', 'solarized-light', 'graphite']);
   for (const { id, mode, vars } of themes) {
     const ground = readingTones(vars)['--reading'];
     if (mode === 'light') assert.ok(light(ground) >= light(vars['--bg']) && light(ground) >= light(vars['--surface']), `${id}: ${ground}`);
@@ -186,7 +186,7 @@ test('grey words read on the background and the surface in every theme, no greye
     // Still grey beside the words: what says less is never the stronger of the two.
     assert.ok(contrast(t['--muted'], vars['--surface']) < contrast(vars['--text'], vars['--surface']), id);
   }
-  assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark', 'e-ink']);
+  assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark', 'graphite']);
 });
 
 test("grey words read at 4.5:1 in your bubble, in another session's card and in an opened step, in every theme, and move no further than that takes", () => {

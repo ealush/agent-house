@@ -347,8 +347,8 @@
       }
     },
     {
-      "id": "e-ink",
-      "name": "E-Ink",
+      "id": "graphite",
+      "name": "Graphite",
       "mode": "light",
       "colors": {
         "background": "#f0f0f0",
@@ -361,8 +361,8 @@
         "dark_foreground": "#666666",
         "muted": "#666666",
         "accent": "#141414",
-        "red": "#4a4a4a",
-        "green": "#5a5a5a",
+        "red": "#743c3c",
+        "green": "#2e5640",
         "yellow": "#303030",
         "blue": "#141414",
         "magenta": "#2a2a2a",

@@ -89,7 +89,7 @@ ground, pink cursor) use the same values.
   surface too.
 - **One look for every conversation**, on the web, iPhone, iPad and Mac: the theme's own ground and one color for your messages, whatever the
   project, in every theme, dark and light. A project's color is for its small name in lists, nowhere else (`projectColor.ts`; the app
-  holds the same rule, `ProjectColor`, and paints nothing with it yet).
+  holds the same rule, `ProjectColor`, and paints nothing with it yet). Graphite's seven are greys, each still read at 4.5.
 - **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
@@ -682,7 +682,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **What you read or write stands on the surface**: a conversation, a note, New Session, and what fades
   into it (its bar, the sub-sessions' strip, the composer), from edge to edge with no band. In a light
   theme whose surface is darker than its background (Catppuccin Latte, Gruvbox Light, Solarized
-  Light, E-Ink), a phone reads on the background: reading never gets darker (`ThemePalette.reading`). The ground
+  Light, Graphite), a phone reads on the background: reading never gets darker (`ThemePalette.reading`). The ground
   changing as you open one says you went in. A sheet is the surface too.
 - **An iPad** and a Mac have the ground in the sidebar and the surface beside it, whatever is open, with
   one hairline between them. The terminal keeps its theme's own ground.
@@ -693,7 +693,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   where it isn't. What you wrote is in the theme's own ink (5:1 or more on your message), its quieter words (a quote's)
   are at 7:1 or more, its greys at 4.5, in a table and a block of code there too. An iPad and a Mac take the palette's own
   raised and sunken tones, but for your message: there it's the phone's, words and all. In the light themes whose
-  surface is darker than their background (Catppuccin Latte, Gruvbox Light, Solarized Light, E-Ink) it's measured on that surface
+  surface is darker than their background (Catppuccin Latte, Gruvbox Light, Solarized Light, Graphite) it's measured on that surface
   instead: the raised tone, or a step further. Tables and blocks of code in it keep the sunken tone where that's 1.10 off it;
   `code` among its words is 1.10 off it, no more.
 - **A link among words reads at 4.5:1 on what it stands on**, in every palette (`LinkTones`): the page, your

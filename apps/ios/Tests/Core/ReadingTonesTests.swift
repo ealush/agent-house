@@ -87,7 +87,7 @@ private func greys(_ greys: [String], on bubble: String, code: String) -> Double
         #expect(palette.isDark ? palette.reading == palette.surface : read >= max(ThemePalette.luminance(palette.surface), ThemePalette.luminance(palette.background)), "\(name)")
     }
     let kept = BuiltinPalette.all.filter { $0.palette.reading == $0.palette.background && $0.palette.surface != $0.palette.background }
-    #expect(kept.map(\.id) == ["catppuccin-latte", "gruvbox-light", "solarized-light", "e-ink"])
+    #expect(kept.map(\.id) == ["catppuccin-latte", "gruvbox-light", "solarized-light", "graphite"])
     #expect(ThemePalette.light.reading == ThemePalette.light.surface)
 }
 
