@@ -45,7 +45,7 @@ test('the critical path stays under its budget, and the font is preloaded', { ti
     const kib = scripts.reduce((n, f) => n + brotliCompressSync(steady(readFileSync(join(dist!, f), 'utf8'))).length, 0) / 1024;
     console.log(`critical path: ${scripts.length} scripts, ${kib.toFixed(1)} KiB brotli (budget ${ENTRY_BUDGET})`);
     assert.ok(kib <= ENTRY_BUDGET, `${kib.toFixed(1)} KiB of script before the page runs, over ${ENTRY_BUDGET}`);
-    assert.ok(!scripts.some((f) => /MarkdownView|SpaceDialogs|SpacePortal|TerminalSurface|GuiSurface|NewDialog|CommandPalette|GateView|InterruptedCard|clientLog|launchChange|fittedTones|readingTones/.test(f)), `loaded on demand, not with the page: ${scripts.join(', ')}`);
+    assert.ok(!scripts.some((f) => /MarkdownView|SpaceDialogs|SpacePortal|TerminalSurface|GuiSurface|NewDialog|CommandPalette|GateView|InterruptedCard|clientLog|suggestions|launchChange|fittedTones|readingTones/.test(f)), `loaded on demand, not with the page: ${scripts.join(', ')}`);
     // What builds a "Copy details" block loads late, as the failure shows (web/copyDetails.ts):
     // its own file, and none of its words in the first load.
     assert.ok(readdirSync(join(dist, 'assets')).some((f) => /^CopyDetails-[\w-]+\.js$/.test(f)), 'the copy-details builder is a file of its own');

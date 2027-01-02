@@ -236,6 +236,9 @@ export class SetupRuns {
         if (!began && (began = await setupBegan(then.note))) calm = 0;
         if (began) {
           const exit = await endedIn(then.dir);
+          // Before `got`: taken between the two looks, the line would be in neither. It would be written again, and what its agent
+          // asks by then would count as the setup's.
+          let waits = await isThere(next);
           // What was in front until then waited for that line, or read it.
           if (!took && (await isThere(got))) [took, busy] = [Date.now(), 0];
           // Before its agent draws over it.
@@ -252,11 +255,11 @@ export class SetupRuns {
           if ((over && !then.line) || ((took || late) && (await this.started(w, then, busy, late ? null : Date.now() - took)))) return void (await this.rt.withInput(w.uid, () => t.setupOver(w.id)));
           // Its shell read that line and dropped it, or nobody can say what it does: it's there again, for a person to enter.
           if (took && Date.now() - took > (calm >= 2 ? DROPPED_MS : STARTS_MS)) {
-            if (await isThere(got)) await rename(got, next);
+            if (await isThere(got)) await rename(got, next).then(() => (waits = true));
             [took, handed] = [0, since];
           }
           // Back at its prompt it waits for nothing, but a person can still have it read this.
-          if ((exit !== null || calm >= 2) && !(await isThere(next)) && !took) {
+          if ((exit !== null || calm >= 2) && !waits && !took) {
             await this.rt.starting(w, then);
             // Before anything of the agent's stands there.
             await keepSetupSaid(w.id);

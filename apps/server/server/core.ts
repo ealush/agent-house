@@ -23,7 +23,7 @@ import { SubagentService, type Root as SubagentRoot } from './subagents/service.
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
 import { devlog } from './devlog.ts';
-import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, lookOver, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
+import { mayAsk, messageBlock, programOver, type MessageBlock, screenWords, agyAskingFor, askingNow, lookOver, fieldOpen, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -3535,7 +3535,8 @@ export class Core {
           options = dialog.options.length;
           steps = this.stepsOr400(() => (agy ? agyDialogSteps(dialog, answer) : dialogSteps(dialog, answer, dialogStyle(lines))));
           if (agy) {
-            // One key at a time, the next once agy shows it took the last (agyTook).
+            // One key at a time, the next once agy shows it took the last (agyTook). Each in a group of its own, its words too:
+            // behind a key in one group they'd wait for the row Claude Code opens (fieldOpen), which agy never draws.
             const all = steps;
             steps = all.slice(0, 1);
             for (let i = 1; i < all.length; i++) {
@@ -3643,16 +3644,23 @@ export class Core {
       // The question the keys go to as its first one went in, and words typed into it: every further key looks for both.
       let first: { now: AskingNow; asked: Asked } | null = null;
       let typed: { text: string; before: string[] } | null = null;
-      /** The window with the rows the next key holds on to, once it shows them. */
-      const look = async (): Promise<{ now: AskingNow; rows: string[] } | null> => {
+      /** The question is still up, and its row for words of your own wasn't seen open. */
+      let shut = false;
+      /** The window with the rows the next key holds on to, once it shows them. `open`: and once the row for words of your own is open. */
+      const look = async (open = false): Promise<{ now: AskingNow; rows: string[] } | null> => {
+        shut = false;
         for (let tries = 0, gone = 0; tries < 30 && gone < 5; tries++) {
           if (tries) await sleep(90);
           const now = await this.look(w).catch(() => null);
           const own = now && first && stillAsked(first.now, now, first.asked);
           // A screen half drawn shows no question either: looked at again, as asksStill does.
-          if (!own) { gone++; continue; }
+          if (!own) { gone++; shut = false; continue; }
+          const field = open ? fieldOpen(first!.now.drawn, now.drawn, own, first!.asked) : null;
+          shut = open && !field;
+          if (shut) continue;
           const words = typed ? typedRows(typed.before, now.drawn, typed.text) : [];
-          if (words) return { now, rows: [...own, ...words] };
+          // The open row too: the cursor may move on before the words go in.
+          if (words) return { now, rows: [...own, ...(field ? [field] : []), ...words] };
         }
         return null;
       };
@@ -3672,10 +3680,13 @@ export class Core {
         if (next) [first, typed] = [{ now, asked }, null];
         const steps = typeof group.steps === 'function' ? group.steps() : group.steps;
         for (const [i, step] of steps.entries()) {
+          // Words wait for what the key before them opens. A note's ("n") opens beside the option that stays highlighted.
+          const before = steps[i - 1];
+          const open = 'text' in step && !!before && !('keys' in before && before.keys[0] === 'n');
           // The first key looks for all of the request; one after it, for what its own keys leave standing.
-          let at: { now: AskingNow; rows: t.Rows | string[] } | null = next && !i ? { now, rows: now.rows ?? stillAsked(now, now, asked) ?? [] } : await look();
-          for (let tries = 0; at && !(await t.sendKeysWhile(w.id, at.now, at.rows, ...('text' in step ? ['-l', t.typeable(step.text)] : step.keys))); tries++) at = tries < 3 && !(next && !i) ? await look() : null;
-          if (!at) throw stopped(group.stale);
+          let at: { now: AskingNow; rows: t.Rows | string[] } | null = next && !i ? { now, rows: now.rows ?? stillAsked(now, now, asked) ?? [] } : await look(open);
+          for (let tries = 0; at && !(await t.sendKeysWhile(w.id, at.now, at.rows, ...('text' in step ? ['-l', t.typeable(step.text)] : step.keys))); tries++) at = tries < 3 && !(next && !i) ? await look(open) : null;
+          if (!at) throw shut ? new CoreError(409, 'ah didn’t see the field for your own words open, so they weren’t typed. The question may have been changed: look at it in the terminal') : stopped(group.stale);
           if ('text' in step) typed = { text: t.typeable(step.text), before: at.now.drawn };
           sent = true;
           // Ink redraws between keys; a key that lands mid-render can be dropped.

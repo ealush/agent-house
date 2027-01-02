@@ -21,6 +21,9 @@
 //
 // It never pushes to main. The next version goes to a branch of its own,
 // for a person to open and merge, and until then nothing is submitted.
+// A confirmed submission is tagged `ios/v<version>` on the exact commit
+// its Xcode Cloud build came from: Settings → System lists those tags, so
+// leaving the tag to a person is how that list went stale at 1.1.2.
 //
 // Exit 0 on a skip. Non-zero on a real API, auth or state error and while
 // a bump waits for its merge: a red run means something needs a human.
@@ -120,16 +123,19 @@ export function decide({ repoVersion, versions, lastSubmittedAt, now, intervalDa
  * A tag named main, a branch build and a macOS build all fail here.
  */
 export function selectMainBuild(candidates, runs, refsById) {
-  const mainBuildIds = new Set();
+  const sourceByBuildId = new Map();
   for (const run of runs) {
     if (run.attributes?.isPullRequestBuild !== false) continue;
     if (run.attributes?.executionProgress !== 'COMPLETE') continue;
     if (run.attributes?.completionStatus !== 'SUCCEEDED') continue;
     const ref = refsById.get(run.relationships?.sourceBranchOrTag?.data?.id);
     if (ref?.attributes?.canonicalName !== 'refs/heads/main') continue;
-    for (const build of run.relationships?.builds?.data ?? []) mainBuildIds.add(build.id);
+    for (const build of run.relationships?.builds?.data ?? []) {
+      sourceByBuildId.set(build.id, run.attributes?.sourceCommit?.commitSha ?? null);
+    }
   }
-  return candidates.find((build) => mainBuildIds.has(build.id)) ?? null;
+  const build = candidates.find((candidate) => sourceByBuildId.has(candidate.id));
+  return build ? { ...build, sourceCommitSha: sourceByBuildId.get(build.id) } : null;
 }
 
 export function eligibleBuild(build, preReleaseById, version) {
@@ -208,6 +214,46 @@ function fetched(branch) {
   git('fetch', '--quiet', 'origin', `refs/heads/${branch}`);
   const commit = git('rev-parse', 'FETCH_HEAD');
   return { commit, yml: execFileSync('git', ['show', `${commit}:${PROJECT_YML}`], { cwd: ROOT, encoding: 'utf8' }) };
+}
+
+/**
+ * Tag a confirmed submission `ios/v<version>` on the commit its build came
+ * from, and push the tag: the pin Settings → System reads (`appReleases`).
+ * Idempotent: a tag already on that commit is left alone; a tag on another
+ * commit is a person's to sort out, never moved. The commit must be on
+ * origin's main and build this version, as scripts/tag-app-release.sh checks.
+ */
+function tagRelease(version, commit) {
+  const tag = `ios/v${version}`;
+  const known = /^[0-9a-f]{40}$/.test(commit ?? '');
+  const existing = git('ls-remote', '--tags', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`);
+  if (existing) {
+    const peeled = existing.split('\n').find(line => line.endsWith(`refs/tags/${tag}^{}`)) ?? existing.split('\n')[0];
+    const at = peeled.split(/\s+/)[0];
+    // With no commit to hold it to, the tag is the one a person was asked to make (below).
+    if (!known || at === commit) {
+      console.log(`${tag} already tags ${at.slice(0, 8)}`);
+      return;
+    }
+    throw new Error(`${tag} already exists on origin at another commit; a release's tag never moves`);
+  }
+  if (!known) {
+    throw new Error(`the submitted ${version} build names no source commit; tag it by hand: scripts/tag-app-release.sh ${version} <commit> --push`);
+  }
+  // actions/checkout brings one commit, and the build's is usually older than that one.
+  const shallow = git('rev-parse', '--is-shallow-repository') === 'true';
+  git('fetch', '--quiet', ...(shallow ? ['--unshallow'] : []), 'origin', 'main');
+  try {
+    git('merge-base', '--is-ancestor', commit, 'FETCH_HEAD');
+  } catch {
+    throw new Error(`the submitted ${version} build's commit ${commit.slice(0, 8)} isn't on origin/main; tag it by hand once it is`);
+  }
+  const built = repoVersion(execFileSync('git', ['show', `${commit}:${PROJECT_YML}`], { cwd: ROOT, encoding: 'utf8' }));
+  if (built !== version) throw new Error(`the submitted build's commit builds MARKETING_VERSION ${built}, not ${version}; not tagging`);
+  git(...BOT, 'tag', '-a', tag, commit, '-m',
+    `Agent House ${version} for iOS, iPadOS and Mac (App Store), with the server it was tested against`);
+  git('push', '--quiet', 'origin', `refs/tags/${tag}`);
+  console.log(`tagged ${tag} at ${commit.slice(0, 8)}`);
 }
 
 /**
@@ -526,7 +572,18 @@ async function main() {
 
   if (decision.action === 'skip') return;
   if (decision.action === 'stop') throw new Error(decision.reason);
-  if (decision.action === 'bump') return owedBump(version);
+  if (decision.action === 'bump') {
+    // A submission confirmed on an earlier run whose tagging failed (or
+    // predates tagging): the receipt names the build, so its source commit
+    // can still be tagged exactly. Without a receipt the submission was a
+    // person's, and only they know which build went up.
+    const receipt = readReceipt(version);
+    if (receipt && !DRY_RUN) {
+      const build = await latestBuild(app.id, version, receipt);
+      if (build) tagRelease(version, build.sourceCommitSha);
+    }
+    return owedBump(version);
+  }
 
   const text = whatsNew(version);
   const storeVersion = versions.find(v => v.attributes.versionString === version);
@@ -551,11 +608,12 @@ async function main() {
     const existing = versions.find((v) => v.attributes.versionString === version)
       ?? versions.sort((a, b) => compareVersions(b.attributes.versionString, a.attributes.versionString))[0];
     if (existing) await verifyScreenshots(existing.id);
-    console.log(`dry run: would ${decision.resume ? 'resume the draft and submit' : 'submit'} ${version} build ${build.attributes.version}, then push the bump to ${bumpPatch(version)} on a branch`);
+    console.log(`dry run: would ${decision.resume ? 'resume the draft and submit' : 'submit'} ${version} build ${build.attributes.version}, tag ios/v${version} at ${build.sourceCommitSha?.slice(0, 8) ?? 'its source commit'}, then push the bump to ${bumpPatch(version)} on a branch`);
     if (!draft?.items.length) console.log(`dry run: what's new would be:\n${text}`);
     return;
   }
   await submit(app, version, build, text, versions, storeVersion, draft);
+  tagRelease(version, build.sourceCommitSha);
   owedBump(version);
 }
 
