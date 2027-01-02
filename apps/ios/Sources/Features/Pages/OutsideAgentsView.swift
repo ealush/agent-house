@@ -39,13 +39,14 @@ struct OutsideSpaceRow: View {
                     .font(.ah(.title3))
                     .foregroundStyle(on ? theme.accent : theme.muted)
                     .accessibilityHidden(true)
-                Text(name).font(.ah(.callout).weight(bold ? .semibold : .regular)).foregroundStyle(theme.text)
-                if let note {
-                    Text(note).font(.ah(.caption)).foregroundStyle(theme.muted)
+                // The note under the name where both don't fit on a line: beside it, it broke the name in two.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { words }
+                    VStack(alignment: .leading, spacing: 2) { words }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(on ? theme.accentTint : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
@@ -58,6 +59,14 @@ struct OutsideSpaceRow: View {
         .accessibilityLabel(name)
         .accessibilityValue(on ? "Ticked" : "Not ticked")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(name).font(.ah(.callout).weight(bold ? .semibold : .regular)).foregroundStyle(theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+        if let note {
+            Text(note).font(.ah(.caption)).foregroundStyle(theme.muted)
+        }
     }
 }
 
@@ -119,6 +128,7 @@ struct OutsideApprovalCard: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Spaces it may message in").font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(allSpaces ? "All spaces (including future)." : ticked.isEmpty ? "None ticked yet." : "Ticked: \(rows.filter { ticked.contains($0.id) }.map(\.name).joined(separator: ", ")).")
                         .font(.ah(.caption)).foregroundStyle(theme.muted)
                     if model.allSpacesOffered {
@@ -148,16 +158,18 @@ struct OutsideApprovalCard: View {
                 if let error = model.errors[ask.id] {
                     Text(error).font(.ah(.caption)).foregroundStyle(theme.danger)
                 }
-                HStack(spacing: 10) {
+                // Under each other where both don't fit on a line: side by side at the largest text they were
+                // wider than the phone, and took the whole card out over both of its edges.
+                FlowLayout(spacing: 10) {
                     Button(busy ? "Approving…" : "Approve") {
                         if door.takes(ask.id) { Task { await model.approve(ask, spaceIds: rows.map(\.id).filter { ticked.contains($0) }, allSpaces: allSpaces) } }
                     }
-                    .ahFilled().lineLimit(1).fixedSize().takesSteadyTaps()
+                    .ahFilled().lineLimit(1).minimumScaleFactor(0.6).takesSteadyTaps()
                     .accessibilityIdentifier("outside-approve")
                     Button("Deny") {
                         if door.takes(ask.id) { Task { await model.deny(ask) } }
                     }
-                    .ahQuiet().lineLimit(1).fixedSize().takesSteadyTaps()
+                    .ahQuiet().lineLimit(1).minimumScaleFactor(0.6).takesSteadyTaps()
                     .accessibilityIdentifier("outside-deny")
                 }
                 #if targetEnvironment(macCatalyst)
