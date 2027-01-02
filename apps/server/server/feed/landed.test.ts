@@ -234,6 +234,28 @@ test('a transcript longer than the read is not counted, so a rewrite claims noth
   }
 });
 
+test('an older turn of the message and the words beside it is not this send after a rewrite', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    const pair = grokUser('fix the login\n\nrun the tests');
+    writeFileSync(file, pair + line({ type: 'assistant', content: 'P'.repeat(4000) }));
+    const mark = { ...(await markConversation('grok', file)), prior: await copiesBefore(file, 'run the tests', 'grok') ?? undefined };
+    assert.equal(mark.prior, 0);
+    const sought = [{ text: 'run the tests', beside: 'fix the login', mark }];
+    // Rewritten under the mark, and nothing new written: the old pair is all there is.
+    writeFileSync(file, pair + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    assert.equal((await findLanded(file, sought))[0].landed, 'unsure');
+    // On a file that was only appended to, the pair still confirms.
+    writeFileSync(file, pair + line({ type: 'assistant', content: 'P'.repeat(4000) }) + pair);
+    assert.equal((await findLanded(file, sought))[0].landed, 'yes');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a pasted screenshot path is no way to find a prompt: agents swap it for their own token', () => {
   const text = '/home/me/.cache/ah/uploads/a-paste.png /home/me/.cache/ah/uploads/b-paste.png We gotta be able to collapse the queue';
   assert.deepEqual(linesFor(text), ['Wegottabeabletocollapsethequeue']);

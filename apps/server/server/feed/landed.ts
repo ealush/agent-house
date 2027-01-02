@@ -214,7 +214,9 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
       const [m, b] = [messages[i], besides[i]];
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
     };
-    const exact = (i: number) => (!!messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i);
+    // Nor did it see a turn that is the message with the words beside it: after a rewrite only
+    // the message alone, counted at the mark, is proof.
+    const exact = (i: number) => (!!messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || (since[i].skip === undefined && both(i));
     const passed = new Set<number>();
     const one = open.find((i) => {
       if (!exact(i)) return false;
