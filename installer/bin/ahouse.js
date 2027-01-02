@@ -191,7 +191,7 @@ async function main() {
   let shimDir = null;
   const env = { ...process.env };
   if (pnpmShim) {
-    shimDir = mkdtempSync(join(tmpdir(), 'agenthouse-pnpm-'));
+    shimDir = mkdtempSync(join(tmpdir(), 'ahouse-pnpm-'));
     const shim = join(shimDir, 'pnpm');
     writeFileSync(shim, `#!/bin/sh\nexec npx -y pnpm@${PNPM_VERSION} "$@"\n`);
     chmodSync(shim, 0o755);

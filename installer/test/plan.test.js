@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { test } from 'node:test';
 import { COMMAND, NAME_PREFERENCE, PACKAGE, PNPM_VERSION, atLeast, dirPlan, isRepoRemote, movePlan, parseArgs, planLines, prerequisites, releaseTag } from '../lib/plan.js';
 
@@ -9,7 +9,8 @@ test('the package name follows the owner preference: ahouse, ai-house, scoped la
   assert.equal(pkg.name, PACKAGE);
   assert.ok(NAME_PREFERENCE.includes(pkg.name));
   // No `./`: npm 12 warns of it at every publish, as if it had removed the command.
-  assert.deepEqual(pkg.bin, { agenthouse: 'bin/agenthouse.js' });
+  assert.deepEqual(pkg.bin, { ahouse: 'bin/ahouse.js' });
+  assert.ok(statSync(new URL('../bin/ahouse.js', import.meta.url)).mode & 0o111, 'bin is executable');
   assert.equal(COMMAND, `npx ${PACKAGE}`);
   // The publish workflow asserts the same list, so a fallback rename cannot drift.
   const workflow = readFileSync(new URL('../../.github/workflows/publish-installer.yml', import.meta.url), 'utf8');

@@ -18,7 +18,7 @@
   ],
   "type": "module",
   "bin": {
-    "agenthouse": "bin/agenthouse.js"
+    "ahouse": "bin/ahouse.js"
   },
   "files": [
     "bin",

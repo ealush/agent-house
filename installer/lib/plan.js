@@ -6,7 +6,7 @@
 // 2027-01-02, as too similar to the taken `agent-house`. If this one is refused too, the
 // next is `ai-house`, and the scoped name only if both fail (installer/PUBLISHING.md).
 // Whichever name wins, this constant, package.json and the docs are renamed to it
-// before merge; the command it installs is always `agenthouse` (package.json `bin`).
+// before merge; the command it installs matches it (package.json `bin`).
 export const NAME_PREFERENCE = ['ahouse', 'ai-house', '@ealush/agenthouse'];
 export const PACKAGE = NAME_PREFERENCE[0];
 export const COMMAND = `npx ${PACKAGE}`;
@@ -59,7 +59,7 @@ export function parseArgs(argv) {
       o.dir = argv[++i];
     } else if (a.startsWith('--dir=')) o.dir = a.slice('--dir='.length);
     else if (a === 'setup' || a === 'install') continue; // `npx ahouse setup` reads naturally too
-    else throw new Error(`agenthouse doesn't know ${JSON.stringify(a)}: ${COMMAND} [--dir DIR] [--yes] [--no-tailscale] [--dry-run]`);
+    else throw new Error(`ahouse doesn't know ${JSON.stringify(a)}: ${COMMAND} [--dir DIR] [--yes] [--no-tailscale] [--dry-run]`);
   }
   return o;
 }

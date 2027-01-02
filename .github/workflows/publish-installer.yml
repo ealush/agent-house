@@ -53,7 +53,7 @@ jobs:
             if (process.env.TAG !== want) throw new Error(`tag ${process.env.TAG} is not ${want}`);
             const names = ["ahouse", "ai-house", "@ealush/agenthouse"];
             if (!names.includes(p.name)) throw new Error(`package name is ${p.name}`);
-            if (!p.bin?.agenthouse) throw new Error("the agenthouse bin is missing");
+            if (p.bin?.ahouse !== "bin/ahouse.js") throw new Error("the ahouse bin is missing or its path starts ./");
             console.log(`publishing ${p.name}@${p.version} from ${process.env.TAG}`);
           '
           git merge-base --is-ancestor HEAD origin/main
