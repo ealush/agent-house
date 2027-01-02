@@ -4,7 +4,7 @@
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,12 +29,16 @@ process.stdin.setRawMode(true); process.stdin.on('data', (d) => d.toString().spl
 process.stdout.on('resize', () => draw()); process.on('SIGUSR2', () => turn((at + 1) % screens.length));
 setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
 `);
+  // Where a test may put a tmux of its own for a while.
+  mkdirSync(join(dir, 'odd'));
+  const path = process.env.PATH;
+  process.env.PATH = `${join(dir, 'odd')}:${path}`;
   const runs = (name: string) => ({ command: `exec ${process.execPath} ${join(dir, name)}.mjs keys.log screens.json`, match: `^${name}(\\.mjs)?$` });
   ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', ...runs('dialog'), approveKeys: ['Enter'], denyKeys: ['Escape'], questions: 'claude', waitingPatterns: ['Do you want to'] },
     ...['y', '1'].map((key) => ({ id: `asks-${key}`, name: key, ...runs(`asks-${key}`), waitingPatterns: ['Do you want to'], approveKeys: [key], denyKeys: ['n'] })),
     // Known by their ids, and drawn as they draw theirs.
     { id: 'codex', name: 'Codex', ...runs('codex-like'), waitingPatterns: ['Would you like to'], approveKeys: ['y'], denyKeys: ['Escape'] },
-    { id: 'gemini', name: 'Antigravity', ...runs('agy-like'), waitingPatterns: ['^\\s*Requesting permission for:'], approveKeys: ['1'], denyKeys: ['Escape'] }] }, dir);
+    { id: 'gemini', name: 'Antigravity', ...runs('agy-like'), waitingPatterns: ['^\\s*Requesting permission for:'], approveKeys: ['1'], denyKeys: ['Escape'] }] }, dir).finally(() => { process.env.PATH = path; });
 });
 after(() => cleanup(ah));
 /** The windows a test opened, closed as it ends: a stand-in is a whole Node each. */
@@ -233,8 +237,26 @@ for (const hooked of [true, false])
       const r = await s.post('questions', hooked ? { answers: [answer], prompt: askId } : { current: { question: QUESTION.question, answer }, prompt: askId });
       await sleep(200);
       assert.deepEqual([r.status, s.keys()], [status, keys], r.body);
-      if (status === 409) assert.match(r.json().error, /part of your answer went in|finish it in the terminal/);
+      if (status === 409) assert.match(r.json().error, keys.length === 1 && screens.length === 1 ? /^ah didn’t see the field for your own words open, so they weren’t typed\. The question may have been changed/ : /part of your answer went in|finish it in the terminal/);
     });
+
+test('words of your own to a question whose cursor moves on right before they go in: not one of them does', { timeout: 60_000 }, async () => {
+  const s = await asking([`${OPEN}{next}`, field('Type something.'), field('Type something.', undefined, 4).replace('  4. Chat', '❯ 4. Chat')], QUESTION);
+  const { askId, id } = await s.waiting();
+  const real = spawnSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).stdout.trim();
+  const shim = join(dir, 'odd', 'tmux');
+  const moved = join(dir, 'moved');
+  const pid = ah.tmux('display-message', '-p', '-t', id, '#{pane_pid}').trim();
+  // The step that types the words, after ah's last look: the cursor goes on to the row below the field's before it. (To an option, and that row isn't the same any more.)
+  writeFileSync(shim, `#!/bin/sh\ncase "$*" in *'1 year is enough'*'display-message -p typed'*) [ -e '${moved}' ] || { : >'${moved}'; kill -USR2 ${pid}; sleep 0.4; } ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  try {
+    const r = await s.post('questions', { answers: [{ picked: [], text: '1 year is enough' }], prompt: askId });
+    assert.ok(existsSync(moved), 'the moment this is about has been');
+    assert.deepEqual([r.status, s.keys()], [409, ['1"3"']], r.body);
+  } finally {
+    rmSync(shim, { force: true });
+  }
+});
 
 // A request whose beginning is off the screen: its yes is given in the terminal, whatever a hook tells: that may be of another agent's command that ends the same.
 const WHOLE = 'make test && cp -r out /srv/orbit && echo done';

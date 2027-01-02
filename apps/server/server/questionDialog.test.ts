@@ -207,11 +207,17 @@ for (const [what, question, closed, open] of [
   test(`the field for words of your own is seen open only once it is: ${what}`, () => {
     const at = (name: string) => ({ drawn: fixture(`claude-2.1.358-${name}.txt`).split('\n'), ask: { kind: 'choice' }, hook: null }) as unknown as AskingNow;
     const q = { question, options: 2 };
-    const isOpen = (now: AskingNow) => fieldOpen(now.drawn, stillAsked(at(closed), now, q)!, q);
-    for (const name of [closed, closed.replace('49x20', '49x9')]) assert.equal(isOpen(at(name)), false, name);
-    for (const name of open) assert.equal(isOpen(at(name)), true, name);
+    const low = closed.replace('49x20', '49x9');
+    const isOpen = (now: AskingNow, first: string = closed) => fieldOpen(at(first).drawn, now.drawn, stillAsked(at(closed), now, q)!, q);
+    for (const name of [closed, low]) assert.equal(isOpen(at(name)), null, name);
+    for (const name of open) for (const first of [closed, low]) assert.match(isOpen(at(name), first) ?? '', /^ {2}❯ 3\. /, `${name} after ${first}`);
     // Highlighted in a way ah doesn't know: not taken for open.
-    for (const name of open) assert.equal(isOpen({ ...at(name), drawn: at(name).drawn.map((l) => l.replace('❯', '»')) }), false, `${name}, another mark`);
+    for (const name of open) assert.equal(isOpen({ ...at(name), drawn: at(name).drawn.map((l) => l.replace('❯', '»')) }), null, `${name}, another mark`);
+    // A row under the list that only reads like it, further in.
+    assert.equal(isOpen({ ...at(closed), drawn: [...at(closed).drawn, '       ❯ 3. a line of a description'] }), null);
+    // The same where the options are out of sight.
+    const lowest = at(open.find((name) => name.endsWith('-49x9'))!);
+    assert.equal(isOpen({ ...lowest, drawn: lowest.drawn.map((l) => l.replace('❯ 3.', '     ❯ 3.')) }), null);
     // The conversation above says such a row; the list still stands under it.
-    assert.equal(isOpen({ ...at(closed), drawn: ['❯ 3. Type something else', ...at(closed).drawn] }), false);
+    assert.equal(isOpen({ ...at(closed), drawn: ['❯ 3. Type something else', ...at(closed).drawn] }), null);
   });

@@ -3535,7 +3535,8 @@ export class Core {
           options = dialog.options.length;
           steps = this.stepsOr400(() => (agy ? agyDialogSteps(dialog, answer) : dialogSteps(dialog, answer, dialogStyle(lines))));
           if (agy) {
-            // One key at a time, the next once agy shows it took the last (agyTook).
+            // One key at a time, the next once agy shows it took the last (agyTook). Each in a group of its own, its words too:
+            // behind a key in one group they'd wait for the row Claude Code opens (fieldOpen), which agy never draws.
             const all = steps;
             steps = all.slice(0, 1);
             for (let i = 1; i < all.length; i++) {
@@ -3643,7 +3644,7 @@ export class Core {
       // The question the keys go to as its first one went in, and words typed into it: every further key looks for both.
       let first: { now: AskingNow; asked: Asked } | null = null;
       let typed: { text: string; before: string[] } | null = null;
-      /** The question is still up, and its row for words of your own didn't open. */
+      /** The question is still up, and its row for words of your own wasn't seen open. */
       let shut = false;
       /** The window with the rows the next key holds on to, once it shows them. `open`: and once the row for words of your own is open. */
       const look = async (open = false): Promise<{ now: AskingNow; rows: string[] } | null> => {
@@ -3654,10 +3655,12 @@ export class Core {
           const own = now && first && stillAsked(first.now, now, first.asked);
           // A screen half drawn shows no question either: looked at again, as asksStill does.
           if (!own) { gone++; shut = false; continue; }
-          shut = open && !fieldOpen(now.drawn, own, first!.asked);
+          const field = open ? fieldOpen(first!.now.drawn, now.drawn, own, first!.asked) : null;
+          shut = open && !field;
           if (shut) continue;
           const words = typed ? typedRows(typed.before, now.drawn, typed.text) : [];
-          if (words) return { now, rows: [...own, ...words] };
+          // The open row too: the cursor may move on before the words go in.
+          if (words) return { now, rows: [...own, ...(field ? [field] : []), ...words] };
         }
         return null;
       };
@@ -3683,7 +3686,7 @@ export class Core {
           // The first key looks for all of the request; one after it, for what its own keys leave standing.
           let at: { now: AskingNow; rows: t.Rows | string[] } | null = next && !i ? { now, rows: now.rows ?? stillAsked(now, now, asked) ?? [] } : await look(open);
           for (let tries = 0; at && !(await t.sendKeysWhile(w.id, at.now, at.rows, ...('text' in step ? ['-l', t.typeable(step.text)] : step.keys))); tries++) at = tries < 3 && !(next && !i) ? await look(open) : null;
-          if (!at) throw shut ? new CoreError(409, 'its field for your own words didn’t open, so they weren’t typed; part of your answer went in: look at it in the terminal') : stopped(group.stale);
+          if (!at) throw shut ? new CoreError(409, 'ah didn’t see the field for your own words open, so they weren’t typed. The question may have been changed: look at it in the terminal') : stopped(group.stale);
           if ('text' in step) typed = { text: t.typeable(step.text), before: at.now.drawn };
           sent = true;
           // Ink redraws between keys; a key that lands mid-render can be dropped.
