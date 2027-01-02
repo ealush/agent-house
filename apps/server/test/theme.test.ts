@@ -56,3 +56,19 @@ test('an Omarchy palette maps onto the UI tokens and the terminal, the way Omarc
   assert.equal(resolveTheme('omarchy', true), 'light', "the theme's own mode wins over the OS");
   setOmarchyPalette(null);
 });
+
+test('a palette with a dark side follows the device; grey accents get grey charts, and a pale accent its own ink on the logo', async () => {
+  const { omarchyVars, resolveTheme, setPalette } = await import('../web/theme.ts');
+  const { accentTones } = await import('../web/accentTones.ts');
+  const side = (mode: 'light' | 'dark') => ({ name: 'g', mode, colors: {} as Record<string, string> });
+  setPalette({ id: 'g', ...side('light'), dark: side('dark') });
+  assert.equal(resolveTheme('palette', true), 'dark');
+  assert.equal(resolveTheme('palette', false), 'light');
+  setPalette({ id: 'one', ...side('light') });
+  assert.equal(resolveTheme('palette', true), 'light');
+  const { palettes } = (await import('../../../packages/design/palettes.json', { with: { type: 'json' } })).default as unknown as { palettes: Array<import('../web/theme.ts').OmarchyPalette & { id: string }> };
+  const tones = (id: string) => accentTones(omarchyVars(palettes.find((p) => p.id === id)!));
+  assert.deepEqual(tones('graphite'), { '--gui-bar-grey': '#6e6e6e', '--chart-1': '#6e6e6e' });
+  assert.deepEqual(tones('graphite-dark'), { '--gui-bar-grey': '#9a9a9a', '--chart-1': '#9a9a9a', '--logo-ink': '#0f0f0f' });
+  assert.deepEqual(tones('catppuccin-latte'), {});
+});

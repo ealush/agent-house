@@ -89,7 +89,7 @@ private struct PortableContinue: View {
                     Button(confirmTitle) { go() }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!model.canStart && model.plan?.strategy != "native-resume")
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
             // A new plan for each change of what's chosen (a moment's pause, so a few quick
@@ -354,7 +354,7 @@ private struct HandoffContinue: View {
                     Button("Start") { start(chosen) }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(loading || text.isEmpty || chosen == nil)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
             .onChange(of: preset) { mode = "default"; model = nil; effort = nil; customModel = "" }

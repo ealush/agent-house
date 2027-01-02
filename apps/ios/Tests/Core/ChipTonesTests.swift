@@ -11,7 +11,7 @@ import Testing
 private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark), ("ah-light", .light)] + BuiltinPalette.all.map { ($0.id, $0.palette) }
 
 @Test func aChipReadsOnItsFillOnEveryGroundInEveryPalette() {
-    #expect(palettes.count == 17)
+    #expect(palettes.count == 19)
     for (id, palette) in palettes {
         for ground in LinkTones.Ground.allCases {
             for table in [false, true] {
@@ -48,10 +48,11 @@ private func far(_ words: String, _ palette: ThemePalette) -> Int {
 }
 
 /// A Mac's composer is the system's glass: what it was drawn as over the page, off a Mac (macOS 27).
+/// Graphite's two are calculated, its surface taken toward black by one percent and toward white by ten, and were not measured.
 @Test func aChipReadsOnTheGlassAsAMacDrawsIt() {
     let drawn = ["ah-dark": "#343648", "ah-light": "#f0f0f0", "tokyo-night": "#2a2a35", "catppuccin-mocha": "#2c2c3c", "catppuccin-latte": "#e5e7ed", "nord": "#393f4c",
                  "dracula": "#353642", "gruvbox-dark": "#303435", "gruvbox-light": "#f2e6c0", "solarized-dark": "#0d3743", "solarized-light": "#ede7d5", "one-dark": "#343941",
-                 "monokai": "#323330", "github-dark": "#151820", "rose-pine": "#333147", "everforest": "#384148", "kanagawa": "#2a2a34"]
+                 "monokai": "#323330", "github-dark": "#151820", "rose-pine": "#333147", "everforest": "#384148", "kanagawa": "#2a2a34", "graphite": "#fcfcfc", "graphite-dark": "#2d2d2d"]
     for (id, palette) in palettes {
         let chip = ChipTones(on: .glass, in: palette), read = ThemePalette.contrast(chip.words, ThemePalette.mix(drawn[id]!, palette.accent, Double(chip.fill) / 100))
         #expect(read >= 4.5, "\(id): \(read)")

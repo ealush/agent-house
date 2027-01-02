@@ -167,7 +167,7 @@ struct CheckoutSetupSheet: View {
     private func save(_ page: ScrollViewProxy, wide: Bool) -> some View {
         Button { save(page) } label: { words(model.saves).fontWeight(.semibold).frame(maxWidth: wide ? .infinity : nil, minHeight: MacCheck.on ? nil : 30) }
             .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.glassProminent)
+            .ahProminent()
             .disabled(model.busy)
             .opacity(resting && model.unseen == nil ? 0.45 : 1)
             .accessibilityIdentifier("setup-save")

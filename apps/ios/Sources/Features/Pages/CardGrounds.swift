@@ -109,6 +109,8 @@ final class CardGrounds: UIView {
         own.accessibilityElementsHidden = true
         own.layer.zPosition = -1
         list.insertSubview(own, at: 0)
+        // A border's color doesn't follow the look by itself, as a view's ground does.
+        own.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (own: CardGrounds, _) in own.setNeedsLayout() }
         own.size = list.observe(\.contentSize) { [weak own] _, _ in MainActor.assumeIsolated { own?.setNeedsLayout() } }
         // What was moving as you left has long arrived when you're back.
         own.back = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak own] _ in

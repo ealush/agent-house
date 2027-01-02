@@ -87,7 +87,7 @@ private func pixels(_ window: UIWindow) throws -> Data {
     }
     let looks: [(String, Theme, ThemePalette)] = [("system, dark", .system, .dark), ("system, light", .system, .light), ("ah-dark", dark, .dark), ("ah-light", light, .light)]
         + BuiltinPalette.all.map { ($0.id, Theme(palette: $0.palette, followsSystem: false), $0.palette) }
-    #expect(looks.count == 19)
+    #expect(looks.count == 21)
     for (name, theme, palette) in looks {
         let scheme: ColorScheme = palette.isDark ? .dark : .light
         // On the page, as in a conversation, and on a card, as in Usage.

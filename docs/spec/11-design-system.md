@@ -89,7 +89,13 @@ ground, pink cursor) use the same values.
   surface too.
 - **One look for every conversation**, on the web, iPhone, iPad and Mac: the theme's own ground and one color for your messages, whatever the
   project, in every theme, dark and light. A project's color is for its small name in lists, nowhere else (`projectColor.ts`; the app
-  holds the same rule, `ProjectColor`, and paints nothing with it yet).
+  holds the same rule, `ProjectColor`, and paints nothing with it yet). Graphite's seven are greys, each still read at 4.5.
+- **Graphite's light page is near white** (#f7f7f7), also where the Inbox, Review and Search stand on cards: a hairline round
+  each card bounds it, where other light palettes have a deeper page under their cards.
+- **A palette with two sides** (Graphite: white and clean greys, and its inverse) is one entry in the picker and follows the
+  device's light or dark look, live and from the first paint, as ah's own does; its terminal follows too. Where a theme's
+  accent is a grey, data in its charts is a grey as well (3:1 or more on the surface), and the logo's arrow takes the
+  accent's ink wherever white doesn't read.
 - **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
@@ -549,7 +555,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   piece of the page lies over what's left of them beside it.
 - **The card's tone is found, not picked** (`CardTones`): 1.22:1 from the page in a dark palette, white on
   at least 1.13:1 in a light one, whose page goes a little deeper where white has less than that to stand on. A
-  row's second line reads at 6:1 on it. All fifteen built-in palettes and a host's own theme come out of the same
+  row's second line reads at 6:1 on it. All sixteen built-in palettes and a host's own theme come out of the same
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **No row goes through another** (the app's sidebar, one close line each): when the order changes, the rows are at their new
   places at once. Sliding there, one was read through the names it passed, and one was seen to stay on another's place for
@@ -692,7 +698,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   card 1.22 in dark, and in light a line round it (DS-11). The palette's own tone where it's far enough, a step further
   where it isn't. What you wrote is in the theme's own ink (5:1 or more on your message), its quieter words (a quote's)
   are at 7:1 or more, its greys at 4.5, in a table and a block of code there too. An iPad and a Mac take the palette's own
-  raised and sunken tones, but for your message: there it's the phone's, words and all. In the three light themes whose
+  raised and sunken tones, but for your message: there it's the phone's, words and all. In the light themes whose
   surface is darker than their background (Catppuccin Latte, Gruvbox Light, Solarized Light) it's measured on that surface
   instead: the raised tone, or a step further. Tables and blocks of code in it keep the sunken tone where that's 1.10 off it;
   `code` among its words is 1.10 off it, no more.

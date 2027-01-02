@@ -10,7 +10,7 @@ import Testing
 /// tone and its line, in light, where it's the theme's lightest, by its line. What's on it reads.
 @Test func aCardThatFloatsStandsApartInEveryPalette() {
     let palettes = [("ah, dark", ThemePalette.dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
-    #expect(palettes.count == 17)
+    #expect(palettes.count == 19)
     for (name, palette) in palettes {
         let tones = FloatTones(palette), reading = ReadingTones(palette)
         let behind = [palette.reading, palette.surface, palette.background, palette.raised, reading.bubble, reading.wide.bubble]

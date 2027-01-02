@@ -20,7 +20,7 @@ export function parseThemeMode(v: unknown): ThemeMode {
 
 export function resolveTheme(mode: ThemeMode, systemDark: boolean): ResolvedTheme {
   if (mode === 'omarchy') return omarchy?.mode ?? (systemDark ? 'dark' : 'light');
-  if (mode === 'palette') return palette?.mode ?? (systemDark ? 'dark' : 'light');
+  if (mode === 'palette') return ((systemDark && palette?.dark) || palette)?.mode ?? (systemDark ? 'dark' : 'light');
   if (mode === 'dark') return 'dark';
   if (mode === 'light') return 'light';
   return systemDark ? 'dark' : 'light';
@@ -140,7 +140,8 @@ export function getOmarchyPalette(): OmarchyPalette | null {
 
 // ---------- a palette of one's own: one of those both clients carry (packages/design/palettes.json)
 
-export type BuiltinPalette = OmarchyPalette & { id: string };
+/** `dark`: its other side, worn while the device is dark (the light one names it in palettes.json). */
+export type BuiltinPalette = OmarchyPalette & { id: string; dark?: OmarchyPalette };
 const PALETTE_KEY = 'ah.palette';
 let palette: BuiltinPalette | null = (() => {
   try {
@@ -167,7 +168,8 @@ export function getPalette(): BuiltinPalette | null {
 export const TERMINAL_BG = '#15161f';
 
 /** The palette this page wears, the host's Omarchy one or a chosen one; null for ah's own. */
-export const paletteWorn = (): OmarchyPalette | null => (cachedMode === 'omarchy' ? omarchy : cachedMode === 'palette' ? palette : null);
+export const paletteWorn = (): OmarchyPalette | null =>
+  cachedMode === 'omarchy' ? omarchy : cachedMode === 'palette' ? (cachedResolved === 'dark' && palette?.dark) || palette : null;
 
 let painted: string[] = [];
 
@@ -177,9 +179,9 @@ let fit: ((vars: Record<string, string>) => Record<string, string>) | null = nul
 const loadFitted = onceHere(() => import('./fittedTones.ts'));
 /** Loads it, so that a palette put on after it is whole at once (Appearance.tsx). */
 export const readyToFit = (): Promise<unknown> => loadFitted().then((m) => (fit = m.fittedTones));
-const lastFit = (of: string): Record<string, string> => {
+const lastFit = (of: string, key: string): Record<string, string> => {
   try {
-    const last = JSON.parse(localStorage.getItem(FITTED_KEY) ?? 'null');
+    const last = JSON.parse(localStorage.getItem(key) ?? 'null');
     return last?.of === of ? last.colors : {};
   } catch {
     return {};
@@ -200,6 +202,8 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
     const vars = worn ? omarchyVars(worn) : null;
     if (vars) {
       const [now, of] = [painted, JSON.stringify(vars)];
+      // A palette's two sides each keep their own, so a reload in either is whole at once.
+      const key = worn === palette?.dark ? FITTED_KEY + '.dark' : FITTED_KEY;
       const put = (colors: Record<string, string>) => {
         for (const [k, v] of Object.entries(colors)) if (v) (root.style.setProperty(k, v), now.push(k));
       };
@@ -209,13 +213,13 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
         put(colors);
         paintBar();
         try {
-          localStorage.setItem(FITTED_KEY, JSON.stringify({ of, colors }));
+          localStorage.setItem(key, JSON.stringify({ of, colors }));
         } catch {}
       };
       put({ ...vars, ...statusVars(vars) });
       if (fit) fitted();
       else {
-        put(lastFit(of));
+        put(lastFit(of, key));
         void readyToFit().then(fitted, () => {});
       }
     }
@@ -264,7 +268,7 @@ export function subscribeTheme(fn: Listener): () => void {
 
 /**
  * Read the stored mode, paint it, and keep it fresh: OS changes while in
- * 'system' mode, and stored changes from another tab. Returns a cleanup.
+ * 'system' mode or a palette with two sides, and stored changes from another tab. Returns a cleanup.
  */
 export function initTheme(): () => void {
   const apply = () => {
@@ -276,7 +280,7 @@ export function initTheme(): () => void {
   initialized = true;
   let media: MediaQueryList | null = null;
   const onMedia = () => {
-    if (currentMode() === 'system') apply();
+    if (currentMode() === 'system' || palette?.dark) apply();
   };
   try {
     media = matchMedia('(prefers-color-scheme: dark)');

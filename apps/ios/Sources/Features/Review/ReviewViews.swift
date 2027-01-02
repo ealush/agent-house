@@ -3857,7 +3857,7 @@ private struct NewFindingSheet: View {
                         }
                     }.keyboardShortcut(.return, modifiers: .command)
                     .disabled(saving || comment.title.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .buttonStyle(.glassProminent)
+                    .ahProminent()
                 }
             }
         }
@@ -3940,7 +3940,7 @@ private struct QuickCommentSheet: View {
                     }
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || comment.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .buttonStyle(.glassProminent)
+                    .ahProminent()
                 }
             }
         }
@@ -4148,7 +4148,7 @@ private struct DispatchSheetForm: View {
                     Button(sending ? "Sending…" : kind == nil && hostPosts && post ? "Send & Post" : "Send", action: send)
 .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canSend)
-                    .buttonStyle(.glassProminent)
+                    .ahProminent()
                 }
             }
             .task {
@@ -4235,7 +4235,7 @@ private struct RejectSheet: View {
                     Button(working ? "Working…" : confirmTitle, role: choice == .changes ? nil : .destructive) { go() }
                         .disabled(working)
                         .buttonStyle(.glassProminent)
-                        .tint(choice == .changes ? theme.accentStrong : theme.danger)
+                        .tint(choice == .changes ? theme.systemFill : theme.danger)
                         .accessibilityIdentifier("reject-confirm")
                 }
             }
@@ -4702,7 +4702,7 @@ private struct MergeLayerSheet: View {
                         }
                     }
                     .disabled(!dialog.canMerge)
-                    .buttonStyle(.glassProminent)
+                    .ahProminent()
                     .accessibilityIdentifier("merge-layer-confirm")
                 }
             }
@@ -4839,7 +4839,7 @@ struct StackMergeSheet: View {
                         }
                     }
                     .disabled(!dialog.canMerge)
-                    .buttonStyle(.glassProminent)
+                    .ahProminent()
                     .accessibilityIdentifier("merge-confirm")
                 }
             }
@@ -4957,7 +4957,7 @@ private struct ChecksDetailSheet: View {
                     ToolbarItem(placement: .ahActions) {
                         Button(rerunning ? "Rerunning…" : "Rerun Failed") { rerun() }
                             .disabled(rerunning)
-                            .buttonStyle(.glassProminent)
+                            .ahProminent()
                     }
                 }
             }

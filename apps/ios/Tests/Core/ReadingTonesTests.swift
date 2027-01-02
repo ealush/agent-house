@@ -12,7 +12,7 @@ import Testing
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
 
 @Test func whatStandsInAConversationStandsOffItInEveryPalette() {
-    #expect(palettes.count == 17)
+    #expect(palettes.count == 19)
     for (name, palette) in palettes {
         let tones = ReadingTones(palette), dark = palette.isDark
         let off = { (color: String) in ThemePalette.contrast(color, palette.reading) }
@@ -44,8 +44,8 @@ private func greys(_ greys: [String], on bubble: String, code: String) -> Double
     }
 }
 
-/// On an iPad and a Mac your message is the phone's wherever they're read on the same page. In three light themes theirs
-/// is the darker surface, and there it's measured on that: the phone's was 1.00 to 1.06 off it.
+/// On an iPad and a Mac your message is the phone's wherever they're read on the same page. In a light theme whose
+/// surface is darker than the page, the wide page's is that surface, and there it's measured on that: the phone's was 1.00 to 1.06 off it.
 @Test func yourMessageStandsOffAWideScreensPageInEveryPalette() {
     for (name, palette) in palettes {
         let tones = ReadingTones(palette), wide = tones.wide, dark = palette.isDark

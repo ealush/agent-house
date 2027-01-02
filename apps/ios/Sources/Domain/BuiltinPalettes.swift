@@ -8,6 +8,8 @@ struct BuiltinPalette: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let palette: ThemePalette
+    /// The id of its dark side, where it follows the device's light or dark look.
+    var darkID: String? = nil
 
     static let all: [BuiltinPalette] = [
         dark("tokyo-night", "Tokyo Night", bg: "#1a1b26", dark: "#16161e", darker: "#13131a", lighter: "#292e42", selection: "#283457",
@@ -55,9 +57,26 @@ struct BuiltinPalette: Identifiable, Equatable, Sendable {
         dark("kanagawa", "Kanagawa", bg: "#1f1f28", dark: "#16161d", darker: "#16161d", lighter: "#2a2a37", selection: "#363646",
              fg: "#dcd7ba", bright: "#dcd7ba", dim: "#727169", accent: "#7e9cd8",
              red: "#c34043", green: "#76946a", yellow: "#c0a36e", blue: "#7e9cd8", magenta: "#957fb8", cyan: "#6a9589"),
+        light("graphite", "Graphite", bg: "#f7f7f7", dark: "#ffffff", darker: "#f0f0f0", lighter: "#f4f4f4", selection: "#e0e0e0",
+              fg: "#3d3d3d", bright: "#0a0a0a", dim: "#666666", accent: "#141414",
+              red: "#8a3f3f", green: "#2f6146", yellow: "#4a4a4a", blue: "#141414", magenta: "#3a3a3a", cyan: "#2a2a2a").paired(with: "graphite-dark"),
+        dark("graphite-dark", "Graphite", bg: "#0f0f0f", dark: "#161616", darker: "#0a0a0a", lighter: "#242424", selection: "#333333",
+              fg: "#cccccc", bright: "#f7f7f7", dim: "#9c9c9c", accent: "#efefef",
+              red: "#d99a9a", green: "#94c2a6", yellow: "#bdbdbd", blue: "#efefef", magenta: "#c8c8c8", cyan: "#dadada"),
     ]
 
     static func named(_ id: String) -> BuiltinPalette? { all.first { $0.id == id } }
+
+    /// What a picker offers: a dark side is worn through its light one, not picked on its own.
+    static let listed: [BuiltinPalette] = all.filter { one in !all.contains { $0.darkID == one.id } }
+
+    var darkSide: ThemePalette? { darkID.flatMap(Self.named)?.palette }
+
+    private func paired(with dark: String) -> BuiltinPalette {
+        var one = self
+        one.darkID = dark
+        return one
+    }
 
     private static func dark(_ id: String, _ name: String, bg: String, dark: String, darker: String, lighter: String, selection: String, fg: String, bright: String, dim: String, accent: String, red: String, green: String, yellow: String, blue: String, magenta: String, cyan: String) -> BuiltinPalette {
         make(id, name, mode: "dark", bg: bg, dark: dark, darker: darker, lighter: lighter, selection: selection, fg: fg, bright: bright, dim: dim, accent: accent, red: red, green: green, yellow: yellow, blue: blue, magenta: magenta, cyan: cyan)

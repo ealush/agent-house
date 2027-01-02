@@ -1,7 +1,7 @@
 /* GUI view: everything here is scoped under .gui so it can't leak into the terminal path. */
 
 .gui {
-  --gui-bar: #4f8fea; /* single-series bars; validated for the dark surface */
+  --gui-bar: var(--gui-bar-grey, #4f8fea); /* single-series bars; validated for the dark surface */
   /* Tones that stand out on the surface, in every palette (readingTones.ts). */
   --raised: var(--read-raised);
   --sunken: var(--read-sunken);
@@ -14,7 +14,7 @@
 }
 
 :root[data-theme='light'] .gui {
-  --gui-bar: #e91e63;
+  --gui-bar: var(--gui-bar-grey, #e91e63);
 }
 
 .gui .gui-scroll {

@@ -16,6 +16,7 @@ struct SessionScreen: View {
     /// header only shows while renaming.
     var inNavigationBar = false
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewURL: URL?
@@ -155,7 +156,7 @@ struct SessionScreen: View {
         // terminal, it's the terminal's own color: the navigation bar over it is styled for the
         // terminal (light title and buttons over a dark one, `SessionHostController.updateBar`),
         // and over the page's light surface that read as white on white.
-        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.palette.terminal.background)) : theme.readingPage).ignoresSafeArea() }
+        .background { (terminalUnderBar ? Color(uiColor: UIColor(hex: theme.terminal(dark: scheme == .dark).background)) : theme.readingPage).ignoresSafeArea() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         // A panel beside the conversation in an iPad's portrait left it a column a few words

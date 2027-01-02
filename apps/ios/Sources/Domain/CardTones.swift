@@ -13,6 +13,8 @@ struct CardTones: Hashable, Sendable {
     let line: String
     /// Round a card and between its rows while the system asks for more contrast: 3:1 on both sides.
     let edge: String
+    /// A hairline that's always round a card, where its fill alone would hardly part it from the page. Else clear.
+    let rim: String
     /// A row's second line, its time and the like.
     let said: String
 
@@ -34,6 +36,10 @@ struct CardTones: Hashable, Sendable {
     static let read = 6.0
     static let edges = 3.0
 
+    /// Graphite's light side stands on its own page, near white, and a hairline bounds its cards: its user wants
+    /// no grey ground there.
+    static let whitePage = BuiltinPalette.named("graphite")?.palette
+
     init(_ palette: ThemePalette) {
         let page = palette.background
         if palette.isDark {
@@ -45,8 +51,9 @@ struct CardTones: Hashable, Sendable {
             card = toned ?? Self.step(lit ? palette.raised : page, toward: palette.text, from: page, Self.rise.dark) ?? palette.raised
         } else {
             card = "#ffffff"
-            ground = Self.step(page, toward: "#000000", from: card, Self.rise.light) ?? page
+            ground = palette == Self.whitePage ? page : Self.step(page, toward: "#000000", from: card, Self.rise.light) ?? page
         }
+        rim = palette == Self.whitePage ? Self.step(ground, toward: palette.text, from: ground, Self.rise.light) ?? palette.text : "#00000000"
         // Its hue is the raised tone's in dark, the page's in light.
         code = Self.step(card, toward: palette.isDark ? palette.raised : ground, from: card, Self.small) ?? Self.step(card, toward: palette.text, from: card, Self.small) ?? card
         line = palette.isDark ? "#ffffff1f" : "#0000001f"

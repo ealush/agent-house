@@ -15,8 +15,13 @@ enum ProjectColor {
         return Int((n >> 15) % UInt32(hues.count))
     }
 
+    /// Channel steps from the ink before a grey reads as a shade of its own. The web's `OWN_SHADE`.
+    private static let ownShade = 32
+
     /// It in a theme: as strong as it can be read in small type (4.5:1) on whatever a row of the Inbox stands on.
+    /// Graphite's accent, limited mark and working mark are greys, so the name is a grey there too.
     static func color(_ hue: Int, in palette: ThemePalette) -> String {
+        if let greys = greyShades(in: palette) { return greys[hue] }
         let grounds = [palette.raised, palette.surface].flatMap { [$0, ThemePalette.mix($0, palette.text, 0.05)] }
         let dark = ThemePalette.luminance(palette.text) > ThemePalette.luminance(palette.raised)
         for step in 0..<50 {
@@ -28,6 +33,21 @@ enum ProjectColor {
         }
         return palette.text
     }
+
+    /// Seven greys when accent, limited and working are greys. Nil for every other theme, which keeps the hues.
+    private static func greyShades(in palette: ThemePalette) -> [String]? {
+        guard ThemePalette.greyByte(palette.accent) != nil, ThemePalette.greyByte(palette.limited) != nil, ThemePalette.greyByte(palette.run) != nil, let text = ThemePalette.greyByte(palette.text) else { return nil }
+        let grounds = [palette.raised, palette.surface].flatMap { [$0, ThemePalette.mix($0, palette.text, 0.05)] }
+        let ok = (0...255).filter { n in
+            n != text && grounds.allSatisfy { ThemePalette.contrast(greyHex(n), $0) >= LinkTones.read }
+        }
+        let apart = ok.filter { abs($0 - text) >= ownShade }
+        let pool = apart.count >= 7 ? apart : ok
+        guard pool.count >= 7 else { return nil }
+        return (0..<7).map { i in greyHex(pool[Int((Double(i) * Double(pool.count - 1) / 6).rounded())]) }
+    }
+
+    private static func greyHex(_ byte: Int) -> String { String(format: "#%02x%02x%02x", byte, byte, byte) }
 
     /// An oklch color as the screen shows it; nil when no screen can.
     private static func hex(_ l: Double, _ c: Double, _ hue: Double) -> String? {

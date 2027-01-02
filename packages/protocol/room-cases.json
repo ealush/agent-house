@@ -18,6 +18,8 @@
     "github-dark": {"colors": ["#eca47f","#dfad6d","#c6b96b","#7cbff2","#97b7f8","#b4adf4","#cda5e6"]},
     "rose-pine": {"colors": ["#eca47f","#dfad6d","#c6b96b","#7cbff2","#97b7f8","#b4adf4","#cda5e6"]},
     "everforest": {"colors": ["#dab5a2","#deb684","#cdc072","#82c6f9","#9dbdff","#bbb9dd","#d7aef0"]},
-    "kanagawa": {"colors": ["#eca47f","#dfad6d","#c6b96b","#7cbff2","#97b7f8","#b4adf4","#cda5e6"]}
+    "kanagawa": {"colors": ["#eca47f","#dfad6d","#c6b96b","#7cbff2","#97b7f8","#b4adf4","#cda5e6"]},
+    "graphite": {"colors": ["#2a2a2a","#343434","#3f3f3f","#494949","#535353","#5e5e5e","#686868"]},
+    "graphite-dark": {"colors": ["#969696","#a1a1a1","#acacac","#b7b7b7","#c1c1c1","#cccccc","#d7d7d7"]}
   }
 }

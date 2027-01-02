@@ -44,6 +44,7 @@ struct Themed<Content: View>: View {
             .environment(\.theme, resolved)
             .environment(\.pictureLook, app.preferences.pictureLook)
             .tint(resolved.accent)
+            .toggleStyle(AhSwitches(fill: resolved.systemFill))
             // ah's face for every Text that doesn't name its own: unset, a row's title, a
             // reply's prose and an answer's choices drew in SF Pro beside Rubik subtitles.
             .font(.ah(.body))
@@ -1438,7 +1439,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         if navigationItem.rightBarButtonItems != items { navigationItem.setRightBarButtonItems(items, animated: isViewLoaded && view.window != nil) }
         // The live terminal fills the screen under a see-through bar: over a dark one its title
         // and buttons go light.
-        let overDarkTerminal = session.isLive && !(session.surface == .gui && session.hasGUI) && current.palette.terminal.isDark
+        let overDarkTerminal = session.isLive && !(session.surface == .gui && session.hasGUI) && current.terminal(dark: traitCollection.userInterfaceStyle == .dark).isDark
         if isViewLoaded, view.window != nil {
             navigationController?.navigationBar.overrideUserInterfaceStyle = overDarkTerminal ? .dark : .unspecified
         }

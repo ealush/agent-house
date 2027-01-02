@@ -95,19 +95,18 @@ private final class HexColors: @unchecked Sendable {
         return tones
     }
 
-    private struct Link: Hashable { let palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool }
+    private struct Link: Hashable { let dark: ThemePalette, light: ThemePalette, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool }
     private var links: [Link: UIColor] = [:]
 
-    /// A link's, for a palette (nil: ah's own two, by the system's light or dark), on a phone and on
+    /// A link's, for the two sides of a theme (the same palette twice for a look that stays), on a phone and on
     /// anything wider. Kept, so the same words compare as the same.
-    func link(_ palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> UIColor {
-        let key = Link(palette: palette, wide: wide, phone: phone, table: table)
+    func link(dark: ThemePalette, light: ThemePalette, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> UIColor {
+        let key = Link(dark: dark, light: light, wide: wide, phone: phone, table: table)
         lock.lock()
         defer { lock.unlock() }
         if let kept = links[key] { return kept }
         let tones = { (ground: LinkTones.Ground) in
-            palette.map { let one = LinkTones.color(on: ground, in: $0, table: table); return (dark: one, light: one) }
-                ?? (dark: LinkTones.color(on: ground, in: .dark, table: table), light: LinkTones.color(on: ground, in: .light, table: table))
+            (dark: LinkTones.color(on: ground, in: dark, table: table), light: LinkTones.color(on: ground, in: light, table: table))
         }
         let onWide = tones(wide), onPhone = tones(phone)
         let color = UIColor { traits in
@@ -121,13 +120,13 @@ private final class HexColors: @unchecked Sendable {
     private var chips: [Link: ChipColors] = [:]
 
     /// A chip's, the same way.
-    func chip(_ palette: ThemePalette?, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> ChipColors {
-        let key = Link(palette: palette, wide: wide, phone: phone, table: table)
+    func chip(dark: ThemePalette, light: ThemePalette, wide: LinkTones.Ground, phone: LinkTones.Ground, table: Bool) -> ChipColors {
+        let key = Link(dark: dark, light: light, wide: wide, phone: phone, table: table)
         lock.lock()
         defer { lock.unlock() }
         if let kept = chips[key] { return kept }
-        let tones = { (ground: LinkTones.Ground, dark: Bool) in
-            let shown: ThemePalette = palette ?? (dark ? .dark : .light)
+        let tones = { (ground: LinkTones.Ground, isDark: Bool) in
+            let shown = isDark ? dark : light
             return (accent: shown.accent, chip: ChipTones(on: ground, in: shown, table: table))
         }
         let onWide = (dark: tones(wide, true), light: tones(wide, false)), onPhone = (dark: tones(phone, true), light: tones(phone, false))
@@ -144,7 +143,6 @@ private final class HexColors: @unchecked Sendable {
         return colors
     }
 
-    static let dynamicChart = UIColor { $0.userInterfaceStyle == .dark ? chartDark : chartLight }
     static let chartDark = UIColor(red: 0.43, green: 0.61, blue: 0.96, alpha: 1)
     static let chartLight = UIColor(red: 0.18, green: 0.37, blue: 0.82, alpha: 1)
 
@@ -195,11 +193,45 @@ private final class HexColors: @unchecked Sendable {
     }
 }
 
-/// The palette the app paints with right now: system (light/dark following iOS), forced dark
-/// or light, or the host's Omarchy colors.
+/// The palette the app paints with right now: one that follows the device's light or dark look (ah's own two, or a
+/// palette with a dark side), forced dark or light, or the host's Omarchy colors.
 struct Theme: Hashable, Sendable {
+    /// What's worn where there's one look. Where it follows the device, ask `sides` for a color.
     var palette: ThemePalette
-    var followsSystem: Bool
+    /// Its two looks, where it follows the device; nil for one that stays.
+    private(set) var sides: Sides?
+    /// `terminal`: the terminal changes with them. ah's own keeps the one it opened with, dark.
+    struct Sides: Hashable, Sendable {
+        var dark: ThemePalette, light: ThemePalette
+        var terminal: Bool
+        static let own = Sides(dark: .dark, light: .light, terminal: false)
+    }
+    var followsSystem: Bool { sides != nil }
+
+    init(palette: ThemePalette, followsSystem: Bool) {
+        self.palette = palette
+        sides = followsSystem ? .own : nil
+    }
+
+    /// A palette with a dark side.
+    init(dark: ThemePalette, light: ThemePalette) {
+        palette = dark
+        sides = Sides(dark: dark, light: light, terminal: true)
+    }
+
+    /// The look it has in the dark, and in light.
+    var looks: (dark: ThemePalette, light: ThemePalette) { sides.map { ($0.dark, $0.light) } ?? (palette, palette) }
+
+    func terminal(dark: Bool) -> TerminalPalette {
+        guard let sides, sides.terminal else { return palette.terminal }
+        return (dark ? sides.dark : sides.light).terminal
+    }
+
+    /// A color worked out from the palette, for the look that shows.
+    private func shades(_ hex: (ThemePalette) -> String) -> UIColor {
+        if let sides { return .dynamic(dark: hex(sides.dark), light: hex(sides.light)) }
+        return .cached(hex: hex(palette))
+    }
     /// What's drawn with it: anything, or what stands on the surface a phone's conversation is read
     /// on (`ReadingTones`), or in your own message there, another session's, or a request's card.
     enum Stands: Hashable, Sendable { case anywhere, reading, bubble, other, request }
@@ -225,9 +257,12 @@ struct Theme: Hashable, Sendable {
         case .dark: return Theme(palette: .dark, followsSystem: false)
         case .light: return Theme(palette: .light, followsSystem: false)
         case .omarchy: return Theme(palette: omarchy.flatMap(ThemePalette.omarchy) ?? .dark, followsSystem: omarchy == nil)
-        // A palette the app carries has its own light or dark look; one that's gone (a row
-        // from a build that had it) falls back to ah's.
-        case .palette(let id): return BuiltinPalette.named(id).map { Theme(palette: $0.palette, followsSystem: false) } ?? .system
+        // A palette the app carries has its own light or dark look, or one of each; one that's
+        // gone (a row from a build that had it) falls back to ah's.
+        case .palette(let id):
+            return BuiltinPalette.named(id).map { one in
+                one.darkSide.map { Theme(dark: $0, light: one.palette) } ?? Theme(palette: one.palette, followsSystem: false)
+            } ?? .system
         }
     }
 
@@ -237,22 +272,13 @@ struct Theme: Hashable, Sendable {
     }
 
     func badge(_ tone: StatusTone) -> (ink: Color, base: Color) {
-        if followsSystem {
-            let dark = HexColors.shared.badge(tone, in: .dark)
-            let light = HexColors.shared.badge(tone, in: .light)
-            return (Color(uiColor: .dynamic(dark: dark.ink, light: light.ink)),
-                    Color(uiColor: .dynamic(dark: dark.base, light: light.base)))
-        }
-        let pair = HexColors.shared.badge(tone, in: palette)
-        return (Color(uiColor: .cached(hex: pair.ink)), Color(uiColor: .cached(hex: pair.base)))
+        let pair = { HexColors.shared.badge(tone, in: $0) }
+        return (Color(uiColor: shades { pair($0).ink }), Color(uiColor: shades { pair($0).base }))
     }
 
     private func pair(_ key: KeyPath<ThemePalette, String>) -> Color { Color(uiColor: uiPair(key)) }
 
-    private func uiPair(_ key: KeyPath<ThemePalette, String>) -> UIColor {
-        if followsSystem { return .dynamic(dark: ThemePalette.dark[keyPath: key], light: ThemePalette.light[keyPath: key]) }
-        return .cached(hex: palette[keyPath: key])
-    }
+    private func uiPair(_ key: KeyPath<ThemePalette, String>) -> UIColor { shades { $0[keyPath: key] } }
 
     /// The accent for UIKit's own controls (the tab bar, bar buttons), which don't read SwiftUI's tint.
     var uiAccent: UIColor { uiPair(\.accent) }
@@ -260,18 +286,15 @@ struct Theme: Hashable, Sendable {
     var uiBackground: UIColor { uiPair(\.background) }
     /// Under a control that floats over the page as glass: solid, so no text reads through it
     /// if the glass isn't drawn.
-    var uiPlatter: UIColor {
-        if followsSystem { return .dynamic(dark: ThemePalette.dark.platter, light: ThemePalette.light.platter) }
-        return .cached(hex: palette.platter)
-    }
+    var uiPlatter: UIColor { uiPair(\.platter) }
     /// Its edge, on the page and on that ground: opaque, as it's a ring around the ground. Stronger
     /// with Increase Contrast.
     @MainActor var uiPlatterEdge: UIColor { platterEdge(quiet: false) }
     @MainActor func platterEdge(quiet: Bool) -> UIColor {
-        let palette = palette, follows = followsSystem, phone = UIDevice.current.userInterfaceIdiom == .phone
+        let looks = looks, phone = UIDevice.current.userInterfaceIdiom == .phone
         // SwiftUI may ask off the main thread: a closure made here would be the main actor's, and stop the app.
         return UIColor { @Sendable traits in
-            let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? .dark : .light) : palette
+            let shown = traits.userInterfaceStyle == .dark ? looks.dark : looks.light
             return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high, quiet: quiet, anywhere: phone))
         }
     }
@@ -312,14 +335,11 @@ struct Theme: Hashable, Sendable {
     private var asks: Bool { stands == .request || stands == .anywhere && lies == .request }
     /// A tone of the card of whatever waits on your answer (`RequestTones`): a phone's conversation's, or a list's.
     func request(_ key: KeyPath<RequestTones, String>) -> Color {
-        let reading = stands != .anywhere, tones = HexColors.shared.request(of:reading:)
-        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, reading)[keyPath: key], light: tones(.light, reading)[keyPath: key])) }
-        return Color(uiColor: .cached(hex: tones(palette, reading)[keyPath: key]))
+        let reading = stands != .anywhere
+        return Color(uiColor: shades { HexColors.shared.request(of: $0, reading: reading)[keyPath: key] })
     }
     private func reading(_ key: KeyPath<ReadingTones, String>) -> Color {
-        let tones = HexColors.shared.reading(of:)
-        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark)[keyPath: key], light: tones(.light)[keyPath: key])) }
-        return Color(uiColor: .cached(hex: tones(palette)[keyPath: key]))
+        Color(uiColor: shades { HexColors.shared.reading(of: $0)[keyPath: key] })
     }
     /// This theme for what you read or write: on a phone its things stand off the surface by measure.
     @MainActor var forReading: Theme {
@@ -404,16 +424,18 @@ struct Theme: Hashable, Sendable {
     private var plainFaint: Color { asks ? request(\.faint) : carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
+    /// What tints a control the system writes on in white (`ThemePalette.systemFill`).
+    var systemFill: Color { Color(uiColor: shades { $0.systemFill }) }
     /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.
     var link: Color { Color(uiColor: uiLink) }
     var uiLink: UIColor {
         let ground = linkGround
-        return HexColors.shared.link(followsSystem ? nil : palette, wide: ground.wide, phone: ground.phone, table: tabled)
+        return HexColors.shared.link(dark: looks.dark, light: looks.light, wide: ground.wide, phone: ground.phone, table: tabled)
     }
     /// A chip among them, on the same ground (`ChipTones`).
     var mention: ChipColors {
         let ground = linkGround
-        return HexColors.shared.chip(followsSystem ? nil : palette, wide: ground.wide, phone: ground.phone, table: tabled)
+        return HexColors.shared.chip(dark: looks.dark, light: looks.light, wide: ground.wide, phone: ground.phone, table: tabled)
     }
     private var linkGround: (wide: LinkTones.Ground, phone: LinkTones.Ground) {
         switch stands == .anywhere ? lies : stands {
@@ -453,9 +475,8 @@ struct Theme: Hashable, Sendable {
 
     /// An answer's ground, edge or quiet words (`AnswerTones`).
     func answer(_ key: KeyPath<AnswerTones, String>, on place: AnswerTones.Place = .card) -> Color {
-        let place = asked(place), tones = HexColors.shared.answer(in:on:)
-        if followsSystem { return Color(uiColor: .dynamic(dark: tones(.dark, place)[keyPath: key], light: tones(.light, place)[keyPath: key])) }
-        return Color(uiColor: .cached(hex: tones(palette, place)[keyPath: key]))
+        let place = asked(place)
+        return Color(uiColor: shades { HexColors.shared.answer(in: $0, on: place)[keyPath: key] })
     }
 
     /// In a phone's conversation, a request's card and the ground are that one's.
@@ -471,8 +492,8 @@ struct Theme: Hashable, Sendable {
             let tones = HexColors.shared.answer(in: palette, on: place)
             return UIColor.cached(hex: tones.code).withAlphaComponent(tones.codeAmount)
         }
-        if followsSystem {
-            let dark = film(.dark), light = film(.light)
+        if let sides {
+            let dark = film(sides.dark), light = film(sides.light)
             return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
         }
         return Color(uiColor: film(palette))
@@ -481,10 +502,7 @@ struct Theme: Hashable, Sendable {
     /// (`ThemePalette.underWhite`).
     func swipe(_ key: KeyPath<ThemePalette, String>) -> Color {
         let deep = HexColors.shared.underWhite
-        if followsSystem {
-            return Color(uiColor: .dynamic(dark: deep(ThemePalette.dark[keyPath: key]), light: deep(ThemePalette.light[keyPath: key])))
-        }
-        return Color(uiColor: .cached(hex: deep(palette[keyPath: key])))
+        return Color(uiColor: shades { deep($0[keyPath: key]) })
     }
 
     func status(_ word: StatusWord) -> Color {
@@ -519,39 +537,39 @@ struct Theme: Hashable, Sendable {
     var tile: Color { carded ? cards(\.code) : pair(\.tile) }
     /// A tone of the Inbox's cards (`CardTones`).
     func cards(_ key: KeyPath<CardTones, String>) -> Color {
-        if followsSystem { return Color(uiColor: .dynamic(dark: CardTones.dark[keyPath: key], light: CardTones.light[keyPath: key])) }
-        return Color(uiColor: .cached(hex: HexColors.shared.cards(of: palette)[keyPath: key]))
+        Color(uiColor: shades { HexColors.shared.cards(of: $0)[keyPath: key] })
     }
     /// A tone of the Inbox's filter button while it filters (`FilterTones`).
     func filter(flat: Bool, clear: Bool) -> (KeyPath<FilterTones, String>) -> Color {
-        if followsSystem {
-            let dark = FilterTones(.dark, flat: flat, clear: clear), light = FilterTones(.light, flat: flat, clear: clear)
-            return { Color(uiColor: .dynamic(dark: dark[keyPath: $0], light: light[keyPath: $0])) }
-        }
-        let tones = FilterTones(palette, flat: flat, clear: clear)
-        return { Color(uiColor: .cached(hex: tones[keyPath: $0])) }
+        let dark = FilterTones(looks.dark, flat: flat, clear: clear)
+        guard followsSystem else { return { Color(uiColor: .cached(hex: dark[keyPath: $0])) } }
+        let light = FilterTones(looks.light, flat: flat, clear: clear)
+        return { Color(uiColor: .dynamic(dark: dark[keyPath: $0], light: light[keyPath: $0])) }
     }
     /// "Needs you", and a session's limit, as words in a list's row.
     var asksWords: Color { cards(\.asks) }
     var limitWords: Color { cards(\.limited) }
     /// A session's second line and its time, on a card or on the page.
     var said: Color { cards(\.said) }
-    /// Data in charts: blue, never the signal pink.
+    /// Data in charts: blue, never the signal pink; a grey where the accent is one (`greyChart`).
     var chart: Color {
-        Color(uiColor: followsSystem ? HexColors.dynamicChart : (palette.isDark ? HexColors.chartDark : HexColors.chartLight))
+        let bar = { (palette: ThemePalette) in
+            palette.greyChart.map { UIColor.cached(hex: $0) } ?? (palette.isDark ? HexColors.chartDark : HexColors.chartLight)
+        }
+        guard followsSystem else { return Color(uiColor: bar(palette)) }
+        let dark = bar(looks.dark), light = bar(looks.light)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
     /// The words in a chart: the theme's grey, and with Increase Contrast its next ink that's stronger. Named for light or for
     /// dark: a chart doesn't always draw them again when the device switches, unless their color is another one.
     func chartWords(_ scheme: ColorScheme, _ contrast: ColorSchemeContrast) -> Color {
-        let next = followsSystem || HexColors.shared.cards(of: palette).text2IsStronger ? text2 : text
+        let next = [looks.dark, looks.light].allSatisfy { HexColors.shared.cards(of: $0).text2IsStronger } ? text2 : text
         let ink = UIColor(contrast == .increased ? next : muted)
         return Color(uiColor: ink.resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)))
     }
     /// A tone of a small card that floats and points at something (`FloatTones`).
     func float(_ key: KeyPath<FloatTones, String>) -> UIColor {
-        let tones = HexColors.shared.float(of:)
-        if followsSystem { return .dynamic(dark: tones(.dark)[keyPath: key], light: tones(.light)[keyPath: key]) }
-        return .cached(hex: tones(palette)[keyPath: key])
+        shades { HexColors.shared.float(of: $0)[keyPath: key] }
     }
     /// The line round it, stronger with Increase Contrast.
     var floatLine: UIColor {
@@ -1557,4 +1575,26 @@ extension Font.Weight {
     /// Words at rest, beside a heading's 600: on a Mac regular, since Rubik's 500 and 600 look alike
     /// there and a whole list read as bold.
     static var rests: Font.Weight { MacCheck.on ? .regular : .medium }
+}
+
+extension View {
+    /// The system's prominent glass button, whose words it draws in white on the tint.
+    func ahProminent() -> some View { modifier(Prominent()) }
+}
+
+private struct Prominent: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.glassProminent).tint(theme.systemFill)
+    }
+}
+
+/// Every switch, as the system draws it, on a tint its white knob shows on (`ThemePalette.systemFill`).
+struct AhSwitches: ToggleStyle {
+    let fill: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).tint(fill)
+    }
 }

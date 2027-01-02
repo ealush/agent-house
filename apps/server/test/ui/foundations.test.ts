@@ -1220,9 +1220,9 @@ test("desktop: Appearance has the app's palettes: picking one repaints the page 
   assert.equal((await themes.textContent())?.trim(), 'Agent House · System', "ah's own to begin with");
   assert.equal(await group.count(), 0, 'folded');
   await themes.click();
-  // ah's own three, then the app's fifteen, in its order (packages/design/palettes.json); no Omarchy on this host.
+  // ah's own three, then the app's sixteen, in its order (packages/design/palettes.json); no Omarchy on this host.
   const names = await group.getByRole('radio').allTextContents();
-  assert.equal(names.length, 18);
+  assert.equal(names.length, 19);
   assert.deepEqual(names.slice(0, 4), ['System', 'Dark', 'Light', 'Tokyo Night']);
   await group.getByRole('radio', { name: 'Everforest' }).click();
   const painted = () =>

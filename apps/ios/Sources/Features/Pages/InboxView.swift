@@ -1658,6 +1658,10 @@ struct SessionListView: View {
             }
         }
         .listStyle(.sidebar)
+        #if targetEnvironment(macCatalyst)
+        // A Mac's chosen row is the system's fill, with white words.
+        .tint(theme.systemFill)
+        #endif
         .standsStill(still, drawn: sections)
         // A folder from Finder starts a session there (a host on this Mac).
         .macFolderDrop { scene.beginNewSession(dropped: $0) }

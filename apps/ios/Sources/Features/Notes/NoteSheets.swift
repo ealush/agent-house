@@ -138,7 +138,7 @@ struct NoteSendSheet: View {
                     Button(busy ? "Sending…" : actionTitle) { go() }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(busy || target == nil || note == nil)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                         .accessibilityIdentifier("note-send-confirm")
                 }
             }
@@ -372,7 +372,7 @@ struct NoteSaveFileSheet: View {
                     Button(busy ? "Saving…" : "Save") { Task { await save(replace: false) } }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(busy || problem != nil)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                         .accessibilityIdentifier("note-save-confirm")
                 }
             }

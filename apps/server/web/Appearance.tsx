@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from './api.ts';
 import { Icon } from './icons.tsx';
 import { calm } from './motion.ts';
@@ -13,6 +13,12 @@ import { useWindowControls } from './useWindowControls.ts';
 import { setPictureLook, usePictureLook, type PictureLook } from './gui/pictureLook.ts';
 import { setSessionOrder, setSessionSort, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import type { SessionOrder, SessionSort } from './sessionOrder.ts';
+
+/** What the list offers: a palette's dark side is worn with it (theme.ts), not picked on its own. */
+const carried = palettes.palettes as (Omit<BuiltinPalette, 'dark'> & { dark?: string })[];
+const offered: BuiltinPalette[] = carried
+  .filter((p) => !carried.some((o) => o.dark === p.id))
+  .map(({ dark, ...p }) => ({ ...p, dark: carried.find((o) => o.id === dark) as BuiltinPalette | undefined }));
 
 const WINDOW: { id: WindowControlsMode; label: string }[] = [
   { id: 'auto', label: 'In a window' },
@@ -107,8 +113,9 @@ function Theme({ mode, host }: { mode: ThemeMode; host: boolean }) {
   useEffect(() => {
     if (open) void readyToFit().catch(() => {});
   }, [open]);
-  const every = palettes.palettes as BuiltinPalette[];
+  const every = offered;
   const stored = getPalette();
+  const dark = useSystemDark();
   // One kept here that ah no longer carries is still worn, so it's still in the list.
   const shown = stored && stored.id === on && !every.some((p) => p.id === on) ? [...every, stored] : every;
   return (
@@ -144,13 +151,22 @@ function Theme({ mode, host }: { mode: ThemeMode; host: boolean }) {
               />
             )}
             {shown.map((p) => (
-              <Swatch key={p.id} name={p.name} colors={p.colors} on={on === p.id} onPick={() => setPalette(p, crossFade)} />
+              <Swatch key={p.id} name={p.name} colors={((dark && p.dark) || p).colors} on={on === p.id} onPick={() => setPalette(p, crossFade)} />
             ))}
           </div>
         </div>
       )}
     </>
   );
+}
+
+const DARK = '(prefers-color-scheme: dark)';
+function useSystemDark(): boolean {
+  return useSyncExternalStore((changed) => {
+    const media = matchMedia(DARK);
+    media.addEventListener('change', changed);
+    return () => media.removeEventListener('change', changed);
+  }, () => matchMedia(DARK).matches);
 }
 
 /** A theme, shown in its own colours. */
