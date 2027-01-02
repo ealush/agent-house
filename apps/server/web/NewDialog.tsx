@@ -45,6 +45,7 @@ import { removeMention } from './mentions.ts';
 import { uploadToken } from './uploads.ts';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useSuggestions } from './Suggest.tsx';
+import { find } from './suggestions.ts';
 import { SuggestList } from './SuggestList.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { alsoUnsent } from './unsent.ts';
@@ -799,7 +800,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   follow(files, prompt);
   const chips: Chip[] = isShell ? [] : attachmentChips(files, prompt);
   const completion = useCompletion(isShell ? 'shell' : 'new-session', prompt, promptCaret);
-  const suggestions = useSuggestions(there, '', completion.trigger, cwd && cwd !== '~' ? cwd : undefined);
+  const suggestions = useSuggestions(find, there, '', completion.trigger, cwd && cwd !== '~' ? cwd : undefined);
   const picker = useCompletionPicker(completion, suggestions, (item, t) => {
     const at = t.start + item.value.length;
     setPrompt(prompt.slice(0, t.start) + item.value + prompt.slice(t.end));
@@ -1472,7 +1473,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
             rows={1}
             placeholder={isShell ? 'Optional. Sent once it starts.' : `Message ${who}`}
           />
-          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
+          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} query={completion.trigger.query} onPick={picker.take} />}
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={setTextAt} />}
         </div>
         <div className="composer-actions">

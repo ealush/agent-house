@@ -1,6 +1,7 @@
 import { askConfirm, showError } from './ask.tsx';
 import { relaunching } from './relaunching.ts';
-import { bring, type Standing } from './useLaunch.ts';
+import type { PaletteNode } from './paletteProviders.ts';
+import { bring, type Launch, type Standing } from './useLaunch.ts';
 
 // What a choice of model, effort or mode does: live where the agent has a command
 // for it, else a relaunch of the same conversation, else the agent's own picker in
@@ -106,4 +107,61 @@ export function changes({ client, w, onNotice, onRelaunched, preset, models, mod
 
   return { choose, chooseMode };
 }
-bring(changes);
+/** The same choices as the palette's rows (useLaunchPalette). */
+export const rows = {
+  modes: ({ preset, mode, chooseMode }: Launch): PaletteNode[] =>
+    preset && (preset.modes?.length ?? 0) > 1
+      ? [
+          {
+            key: 'modes',
+            label: 'Permissions',
+            icon: 'shield',
+            detail: `Now ${mode?.name ?? 'default'}`,
+            children: preset.modes!.map((m) => ({
+              key: m.id,
+              label: `${m.dangerous ? '⚠ ' : ''}${m.name}`,
+              icon: 'shield',
+              detail: [m.id === mode?.id ? 'current' : '', m.description ?? ''].filter(Boolean).join(' · '),
+              run: () => void chooseMode(m.id),
+            })),
+          },
+        ]
+      : [],
+  models: ({ preset, models, model, modelLabel, choose }: Launch): PaletteNode[] =>
+    preset && models.length && (preset.switchModel || preset.modelArgs)
+      ? [
+          {
+            key: 'models',
+            label: 'Model',
+            icon: 'model',
+            detail: `Now ${modelLabel ?? 'default'}`,
+            children: models.map((m) => ({
+              key: m.id,
+              label: m.name,
+              icon: 'model',
+              detail: [m.id === model?.id ? 'current' : '', m.description ?? ''].filter(Boolean).join(' · '),
+              run: () => void choose({ model: m.id }),
+            })),
+          },
+        ]
+      : [],
+  efforts: ({ preset, levels, effort, choose }: Launch): PaletteNode[] =>
+    preset && levels.length && (preset.switchEffort || preset.effort)
+      ? [
+          {
+            key: 'efforts',
+            label: 'Reasoning effort',
+            icon: 'effort',
+            detail: `Now ${effort ?? 'default'}`,
+            children: levels.map((level) => ({
+              key: level,
+              label: level,
+              icon: 'effort',
+              detail: level === effort ? 'current' : '',
+              run: () => void choose({ effort: level }),
+            })),
+          },
+        ]
+      : [],
+};
+bring(changes, rows);

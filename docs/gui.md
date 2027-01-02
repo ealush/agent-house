@@ -40,8 +40,9 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   id). `web/gui/tools.tsx` maps tool names to views (command and output, diffs,
   checklists, questions…) with a default for everything else. Adding a view is
   adding an entry there; the server already sends everything a view needs.
-- **Composing.** `/` at the start of a message lists the agent's slash commands
-  (built in, plus your and the project's `.claude/commands` and skills); `@` lists
+- **Composing.** `/` at the start of a message lists that session's slash commands
+  (the agent's own, plus the skills and commands in this project and in your home;
+  Grok's whole menu, including `.grok`, `.agents`, `.claude` and `.cursor`); `@` lists
   the project's files (`git ls-files`, or a bounded walk outside git). Messages
   you send show at once until the transcript records them; queued follow-ups sit
   under the live turn with Send now / Edit / Cancel. Esc in an empty composer

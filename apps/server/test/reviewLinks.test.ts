@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findReviewLinks, rankReviews, reviewLabel, reviewLink, reviewOf } from '../web/reviewLinks.ts';
+import { findReviewLinks, reviewLabel, reviewLink, reviewOf } from '../web/reviewLinks.ts';
+import { rankReviews } from '../web/reviewRank.ts';
 import type { ReviewState } from '../web/api.ts';
 
 const origin = 'https://desk.tail1234.ts.net';
