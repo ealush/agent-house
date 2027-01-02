@@ -14,8 +14,13 @@ import type { Entry } from './schema.ts';
  * yet (a new session's first prompt): then whatever it writes from `at` on is after the mark.
  * `conversation`: its agent's own id for it, where ah knew that: its file is found by it later on.
  * `unread`: a store that couldn't be read just then, as its agent wrote in it. That isn't "nothing in it yet".
+ * `eol`: this size was the start of a line, or the file was empty. A later mid-line offset means the
+ * file was rewritten. Absent, the size was taken in the middle of a line still being written, and
+ * turns before it are not this send.
+ * `prior`: user turns that were already this text when the mark was taken. A rewritten file
+ * confirms the send only when one more is there.
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number };
 
 /** How long a conversation was that couldn't be read then: nothing in it is known to come after. */
 export const UNREAD = Number.MAX_SAFE_INTEGER;
@@ -29,9 +34,37 @@ export const confirms = (adapter: string | undefined): adapter is string => !!ad
 export async function markConversation(adapter: string, file: string | null): Promise<ConversationMark> {
   const at = Date.now();
   if (!file) return { adapter, file: null, size: 0, seq: 0, at };
-  if (ADAPTERS[adapter]) return { adapter, file, size: (await stat(file).catch(() => null))?.size ?? 0, seq: 0, at };
+  if (ADAPTERS[adapter]) {
+    const size = (await stat(file).catch(() => null))?.size ?? 0;
+    // On a newline, a later mid-line offset is a rewrite. Mid-line already, the agent is still
+    // writing this line, and bytes before the size are not the send about to happen.
+    return { adapter, file, size, seq: 0, at, ...(await lineBoundary(file, size) ? { eol: true as const } : {}) };
+  }
   const entries = await DOC_ADAPTERS[adapter]!(file).catch(() => null);
   return { adapter, file, size: 0, seq: entries?.at(-1)?.seq ?? 0, at, ...(entries ? {} : { unread: true }) };
+}
+
+/**
+ * How many user turns in `file` are already `text`, word for word. Taken with the mark, before
+ * the send. A rewritten transcript confirms that send only when one more than this is there.
+ */
+export async function copiesBefore(file: string, text: string, adapter: string): Promise<number | null> {
+  if (!file || !ADAPTERS[adapter]) return null;
+  const size = (await stat(file).catch(() => null))?.size ?? 0;
+  // The count only sees the first 64 MB. Past that an old copy is invisible, and a rewrite
+  // would call it new. No count, so a rewrite claims nothing.
+  if (size > LANDED_READ) return null;
+  const { turns } = await turnsAfter(file, [{ adapter, file, size: 0, seq: 0, at: 0 }]);
+  const want = reading(text);
+  if (!want.words) return 0;
+  const mails = mailsOf([text]);
+  let n = 0;
+  for (const turn of turns) {
+    if (turn.entry.role !== 'user') continue;
+    const said = turnReading(turn.entry, mails);
+    if (said.words === want.words && pictured(said, [want])) n++;
+  }
+  return n;
 }
 
 /** A message ah typed, to look for in its conversation. */
@@ -52,8 +85,9 @@ export type Sought = {
 /**
  * - `yes`: a turn of yours is this message, or is made of messages ah typed, this one among them.
  * - `unsure`: a turn could be it (`couldBe`: "Do not merge PR #801" has all of "merge PR #801"),
- *   or the conversation can't be read from its mark. Never typed again unasked, and never said
- *   to have arrived.
+ *   or the conversation can't be read from its mark (it shrank past the mark, or the mark sits
+ *   mid-line after a rewrite and no turn is the message). Never typed again unasked, and never
+ *   said to have arrived.
  * - `no`: no turn could be it. Only then may it be typed again.
  */
 export type Landing = {
@@ -167,6 +201,9 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const messages = sought.map((s) => reading(s.text));
   const besides = sought.map((s) => (s.beside ? reading(s.beside) : null));
   const mails = mailsOf(sought.flatMap((s) => [s.text, ...(s.beside ? [s.beside] : [])]));
+  // Copies already there when a rewritten mark was taken. Each one is passed over, and it does
+  // not leave the send in doubt: it is an older turn, not this one.
+  const skip = since.map((s) => s.skip ?? 0);
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
   for (const turn of turns) {
@@ -177,10 +214,23 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
       const [m, b] = [messages[i], besides[i]];
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
     };
-    const one = open.find((i) => (messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i));
-    const are = one !== undefined ? [one] : joined(said, open, messages, sought);
+    const exact = (i: number) => (!!messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i);
+    const passed = new Set<number>();
+    const one = open.find((i) => {
+      if (!exact(i)) return false;
+      if (skip[i] > 0) {
+        skip[i]--;
+        passed.add(i);
+        return false;
+      }
+      return true;
+    });
+    // A joined turn is several messages in one. On a rewrite the exact count did not see it,
+    // so it is not proof a later send of one of them arrived.
+    const joinedAre = one !== undefined ? [] : joined(said, open.filter((i) => !passed.has(i)), messages, sought);
+    const are = one !== undefined ? [one] : joinedAre.filter((i) => since[i].skip === undefined);
     for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
-    if (!are.length) others.push({ turn, open: open.filter((i) => !said.words || besides[i]?.words !== said.words) });
+    if (!are.length) others.push({ turn, open: open.filter((i) => !passed.has(i) && (!said.words || besides[i]?.words !== said.words)) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
@@ -226,7 +276,14 @@ function joined(said: Reading, open: number[], messages: Reading[], sought: Soug
 }
 
 /** What came after a mark, by entry; `whole`: all of it could be read (else what isn't found may be there). */
-type Since = { came: (t: Turn) => boolean; whole: boolean; /** Where in a line transcript its mark is. */ from: number };
+type Since = {
+  came: (t: Turn) => boolean;
+  whole: boolean;
+  /** Where in a line transcript its mark is. */
+  from: number;
+  /** Exact copies already in the file when a rewritten mark was taken. They are not this send. */
+  skip?: number;
+};
 
 /** What an agent wrote down as taken into its own queue, and where. */
 type Queued = { key: number; text: string };
@@ -252,23 +309,57 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     return { turns: entries.map((entry) => ({ key: entry.seq, entry })), since, queued: [] };
   }
   const size = (await stat(file).catch(() => null))?.size ?? 0;
-  const start = (mark: ConversationMark) => (mark.file === file ? mark.size : 0);
+  // A mark taken on a newline that now sits mid-line: the file was rewritten under it (Grok
+  // rewrites chat_history.jsonl, and the old offset lands inside a longer line). Bytes from
+  // there on are not what was typed after: read from the start. An exact turn is this send
+  // only when `prior` says one more copy is there. One copy left may be the old one or the new
+  // one, so it is not claimed and not typed again. No count at all is the same. A mark taken
+  // mid-line was not a rewrite. The line was still
+  // being written, bytes before it are older, and an earlier copy of those words is not this send.
+  const placed = await Promise.all(marks.map(async (mark) => {
+    const at = mark.file === file ? mark.size : 0;
+    const stale = mark.eol === true && mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
+    return { at, stale };
+  }));
   const turns = new Map<number, Entry>();
   const queued = new Map<number, string>();
   const ends = new Map<number, number>();
   let read = 0;
-  for (const from of [...new Set(marks.map(start))].sort((a, b) => a - b)) {
+  for (const from of [...new Set(placed.map((p) => (p.stale ? 0 : p.at)))].sort((a, b) => a - b)) {
     // Shrunk below the mark: rewritten, and nobody can tell what came after it.
     if (from > size) continue;
     if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued);
     ends.set(from, read);
   }
-  const since = marks.map((mark): Since => {
-    const from = start(mark);
+  const since = placed.map((p, i): Since => {
+    // A count skips the copies already there. One more is this send. Anything else, including
+    // a mark that never counted, is not claimed and not typed again: a compaction can drop the
+    // old copy and leave only the new one, which looks the same as a send that never arrived.
+    if (p.stale) {
+      const prior = marks[i].prior;
+      if (typeof prior !== 'number') return { whole: false, from: 0, came: () => false };
+      return { whole: false, from: 0, came: () => true, skip: prior };
+    }
+    const { at: from } = p;
+    const mark = marks[i];
     const whole = ends.get(from) === size;
     return { whole, from, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
   });
   return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since, queued: [...queued].map(([key, text]) => ({ key, text })) };
+}
+
+/** Whether `at` is the start of a line: the start of the file, or the byte before it is a newline. */
+async function lineBoundary(file: string, at: number): Promise<boolean> {
+  if (at <= 0) return true;
+  const fh = await open(file, 'r').catch(() => null);
+  if (!fh) return false;
+  try {
+    const buf = Buffer.alloc(1);
+    const { bytesRead } = await fh.read(buf, 0, 1, at - 1);
+    return bytesRead === 1 && buf[0] === 0x0a;
+  } finally {
+    await fh.close();
+  }
 }
 
 /** The entries of a line transcript between two offsets, each by where its line starts. */

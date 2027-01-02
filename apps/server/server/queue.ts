@@ -124,8 +124,8 @@ export type QueueRuntime = {
   maxWait?: () => number;
   /** Apply a validated model/effort switch alongside the delivery. */
   applyLaunchChange(uid: string, change: LaunchChange): void;
-  /** Where the window's conversation ends now, or null when its agent has none ah reads. */
-  transcriptMark(w: WindowView): Promise<ConversationMark | null>;
+  /** Where the window's conversation ends now, or null when its agent has none ah reads. `text`: count how many turns are already those words. */
+  transcriptMark(w: WindowView, text?: string): Promise<ConversationMark | null>;
   /** For each message ah typed, whether the session's conversation has it after its mark: all that's owed there, asked together (feed/landed.ts). */
   landed(uid: string, sought: Sought[]): Promise<Landing[]>;
   /** The transcript was written a moment ago: the agent may be starting a turn of its own. */
@@ -526,7 +526,7 @@ export class QueueManager {
 
   /** Before typing `item`: where to look for it afterwards (only what can be confirmed). */
   async markFor(w: WindowView, item: QueueItem): Promise<ConversationMark | null> {
-    return confirmable(item) ? this.rt.transcriptMark(w).catch(() => null) : null;
+    return confirmable(item) ? this.rt.transcriptMark(w, item.text).catch(() => null) : null;
   }
 
   /** What take() handed out is typed in, or back in the queue: no longer in hand. */

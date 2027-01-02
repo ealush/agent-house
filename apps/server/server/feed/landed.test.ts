@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync, openSync, ftruncateSync, closeSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered as answered, findLanded, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
+import { conversationAnswered as answered, copiesBefore, findLanded, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
 import { linkHints } from '../sessionLinks.ts';
 import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
@@ -111,6 +111,124 @@ test("a new session's first prompt is found in a transcript that stamps no times
     writeFileSync(file, grokUser('Reply with exactly the word PONG1 and nothing else.', 0));
     assert.equal(await conversationHas(mark, file, 'Reply with exactly the word PONG1 and nothing else.'), true);
     assert.equal(await conversationHas(mark, file, 'something never said'), false, 'still only what it says');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a transcript rewritten under the mark still has the message; one that is not there is never typed again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    writeFileSync(file, line({ type: 'assistant', content: 'P'.repeat(4000) }));
+    const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, true, 'the file ended on a newline, so a later mid-line offset is a rewrite');
+    const said = 'Opened separate draft PR #1784.';
+    const userLine = grokUser(said);
+    assert.ok(userLine.length < mark.size, 'the delivery has to sit wholly before the old offset');
+    // One long line after the delivery, so the old offset falls inside it rather than on a newline.
+    writeFileSync(file, userLine + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    assert.ok(buf.indexOf(said) < mark.size, 'the delivery itself is before the mark');
+    const counted = { ...mark, prior: 0 };
+    assert.equal(await conversationHas(counted, file, said), true);
+    assert.equal(await landing(counted, file, 'never typed this'), 'unsure', 'the boundary is gone: not typed again, nor said to be there');
+    assert.equal(await landing(mark, file, said), 'unsure', 'no count of what was already there: not claimed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a mark taken mid-line is not a rewrite: an older identical turn is not this send', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    const partial = line({ type: 'assistant', content: 'R'.repeat(2000) });
+    // The agent is still writing the assistant line, so the size falls inside it.
+    writeFileSync(file, grokUser('continue') + partial.slice(0, -1));
+    const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, undefined, 'taken mid-line');
+    const buf0 = readFileSync(file);
+    assert.equal(mark.size, buf0.length);
+    assert.notEqual(buf0[buf0.length - 1], 0x0a);
+    // The line finishes. Nothing else is written: the new "continue" never arrives.
+    writeFileSync(file, grokUser('continue') + partial);
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark still sits mid-line');
+    assert.equal(await landing(mark, file, 'continue'), 'no');
+    assert.equal(await conversationAnswered(mark, file, 'continue'), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a rewritten transcript needs one more copy than was already there', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: 1 });
+    writeFileSync(file, grokUser('continue') + line({ type: 'assistant', content: 'P'.repeat(4000) }));
+    const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, true);
+    const prior = await copiesBefore(file, 'continue', 'grok');
+    assert.equal(prior, 1);
+    const marked = { ...mark, prior };
+    // Rewritten under the mark. The new "continue" never arrives; the old one is still before the offset.
+    writeFileSync(file, grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    assert.ok(buf.indexOf('continue') < mark.size);
+    // One copy left. It may be the old one (the send was lost) or the new one (compaction dropped the old). Neither is claimed, and neither is typed again.
+    assert.equal(await landing(marked, file, 'continue'), 'unsure');
+    assert.equal(await conversationAnswered(marked, file, 'continue'), true);
+    assert.equal(await landing(mark, file, 'continue'), 'unsure', 'a rewrite that never counted its copies is not a delivery');
+    // The send did arrive, and the older copy is still there too.
+    writeFileSync(file, grokUser('continue') + grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
+    assert.equal(await conversationHas(marked, file, 'continue'), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a rewritten transcript does not take an older joined turn as sends that never arrived', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('check the logs\nthen the docs') + agentSays('P'.repeat(4000)));
+    const mark = await markConversation('claude', file);
+    assert.equal(mark.eol, true);
+    const marked = { ...mark, prior: 0 };
+    writeFileSync(file, user('check the logs\nthen the docs') + agentSays('Q'.repeat(mark.size)));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    const found = await findLanded(file, [
+      { mark: marked, text: 'check the logs' },
+      { mark: marked, text: 'then the docs' },
+    ]);
+    assert.deepEqual(found.map((f) => f.landed), ['unsure', 'unsure']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a transcript longer than the read is not counted, so a rewrite claims nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('continue'));
+    const fh = openSync(file, 'r+');
+    try {
+      ftruncateSync(fh, (64 << 20) + 1);
+    } finally {
+      closeSync(fh);
+    }
+    assert.equal(await copiesBefore(file, 'continue', 'claude'), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
