@@ -107,13 +107,15 @@ test('desktop: the Inbox, the sidebar and the switcher say the same; the open se
       await inbox.waitFor();
       assert.match(await inbox.innerText(), /Got: Rewrite the parser/);
       assert.match(await row(page, 'main .rows .row', 'Write the release notes').innerText(), /Draft: and mention the new keymap/);
-      // The sidebar: the title, on one line whatever waits. A draft and what was last said are in the
-      // tooltip: beside the Inbox they were the same line twice.
+      // The sidebar: the title, and under it what was last said, or the draft, each on one line; whole in the tooltip.
       const side = row(page, '.side-session', 'Write the release notes');
+      assert.match(await side.locator('.side-line').innerText(), /^Draft: and mention the new keymap/);
       assert.match((await side.getAttribute('title')) ?? '', /^Draft: and mention the new keymap$/m);
       const said = row(page, '.side-session', 'Fix the login redirect');
       assert.match((await said.getAttribute('title')) ?? '', /Got: Rewrite the parser/);
-      for (const r of [side, said]) assert.equal((await r.boundingBox())!.height, 32, 'one line');
+      assert.match(await said.locator('.side-line').innerText(), /Got: Rewrite the parser/);
+      assert.equal((await side.boundingBox())!.height, (await said.boundingBox())!.height, 'as high, whatever it says');
+      for (const r of [side, said]) assert.ok((await r.locator('.side-line').boundingBox())!.height <= 17, 'one line');
       await shot(page, `rows-desktop-${width}-${theme}.png`);
       assert.deepEqual(errors, []);
       await ctx.close();

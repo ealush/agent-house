@@ -170,6 +170,8 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: beside 
   if (SHOTS) await page.waitForTimeout(400), await page.screenshot({ path: join(SHOTS, `needs-menu-${phone ? 'phone' : 'desktop'}.png`) });
   await page.keyboard.press('Escape');
   if (!phone) {
+    // The sidebar lists the chosen Space alone: every Space again.
+    await goTo('Inbox');
     const blocks = page.locator('.sidebar .side-block');
     const needs = (name: string) => blocks.filter({ has: page.getByRole('button', { name: `Fold ${name}`, exact: true }) }).locator('.side-needs');
     assert.equal(await needs('Atlas').innerText(), '2', 'the questions of a session there, running or past, too');

@@ -36,7 +36,7 @@ import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
 import { handPlace } from './place.ts';
 import { needsYou, needWords, statusWord, unseen } from './status.ts';
-import { behind, cardsOf, counts, doing, long, older, teamLine, useFocusFollows, useLooks, useStanding, useSteadyTaps, type Doing } from './inboxLayout.ts';
+import { behind, cardsOf, long, older, teamLine, useFocusFollows, useLooks, useStanding, useSteadyTaps, type Doing, capital, useOnly } from './inboxLayout.ts';
 import { readAsk } from './askView.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
@@ -45,10 +45,11 @@ import { NewButton, SectionLabel } from './PageHead.tsx';
 import { Swipe } from './Swipe.tsx';
 import { incidentIn, needsBy, reviewIn, saidIn } from './needsPlace.ts';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, placedSpace, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
-import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
+import type { MenuAction, MenuEntry } from './AhMenu.tsx';
+import { filters, MenuButton, radios, spaceChoices, spacedHosts } from './spaceChoices.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace } from './spaceWins.ts';
-import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
+import { newSpace, plainSpaces, spaceOn, useSpaces, type HostSpaces } from './spaces.ts';
 
 // After a crash only. Its first line stands there until it's here, once the page has nothing else to do: with its answers it grows, and none under it moves (stay.ts).
 const InterruptedCard = partOf(() => import('./InterruptedCard.tsx').then((m) => m.InterruptedCard));
@@ -191,7 +192,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const [outside, setOutside] = useState(0);
   const [spaceDialog, setSpaceDialog] = useState<'settings' | null>(null);
   // The hosts that say which Space each session is in (`spaces` 3): there a project is never a Space.
-  const spaced = new Set(all.hosts.map((h) => h.name).filter((h) => ((hostStateFor?.(h) ?? (h === all.hostname ? all : null))?.features?.spaces ?? 0) >= 3));
+  const spaced = spacedHosts(all, hostStateFor);
   const projects = inboxProjects(all.windows, all.history, plainSpaces(spaces.lists), spaced);
   const chosen = chosenProject(storedChoice, projects);
   const hubSpaces = spaces.lists.find((l) => l.host === all.hostname);
@@ -266,18 +267,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // (The sessions waiting are counted from the layout below, which may hold a new one back.)
   const rule = useSessionOrder();
   // The filter shows those that work, finished or are held up. One stays there, whatever it does next, until you choose again.
-  const [only, setOnly] = useState<Doing | null>(null);
-  const kept = useRef(new Set<string>());
-  const pick = (what: Doing | null) => {
-    if (what === only) return;
-    kept.current.clear();
-    setOnly(what);
-  };
   // A Chief's block has all of its workers, also one from another Space.
   const listed = chosen ? all.windows.filter((w) => state.windows.includes(w) || carded(w) || inTeam(w, [...state.windows, ...spaceChiefs])) : state.windows;
-  if (only) for (const w of listed) if (doing(w) === only) kept.current.add(w.key);
+  const { only, pick, shows, tally } = useOnly(listed);
   const page = `${chosen?.host}\n${chosen?.name}\n${rule}`;
-  const standing = useStanding(only ? listed.filter((w) => kept.current.has(w.key) || carded(w)) : listed, rule, `${page}\n${by}\n${only}`, waiting.map((w) => w.key), cards > 0);
+  const standing = useStanding(only ? listed.filter((w) => shows(w) || carded(w)) : listed, rule, `${page}\n${by}\n${only}`, waiting.map((w) => w.key), cards > 0);
   const { rest } = standing;
   const teams = [...standing.pinned, ...standing.chiefs];
   const [pinned, chiefs] = [standing.pinned, standing.chiefs].map((ts) => ts.filter((t) => !carded(t.w)));
@@ -478,9 +472,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   );
 
   // The heading counts the rows under it: those that do it, and those that stayed though they no longer do.
-  const rowsShown = teams.flatMap((t) => [t.w, ...t.workers]).concat(rest).filter((w) => !only || kept.current.has(w.key));
-  const showing = rowsShown.filter((w) => doing(w) === only).length;
-  const changed = rowsShown.length - showing;
+  const rowsShown = teams.flatMap((t) => [t.w, ...t.workers]).concat(rest).filter(shows);
+  const [showing, changed] = tally(rowsShown);
   const title = chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox';
   const filterButton = useRef<HTMLButtonElement>(null);
   const filter = !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
@@ -499,8 +492,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           <h1 className="page-title">
             <ProjectMenu
               projects={projects}
-              virtualSpaceKeys={new Set(plainSpaces(spaces.lists).map((s) => `${s.host}\n${s.project}`))}
-              detailOf={(p) => (spaceOn(spaces.lists, p.host, p.name)?.projects ?? []).map((x) => x.split('/').pop()).join(', ')}
+              lists={spaces.lists}
               needs={(p) => (p ? (needsThere.get(`${p.host}\n${p.name}`) ?? 0) : needsYou(all))}
               chosen={chosen}
               multiHost={all.hosts.length > 1}
@@ -608,7 +600,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             </div>
             {/* What isn't there isn't lost. */}
             {only && filter && (
-              <SectionLabel count={rowsShown.length ? showing : null} also={!!changed && `· ${changed} changed`} rolls={only} first={!asks.length} flip="h:only" action={
+              <SectionLabel count={rowsShown.length ? showing : null} also={changed} rolls={only} first={!asks.length} flip="h:only" action={
                 <button type="button" className="btn ghost small" onClick={() => { pick(null); filterButton.current?.focus({ preventScroll: true }); }}>Show all</button>
               }>
                 {rowsShown.length ? capital(only) : `Nothing ${only}`}
@@ -682,52 +674,18 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
  * Space's settings are its own menu's (SpaceMenu). A desktop's drops from the title; a phone's is an action sheet,
  * as its other menus are. Arrows move, Enter picks, Escape closes.
  */
-function ProjectMenu({ projects, virtualSpaceKeys, detailOf, needs, chosen, multiHost, narrow, onPick, onNewSpace, groups, by, onGroup }: { projects: InboxProject[]; virtualSpaceKeys: Set<string>; detailOf: (p: InboxProject) => string; /** How many need you there (null: everywhere). */ needs: (p: InboxProject | null) => number; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void; /** How all the sessions can be grouped, when they are what's shown. */ groups: InboxGroup[]; by: InboxGroup; onGroup: (g: InboxGroup) => void }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const item = (p: InboxProject | null): MenuAction => {
-    const detail = p?.name ? detailOf(p) : '';
-    const label = p ? projectLabel(p, multiHost) : 'All sessions';
-    const n = needs(p);
-    return {
-      id: p ? `${p.host}\n${p.name}` : 'all',
-      label,
-      checked: p ? !!chosen && p.name === chosen.name && p.host === chosen.host : !chosen,
-      labelClassName: 'grow menu-item-text',
-      detail: detail || undefined,
-      ariaLabel: n ? `${label}, ${needWords(n)}${detail ? `, ${detail}` : ''}` : undefined,
-      end: n ? <span className="menu-needs">{n}</span> : undefined,
-      onAction: () => onPick(p),
-    };
-  };
-  const virtualSpaces = projects.filter((p) => virtualSpaceKeys.has(`${p.host}\n${p.name}`));
-  // Not in a Space (name ''): a spaces 3 host's sessions in none, after the Spaces.
-  const none = projects.filter((p) => !p.name);
-  // An older host's projects, which were its Spaces.
-  const repoProjects = projects.filter((p) => p.name && !virtualSpaceKeys.has(`${p.host}\n${p.name}`));
-  // One choice across them all: each block is a group of radio items.
-  const items: MenuEntry[] = [
-    { section: '', label: 'All', id: 'all-group', radio: true, items: [item(null)] },
-    ...(virtualSpaces.length > 0 ? [{ section: 'Spaces', id: 'spaces', radio: true, items: virtualSpaces.map(item) }] : []),
-    ...(none.length > 0 ? [{ section: '', label: 'Not in a Space', id: 'none', radio: true, items: none.map(item) }] : []),
-    ...(repoProjects.length > 0 ? [{ section: virtualSpaces.length > 0 ? 'Projects' : '', label: 'Projects', id: 'projects', radio: true, items: repoProjects.map(item) }] : []),
-    ...(!chosen && groups.length
-      ? [{ section: 'Group by', id: 'group-by', radio: true, items: groups.map((g): MenuAction => ({ id: `by-${g}`, label: g === 'project' ? 'Space' : g === 'host' ? 'Host' : 'None', checked: by === g, labelClassName: 'grow menu-item-text', onAction: () => onGroup(g) })) }]
-      : []),
-    ...(onNewSpace ? [{ separator: true } as const, { id: 'new-space', label: 'New Space…', onAction: onNewSpace, end: <Icon name="plus" size={15} /> }] : []),
-  ];
+function ProjectMenu({ projects, lists, needs, chosen, multiHost, narrow, onPick, onNewSpace, groups, by, onGroup }: { projects: InboxProject[]; lists: HostSpaces[]; /** How many need you there (null: everywhere). */ needs: (p: InboxProject | null) => number; chosen: InboxProject | null; multiHost: boolean; narrow: boolean; onPick: (p: InboxProject | null) => void; onNewSpace?: () => void; /** How all the sessions can be grouped, when they are what's shown. */ groups: InboxGroup[]; by: InboxGroup; onGroup: (g: InboxGroup) => void }) {
+  const group: MenuEntry = { section: 'Group by', id: 'group-by', radio: true, items: radios(groups.map((g) => ({ id: g, label: g === 'project' ? 'Space' : g === 'host' ? 'Host' : 'None' })), by, onGroup) };
+  const items = spaceChoices({ projects, lists, needs, chosen, multiHost, onPick, more: !chosen && groups.length ? [group] : [], onNewSpace });
   return (
-    <span className="menu-wrap title-menu">
-      <button ref={button} type="button" className={`title-pick ${chosen ? 'chosen' : ''}`} aria-haspopup="menu" aria-expanded={open} title={chosen ? `Showing ${projectLabel(chosen, multiHost)} only` : 'Show one Space, or group by'} onClick={() => setOpen(!open)}>
-        {/* A Space's name stands in for "Inbox"; a long one ends in an ellipsis, as an iOS title does. */}
-        <span className="title-name" dir="auto">
-          {chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'}
-          <span className="period">.</span>
-        </span>
-        <Icon name="chevron-down" size={narrow ? 18 : 16} />
-      </button>
-      <AhMenu label="Show sessions from" trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="start" items={items} className="project-menu" />
-    </span>
+    <MenuButton named="Show sessions from" wrap="title-menu" className={`title-pick ${chosen ? 'chosen' : ''}`} title={chosen ? `Showing ${projectLabel(chosen, multiHost)} only` : 'Show one Space, or group by'} sheet={narrow} align="start" items={items} menuClass="project-menu">
+      {/* A Space's name stands in for "Inbox"; a long one ends in an ellipsis, as an iOS title does. */}
+      <span className="title-name" dir="auto">
+        {chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'}
+        <span className="period">.</span>
+      </span>
+      <Icon name="chevron-down" size={narrow ? 18 : 16} />
+    </MenuButton>
   );
 }
 
@@ -1073,20 +1031,13 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
-const capital = (d: Doing | null) => (d ? d[0].toUpperCase() + d.slice(1) : 'All');
-
 /** Which sessions the lists show: all, or only those that work, finished or are held up. One button, filled while it's on. */
 function Filter({ button, windows, only, narrow, onPick }: { button: React.RefObject<HTMLButtonElement | null>; windows: Win[]; only: Doing | null; narrow: boolean; onPick: (d: Doing | null) => void }) {
-  const [open, setOpen] = useState(false);
   const says = 'Filter sessions';
-  const items = [[null, null] as const, ...counts(windows)].map(([d, n]): MenuAction => ({ id: capital(d), label: capital(d), checked: d === only, disabled: n === 0 && d !== only, end: d && <span className="menu-value">{n}</span>, onAction: () => onPick(d) }));
   return (
-    <span className="menu-wrap">
-      <button ref={button} type="button" className="icon-btn round filter-btn" data-on={only} aria-haspopup="menu" aria-expanded={open} aria-label={`${says}: ${capital(only)}`} title={says} onClick={() => setOpen(!open)}>
-        <Icon name="filter" size={18} />
-      </button>
-      <AhMenu label={says} trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="end" items={[{ section: '', id: says, label: says, radio: true, items }]} />
-    </span>
+    <MenuButton trigger={button} named={says} label={`${says}: ${capital(only)}`} className="icon-btn round filter-btn" data-on={only} sheet={narrow} align="end" items={[{ section: '', id: says, label: says, radio: true, items: filters(windows, only, onPick) }]}>
+      <Icon name="filter" size={18} />
+    </MenuButton>
   );
 }
 

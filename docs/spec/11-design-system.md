@@ -392,8 +392,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 - **No idle, in words either**: a session's subtitle, menus and the palette say what it's doing
   only when it's doing something. VoiceOver still says every row's state, and "idle" still finds
   a session in the palette.
-- **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
-  Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
+- **The sidebar's rows are two lines of one height**: the name and the mark, and under them what the session asks or
+  last said, or the draft in its box; a shell's says its folder. Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
 - **Section headings** on a page are 13 pt, semibold, quiet and in sentence case, with a faint count.
   Over the Inbox's cards they're 15 pt in the text's own color (DS-12). In a form or a sheet's list on
   iPhone and iPad they're the system's own, in the theme's grey.
