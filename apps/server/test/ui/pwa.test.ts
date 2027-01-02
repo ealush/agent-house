@@ -398,12 +398,17 @@ async function workerProcess(ctx: BrowserContext): Promise<number> {
   return [...pids][0];
 }
 
+/** Whether every thread of a process is stopped (T): the name before the state may have spaces and brackets of its own. */
+const still = (pid: number) => readdirSync(`/proc/${pid}/task`).every((t) => /^[Tt]$/.test(readFileSync(`/proc/${pid}/task/${t}/stat`, 'utf8').split(') ').at(-1)![0]!));
+
 test('ah opens in a new page while its service worker can’t answer, as after a crash of the tab it lives in', { skip, timeout: 90_000 }, async () => {
   const { ctx } = await installed();
   const pid = await workerProcess(ctx);
   try {
     // What a crashed tab leaves while its process is still being taken down: a worker that's there, and silent.
     process.kill(pid, 'SIGSTOP');
+    // kill() is back before it stands still, and until then it may answer.
+    if (existsSync(`/proc/${pid}`)) await until(async () => still(pid), 5000, 'every thread of it stands still');
     const silent = await Promise.race([ctx.serviceWorkers()[0].evaluate(() => false), new Promise<true>((r) => setTimeout(() => r(true), 1500))]);
     assert.ok(silent, 'it is the worker that was stopped');
     const next = await ctx.newPage();
@@ -506,8 +511,9 @@ test('a stylesheet asked for while a build was writing it is whole on the next l
     await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
     const asked = page.waitForResponse((r) => /\/gui-.+\.css$/.test(r.url()));
     await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
-    await asked;
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    assert.equal((await asked).status(), 404, 'an empty style is answered as missing: the browser would keep it for a year');
+    // For a missing part the page loads itself again, once (newBuild.ts): only then is it still.
+    await page.waitForFunction(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type === 'reload' && document.readyState === 'complete' && navigator.serviceWorker.ready.then(() => true), undefined, { timeout: 30_000 });
     writeFileSync(guiCss(), whole);
     await page.reload({ waitUntil: 'load' });
     await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });

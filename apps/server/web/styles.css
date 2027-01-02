@@ -7922,6 +7922,11 @@ ul.queue-items {
 .outside-facts > div { display: flex; gap: 12px; }
 .outside-facts dt { flex: 0 0 84px; color: var(--muted); }
 .outside-facts dd { margin: 0; overflow-wrap: anywhere; }
+.outside-spaces label.outside-all { min-height: 40px; }
+.outside-spaces input:disabled + * { opacity: .55; }
+.outside-settings .outside-ask { margin-top: 14px; }
+.outside-agent-settings { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.outside-agent-settings .card-head { display: flex; align-items: center; gap: 8px; }
 
 /* What another session or the host sent, in its place in the queue (server/queue.ts). */
 .queue-from {

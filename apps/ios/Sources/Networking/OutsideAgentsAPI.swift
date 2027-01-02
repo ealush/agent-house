@@ -86,12 +86,21 @@ struct OutsideAgent: Decodable, Equatable, Identifiable, Sendable {
     let lastSeenAt: Double?
     /// The Spaces it's let into, by id ("" is no Space).
     let spaceIds: [String]
+    /// Let into every Space, including ones made later.
+    let allSpaces: Bool
+
+    /// Where it's let in, in words: all/future first, else the Space names it holds.
+    func letInto(spaces: [OutsideSpace]) -> String {
+        if allSpaces { return "All spaces (including future)" }
+        let names = spaceIds.filter { !$0.isEmpty }.map { id in spaces.first { $0.id == id }?.name ?? id }
+        return names.isEmpty ? "no Space" : names.joined(separator: ", ")
+    }
 
     var avatarPath: String? { OutsideAgentMark.path(type: avatarType) }
     var lastSeen: Date? { lastSeenAt.map { Date(timeIntervalSince1970: $0 < 1e12 ? $0 : $0 / 1000) } }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, avatarType, type, icon, about, state, fingerprint, lastSeenAt, spaceIds, grants
+        case id, name, avatarType, type, icon, about, state, fingerprint, lastSeenAt, spaceIds, allSpaces, grants
     }
     private struct Grant: Decodable { let spaceId: String? }
 
@@ -99,14 +108,36 @@ struct OutsideAgent: Decodable, Equatable, Identifiable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        avatarType = ((try? c.decodeIfPresent(String.self, forKey: .avatarType)) ?? nil) ?? ((try? c.decodeIfPresent(String.self, forKey: .type)) ?? nil)
-        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? nil
-        about = (try? c.decodeIfPresent(String.self, forKey: .about)) ?? nil
-        state = ((try? c.decodeIfPresent(String.self, forKey: .state)) ?? nil) ?? "active"
-        fingerprint = (try? c.decodeIfPresent(String.self, forKey: .fingerprint)) ?? nil
-        lastSeenAt = (try? c.decodeIfPresent(Double.self, forKey: .lastSeenAt)) ?? nil
-        spaceIds = ((try? c.decodeIfPresent([String].self, forKey: .spaceIds)) ?? nil)
-            ?? (((try? c.decodeIfPresent([Grant].self, forKey: .grants)) ?? nil)?.compactMap(\.spaceId) ?? [])
+        avatarType = Self.word(c, .avatarType) ?? Self.word(c, .type)
+        icon = Self.word(c, .icon)
+        about = Self.word(c, .about)
+        state = Self.word(c, .state) ?? "active"
+        fingerprint = Self.word(c, .fingerprint)
+        lastSeenAt = Self.number(c, .lastSeenAt)
+        let listed: [String] = Self.words(c, .spaceIds) ?? Self.grantSpaceIds(c)
+        spaceIds = listed.filter { $0 != "*" }
+        allSpaces = Self.flag(c, .allSpaces) || listed.contains("*")
+    }
+
+    private static func word(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
+        let value: String?? = try? c.decodeIfPresent(String.self, forKey: key)
+        return value ?? nil
+    }
+    private static func words(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [String]? {
+        let value: [String]?? = try? c.decodeIfPresent([String].self, forKey: key)
+        return value ?? nil
+    }
+    private static func number(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double? {
+        let value: Double?? = try? c.decodeIfPresent(Double.self, forKey: key)
+        return value ?? nil
+    }
+    private static func flag(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Bool {
+        let value: Bool?? = try? c.decodeIfPresent(Bool.self, forKey: key)
+        return (value ?? nil) == true
+    }
+    private static func grantSpaceIds(_ c: KeyedDecodingContainer<CodingKeys>) -> [String] {
+        let grants: [Grant]?? = try? c.decodeIfPresent([Grant].self, forKey: .grants)
+        return (grants ?? nil)?.compactMap(\.spaceId) ?? []
     }
 }
 
@@ -206,12 +237,45 @@ extension APIClient {
         try await call("GET", "/api/external/agents")
     }
 
-    /// Approving sends exactly the Spaces ticked, and no others: none ticked is a plain yes.
-    func approveOutside(_ id: String, spaceIds: [String]) async throws {
-        try await perform("POST", "/api/external/requests/\(Self.enc(id))/approve", json: ["spaceIds": spaceIds])
+    /// Approving sends exactly the Spaces ticked, and no others: none ticked is a plain
+    /// yes. All spaces (including future) is its own word, never a Space id invented here.
+    func approveOutside(_ id: String, spaceIds: [String], allSpaces: Bool = false) async throws {
+        try await perform("POST", "/api/external/requests/\(Self.enc(id))/approve",
+                          json: OutsideGrantBody(spaceIds: allSpaces ? [] : spaceIds, allSpaces: allSpaces))
+    }
+
+    /// Settings: save an agent's whole grant, All spaces (including future) or the ticks.
+    func setOutsideGrants(_ id: String, spaceIds: [String], allSpaces: Bool) async throws {
+        try await perform("PUT", "/api/external/agents/\(Self.enc(id))/grants",
+                          json: OutsideGrantBody(spaceIds: allSpaces ? [] : spaceIds, allSpaces: allSpaces))
+    }
+
+    func changeOutside(_ id: String, action: String) async throws {
+        switch action {
+        case "pause": try await perform("POST", "/api/external/agents/\(Self.enc(id))/pause")
+        case "resume": try await perform("POST", "/api/external/agents/\(Self.enc(id))/resume")
+        default: try await perform("POST", "/api/external/agents/\(Self.enc(id))/revoke")
+        }
+    }
+
+    /// A one-time registration code: how a revoked or lost key rejoins as a new agent.
+    func outsideCode() async throws -> OutsideCode {
+        try await call("POST", "/api/external/codes")
     }
 
     func denyOutside(_ id: String) async throws {
         try await perform("POST", "/api/external/requests/\(Self.enc(id))/deny")
     }
+}
+
+
+struct OutsideGrantBody: Encodable, Sendable {
+    let spaceIds: [String]
+    let allSpaces: Bool
+}
+
+struct OutsideCode: Decodable, Equatable, Sendable {
+    let code: String
+    let expiresAt: Double
+    var expires: Date { Date(timeIntervalSince1970: expiresAt < 1e12 ? expiresAt : expiresAt / 1000) }
 }

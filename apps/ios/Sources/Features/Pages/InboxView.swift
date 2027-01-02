@@ -459,6 +459,7 @@ struct InboxView: View {
             if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
             if outside == nil { outside = OutsideAgentsModel(api: hub.api) }
+            outside?.allSpacesOffered = hub.state(host: nil)?.supports("externalAgents", version: 2) == true
             if hub.state(host: nil)?.supports("externalAgents") == true { Task { await outside?.load() } }
             if let saved = scene.search, search.query.q.isEmpty, saved != search.query { search.query = saved }
             // Asked for by name (⌘F, a link) on its way here.

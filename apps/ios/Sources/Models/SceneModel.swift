@@ -2724,7 +2724,7 @@ final class SceneModel {
 /// The settings sections: the web's nine (`apps/server/web/settingsMenu.ts`) and Voice, the app's
 /// own for now (`docs/spec/14-voice.md`).
 enum SettingsSection: String, CaseIterable, Sendable {
-    case security, appearance, shortcuts, notifications, hosts, agents, subscriptions, voice, environment, spaces, search, system
+    case security, appearance, shortcuts, notifications, hosts, agents, outsideAgents = "outside-agents", subscriptions, voice, environment, spaces, search, system
 
     var title: String {
         switch self {
@@ -2734,6 +2734,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .notifications: return "Notifications"
         case .hosts: return "Hosts"
         case .agents: return "Agents"
+        case .outsideAgents: return "Outside agents"
         case .subscriptions: return "Subscriptions"
         case .voice: return "Voice"
         case .environment: return "Environment"
@@ -2751,6 +2752,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .notifications: return "Needs you and finished, on this device"
         case .hosts: return "The machines your sessions run on"
         case .agents: return "The agents New session offers"
+        case .outsideAgents: return "Registered outside agents, their Spaces and keys"
         case .subscriptions: return "Model providers for side chat and review"
         case .voice: return "Dictation, and messages read aloud"
         case .environment: return "Variables every session starts with"
@@ -2768,6 +2770,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .notifications: return "bell.badge"
         case .hosts: return "desktopcomputer.and.macbook"
         case .agents: return "person.2.badge.gearshape"
+        case .outsideAgents: return "person.badge.key"
         case .subscriptions: return "key"
         case .voice: return "mic"
         case .environment: return "list.bullet.indent"
@@ -2779,7 +2782,11 @@ enum SettingsSection: String, CaseIterable, Sendable {
 
     /// Hosts only where the account's host runs sessions on other machines.
     @MainActor
-    func offered(on hub: HubStore?) -> Bool { self != .hosts || Machines.managed(hub?.state(host: nil)) }
+    func offered(on hub: HubStore?) -> Bool {
+        if self == .hosts { return Machines.managed(hub?.state(host: nil)) }
+        if self == .outsideAgents { return hub?.state(host: nil)?.supports("externalAgents") == true }
+        return true
+    }
 }
 
 extension SceneSnapshot.Panel {

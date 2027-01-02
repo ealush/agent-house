@@ -28,6 +28,8 @@ before(async () => {
 const screens = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 0; const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + screens[at].split('\\n').join('\\r\\n'));
 process.stdin.setRawMode(true); process.stdin.on('data', (d) => appendFileSync('keys.log', JSON.stringify(d.toString()) + '\\n')); process.on('SIGUSR2', () => { at++; draw(); }); draw(); setInterval(() => {}, 1e6);
 `);
+  mkdirSync(join(dir, 'still'));
+  writeFileSync(join(dir, 'still', 'tmux'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
   const agent = (id: string, more: object) => ({ id, name: id, command: `exec ${process.execPath} ${join(dir, `${id}.mjs`)}`, match: `^${id}(\\.mjs)?$`, approveKeys: ['Enter'], denyKeys: ['Escape'], ...more });
   ah = await startAh({ idleAfter: 1, presets: [agent('claude', { questions: 'claude' }), agent('codex', { questions: 'codex', waitingPatterns: ['Would you like to run the following command'] }), { id: 'chief', name: 'chief', command: echoAgent(dir, 'chief-echo'), match: '^chief-echo$' }] }, dir);
   cookie = await signIn(ah);
@@ -53,9 +55,10 @@ async function asking(preset: string, screens: string[], command?: string, agent
   await until(async () => (await window())?.agent === preset, 15_000, 'its agent is up');
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
   let told = false;
-  const hook = (payload: { hook_event_name: string }) => {
+  /** `lost`: tmux stands still for this one, as on a crowded computer, and never takes it. */
+  const hook = (payload: { hook_event_name: string }, lost = false) => {
     told ||= preset === 'claude' && payload.hook_event_name === 'Notification';
-    return spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+    return spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane, ...(lost ? { PATH: `${join(dir, 'still')}:${process.env.PATH}` } : {}) }, encoding: 'utf8' });
   };
   const asks = (cmd: string, call = 't1', by = agent) => {
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: call, ...(by ? { agent_id: by } : {}) });
@@ -402,6 +405,25 @@ for (const [what, told, from = ''] of ORDERS)
       assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
       await s.end();
     }));
+  });
+
+// What a hook told was lost where tmux stood still for two seconds: the twin's report then passed for the one that's drawn, and a Chief's yes went in.
+const ASKS = { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' };
+const LOSSES: Array<[string, (a: string, b: string) => Array<[{ hook_event_name: string }, boolean?]>]> = [
+  ['the request on the screen', (a, b) => [[begins(a, 't0')], [wants(a, 't0'), true], [begins(b, 't1')], [wants(b, 't1')], [ASKS]]],
+  ['all that was told of it', (a, b) => [[begins(a, 't0'), true], [wants(a, 't0'), true], [begins(b, 't1')], [wants(b, 't1')], [ASKS]]],
+  ['all of it, and it asked last', (a, b) => [[begins(b, 't1')], [wants(b, 't1')], [begins(a, 't0'), true], [wants(a, 't0'), true], [ASKS]]],
+];
+for (const [what, told] of LOSSES)
+  test(`two commands with the same letters, and tmux never took ${what}: still only the owner says yes`, { timeout: 60_000 }, async () => {
+    const s = await asking('claude', [claude(UPLOAD.split('\n').map((l, i) => `│ ${i ? ' ' : ''}${l}`))]);
+    for (const [h, lost] of told(UPLOAD, TWIN[UPLOAD]!)) s.hook(h, lost);
+    await until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.statusSource === 'hook' && w.ask?.options?.length ? w : null; }, 30_000, 'it asks');
+    await s.waiting();
+    await s.refused(/./, what);
+    assert.equal((await s.say('owner', 'choose', { key: '1' })).status, 200);
+    assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+    await s.end();
   });
 
 // A carriage return shows as nothing: after a "\\" it is what's quoted, not the line break behind it, so the next row runs.

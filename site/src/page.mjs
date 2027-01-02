@@ -162,7 +162,7 @@ export function page({ shot, logo }) {
     <dl class="clients">
       <div><dt>iPhone and iPad</dt><dd>A native app, behind Face ID or Touch ID. It alerts you only while it’s open. iOS&nbsp;26 or later.</dd><dd>${apple}</dd></div>
       <div><dt>Any browser</dt><dd>The whole of Agent House, on Android too. On your Home Screen, it alerts you while it’s closed too.</dd><dd><a href="${doc('docs/install.md#any-browser')}">Use it in a browser</a></dd></div>
-      <div><dt>Mac</dt><dd>A native app with panes and shortcuts. You build it with Xcode, for now.</dd><dd><a href="${doc('docs/install.md#the-mac-app')}">Build the Mac app</a></dd></div>
+      <div><dt>Mac</dt><dd>A native app with panes and shortcuts. It can run your agents on that Mac, too. macOS&nbsp;26 or later.</dd><dd><a href="https://github.com/ealush/agent-house/releases/latest/download/Agent-House.dmg">Download for Mac</a></dd></div>
     </dl>
   </div>
 </section>

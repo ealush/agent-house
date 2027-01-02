@@ -65,11 +65,55 @@ enum LocalHostConfig {
         return v.minor >= minNodeVersion.minor
     }
 
-    /// Builds `brew install ...` arguments for unsatisfied prerequisites in stable order.
-    static func brewInstallArguments(for prereqs: [Prereq]) -> [String] {
+    /// A new Mac has a `git` in `/usr/bin` that isn't Git: until Apple's command line tools are
+    /// installed (`xcode-select -p` names their folder), it only offers to install them.
+    static func isAppleStub(_ path: String, developerDir: String?) -> Bool {
+        path.hasPrefix("/usr/bin/") && (developerDir ?? "").isEmpty
+    }
+
+    /// What Homebrew calls the missing prerequisites, in stable order.
+    static func missingFormulas(_ prereqs: [Prereq]) -> [String] {
         var seen: Set<String> = []
-        let formulas = prereqs.filter { !$0.satisfied }.map(\.brewFormula).filter { !$0.isEmpty && seen.insert($0).inserted }
-        return formulas.isEmpty ? [] : ["install"] + formulas
+        return prereqs.filter { !$0.satisfied }.map(\.brewFormula).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// Homebrew's installer ends at once where `uname -m` isn't `arm64`, so an Intel Mac without
+    /// Homebrew can't be given the missing tools that way. One that has Homebrew already still can.
+    static func homebrewRefuses(machine: String, brewPath: String?, missing: [String]) -> Bool {
+        machine != "arm64" && brewPath == nil && !missing.isEmpty
+    }
+
+    /// `/bin/bash`'s arguments for the missing tools: Homebrew first when there is none, by its own
+    /// installer as its site gives it, then the formulas. It runs in a terminal (`LocalTerminal`):
+    /// the installer asks for a Return and your password.
+    static func toolsArguments(brewPath: String?, formulas: [String]) -> [String] {
+        ["-c", toolsScript, "ah-setup", brewPath ?? ""] + formulas
+    }
+
+    private static let toolsScript = """
+    brew="$1"; shift
+    if [ -z "$brew" ]; then
+      installer="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || {
+        echo "Couldn't download Homebrew. Check this Mac's connection."; exit 1; }
+      /bin/bash -c "$installer" || exit 1
+      for found in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+        if [ -x "$found" ]; then brew="$found"; break; fi
+      done
+      if [ -z "$brew" ]; then echo "Homebrew's installer finished, but there is no brew."; exit 1; fi
+    fi
+    [ $# -eq 0 ] || exec "$brew" install "$@"
+    """
+
+    /// Its environment: this app's, in a real terminal. Homebrew asks nothing, and so installs
+    /// nothing that needs your password, when it thinks it runs by itself.
+    static func toolsEnvironment(_ inherited: [String: String], home: String, path: String) -> [String: String] {
+        var environment = inherited
+        for name in ["CI", "NONINTERACTIVE", "NO_COLOR"] { environment[name] = nil }
+        environment["HOME"] = home
+        environment["PATH"] = path
+        environment["TERM"] = "xterm-256color"
+        environment["LANG"] = environment["LANG"] ?? "en_US.UTF-8"
+        return environment
     }
 
     /// Extracts a one-time setup code (`XXXXX-XXXXX`) from `node bin/ah.js auth code` output.

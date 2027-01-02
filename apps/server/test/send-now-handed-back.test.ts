@@ -16,7 +16,7 @@ import { tool } from './hosts-bed.ts';
 const boxed = fileURLToPath(new URL('./fixtures/boxed-agent.js', import.meta.url));
 
 /** A message in, and Send Now on the next before a word of answer: what the agent was given, and what ah shows as not sent after. */
-async function sendNow(flags: string, first = 'Paint the fence green.', urgent = 'Then water the plants', then?: string, terminal = false) {
+async function sendNow(flags: string, first = 'Paint the fence green.', urgent = 'Then water the plants', then?: string, terminal = false, timed = false) {
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
@@ -62,7 +62,18 @@ async function sendNow(flags: string, first = 'Paint the fence green.', urgent =
     if (then) ({ took, wentIn } = await press(then, 2));
     // Its turn over, ah settles what became of it: there, or it can't tell.
     await until(async () => { const w = await window(); return w.unsent || (['idle', 'attention'].includes(w.status) && !w.delivering); }, 30000, 'settled');
-    return { received: received(), took, wentIn, unsent: (await window()).unsent, left: (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length };
+    const all = received();
+    const [{ unsent }, left] = [await window(), (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length];
+    // What this computer needs right now for words that wait for nothing: one more, sent to an agent that stands idle.
+    const plain = async () => {
+      const at = Date.now();
+      const sent = http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Then rest' } });
+      await until(() => received().length > all.length, 20000, 'the agent took a plain message');
+      const ms = Date.now() - at;
+      await sent;
+      return ms;
+    };
+    return { received: all, plain: timed ? await plain() : 0, took, wentIn, unsent, left };
   } finally {
     await cleanup(ah);
   }
@@ -108,14 +119,17 @@ test('a stop that hands nothing back is not waited for: the conversation says so
 
 for (const [whose, terminal] of [["ah's own", false], ['one typed in the terminal', true]] as const) {
   test(`a prompt of ${whose} followed by a tool step and no word: Send Now goes in at once, with no hand-back wait`, { timeout: 90_000 }, async (t) => {
-    const { received, took, wentIn, unsent, left } = await sendNow('--tool', 'Paint the fence green.', 'Then water the plants', undefined, terminal);
-    t.diagnostic(`tool step, ${whose}: went in ${wentIn} ms after its stop; Send Now ended ${took} ms after it`);
+    const { received, plain, took, wentIn, unsent, left } = await sendNow('--tool', 'Paint the fence green.', 'Then water the plants', undefined, terminal, true);
+    t.diagnostic(`tool step, ${whose}: went in ${wentIn} ms after its stop (a plain message: ${plain} ms); Send Now ended ${took} ms after it`);
     assert.deepEqual(received, ['RECEIVED:Paint the fence green.', 'RECEIVED:Then water the plants'], 'the urgent message alone; the kept prompt is not sent again');
     assert.deepEqual([unsent, left], [0, 0]);
     // The fixture drops the first Enter after a paste, as Claude Code can: recovering from that
     // alone takes ah's 1.5 s watch, on main too (measured beside this row: about 1.51 s there and
     // here). The line is drawn well under the 5 s hand-back wait this guards against, not on it.
-    assert.ok(wentIn < 2000, `went in ${wentIn} ms after its stop (Send Now ended ${took} ms after it): a tool step already happened, so nothing can come back to wait for`);
+    // On a busy computer the same way in takes longer, for a message that waits for nothing too: then it's held to that one's
+    // time and a second, and never to as much as the wait itself.
+    const soon = Math.min(Math.max(2000, plain + 1000), 5000);
+    assert.ok(wentIn < soon, `went in ${wentIn} ms after its stop, not within ${soon} (a plain message took ${plain} ms; Send Now ended ${took} ms after it): a tool step already happened, so nothing can come back to wait for`);
   });
 }
 

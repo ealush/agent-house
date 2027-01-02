@@ -26,7 +26,7 @@ private final class OutsideHost: HTTPTransport, @unchecked Sendable {
         }
         let pending = calls.filter { $0.method == "POST" }.isEmpty
         let list = pending
-            ? #"{"pending":[{"id":"xr-1","name":"Cosmo","avatarType":"muse","icon":"🪐","about":"Evyatar's assistant","fingerprint":"abc123","source":"a local token","spaceIds":["atlas"],"permissions":["message sessions in the Spaces you choose","receive replies"],"expiresAt":1893456000},{"name":"no id"},7],"agents":[{"id":"xa-1","name":"Carti","avatarType":"muse","state":"active","spaceIds":["atlas"],"lastSeenAt":1893456000}],"spaces":[{"id":"atlas","name":"Atlas"},{"id":"trips","name":"Trips"}]}"#
+            ? #"{"pending":[{"id":"xr-1","name":"Cosmo","avatarType":"muse","icon":"🪐","about":"Evyatar's assistant","fingerprint":"abc123","source":"a local token","spaceIds":["atlas"],"permissions":["message sessions in the Spaces you choose","receive replies"],"expiresAt":1893456000},{"name":"no id"},7],"agents":[{"id":"xa-1","name":"Carti","avatarType":"muse","state":"active","spaceIds":[],"allSpaces":true,"lastSeenAt":1893456000},{"id":"xa-2","name":"Old","state":"revoked","spaceIds":[]}],"spaces":[{"id":"atlas","name":"Atlas"},{"id":"trips","name":"Trips"}]}"#
             : #"{"pending":[],"agents":[],"spaces":[{"id":"atlas","name":"Atlas"}]}"#
         return (Data(list.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
@@ -44,7 +44,7 @@ private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
 @Test func outsideAgentsAreReadDefensively() throws {
     let data = try JSONDecoder().decode(OutsideAgents.self, from: Data(#"""
     {"pending":[{"id":"xr-1","name":"Cosmo","type":"muse","askedSpaceIds":["atlas"],"requestedPermissions":["receive replies"],"expiresAt":"2030-01-01T00:00:00Z","wasRevoked":true},{"id":"","name":"blank"},null],
-     "agents":[{"id":"xa-1","name":"Carti","grants":[{"spaceId":"atlas"},{}]}],
+     "agents":[{"id":"xa-1","name":"Carti","grants":[{"spaceId":"atlas"},{}]},{"id":"xa-2","name":"All","spaceIds":["*"],"allSpaces":true}],
      "spaces":[{"id":"atlas","name":"Atlas"},{"id":"x"}],
      "claimed":{"open":true,"flipAt":1803859200}}
     """#.utf8))
@@ -52,7 +52,9 @@ private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
     #expect(data.pending[0].avatarType == "muse" && data.pending[0].askedSpaceIds == ["atlas"])
     #expect(data.pending[0].permissions == ["receive replies"] && data.pending[0].expires != nil)
     #expect(data.pending[0].avatarPath == "/api/avatars/v1/muse-idle.png")
-    #expect(data.agents[0].spaceIds == ["atlas"] && data.agents[0].state == "active")
+    #expect(data.agents[0].spaceIds == ["atlas"] && data.agents[0].state == "active" && !data.agents[0].allSpaces)
+    #expect(data.agents[1].allSpaces && data.agents[1].spaceIds.isEmpty, "the sentinel never stands as a Space")
+    #expect(data.agents[1].letInto(spaces: data.spaces) == "All spaces (including future)")
     #expect(data.spaces.map(\.id) == ["atlas"])
     #expect(data.pending[0].wasRevoked, "the card can say this name was revoked")
     #expect(data.claimed?.words.contains("still open on this host until 1 March 2027") == true, "\(data.claimed?.words ?? "none")")
@@ -76,6 +78,7 @@ private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
     let post = host.seen.first { $0.method == "POST" }
     #expect(post?.path == "/api/external/requests/xr-1/approve")
     #expect(post?.body.contains(#""spaceIds":["trips"]"#) == true, "\(post?.body ?? "")")
+    #expect(post?.body.contains(#""allSpaces":false"#) == true, "\(post?.body ?? "")")
 }
 
 @MainActor
@@ -91,4 +94,21 @@ private func outsideModel(_ host: OutsideHost) -> OutsideAgentsModel {
     await model.deny(model.pending[0])
     #expect(model.pending.isEmpty)
     #expect(host.seen.last { $0.method == "POST" }?.path == "/api/external/requests/xr-1/deny")
+}
+
+
+@MainActor
+@Test func settingsSaveAllSpacesRevokeAndCode() async {
+    let host = OutsideHost()
+    let model = outsideModel(host)
+    model.allSpacesOffered = true
+    await model.load()
+    #expect(model.agents.map(\.name) == ["Carti", "Old"])
+    #expect(model.agents[0].allSpaces)
+    await model.saveGrants(model.agents[0], spaceIds: ["atlas"], allSpaces: true)
+    let put = host.seen.first { $0.method == "PUT" }
+    #expect(put?.path == "/api/external/agents/xa-1/grants")
+    #expect(put?.body.contains(#""allSpaces":true"#) == true && put?.body.contains(#""spaceIds":[]"#) == true, "\(put?.body ?? "")")
+    await model.change(model.agents[0], action: "revoke")
+    #expect(host.seen.contains { $0.method == "POST" && $0.path == "/api/external/agents/xa-1/revoke" })
 }

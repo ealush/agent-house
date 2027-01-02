@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import palettes from '../../../../packages/design/palettes.json' with { type: 'json' };
+import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { openLevel } from './menus.ts';
@@ -21,6 +22,11 @@ import { stood } from './stood.ts';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
+
+// The agents this host has, and no others, whatever this machine has: thirteen, three rows on a phone.
+// With a fourth row (every agent ah knows) the page is too short for all of it, and scrolls.
+const PRESETS = DEFAULT_PRESETS.filter((p) => !['goose', 'droid', 'vibe'].includes(p.id));
+const AGENTS = PRESETS.flatMap((p) => p.command.split(' ')[0] || []);
 
 // A stand-in agent: named `claude` so ah detects it, drawing Claude's permission prompt.
 const FAKE_CLAUDE = `#!/bin/bash
@@ -47,8 +53,8 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), FAKE_CLAUDE);
   chmodSync(join(bin, 'claude'), 0o755);
-  // More agents to choose from, whatever this machine has: New session only offers them here.
-  for (const name of ['codex', 'opencode', 'copilot', 'grok']) {
+  // New session only offers them here.
+  for (const name of AGENTS.filter((name) => name !== 'claude')) {
     writeFileSync(join(bin, name), '#!/bin/sh\nexit 1\n');
     chmodSync(join(bin, name), 0o755);
   }
@@ -59,7 +65,7 @@ before(async () => {
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' } });
+    ah = await startAh({ auth: { mode: 'off' }, presets: PRESETS });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -987,7 +993,7 @@ test('phone: New session shows every agent and every setting with nothing off th
     const r = el.getBoundingClientRect();
     return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || r.bottom > document.querySelector('.ns-dock')!.getBoundingClientRect().top;
   }).map((el) => el.textContent));
-  assert.ok((await page.locator('.ns-tile').count()) > 10, 'as many agents as there are');
+  assert.equal(await page.locator('.ns-tile').count(), AGENTS.length + 1, 'as many agents as there are, and the shell');
   assert.deepEqual(await hidden(), [], 'every agent and every setting is in sight at rest');
   const agents = page.locator('.ns-tile');
   const places = () => agents.evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)).join(' '); }));
