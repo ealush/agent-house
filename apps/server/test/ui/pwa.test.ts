@@ -506,8 +506,9 @@ test('a stylesheet asked for while a build was writing it is whole on the next l
     await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
     const asked = page.waitForResponse((r) => /\/gui-.+\.css$/.test(r.url()));
     await page.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'load' });
-    await asked;
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    assert.equal((await asked).status(), 404, 'an empty style is answered as missing: the browser would keep it for a year');
+    // For a missing part the page loads itself again, once (newBuild.ts): only then is it still.
+    await page.waitForFunction(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type === 'reload' && document.readyState === 'complete' && navigator.serviceWorker.ready.then(() => true), undefined, { timeout: 30_000 });
     writeFileSync(guiCss(), whole);
     await page.reload({ waitUntil: 'load' });
     await page.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 20_000 });
