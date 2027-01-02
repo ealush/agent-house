@@ -972,6 +972,16 @@ export function stillAsked(first: AskingNow, now: AskingNow, q: Asked): string[]
   return is.rows;
 }
 
+/**
+ * Whether the row for words of your own, the one after the question's options, is open: Claude Code highlights it as the key for it
+ * lands, in every pane ah has recorded (2.1.358, down to 49x9). Typed before that, words go to the list: a digit there picks a row.
+ * `rows`: the question's own (stillAsked), which it stands under; the conversation above may hold such a row too.
+ */
+export function fieldOpen(drawn: string[], rows: string[], q: Asked): boolean {
+  const from = drawn.lastIndexOf(rows.at(-1)!);
+  return drawn.slice(from + 1).some((l) => /^\s*(?:[↑↓]\s*)?❯/.test(l) && Number(NUMBERED.exec(`${l} `)?.[1]) === q.options + 1);
+}
+
 /** How much of a long text's end has to stand there, when a short pane has scrolled its start away. */
 const TYPED_END = 24;
 /** The rows the words just typed stand in, new since `before`: the question and its options may say the same. Null: they aren't there. */

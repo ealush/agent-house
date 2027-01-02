@@ -22,11 +22,11 @@ before(async () => {
   // had read the new screen, which nobody outside the agent can know, and is written down as "2~".
   for (const name of ['dialog', 'asks-y', 'asks-1', 'codex-like', 'agy-like']) writeFileSync(join(dir, `${name}.mjs`), `import { appendFileSync, readFileSync } from 'node:fs';
 const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0, shown = true;
-const draw = () => process.stdout.write('\\x1b[H' + screens[at].replace('{next}', '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
-const turn = (to) => { at = to; shown = false; draw(); process.stdout.write('\\x1b[6n'); };
+const draw = (ask = '') => process.stdout.write('\\x1b[H' + screens[at].replace(/\\{(?:next|late)\\}/g, '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J' + ask);
+const turn = (to) => { at = to; shown = false; if (screens[at].includes('{late}')) setTimeout(draw, 400, '\\x1b[6n'); else draw('\\x1b[6n'); };
 const typed = (key) => { appendFileSync(log, (at + 1) + (shown ? '' : '~') + JSON.stringify(key) + '\\n'); if (screens[at].includes('{next}')) turn(at + 1); };
 process.stdin.setRawMode(true); process.stdin.on('data', (d) => d.toString().split(/(\\x1b\\[\\d+;\\d+R)/).filter(Boolean).forEach((k) => (/^\\x1b\\[\\d+;\\d+R$/.test(k) ? shown = true : typed(k))));
-process.stdout.on('resize', draw); process.on('SIGUSR2', () => turn((at + 1) % screens.length));
+process.stdout.on('resize', () => draw()); process.on('SIGUSR2', () => turn((at + 1) % screens.length));
 setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
 `);
   const runs = (name: string) => ({ command: `exec ${process.execPath} ${join(dir, name)}.mjs keys.log screens.json`, match: `^${name}(\\.mjs)?$` });
@@ -213,8 +213,11 @@ const field = (words: string, question = QUESTION.question, on = 3) => ['─'.re
 const OPEN = field('Type something.', undefined, 1);
 const WORDS = 'Keep the old ones for a year';
 for (const hooked of [true, false])
-  for (const [name, screens, keys, status] of [
+  for (const [name, screens, keys, status, text = WORDS] of [
     ['its words in its row, then Enter', [OPEN, field(''), field(WORDS)], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
+    // The old rows still stand there: what opens the field is on its way, or was lost, and the words would go to a list.
+    ['its field opens late', [OPEN, `{late}${field('')}`, field(WORDS)], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
+    ['the key that opens its field does nothing', [OPEN], ['1"3"'], 409, '1 year is enough'],
     ['its words broken over two rows', [OPEN, field(''), field('Keep the old ones\n     for a year')], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
     ['a permission request as the field opens', [OPEN, dialog('rm -rf ./data')], ['1"3"'], 409],
     ['a permission request once the words are in', [OPEN, field(''), dialog('rm -rf ./data')], ['1"3"', `2"${WORDS}"`], 409],
@@ -222,11 +225,11 @@ for (const hooked of [true, false])
     ['the same question with other rows', [OPEN, field('').replace('1. Keep both', '1. Delete all')], ['1"3"'], 409],
     ["the words nowhere in its row", [OPEN, field(''), field('Keep')], ['1"3"', `2"${WORDS}"`], 409],
     ['no question on the screen any more', [OPEN, field(''), 'Thinking about it'], ['1"3"', `2"${WORDS}"`], 409],
-  ] as Array<[string, string[], string[], number]>)
+  ] as Array<[string, string[], string[], number, string?]>)
     test(`words of your own to a question, ${hooked ? 'with a hook' : 'without'}: ${name}`, { timeout: 60_000 }, async () => {
       const s = await asking(screens.map((l, i) => (i < screens.length - 1 ? `${l}{next}` : l)), hooked ? QUESTION : null);
       const { askId } = await s.waiting();
-      const answer = { picked: [], text: WORDS };
+      const answer = { picked: [], text };
       const r = await s.post('questions', hooked ? { answers: [answer], prompt: askId } : { current: { question: QUESTION.question, answer }, prompt: askId });
       await sleep(200);
       assert.deepEqual([r.status, s.keys()], [status, keys], r.body);
