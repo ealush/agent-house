@@ -217,6 +217,26 @@ test('a rewritten transcript does not take an older joined turn as sends that ne
   }
 });
 
+test('a rewritten transcript does not take an older handed-back pair as a send that never arrived', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    const handed = 'finish the paragraph';
+    const next = 'and the tests';
+    writeFileSync(file, user(handed + next) + agentSays('P'.repeat(4000)));
+    const mark = await markConversation('claude', file);
+    assert.equal(mark.eol, true);
+    const marked = { ...mark, prior: 0 };
+    writeFileSync(file, user(handed + next) + agentSays('Q'.repeat(mark.size)));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    const found = await findLanded(file, [{ mark: marked, text: next, beside: handed }]);
+    assert.equal(found[0].landed, 'unsure');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a transcript longer than the read is not counted, so a rewrite claims nothing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
   try {

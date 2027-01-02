@@ -211,6 +211,9 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     const said = turnReading(turn.entry, mails);
     const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
     const both = (i: number) => {
+      // A handed-back prompt plus this message, in one older turn. The count did not see that
+      // pair, so on a rewrite it is not proof this send arrived.
+      if (since[i].skip !== undefined) return false;
       const [m, b] = [messages[i], besides[i]];
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
     };
