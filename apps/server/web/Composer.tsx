@@ -15,6 +15,7 @@ import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from '.
 import { COMING, HostFeaturesContext, Popover } from './ModelPicker.tsx';
 import { ComposerOptions, hasSettings } from './ComposerOptions.tsx';
 import { useSuggestions } from './Suggest.tsx';
+import type { Find } from './suggestions.ts';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
@@ -69,9 +70,16 @@ const CLOSES_MS = 400;
 const AddMenu = partOf(() => import('./AddMenu.tsx').then((m) => m.AddMenu));
 /** When your words go, while the agent works: its choice, over them. */
 const WhenMenu = partOf(() => import('./WhenMenu.tsx').then((m) => m.WhenMenu));
-/** What "@", "#" and "/" find, over them; and the same for a Chief's box. */
-const Finder = partOf(() => import('./Finder.tsx').then((m) => m.Finder));
-const SuggestList = partOf(() => import('./SuggestList.tsx').then((m) => m.SuggestList));
+/** Looks for what "@", "#" and "/" find. It's here once the list that draws it is: neither is any use without the other. */
+let find: Find | null = null;
+const withFind = async <T,>(list: Promise<T>): Promise<T> => {
+  const [its, m] = await Promise.all([list, import('./suggestions.ts')]);
+  find = m.find;
+  return its;
+};
+/** What they find, over them; and the same for a Chief's box. */
+const Finder = partOf(() => withFind(import('./Finder.tsx').then((m) => m.Finder)));
+const SuggestList = partOf(() => withFind(import('./SuggestList.tsx').then((m) => m.SuggestList)));
 /** Words that aren't in the box because others are. */
 const OtherWords = partOf(() => import('./OtherWords.tsx').then((m) => m.OtherWords));
 const Unsent = partOf(() => import('./OtherWords.tsx').then((m) => m.Unsent));
@@ -537,9 +545,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const reviewHere = useContext(ReviewContext);
   const reviewState = reviewHere?.state ?? null;
   const reviewLinks = useMemo(() => (reviewHere ? { state: reviewState, origin: location.origin } : undefined), [reviewHere, reviewState]);
-  const suggestions = useSuggestions(client, target, trigger, undefined, sessions, w?.space || w?.project, reviewLinks);
-  /** What draws them is here: a list nobody sees has no keys. */
+  /** What finds and draws them is here: a list nobody sees has no keys. */
   const listed = typeof (box ? Finder : SuggestList).use() !== 'string';
+  const suggestions = useSuggestions(listed ? find : null, client, target, trigger, undefined, sessions, w?.space || w?.project, reviewLinks);
   const picker = useCompletionPicker(completion, listed ? suggestions : NOTHING, (item, t) => {
     const next = text.slice(0, t.start) + item.value + text.slice(t.end);
     const at = t.start + item.value.length;

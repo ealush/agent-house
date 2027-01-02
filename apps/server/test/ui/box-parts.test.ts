@@ -327,9 +327,10 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
     }
   });
 
-  test(`${on}: the list for @ doesn't come: it says so over your words, and Enter does what Send says`, T, async () => {
-    const uid = await session(`Names ${on}`);
-    const { ctx, page, box, words, press, whole, come } = await without('Finder', 'dropped', options, uid);
+  // What draws the list, and what looks for what's in it: neither is there without the other.
+  for (const part of ['Finder', 'suggestions'] as const) test(`${on}: the list for @ doesn't come (${part}): it says so over your words, and Enter does what Send says`, T, async () => {
+    const uid = await session(`Names ${on} ${part}`);
+    const { ctx, page, box, words, press, whole, come } = await without(part, 'dropped', options, uid);
     await words.click();
     await page.keyboard.type('Read @');
     const said = box.getByRole('alert').filter({ hasText: 'couldn’t load' });
@@ -346,6 +347,102 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
     come();
     await press(said.getByRole('button', { name: 'Try again' }));
     await box.getByRole('option').first().waitFor({ timeout: 10_000 });
+    await ctx.close();
+  });
+
+  test(`${on}: what "/" and "#" find comes late: your words go on, and the list is for them as they are by then`, T, async () => {
+    const other = await session(`Harbour ${on}`);
+    const uid = await session(`Late ${on}`);
+    const { ctx, page, box, words } = await without('suggestions', 503, options, uid, 0);
+    // (Nothing more typed: it's for what stands there already.)
+    for (const [typed, more, chosen] of [['/comp', '', '/compact '], ['/co', 'mpact', '/compact '], ['Ask #har', `bour ${on}`.slice(0, 4), `Ask #${other} `]]) {
+      let go!: () => void;
+      const here = new Promise<void>((r) => (go = r));
+      let held = 0;
+      await ctx.unroute('**/assets/suggestions-*.js');
+      await ctx.route('**/assets/suggestions-*.js', async (route) => (held++, await here, route.continue()));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await words.waitFor({ timeout: 20_000 });
+      await words.fill('');
+      await words.click();
+      await page.keyboard.type(typed, { delay: 40 });
+      await until(() => held > 0, 10_000, `${typed}: it's asked for`);
+      await page.waitForTimeout(400);
+      assert.equal(await box.getByRole('option').count(), 0, `${typed}: no list yet`);
+      assert.equal(await box.getByRole('alert').count(), 0, `${typed}: nor is it missing`);
+      assert.equal(await words.getAttribute('aria-controls'), null, `${typed}: the keys are the box's`);
+      // It comes in the middle of a word.
+      await page.keyboard.type(more.slice(0, 2), { delay: 40 });
+      go();
+      await page.keyboard.type(more.slice(2), { delay: 40 });
+      await box.getByRole('option').first().waitFor({ timeout: 10_000 });
+      assert.equal(await words.inputValue(), typed + more, 'every letter, once and in its place');
+      // A phone's Return is for paragraphs: there you tap it.
+      if (on === 'phone') await box.getByRole('option', { selected: true }).tap();
+      else await page.keyboard.press('Enter');
+      await until(async () => (await words.inputValue()) === chosen, 5_000, `${typed}: what's chosen stands for it`);
+      assert.equal(await page.locator('.msg.user', { hasText: typed }).count(), 0, 'and nothing was sent');
+      assert.ok(await words.evaluate((e) => e === document.activeElement), 'the box has the keys');
+    }
+    await page.waitForTimeout(300);
+    await ctx.close();
+  });
+
+  test(`${on}: what "/" finds fails once, and the host's commands once: the next try brings them, and the page stays`, T, async () => {
+    const uid = await session(`Once ${on}`);
+    const { ctx, page, box, words, whole, asked } = await without('suggestions', 'dropped', options, uid, 1);
+    let commands = 0;
+    await ctx.route(`**/api/sessions/${uid}/commands*`, (route) => (commands++ ? route.continue() : route.fulfill({ status: 503, body: '{}' })));
+    await words.click();
+    await page.keyboard.type('/');
+    await until(() => asked() > 1, 20_000, 'asked for again');
+    await until(() => commands > 0, 10_000, 'the commands asked for');
+    await page.waitForTimeout(300);
+    assert.equal(await box.getByRole('option').count(), 0, 'none came');
+    await page.keyboard.type('co');
+    await box.getByRole('option', { name: /\/compact/ }).waitFor({ timeout: 5_000 });
+    await whole('/co', 'once');
+    await ctx.close();
+  });
+
+  test(`${on}: "/" as the first thing on a page just loaded: every letter stays, and the list comes`, T, async () => {
+    const uid = await session(`At once ${on}`);
+    const { ctx, page, box, words } = await without('nothing', 503, options, uid, 0);
+    await page.reload({ waitUntil: 'commit' });
+    await words.waitFor({ timeout: 20_000 });
+    await words.focus();
+    await page.keyboard.type('/comp');
+    await box.getByRole('option', { name: /\/compact/ }).waitFor({ timeout: 10_000 });
+    assert.equal(await words.inputValue(), '/comp');
+    await page.keyboard.press('Tab');
+    await until(async () => (await words.inputValue()) === '/compact ', 5_000, 'taken');
+    await ctx.close();
+  });
+
+  if (on === 'desktop') test('the palette has its rows of waiting messages and of projects, and each does what it says', T, async () => {
+    const uid = await session('Palette rows');
+    const { ctx, page, words } = await without('nothing', 503, options, uid, 0);
+    await say(uid, 'SLOW 60000');
+    await until(async () => (await windowOf(uid))?.status === 'busy', 15_000, 'it works');
+    assert.equal((await say(uid, 'Then the harbour lights')).json().outcome, 'queued');
+    await until(async () => (await windowOf(uid))?.queued === 1, 10_000, 'one waits');
+    await page.waitForTimeout(500);
+    const palette = async (find: string) => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('dialog').getByRole('combobox').fill(find);
+    };
+    await palette('harbour lights');
+    const option = (name: RegExp) => page.getByRole('option', { name }).first();
+    await option(/harbour lights/).waitFor({ timeout: 10_000 });
+    if (!(await option(/Edit/).isVisible().catch(() => false))) await option(/harbour lights/).click();
+    await option(/Edit/).click();
+    await until(async () => (await words.inputValue()) === 'Then the harbour lights', 10_000, 'back in the box');
+    await until(async () => (await windowOf(uid))?.queued === 0, 10_000, 'and out of the queue');
+    await words.fill('');
+    const before = (await http(ah, 'GET', '/api/state')).json().windows.length;
+    await palette('New Claude');
+    await option(/New Claude/).click();
+    await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.length === before + 1, 15_000, 'a session starts in that project');
     await ctx.close();
   });
 

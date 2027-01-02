@@ -6,16 +6,16 @@ import { effectiveModel, effortsFor } from './presets.ts';
 import { SESSION_THERE, liveOnly } from './machines.ts';
 import { useWorks } from './useMachine.ts';
 import { runningModel, shortModel } from './agents.ts';
-import type { PaletteNode } from './paletteProviders.ts';
 import { usePaletteProvider } from './shortcuts.tsx';
 
 // A session's model, effort and mode, and how to change them. Shared by the GUI composer's chips
 // and, in either view, the palette's Model, effort and Permissions branches.
 
-// What a choice does isn't in the first load: it comes with what you choose from (pickerPages.tsx and
+// What a choice does, and the palette's rows of them, isn't in the first load: it comes with what you choose from (pickerPages.tsx and
 // CommandPalette.tsx import it), so it's here before there's a choice to press.
 let changes: typeof import('./launchChange.ts').changes;
-export const bring = (here: typeof changes) => void (changes = here);
+let rows: typeof import('./launchChange.ts').rows;
+export const bring = (...here: [typeof changes, typeof rows]) => void ([changes, rows] = here);
 
 type Opts = {
   client: HostApi;
@@ -99,73 +99,9 @@ const NO_MODELS: never[] = [];
 
 export type Launch = ReturnType<typeof useLaunch>;
 
-/** Palette → Session → Model and effort: every choice as a row, while `enabled`. */
+/** Palette → Session → Model and effort: every choice as a row, while `enabled`. The palette brings the rows with it (launchChange.ts). */
 export function useLaunchPalette(l: Launch, enabled: boolean) {
-  const { preset, models, model, modelLabel, effort, mode, levels } = l;
-  usePaletteProvider(
-    'modes',
-    (): PaletteNode[] =>
-      preset && (preset.modes?.length ?? 0) > 1
-        ? [
-            {
-              key: 'modes',
-              label: 'Permissions',
-              icon: 'shield',
-              detail: `Now ${mode?.name ?? 'default'}`,
-              children: preset.modes!.map((m) => ({
-                key: m.id,
-                label: `${m.dangerous ? '⚠ ' : ''}${m.name}`,
-                icon: 'shield',
-                detail: [m.id === mode?.id ? 'current' : '', m.description ?? ''].filter(Boolean).join(' · '),
-                run: () => void l.chooseMode(m.id),
-              })),
-            },
-          ]
-        : [],
-    enabled,
-  );
-  usePaletteProvider(
-    'models',
-    (): PaletteNode[] =>
-      preset && models.length && (preset.switchModel || preset.modelArgs)
-        ? [
-            {
-              key: 'models',
-              label: 'Model',
-              icon: 'model',
-              detail: `Now ${modelLabel ?? 'default'}`,
-              children: models.map((m) => ({
-                key: m.id,
-                label: m.name,
-                icon: 'model',
-                detail: [m.id === model?.id ? 'current' : '', m.description ?? ''].filter(Boolean).join(' · '),
-                run: () => void l.choose({ model: m.id }),
-              })),
-            },
-          ]
-        : [],
-    enabled,
-  );
-  usePaletteProvider(
-    'efforts',
-    (): PaletteNode[] =>
-      preset && levels.length && (preset.switchEffort || preset.effort)
-        ? [
-            {
-              key: 'efforts',
-              label: 'Reasoning effort',
-              icon: 'effort',
-              detail: `Now ${effort ?? 'default'}`,
-              children: levels.map((level) => ({
-                key: level,
-                label: level,
-                icon: 'effort',
-                detail: level === effort ? 'current' : '',
-                run: () => void l.choose({ effort: level }),
-              })),
-            },
-          ]
-        : [],
-    enabled,
-  );
+  usePaletteProvider('modes', () => rows.modes(l), enabled);
+  usePaletteProvider('models', () => rows.models(l), enabled);
+  usePaletteProvider('efforts', () => rows.efforts(l), enabled);
 }

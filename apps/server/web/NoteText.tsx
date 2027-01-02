@@ -19,6 +19,7 @@ import { noteMarkdown, shownText, tokenPaths } from './noteText.ts';
 import type { Note, NotesBook } from './notes.ts';
 import { continueList } from './noteLists.ts';
 import { useSuggestions } from './Suggest.tsx';
+import { find } from './suggestions.ts';
 import { SuggestList } from './SuggestList.tsx';
 import { ComposerMic, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { uploadToken } from './uploads.ts';
@@ -196,7 +197,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
   // The @ completion (composerCore.tsx, a note's role): files in the note's folder (a note has no "/" commands).
   const completion = useCompletion('note', text, caret);
   const { trigger } = completion;
-  const found = useSuggestions(client, '', trigger, dir);
+  const found = useSuggestions(find, client, '', trigger, dir);
   const suggestions = absolute ? found.map((it) => ({ ...it, value: `@${dir.replace(/\/+$/, '')}/${it.value.slice(1)}` })) : found;
   const picker = useCompletionPicker(completion, suggestions, (item, t) => {
     set({ text: text.slice(0, t.start) + item.value + text.slice(t.end), caret: t.start + item.value.length });

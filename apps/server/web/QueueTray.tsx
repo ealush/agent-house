@@ -1,7 +1,8 @@
 import { createPortal, flushSync } from 'react-dom';
 import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
-import { offerResume, offerTerminal, removeQueued, showError, takeQueued } from './ask.tsx';
+import { offerResume, offerTerminal, showError } from './ask.tsx';
+import { removeQueued, takeQueued } from './queueActs.ts';
 import { Icon } from './icons.tsx';
 import { AfterABeat } from './loadingStates.tsx';
 import { removeOutgoing, useOutbox, type Outgoing } from './outbox.ts';
