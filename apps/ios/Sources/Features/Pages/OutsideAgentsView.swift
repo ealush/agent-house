@@ -118,30 +118,29 @@ struct OutsideApprovalCard: View {
                         .textSelection(.enabled)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                        Text("Spaces it may message in").font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
-                        Text(allSpaces ? "All spaces (including future)." : ticked.isEmpty ? "None ticked yet." : "Ticked: \(rows.filter { ticked.contains($0.id) }.map(\.name).joined(separator: ", ")).")
+                    Text("Spaces it may message in").font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text)
+                    Text(allSpaces ? "All spaces (including future)." : ticked.isEmpty ? "None ticked yet." : "Ticked: \(rows.filter { ticked.contains($0.id) }.map(\.name).joined(separator: ", ")).")
+                        .font(.ah(.caption)).foregroundStyle(theme.muted)
+                    if model.allSpacesOffered {
+                        OutsideSpaceRow(name: "All spaces (including future)", on: allSpaces, bold: true) { allSpaces.toggle() }
+                            .disabled(busy)
+                            .accessibilityIdentifier("outside-all-spaces")
+                    }
+                    if allSpaces {
+                        Text("Every Space on this host, any Space made later, and sessions outside any Space, until you take it back in Settings.")
                             .font(.ah(.caption)).foregroundStyle(theme.muted)
-                        if model.allSpacesOffered {
-                            OutsideSpaceRow(name: "All spaces (including future)", on: allSpaces, bold: true) { allSpaces.toggle() }
-                                .disabled(busy)
-                                .accessibilityIdentifier("outside-all-spaces")
+                    }
+                    // Checkboxes, not switches: a switch here rendered every Space as on,
+                    // overlapping its neighbours, while none was ticked. A ticked box is
+                    // the only state that grants a Space, and it reads at a glance.
+                    ForEach(rows) { space in
+                        OutsideSpaceRow(name: space.name, note: ask.askedSpaceIds.contains(space.id) ? "· asked for" : nil,
+                                        on: ticked.contains(space.id)) {
+                            if ticked.contains(space.id) { ticked.remove(space.id) } else { ticked.insert(space.id) }
                         }
-                        if allSpaces {
-                            Text("Every Space on this host, any Space made later, and sessions outside any Space, until you take it back in Settings.")
-                                .font(.ah(.caption)).foregroundStyle(theme.muted)
-                        }
-                        // Checkboxes, not switches: a switch here rendered every Space as on,
-                        // overlapping its neighbours, while none was ticked. A ticked box is
-                        // the only state that grants a Space, and it reads at a glance.
-                        ForEach(rows) { space in
-                            OutsideSpaceRow(name: space.name, note: ask.askedSpaceIds.contains(space.id) ? "· asked for" : nil,
-                                            on: ticked.contains(space.id)) {
-                                if ticked.contains(space.id) { ticked.remove(space.id) } else { ticked.insert(space.id) }
-                            }
-                            .disabled(busy || allSpaces)
-                            .opacity(allSpaces ? 0.55 : 1)
-                            .accessibilityIdentifier("outside-space-\(space.id)")
-                        }
+                        .disabled(busy || allSpaces)
+                        .opacity(allSpaces ? 0.55 : 1)
+                        .accessibilityIdentifier("outside-space-\(space.id)")
                     }
                 }
                 if let error = model.errors[ask.id] {
