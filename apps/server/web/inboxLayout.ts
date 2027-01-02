@@ -4,6 +4,7 @@ import { SETTLE_MS } from './askGuard.ts';
 import { handTo, keepInSight } from './rove.ts';
 import { chief, type SessionOrder, spokeAt, standing, type Team } from './sessionOrder.ts';
 import { stop } from './standing.ts';
+import { sessionLink } from './sessionKeys.ts';
 import { statusWord } from './status.ts';
 import { laidOut } from './stay.ts';
 
@@ -214,9 +215,12 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
     const key = CSS.escape(on.current);
     const to = box.current?.querySelector<HTMLElement>(`[data-flip="${key}"], [data-flip="row:${key}"], [data-holds~="${key}"]`);
     // A row, a card's title, or a line that is itself the button.
-    const stop = to?.matches('button') ? to : to?.querySelector<HTMLElement>('a.row, .card-title');
+    // Where the sidebar has the rows, its row there, or its Chief's closed line.
+    const stop = to?.matches('button') ? to : to ? to.querySelector<HTMLElement>('a.row, .card-title') : document.querySelector<HTMLElement>(`.side-session[href="${CSS.escape(sessionLink(on.current, location.origin))}"], .side-more[data-holds~="${key}"]`);
     if (!stop || stop === at) return;
     handTo(stop);
+    // (It's outside this page, whose own listeners don't hear you leave it.)
+    if (!to) stop.addEventListener('blur', () => stop.isConnected && (on.current = null), { once: true });
     if (document.activeElement === stop) put.current = stop;
   }, [box]);
   useLayoutEffect(() => {

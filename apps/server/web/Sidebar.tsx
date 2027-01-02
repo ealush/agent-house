@@ -247,7 +247,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
       return [
         row(w),
         workers.length > 0 && !doingOnly && (
-          <button key={id} type="button" className="side-more" aria-expanded={open} onClick={() => toggleFolded(id)}>
+          <button key={id} type="button" className="side-more" aria-expanded={open} data-holds={open ? undefined : workers.map((x) => x.key).join(' ')} onClick={() => toggleFolded(id)}>
             <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
             {asks === 1 ? (
               <b className="one"><span className="one-name" dir="auto">{waiting[0].title}</span><span className="one-needs"> needs you</span></b>

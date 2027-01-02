@@ -178,6 +178,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   nothing on the screen moves as it does.
   After an answer the page doesn't scroll by itself: what stood under the card closes up, and nothing above it moves. The keyboard goes to the session's new
   row, or to the next item when it has none (its Chief's workers are folded), also seconds later, and takes the page nowhere.
+  Where the sidebar has the rows, that is its row there, or its Chief's closed line.
   Answered by a key, that row is seen whole: once it stands, the page scrolls just as far as it needs, and not at all if it's in view.
   It is still seen when the lists are let go, 4 s after your last key.
   In the iPhone, iPad and Mac app a request is over as soon as the host

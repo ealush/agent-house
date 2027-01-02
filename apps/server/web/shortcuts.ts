@@ -72,6 +72,7 @@ export type CommandId =
   | 'fork'
   | 'send-to'
   | 'pin'
+  | 'panel-inbox'
   | 'panel-diff'
   | 'panel-files'
   | 'panel-chat'
@@ -419,6 +420,13 @@ const CATALOG: Array<Omit<Command, 'chords'>> = [
     group: 'Session',
     label: 'Pin',
     scopes: act,
+  },
+  {
+    id: 'panel-inbox',
+    group: 'Session',
+    label: 'Inbox beside the session',
+    scopes: act,
+    terms: ['panel', 'needs you'],
   },
   {
     id: 'panel-diff',
