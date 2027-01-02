@@ -85,7 +85,10 @@ final class SceneModel {
     /// What the Inbox keeps while it's looked at, its filter too: the Mac's is in the window's bar.
     let inboxPage = SteadyPage()
     /// What the Inbox's list is filtered to, while that list is what it shows.
-    var inboxFilter: Standing? { searchOpen || inboxShowsNotes ? nil : inboxPage.pick?.standing }
+    var inboxFilter: Standing? { searchOpen || inboxShowsNotes || sidebarBesideInbox ? nil : inboxPage.pick?.standing }
+    /// The sidebar has the sessions, and filters them: the Inbox's page is what needs you, the Chiefs, what works now and
+    /// the notices (ATT-2, "Beside the sidebar").
+    var sidebarBesideInbox: Bool { !narrow && workspace.sidebarVisible }
 
     /// The job whose question an alert you opened is about: its card opens, then this goes.
     var askedAbout: String?

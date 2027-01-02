@@ -286,6 +286,50 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(listed().count == 3)
 }
 
+/// Beside the sidebar the Inbox has no lists: the Chiefs in their cards, in every Space, and those at work. One that
+/// stops under a finger stands until that's gone, as it is now.
+@MainActor
+@Test func theInboxBesideTheSidebarHasTheChiefsAndThoseAtWork() throws {
+    let (app, scene) = try deskScene()
+    defer { withExtendedLifetime(app) {} }
+    #expect(scene.sidebarBesideInbox)
+    let hub = try #require(scene.hub), page = SteadyPage()
+    func host(_ windows: [String]) throws {
+        let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3,"supervision":1},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
+        hub.useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+    }
+    func shown(_ project: InboxProject? = nil) -> InboxSections { page.drawn(hub.inbox(narrow: false, project: project, boxed: true), on: project) }
+    let head = chief("head", space: "Orchard")
+    try host([head, window("pears", "busy", space: "Orchard"), window("plums", "idle", space: "Orchard"), window("peas", "busy", space: "Garden")])
+    #expect(shown().leads.map(\.uid) == ["head"])
+    #expect(hub.inbox(narrow: false).leads.isEmpty, "with the sidebar away the Chief is in the list, as before")
+    #expect(page.atWork(shown()).map(\.uid).sorted() == ["pears", "peas"])
+    #expect(page.atWork(shown(orchard)).map(\.uid) == ["pears"])
+
+    page.still.touch(shown())
+    try host([head, window("pears", "idle", space: "Orchard"), window("plums", "busy", space: "Orchard"), window("peas", "busy", space: "Garden")])
+    let held = page.atWork(shown())
+    #expect(held.map(\.uid).sorted() == ["pears", "peas"])
+    #expect(held.first { $0.uid == "pears" }?.dto.status == .idle, "it stands, and says that it's done")
+    page.still.letGo()
+    #expect(page.atWork(shown()).map(\.uid).sorted() == ["peas", "plums"])
+
+    // The filter is the sidebar's: one chosen with the sidebar away isn't in the title.
+    scene.inboxPage.choose(.working, of: shown())
+    #expect(scene.inboxFilter == nil)
+    scene.narrow = true
+    #expect(scene.inboxFilter == .working && !scene.sidebarBesideInbox)
+}
+
+@Test func aSessionAtWorkSaysWhatItDoesNow() throws {
+    func dto(_ status: String, _ more: String) throws -> SessionDTO { try JSONDecoder().decode(SessionDTO.self, from: Data((window("pears", status, space: nil).dropLast() + more + "}").utf8)) }
+    let testing = try #require(SessionSnippet.now(dto("busy", #","detail":"$ pnpm test""#)))
+    #expect(testing.words == "$ pnpm test" && testing.code)
+    #expect(SessionSnippet.now(try dto("busy", #","detail":"Reading Inbox.tsx""#))?.code == false)
+    #expect(SessionSnippet.now(try dto("idle", #","detail":"$ pnpm test""#)) == nil, "what it did last isn't what it does")
+    #expect(SessionSnippet.now(try dto("busy", "")) == nil)
+}
+
 /// Every row has a second line: what it asks or last said, and with nothing yet what runs there.
 @Test func aSidebarsRowSaysWhatRunsThereUntilSomethingIsSaid() throws {
     func dto(_ more: String) throws -> SessionDTO { try JSONDecoder().decode(SessionDTO.self, from: Data((window("pears", "idle", space: nil).dropLast() + more + "}").utf8)) }

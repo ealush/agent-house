@@ -44,7 +44,7 @@ struct InboxView: View {
     @State private var tuckPending = true
     /// What stands still while it's looked at.
     private var page: SteadyPage { scene.inboxPage }
-    private var sidebarBeside: Bool { !scene.narrow && scene.workspace.sidebarVisible }
+    private var sidebarBeside: Bool { scene.sidebarBesideInbox }
 
     /// "6 older": the sessions nobody has been in for a day, one row until it's opened. One of them that starts
     /// to work stays there, and the row says so.
@@ -121,6 +121,22 @@ struct InboxView: View {
         }
     }
 
+    /// Beside the sidebar: only those at work, each with what it does now.
+    private func atWork(_ rows: [SessionRow], space: String?) -> some View {
+        AhSection {
+            if rows.isEmpty {
+                Text("Nothing is working.").font(.ah(.subheadline)).foregroundStyle(theme.said).inboxHeading()
+                    .accessibilityIdentifier("inbox-none-working")
+            } else {
+                let shown = InboxCardRow.rows(rows, on: "working", workers: [:])
+                ForEach(shown) { item in sessionLink(item.row, space: space, heading: "Working", atWork: true).inboxRow(item.place) }
+            }
+        } header: {
+            InboxHeading(title: "Working now", count: rows.isEmpty ? nil : rows.count)
+        }
+        .flatSection()
+    }
+
     /// Among the sessions as they are at the press: the menu stays as it opened.
     private func filter(_ standing: Standing?) {
         let now = hub.inbox(narrow: scene.narrow, project: scene.shownInboxProject, order: scene.app.preferences.sessionOrder, older: page.older)
@@ -162,8 +178,8 @@ struct InboxView: View {
         }
     }
 
-    private func sessionLink(_ row: SessionRow, space: String?, leads: Bool = false, under: SessionRow? = nil, heading: String? = nil) -> some View {
-        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space, openOn: scene.openElsewhere(row.key), leads: leads, under: under, elsewhere: under == nil ? row.chief(among: hub.rows)?.title : nil, heading: heading) { [moves = page.still.moves] in if Optional(moves).takesTap { scene.openClicked(row.key) } }
+    private func sessionLink(_ row: SessionRow, space: String?, leads: Bool = false, under: SessionRow? = nil, heading: String? = nil, atWork: Bool = false) -> some View {
+        SessionRowView(row: row, multiHost: hub.multiHost, shownSpace: space, openOn: scene.openElsewhere(row.key), leads: leads, under: under, elsewhere: under == nil ? row.chief(among: hub.rows)?.title : nil, heading: heading, atWork: atWork) { [moves = page.still.moves] in if Optional(moves).takesTap { scene.openClicked(row.key) } }
             .equatable()
             .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
             .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -187,7 +203,7 @@ struct InboxView: View {
 
     var body: some View {
         let project = scene.shownInboxProject
-        let inbox = hub.inbox(narrow: scene.narrow, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
+        let inbox = hub.inbox(narrow: scene.narrow, project: project, order: scene.app.preferences.sessionOrder, older: page.older, boxed: sidebarBeside)
         // As they stand under a finger, and over a box you write in.
         let drawn = page.drawn(inbox, on: project, closed: hub.hidden)
         let rows = project.map { p in hub.rows.filter { p.holds($0) } } ?? hub.rows
@@ -250,8 +266,8 @@ struct InboxView: View {
                 #if !targetEnvironment(macCatalyst)
                 // Sessions or notes on the title's line, and the filter.
                 InboxTitleLine(
-                    showsNotes: switches && !searching ? $scene.inboxShowsNotes : nil,
-                    filter: searching || showingNotes || drawn.everyone.isEmpty ? nil : FilterButton(counts: inbox.counts, picked: page.pick?.standing) { filter($0) }
+                    showsNotes: switches && !searching ? $scene.inboxShowsNotes : nil, sessions: sidebarBeside ? "Inbox" : "Sessions",
+                    filter: sidebarBeside || searching || showingNotes || drawn.everyone.isEmpty ? nil : FilterButton(counts: inbox.counts, picked: page.pick?.standing) { filter($0) }
                 ) {
                     InboxTitle(scene: scene, hub: hub, project: project, held: standing.holds, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: waits.asked, here: project != nil))
                 }
@@ -281,7 +297,7 @@ struct InboxView: View {
                     }
                 } else {
                 if let space {
-                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: drawn, page: page, filtered: page.pick != nil)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: drawn, page: page, filtered: !sidebarBeside && page.pick != nil)
                 }
                 if !needs.isEmpty {
                     NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, outside: outside, standing: standing)
@@ -300,13 +316,17 @@ struct InboxView: View {
                     Section { InboxLines(hub: hub, standing: standing, under: true).padding(.top, cards ? InboxView.cardStep : 0) }
                         .listSectionSeparator(.hidden)
                 }
+                if sidebarBeside {
+                    if space == nil { SpaceChiefCards(scene: scene, hub: hub, project: project, portal: portal, lists: drawn, page: page, filtered: false) }
+                    if !drawn.everyone.isEmpty { atWork(page.atWork(drawn), space: space?.name) }
+                }
                 if let notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
                     .environment(\.overList, "notices")
                 }
-                if !drawn.everyone.isEmpty { lists(drawn, space: space?.name, project: project, needs: waits) }
+                if !sidebarBeside, !drawn.everyone.isEmpty { lists(drawn, space: space?.name, project: project, needs: waits) }
                 if hub.awaitingState {
                     // The host hasn't answered yet (a cold launch, with no list kept from last
                     // time): rows on their way, not "No sessions running".
@@ -394,6 +414,8 @@ struct InboxView: View {
             }
         }
         .onChange(of: project) { tuckPending = true }
+        // Another page: nothing of the last one is held.
+        .onChange(of: sidebarBeside) { page.still.letGo() }
         .focused($listFocused)
         .onChange(of: search.pick) { _, key in if searching, let key { proxy.scrollTo(key) } }
         // From a terminal's line: at that question, open. Answered meanwhile, it's the Inbox as it is.
@@ -490,7 +512,7 @@ struct InboxView: View {
                 // what the sidebar's bar would.
                 if scene.narrow {
                     MoreMenu(scene: scene, inbox: true).tint(.primary)
-                } else {
+                } else if !sidebarBeside {
                     Menu { InboxGroupingPicker(scene: scene) } label: { Image(systemName: "rectangle.3.group") }
                         .accessibilityLabel("Group By")
                         .help("Group By")
@@ -644,6 +666,8 @@ struct SpaceChoices: View {
 struct InboxTitleLine<Title: View>: View {
     /// Nil: there are no notes to choose.
     let showsNotes: Binding<Bool>?
+    /// What the switch's other side is called: beside the sidebar the page has no list of sessions.
+    var sessions = "Sessions"
     /// Nil: there's nothing to filter. Beside the switch its place stays, so the switch does too.
     let filter: FilterButton?
     @ViewBuilder let title: Title
@@ -655,7 +679,7 @@ struct InboxTitleLine<Title: View>: View {
             title
             if showsNotes != nil || filter != nil {
                 HStack(spacing: 8) {
-                    if let showsNotes { InboxListSwitch(showsNotes: showsNotes) }
+                    if let showsNotes { InboxListSwitch(showsNotes: showsNotes, sessions: sessions) }
                     if let filter { filter.equatable() } else { Color.clear.frame(width: FilterButton.size, height: FilterButton.size) }
                 }
                 .padding(.trailing, 16 - InboxView.titleTrailing)
@@ -671,9 +695,10 @@ struct InboxTitleLine<Title: View>: View {
 /// a picker that's updated in it, as on a page that's drawn while sessions write, is set back and the press is lost.
 struct InboxListSwitch: UIViewRepresentable {
     @Binding var showsNotes: Bool
+    var sessions = "Sessions"
 
     func makeUIView(context: Context) -> UISegmentedControl {
-        let control = UISegmentedControl(items: ["Sessions", "Notes"])
+        let control = UISegmentedControl(items: [sessions, "Notes"])
         control.accessibilityIdentifier = "inbox-list-switch"
         control.setContentHuggingPriority(.required, for: .horizontal)
         control.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -685,6 +710,7 @@ struct InboxListSwitch: UIViewRepresentable {
     func updateUIView(_ control: UISegmentedControl, context: Context) {
         let coordinator = context.coordinator
         coordinator.showsNotes = $showsNotes
+        if control.titleForSegment(at: 0) != sessions { control.setTitle(sessions, forSegmentAt: 0) }
         guard coordinator.set != showsNotes else { return }
         coordinator.set = showsNotes
         control.selectedSegmentIndex = showsNotes ? 1 : 0
@@ -1083,6 +1109,7 @@ struct SessionRowView: View, Equatable {
             && lhs.heading == rhs.heading
             && lhs.question == rhs.question
             && lhs.crown == rhs.crown
+            && lhs.atWork == rhs.atWork
             && lhs.under?.title == rhs.under?.title
             && lhs.under?.spaceName == rhs.under?.spaceName
             && lhs.under?.dto.project == rhs.under?.dto.project
@@ -1112,6 +1139,8 @@ struct SessionRowView: View, Equatable {
     var question = false
     /// On its Space's page, over its box: its crown is by its name, and nothing it does changes its height.
     var crown = false
+    /// It's listed for what it does now: that's its second line, with how many files it has changed.
+    var atWork = false
     let open: () -> Void
     @Environment(\.theme) private var theme
     /// Increased when the row is selected in a focused list (filled with the accent).
@@ -1236,6 +1265,7 @@ struct SessionRowView: View, Equatable {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         (detail.isEmpty ? Text(verbatim: " ") : detailText(onAccent)).font(.ah(.footnote)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.said).lineLimit(1)
                         Spacer(minLength: 0)
+                        if let files { Text(files).font(.ah(.caption)).foregroundStyle(onAccent ? .white.opacity(0.8) : theme.said).fixedSize() }
                         if let openOn { OpenElsewhere(device: openOn) }
                         if row.dto.unsent > 0 {
                             Text("\(row.dto.unsent) not confirmed").font(.ah(.caption)).foregroundStyle(onAccent ? .white : theme.danger).fixedSize()
@@ -1347,7 +1377,12 @@ struct SessionRowView: View, Equatable {
         return [elsewhere.map { "Under \($0)" } ?? "", spaceLabel].filter { !$0.isEmpty }
     }
 
-    private var snippet: String? { asks ? "Needs you" : SessionSnippet.line(row.dto, open: isOpen) }
+    private var snippet: String? { asks ? "Needs you" : doing?.words ?? SessionSnippet.line(row.dto, open: isOpen) }
+
+    private var doing: (words: String, code: Bool)? { atWork ? SessionSnippet.now(row.dto) : nil }
+
+    /// "3 files", where it's listed for its work.
+    var files: String? { atWork ? SessionSnippet.changed(row.dto) : nil }
 
     /// It waits for you, and its card over the list says for what: here it's two words.
     private var asks: Bool { row.word == .needsYou && !question }
@@ -1368,6 +1403,7 @@ struct SessionRowView: View, Equatable {
     /// The last thing said alone, as drawn.
     func said(_ theme: Theme) -> Text? {
         guard let snippet else { return nil }
+        if let doing { return doing.code ? Text(doing.words).font(.ahMono(MacCheck.on ? .caption : .footnote)) : Text(AskParts.keepingPaths(doing.words)) }
         guard let lead, snippet.hasPrefix(lead.words) else { return Text(AskParts.keepingPaths(snippet)) }
         return Text(lead.words).foregroundStyle(theme[keyPath: lead.color]) + Text(AskParts.keepingPaths(String(snippet.dropFirst(lead.words.count))))
     }
@@ -1375,7 +1411,7 @@ struct SessionRowView: View, Equatable {
     /// `detail` as drawn, paths kept whole; on the accent's own fill in one color, where the lead's would vanish.
     private func detailText(_ onAccent: Bool) -> Text {
         if detail.isEmpty { return Text("") }
-        guard !onAccent, lead != nil, let said = said(theme) else { return Text(AskParts.keepingPaths(detail)) }
+        guard !onAccent, lead != nil || doing != nil, let said = said(theme) else { return Text(AskParts.keepingPaths(detail)) }
         return Text(AskParts.keepingPaths(place.isEmpty ? "" : place.joined(separator: " · ") + " · ")) + said
     }
 }

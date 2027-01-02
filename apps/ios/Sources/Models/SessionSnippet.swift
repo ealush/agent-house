@@ -22,6 +22,18 @@ enum SessionSnippet {
         return [agent.capitalized, LaunchState.shortModel(dto.model)].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// What a session at work does now, if its host says: a command as code ("$ pnpm test").
+    static func now(_ dto: SessionDTO) -> (words: String, code: Bool)? {
+        guard dto.status == .busy, let detail = dto.detail?.replacingOccurrences(of: "\n", with: " "), !detail.isEmpty else { return nil }
+        return (detail, detail.hasPrefix("$ "))
+    }
+
+    /// "3 files": with changes not committed.
+    static func changed(_ dto: SessionDTO) -> String? {
+        guard let files = dto.scm?.dirty, files > 0 else { return nil }
+        return files == 1 ? "1 file" : "\(files) files"
+    }
+
     /// What a draft's line begins with; a row draws it in the accent.
     static let draftLabel = "Draft:"
 

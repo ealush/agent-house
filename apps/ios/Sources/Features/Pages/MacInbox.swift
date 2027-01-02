@@ -1,8 +1,8 @@
 #if targetEnvironment(macCatalyst)
 import SwiftUI
 
-/// The Mac's Inbox: what needs you, then every session where it always stands (`InboxSections`), in one
-/// column. Its title, what it shows and New are in the window's bar.
+/// The Mac's Inbox: what needs you, then, beside the sidebar, the Chiefs, what works now and the notices; with the
+/// sidebar away, the notices and every session where it always stands (`InboxSections`), in one column. Its title, what it shows and New are in the window's bar.
 struct MacInbox: View {
     @Bindable var scene: SceneModel
     let hub: HubStore
@@ -32,17 +32,20 @@ struct MacInbox: View {
 
     var body: some View {
         let project = scene.shownInboxProject
-        let sections = beside.map { hub.chiefs(beside: $0, in: project, order: scene.app.preferences.sessionOrder) } ?? hub.inbox(narrow: false, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
+        // The sidebar has the sessions.
+        let board = beside == nil && scene.sidebarBesideInbox
+        let sections = beside.map { hub.chiefs(beside: $0, in: project, order: scene.app.preferences.sessionOrder) } ?? hub.inbox(narrow: false, project: project, order: scene.app.preferences.sessionOrder, older: page.older, boxed: board)
         // As they stand under the pointer, and over a box you write in.
         let lists = page.drawn(sections, on: project, closed: hub.hidden)
-        let groups = beside == nil ? groups(lists) : []
+        let filtered = !board && page.pick != nil
+        let groups = beside != nil || hub.rows.isEmpty ? [] : board ? [Group(title: Self.working, rows: page.atWork(lists))] : groups(lists)
         // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
         let all = hub.needs, waits = beside.map { hub.needs(beside: $0, in: project) } ?? all.narrowed(to: project)
         let elsewhere = project != nil && waits.count == 0 ? SpaceNeeds.elsewhere(all.count) : nil
         let requests = requests(beside == nil ? sections.waiting : waits.asks, waits), reviews = beside == nil ? sections.reviews : waits.reviews
         let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
         let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
-        let leads = SpaceChiefCards.lines(lists, filtered: page.pick != nil, scene: scene).filter(\.isSession).map(\.id)
+        let leads = SpaceChiefCards.lines(lists, filtered: filtered, scene: scene).filter(\.isSession).map(\.id)
         let order = groups.flatMap { lines($0).filter(\.isSession).map(\.id) }
         ScrollViewReader { proxy in
             List {
@@ -52,24 +55,29 @@ struct MacInbox: View {
                     HostBehindBanner(hub: hub).modifier(Plain())
                 }
                 if beside == nil, let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
-                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, page: page, filtered: page.pick != nil, lit: keyRow)
+                    SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, page: page, filtered: filtered, lit: keyRow)
                 }
                 needsYou(reviews, drawn, live: live, cards: cards)
                 if beside != nil {
                     if live.isEmpty, reviews.isEmpty { NothingElse(words: elsewhere).modifier(Plain()) }
                     SpaceChiefCards(scene: scene, hub: hub, project: project, portal: portal, lists: lists, page: page, filtered: false, lit: keyRow)
                 }
+                if board {
+                    if live.isEmpty, reviews.isEmpty, elsewhere == nil, !hub.rows.isEmpty { quiet("Nothing needs you.") }
+                    if project.map(\.isOutside) ?? true { SpaceChiefCards(scene: scene, hub: hub, project: project, portal: portal, lists: lists, page: page, filtered: false, lit: keyRow) }
+                }
                 // With the sidebar hidden, nothing else says so.
                 if beside == nil, let project, let elsewhere {
                     NeedsElsewhere(words: "Nothing needs you in \(project.title). \(elsewhere).") { scene.inboxProject = nil }.modifier(Plain())
                 }
+                if board { ForEach(groups) { group in list(group, of: lists, now: sections) } }
                 if let notices = waits.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
                     .environment(\.overList, "notices")
                 }
-                ForEach(groups) { group in list(group, of: lists, now: sections) }
+                if !board { ForEach(groups) { group in list(group, of: lists, now: sections) } }
                 if beside != nil {
                     EmptyView()
                 } else if hub.awaitingState {
@@ -90,6 +98,7 @@ struct MacInbox: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .standsStill(page.still, drawn: lists, over: drawn.map(\.id) + reviews.map { "\($0.stackId):\($0.pr):\($0.kind)" } + (waits.notices == nil ? [] : ["notices"]))
             .modifier(SettlesOnOpening(page: page, hub: hub, project: project, inBackground: scene.inBackground))
+            .onChange(of: board) { page.still.letGo() }
             .onAppear { here = true }
             .onDisappear { here = false }
             .onChange(of: here) { settle(requests) }
@@ -319,7 +328,8 @@ struct MacInbox: View {
         Section {
             if group.older { older(group.rows, open: scene.app.preferences.olderOpen) } else if let filter = group.filter {
                 FilterHeading(standing: filter, shown: page.pick.map(lists.counted(of:)) ?? group.rows) { page.choose(nil, of: now) }.modifier(Plain())
-            } else if group.headed { heading(group.title, nil) }
+            } else if group.headed { heading(group.title, group.title == Self.working && !group.rows.isEmpty ? group.rows.count : nil) }
+            if group.title == Self.working, group.rows.isEmpty { quiet("Nothing is working.") }
             ForEach(lines(group)) { line in
                 if case .team(let workers, let open) = line.part {
                     TeamLine(scene: scene, chief: line.row, workers: workers, open: open)
@@ -328,7 +338,7 @@ struct MacInbox: View {
                         .modifier(Plain())
                 } else {
                     let row = line.row, chief = line.chief
-                    MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, lit: keyRow == row.key, from: scene.from(row), under: chief, elsewhere: chief == nil ? row.chief(among: hub.rows)?.title : nil, heading: group.title) { if Optional(page.still.moves).takesTap { scene.openClicked(row.key) } }
+                    MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, lit: keyRow == row.key, from: scene.from(row), under: chief, elsewhere: chief == nil ? row.chief(among: hub.rows)?.title : nil, heading: group.title == Self.working ? "Working" : group.title, atWork: group.title == Self.working) { if Optional(page.still.moves).takesTap { scene.openClicked(row.key) } }
                         .padding(.leading, chief == nil ? 0 : 32)
                         .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                         .sessionSwipes(row: row, scene: scene, hub: hub)
@@ -373,6 +383,13 @@ struct MacInbox: View {
                 ForEach(recent) { item in HistoryRowView(item: item, scene: scene, hub: hub).modifier(Plain()) }
             }
         }
+    }
+
+    private static let working = "Working now"
+
+    /// That there's nothing of a kind, in words on the rows' edge.
+    private func quiet(_ words: String) -> some View {
+        Text(words).font(.ah(.callout)).foregroundStyle(theme.muted).padding(.leading, MacInboxRow.edge).padding(.bottom, MacSpace.s).modifier(Plain())
     }
 
     /// A row, not the list's own header: those stick over what scrolls under them, off the measure.
@@ -554,11 +571,13 @@ struct MacInboxRow: View {
     var question = false
     /// On its Space's page: its crown is by its name.
     var crown = false
+    /// It's listed for what it does now (`SessionRowView.atWork`).
+    var atWork = false
     let open: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, isOpen: crown, under: under, elsewhere: elsewhere, question: question) {}
+        let words = SessionRowView(row: row, multiHost: multiHost, shownSpace: shownSpace, isOpen: crown, under: under, elsewhere: elsewhere, question: question, atWork: atWork) {}
         Button(action: open) {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
@@ -584,6 +603,7 @@ struct MacInboxRow: View {
                 } else if row.dto.queued > 0 {
                     Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
                 }
+                if let files = words.files { Text(files).font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize().help("Changes not committed") }
                 if row.dto.pinned { PinMark(color: theme.muted) }
                 if row.word != .working {
                     Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize()
