@@ -11416,8 +11416,9 @@ li:first-child > .palette-section {
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px 16px 16px;
+  justify-content: safe center;
+  gap: 22px;
+  padding: 20px 16px 16px;
 }
 
 .ns-screen .ns-head {
@@ -17754,66 +17755,191 @@ select.space-select {
   gap: 8px;
 }
 
-/* New session: who, where, how, then the box, down one left edge. The agents wrap, a mark and a
-   name each; the chosen one is told by its weight, and nothing moves as you choose. */
+/* New session: the agents as marks in the middle, the one picked named under them, then where
+   and every setting. All of them are on the page, in centered rows of equal places. */
+.ns-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: center;
+}
+.ns-agents-box {
+  --ns-mark: 56px;
+  position: relative;
+  width: 100%;
+  max-width: 630px;
+}
 .ns-agents {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  justify-content: center;
+  row-gap: 12px;
 }
+/* Five to a row on a phone, seven on a wide page: fourteen are two even rows there. */
 .ns-tile {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
-  min-height: 32px;
-  padding: 0 10px 0 6px;
+  width: max(64px, 20%);
+  min-width: 0;
+  padding: 0;
   border: 0;
-  border-radius: var(--corner-block);
+  border-radius: 0;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: var(--type-14);
+  font-size: var(--type-12);
   cursor: pointer;
 }
-/* A finger's reach is the gap's too: 44 px a row, the pill itself 36. */
-:root[data-touch] .ns-agents {
-  gap: 8px 2px;
+@media (min-width: 761px) {
+  .ns-tile {
+    width: 90px;
+    font-size: var(--type-13);
+  }
 }
-:root[data-touch] :is(.ns-tile, .ns-set, .ns-trust) {
+/* A short phone (a browser's bars round the page) keeps every agent and every setting on it: the gaps close up, and
+   the name and the line under the folder, which only say again, go first. */
+@media (max-width: 760px) {
+  .ns-screen .ns-body {
+    gap: 16px;
+    padding-block: 14px 12px;
+  }
+}
+@media (max-width: 760px) and (max-height: 720px) {
+  .ns-agents-box {
+    --ns-mark: 52px;
+  }
+  .ns-picked,
+  .ns-lead {
+    display: none;
+  }
+  .ns-screen .ns-body {
+    gap: 12px;
+  }
+}
+/* A finger's reach is the gap's too. */
+:root[data-touch] :is(.ns-set, .ns-trust) {
   position: relative;
   min-height: 36px;
 }
-:root[data-touch] :is(.ns-tile, .ns-set, .ns-trust)::after {
+:root[data-touch] :is(.ns-set, .ns-trust)::after {
   content: '';
   position: absolute;
   inset: -4px 0;
 }
-.ns-tile:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
 .ns-tile .chip.xl {
-  width: 20px;
-  height: 20px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--ns-mark);
+  height: var(--ns-mark);
+  border: 1px solid color-mix(in srgb, var(--text) 15%, var(--read-edge));
   border-radius: var(--corner-tile);
+  background: var(--raised);
 }
 .ns-tile .chip.xl svg,
 .ns-tile .chip.xl img:not(.tile) {
-  width: 14px;
-  height: 14px;
+  width: 55%;
+  height: 55%;
 }
-:where(:root:not([data-touch])) .ns-tile:hover {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+@media (prefers-contrast: more) {
+  .ns-tile:not(.on) .chip.xl {
+    border-color: color-mix(in srgb, var(--text) 85%, var(--surface));
+  }
+}
+/* The keys' ring is round the mark. A finger has none: the picked one is how you tell. */
+.ns-tile:focus {
+  outline: none;
+}
+:root:is(:not([data-touch]), [data-hw-keyboard]) .ns-tile:focus-visible .chip.xl {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+:where(:root:not([data-touch])) .ns-tile:hover .chip.xl {
+  background: color-mix(in srgb, var(--text) 6%, var(--raised));
+}
+/* Over the on-screen keyboard they're one line that scrolls: smaller marks, five and a half of them, and an
+   end with more past it fades under a chevron (agentLine.ts). The name and the line under the folder go. */
+:root[data-keyboard] .ns-agents-box {
+  --ns-mark: 44px;
+}
+:root[data-keyboard] .ns-agents {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-inline: 6px;
+  scrollbar-width: none;
+}
+:root[data-keyboard] .ns-tile {
+  width: max(62px, calc(100% / 5.5));
+}
+:root[data-keyboard] :is(.ns-picked, .ns-lead) {
+  display: none;
+}
+:root[data-keyboard] .ns-screen .ns-body {
+  gap: 12px;
+  padding-block: 10px;
+}
+.ns-agents-box[data-after] .ns-agents {
+  mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+}
+.ns-agents-box[data-before] .ns-agents {
+  mask-image: linear-gradient(to left, black calc(100% - 36px), transparent);
+}
+.ns-agents-box[data-before][data-after] .ns-agents {
+  mask-image: linear-gradient(to right, transparent, black 36px calc(100% - 36px), transparent);
+}
+.ns-agents-box[data-before]::before,
+.ns-agents-box[data-after]::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--ns-mark) / 2 - 4px);
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  pointer-events: none;
+}
+.ns-agents-box[data-before]::before {
+  left: 2px;
+  rotate: -135deg;
+}
+.ns-agents-box[data-after]::after {
+  right: 2px;
+  rotate: 45deg;
 }
 .ns-tile.on {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: none;
   color: var(--text);
   font-weight: 600;
 }
+.ns-tile.on .chip.xl {
+  border: 2px solid var(--accent);
+  background: var(--accent-tint);
+}
+.ns-picked {
+  margin: 10px 0 -6px;
+  font-size: var(--type-22);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.ns-lead {
+  margin: 0;
+  max-width: 36em;
+  color: var(--muted);
+  font-size: var(--type-15);
+}
+/* A long name takes a little of the room beside its mark, then it's cut. */
 .ns-tile-name {
   display: grid;
-  max-width: 100%;
+  max-width: calc(100% + 14px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -17839,8 +17965,10 @@ select.space-select {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   position: relative;
+  width: 100%;
 }
 /* Either menu opens under the row, at its start: from its own button it would leave a phone's screen. */
 .ns-where .popover-wrap {
@@ -17869,7 +17997,9 @@ select.space-select {
 .ns-settings {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
+  width: 100%;
 }
 :root[data-touch] .ns-settings {
   gap: 8px 6px;
@@ -17890,12 +18020,18 @@ select.space-select {
   white-space: nowrap;
 }
 :root[data-touch] .ns-set {
-  padding: 0 12px;
-  font-size: var(--type-14);
+  padding: 0 11px;
 }
 /* One that may yet come (NewDialog.tsx, heldTree): its room, and nothing to see. */
 .ns-set.held {
   visibility: hidden;
+}
+/* It doesn't come, and others are on its line: they have the middle of it, and the line stays. */
+.ns-set.held[data-no] {
+  width: 0;
+  margin-inline-start: -6px;
+  padding: 0;
+  overflow: hidden;
 }
 .ns-set-name {
   color: var(--muted);
@@ -17934,7 +18070,7 @@ select.space-select {
 /* Its words are the box's target too, no wider than they are. */
 .ns-trust {
   align-items: center;
-  align-self: flex-start;
+  align-self: center;
   min-height: 24px;
   cursor: pointer;
 }
@@ -17949,6 +18085,9 @@ select.space-select {
   display: flex;
   flex-wrap: wrap;
   column-gap: 8px;
+}
+.narrow .ns-trust-says {
+  flex-direction: column;
 }
 .ns-trust-once {
   color: var(--muted);
@@ -17999,6 +18138,7 @@ select.space-select {
 }
 .ns-screen .ns-body > :is(.hint, .warn) {
   margin: 0;
+  text-align: center;
 }
 .ns-screen .send-btn .confirm-keys {
   display: none;
@@ -18020,5 +18160,5 @@ select.space-select {
   border-radius: var(--radius-full);
 }
 .ns-place-name {
-  color: var(--text);
+  color: var(--accent);
 }

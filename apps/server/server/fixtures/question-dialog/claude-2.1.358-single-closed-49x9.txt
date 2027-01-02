@@ -1,0 +1,9 @@
+  Ask  Header Color   Toppings   Layout
+   Submit
+
+  Which color should the orbit page have?
+  ❯ 1. Blue (Calm)
+       Calm blue header color for the orbit
+       page.
+ ↑ 1 more line · +2 more options
+  enter to select · esc to cancel

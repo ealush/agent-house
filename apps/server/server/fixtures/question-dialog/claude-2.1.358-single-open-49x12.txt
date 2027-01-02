@@ -1,0 +1,12 @@
+─────────────────────────────────────────────────
+  Ask  Header Color   Toppings   Layout
+   Submit
+
+  Which color should the orbit page have?
+  ↑ 2. Green (Fresh)
+       Fresh green header color for the orbit
+       page.
+  ❯ 3. Type something else
+  +1 more option
+  enter to submit · ctrl+g to edit in
+  Omarchy-launch-editor · esc to cancel
