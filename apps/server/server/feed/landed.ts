@@ -48,8 +48,8 @@ export async function markConversation(adapter: string, file: string | null): Pr
  * How many user turns in `file` are already `text`, word for word. Taken with the mark, before
  * the send. A rewritten transcript confirms that send only when one more than this is there.
  */
-export async function copiesBefore(file: string, text: string, adapter: string): Promise<number> {
-  if (!file || !ADAPTERS[adapter]) return 0;
+export async function copiesBefore(file: string, text: string, adapter: string): Promise<number | null> {
+  if (!file || !ADAPTERS[adapter]) return null;
   const { turns } = await turnsAfter(file, [{ adapter, file, size: 0, seq: 0, at: 0 }]);
   const want = reading(text);
   if (!want.words) return 0;
@@ -304,9 +304,10 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
   const size = (await stat(file).catch(() => null))?.size ?? 0;
   // A mark taken on a newline that now sits mid-line: the file was rewritten under it (Grok
   // rewrites chat_history.jsonl, and the old offset lands inside a longer line). Bytes from
-  // there on are not what was typed after: read from the start. An exact turn is the message
-  // only when `prior` says it wasn't already there; otherwise the older copy is not this send,
-  // and a miss is typed again. A mark taken mid-line was not a rewrite. The line was still
+  // there on are not what was typed after: read from the start. An exact turn is this send
+  // only when `prior` says one more copy is there. One copy left may be the old one or the new
+  // one, so it is not claimed and not typed again. No count at all is the same. A mark taken
+  // mid-line was not a rewrite. The line was still
   // being written, bytes before it are older, and an earlier copy of those words is not this send.
   const placed = await Promise.all(marks.map(async (mark) => {
     const at = mark.file === file ? mark.size : 0;
@@ -324,9 +325,14 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     ends.set(from, read);
   }
   const since = placed.map((p, i): Since => {
-    // `prior` was counted at the mark, so the whole file is accounted for: no new copy means it
-    // is not there. Without that count a miss stays unsure, and is not typed again.
-    if (p.stale) return { whole: typeof marks[i].prior === 'number', from: 0, came: () => true, skip: marks[i].prior ?? 0 };
+    // A count skips the copies already there. One more is this send. Anything else, including
+    // a mark that never counted, is not claimed and not typed again: a compaction can drop the
+    // old copy and leave only the new one, which looks the same as a send that never arrived.
+    if (p.stale) {
+      const prior = marks[i].prior;
+      if (typeof prior !== 'number') return { whole: false, from: 0, came: () => false };
+      return { whole: false, from: 0, came: () => true, skip: prior };
+    }
     const { at: from } = p;
     const mark = marks[i];
     const whole = ends.get(from) === size;

@@ -45,7 +45,7 @@ import { queuedForGood, queueSaved } from './queued.ts';
 import type { ExternalDelivery } from './external/ledger.ts';
 import { deliverExternal } from './external/delivery.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { confirms, conversationAnswered, copiesBefore, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
@@ -660,7 +660,7 @@ export class Core {
       },
       paste: (windowId, text, enter, w, id) => (w ? this.typeInto(w, text, enter, id) : t.pasteText(windowId, text, enter)),
       applyLaunchChange: (uid, change) => this.applyLaunchChange(uid, change),
-      transcriptMark: (w) => this.transcriptMark(w),
+      transcriptMark: (w, text) => this.transcriptMark(w, text),
       landed: (uid, sought) => this.landed(uid, sought),
       limited: (w) => this.atLimit(w),
       writing: async (w) => {
@@ -2243,11 +2243,16 @@ export class Core {
    * view reads it (any harness with a feed); null for one ah can't read (a shell, a
    * custom agent), which nothing then confirms.
    */
-  private async transcriptMark(w: WindowView): Promise<ConversationMark | null> {
+  private async transcriptMark(w: WindowView, text?: string): Promise<ConversationMark | null> {
     const adapter = this.feedOf(w.uid, w.agent);
     if (!confirms(adapter)) return null;
     const conversation = w.harnessId ?? this.registry.get(w.uid)?.harnessId;
-    return { ...(await markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId))), ...(conversation ? { conversation } : {}) };
+    const mark = { ...(await markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId))), ...(conversation ? { conversation } : {}) };
+    // How many turns were already these words. Every caller gets it, including a delivery from
+    // outside the queue. A failed count leaves it off: a later rewrite then claims nothing.
+    if (!text || !mark.file) return mark;
+    const prior = await copiesBefore(mark.file, text, adapter).catch(() => null);
+    return typeof prior === 'number' ? { ...mark, prior } : mark;
   }
 
   /** The file of the conversation a message was typed into; null while there's none. */
@@ -2888,7 +2893,7 @@ export class Core {
         blocked: async () => await this.exitedSince(w) || !!(await this.asksFirst(w)) || (await this.inputBox(w.id)) !== '',
         mark: async () => {
           await this.snapshots.turnStart(item.uid, item.text);
-          return this.transcriptMark(w);
+          return this.transcriptMark(w, item.text);
         },
         landed: async mark => (await this.landed(item.uid, [{ text: item.text, mark }]))[0]?.landed === 'yes',
         paste: async () => {

@@ -133,8 +133,10 @@ test('a transcript rewritten under the mark still has the message; one that is n
     const buf = readFileSync(file);
     assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
     assert.ok(buf.indexOf(said) < mark.size, 'the delivery itself is before the mark');
-    assert.equal(await conversationHas(mark, file, said), true);
-    assert.equal(await landing(mark, file, 'never typed this'), 'unsure', 'the boundary is gone: not typed again, nor said to be there');
+    const counted = { ...mark, prior: 0 };
+    assert.equal(await conversationHas(counted, file, said), true);
+    assert.equal(await landing(counted, file, 'never typed this'), 'unsure', 'the boundary is gone: not typed again, nor said to be there');
+    assert.equal(await landing(mark, file, said), 'unsure', 'no count of what was already there: not claimed');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -182,9 +184,11 @@ test('a rewritten transcript needs one more copy than was already there', async 
     const buf = readFileSync(file);
     assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
     assert.ok(buf.indexOf('continue') < mark.size);
-    assert.equal(await landing(marked, file, 'continue'), 'no');
-    assert.equal(await conversationAnswered(marked, file, 'continue'), false);
-    // The send did arrive, and the rewrite put that copy before the old offset.
+    // One copy left. It may be the old one (the send was lost) or the new one (compaction dropped the old). Neither is claimed, and neither is typed again.
+    assert.equal(await landing(marked, file, 'continue'), 'unsure');
+    assert.equal(await conversationAnswered(marked, file, 'continue'), true);
+    assert.equal(await landing(mark, file, 'continue'), 'unsure', 'a rewrite that never counted its copies is not a delivery');
+    // The send did arrive, and the older copy is still there too.
     writeFileSync(file, grokUser('continue') + grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
     assert.equal(await conversationHas(marked, file, 'continue'), true);
   } finally {
