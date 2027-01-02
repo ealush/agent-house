@@ -77,7 +77,7 @@ private struct CardGround: View {
 
     var body: some View {
         let clear = contrast == .increased
-        CardMark(place: place, fill: theme.cards(\.card), edge: clear ? theme.cards(\.edge) : nil, page: theme.cards(\.ground))
+        CardMark(place: place, fill: theme.cards(\.card), edge: theme.cards(clear ? \.edge : \.rim), page: theme.cards(\.ground))
             .overlay(alignment: .top) {
                 if place.line != .none {
                     Rectangle().fill(theme.cards(clear ? \.edge : \.line))

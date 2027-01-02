@@ -88,6 +88,12 @@ struct ThemePalette: Hashable, Sendable {
         return text
     }
 
+    /// The fill under the system's own white, which no theme can recolor: a prominent button's words, a switch's knob, a
+    /// chosen sidebar row. The accent, made deeper where it's a grey too pale for that (dark Graphite's).
+    var systemFill: String {
+        Self.greyByte(accent) != nil && Self.contrastWithWhite(accent) < 3 ? Self.underWhite(accent) : accent
+    }
+
     // The design system's derived layers, from the palette (so a host's Omarchy theme gets them too).
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
     /// The ring around a floating control, as a solid color: the text's, mixed into the ground it

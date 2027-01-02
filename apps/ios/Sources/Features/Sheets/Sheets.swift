@@ -305,7 +305,7 @@ struct NewSessionSheet: View {
                     Button(busy ? "Starting…" : "Start") { Task { await start() } }
                         .disabled(busy || preset == nil || cwd.trimmingCharacters(in: .whitespaces).isEmpty || dirProblem != nil || machineProblem != nil || placing || (machine == nil && tmuxSession == nil && newTmux.trimmingCharacters(in: .whitespaces).isEmpty))
                         .keyboardShortcut(.return, modifiers: .command)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
             // Each model brings its own effort: the one picked with it here, else the one it
@@ -639,7 +639,7 @@ struct FolderPicker: View {
                         dismiss()
                     }.keyboardShortcut(.return, modifiers: .command)
                     .disabled(model.listing == nil)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
             .task {
@@ -831,7 +831,7 @@ struct ForkSheet: View {
                         }
                     }.keyboardShortcut(.return, modifiers: .command)
                     .disabled(busy || info?.canFork != true)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
             .task {
@@ -976,7 +976,7 @@ struct SendToSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.busy ? "Sending…" : "Send") { Task { await send() } }.keyboardShortcut(.return, modifiers: .command)
                         .disabled(!model.canSend)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
             .onChange(of: model.pickedEnded) { model.look() }

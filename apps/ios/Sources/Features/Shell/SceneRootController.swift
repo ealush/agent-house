@@ -44,6 +44,7 @@ struct Themed<Content: View>: View {
             .environment(\.theme, resolved)
             .environment(\.pictureLook, app.preferences.pictureLook)
             .tint(resolved.accent)
+            .toggleStyle(AhSwitches(fill: resolved.systemFill))
             // ah's face for every Text that doesn't name its own: unset, a row's title, a
             // reply's prose and an answer's choices drew in SF Pro beside Rubik subtitles.
             .font(.ah(.body))

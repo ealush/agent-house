@@ -1,3 +1,4 @@
+#if !SWIFT_PACKAGE && canImport(UIKit)
 import SwiftUI
 import Testing
 import UIKit
@@ -25,3 +26,4 @@ private func hex(_ color: Color, _ style: UIUserInterfaceStyle) -> String {
     let one = Theme.resolve(.palette("nord"), omarchy: nil)
     #expect(!one.followsSystem && one.interfaceStyle == .dark)
 }
+#endif

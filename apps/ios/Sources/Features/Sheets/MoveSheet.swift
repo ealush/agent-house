@@ -76,7 +76,7 @@ private struct MoveForm: View {
                     Button(model.moveError == nil || model.asksAgain ? "Move" : "Try Again") { go() }
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!model.canMove || wait != nil)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                         .accessibilityIdentifier("move-session")
                 }
             }

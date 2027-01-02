@@ -99,7 +99,9 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(palettes.count == 19)
     for (name, palette) in palettes {
         let tones = CardTones(palette)
-        let rise = ThemePalette.contrast(tones.card, tones.ground)
+        // What bounds a card stands off the page: its fill, or its rim where the page is near white.
+        let rimmed = tones.rim != "#00000000"
+        let rise = ThemePalette.contrast(rimmed ? tones.rim : tones.card, tones.ground)
         #expect(rise >= (palette.isDark ? CardTones.rise.dark : CardTones.rise.light), "\(name): \(tones.card) on \(tones.ground) is \(rise)")
         #expect(rise < 1.35, "\(name): a card, not a panel of its own (\(rise))")
         #expect(ThemePalette.luminance(tones.card) > ThemePalette.luminance(tones.ground), "\(name): raised, not sunken")
@@ -117,4 +119,32 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
         #expect(min(ThemePalette.contrast(tones.edge, tones.card), ThemePalette.contrast(tones.edge, tones.ground)) >= CardTones.edges, "\(name): the edge")
     }
     #expect(CardTones.light.ground == ThemePalette.light.background && CardTones.dark.ground == ThemePalette.dark.background, "ah's own pages keep their ground")
+}
+
+@Test func onlyGraphitesLightPageIsNearWhiteUnderRimmedCards() throws {
+    let graphite = try #require(BuiltinPalette.named("graphite")), palette = graphite.palette, tones = CardTones(palette)
+    #expect(tones.ground == "#f7f7f7" && tones.card == "#ffffff")
+    #expect(ThemePalette.contrast(tones.rim, tones.card) >= CardTones.rise.light)
+    for ground in [tones.ground, tones.card] {
+        for words in [palette.text, tones.said, tones.asks, tones.limited] { #expect(ThemePalette.contrast(words, ground) >= 4.5, "\(words) on \(ground)") }
+    }
+    // Answers stand on a card, never on the page itself.
+    for place in [AnswerTones.Place.card, .asked] {
+        let tones = AnswerTones(palette, on: place)
+        #expect(ThemePalette.contrast(tones.edge, tones.under) >= CardTones.edges, "an answer's edge on \(tones.under)")
+    }
+    // No other palette has a rim, and none's ground moved.
+    let grounds = [
+        "ah dark": "#191a25", "ah light": "#eef0f4", "tokyo-night": "#1a1b26", "catppuccin-mocha": "#1e1e2e",
+        "catppuccin-latte": "#eff1f5", "nord": "#2e3440", "dracula": "#282a36", "gruvbox-dark": "#282828",
+        "gruvbox-light": "#fbf1c7", "solarized-dark": "#002b36", "solarized-light": "#f3ecda", "one-dark": "#282c34",
+        "monokai": "#272822", "github-dark": "#0d1117", "rose-pine": "#191724", "everforest": "#2d353b",
+        "kanagawa": "#1f1f28", "graphite-dark": "#0f0f0f",
+    ]
+    let others = [("ah dark", ThemePalette.dark), ("ah light", .light)] + BuiltinPalette.all.filter { $0.id != "graphite" }.map { ($0.id, $0.palette) }
+    #expect(others.count == grounds.count)
+    for (name, other) in others {
+        let own = CardTones(other)
+        #expect(own.ground == grounds[name] && own.rim == "#00000000", "\(name)")
+    }
 }

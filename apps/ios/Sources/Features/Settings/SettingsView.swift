@@ -9,6 +9,7 @@ struct SettingsView: View {
     /// The Mac's Settings window is named after the section it shows.
     var named: (SettingsSection?) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.settingsWindow) private var windowed
 
@@ -28,6 +29,8 @@ struct SettingsView: View {
                 }
                 .ahRow(sizeClass == .compact)
             }
+            // The chosen section is the system's fill, with white words.
+            .tint(theme.systemFill)
             .settingsListGround(sizeClass == .compact)
             .macSettingsSidebar(windowed)
             .navigationTitle("Settings")
@@ -1179,7 +1182,7 @@ private struct AgentsSection: View {
                             }
                         }.keyboardShortcut(.return, modifiers: .command)
                         .disabled(saving || name.isEmpty || command.isEmpty)
-                            .buttonStyle(.glassProminent)
+                            .ahProminent()
                     }
                 }
             }
@@ -1321,7 +1324,7 @@ private struct SubscriptionEditor: View {
                         }
                     }.keyboardShortcut(.return, modifiers: .command)
                     .disabled(saving || draft.name.isEmpty || draft.baseUrl.isEmpty || draft.model.isEmpty)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
         }
@@ -1748,7 +1751,7 @@ private struct EnvEditor: View {
                         Task { if await model.save(name: draft.name, value: value, secret: draft.secret) { close() } }
                     }.keyboardShortcut(.return, modifiers: .command)
                     .disabled(draft.name.isEmpty)
-                        .buttonStyle(.glassProminent)
+                        .ahProminent()
                 }
             }
         }

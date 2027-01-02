@@ -15,6 +15,13 @@ import Testing
     #expect(BuiltinPalette.listed.filter { $0.id != "graphite" }.allSatisfy { $0.darkSide == nil })
 }
 
+@Test func theSystemsWhiteReadsOnWhatItStandsOn() throws {
+    let graphite = try #require(BuiltinPalette.named("graphite")), dark = try #require(graphite.darkSide)
+    #expect(ThemePalette.contrastWithWhite(dark.systemFill) >= 4.5 && graphite.palette.systemFill == graphite.palette.accent)
+    let others = [ThemePalette.dark, .light] + BuiltinPalette.listed.map(\.palette)
+    #expect(others.allSatisfy { $0.systemFill == $0.accent })
+}
+
 @Test func onlyAGreyAccentHasGreyCharts() throws {
     let graphite = try #require(BuiltinPalette.named("graphite"))
     #expect(graphite.palette.greyChart == "#6e6e6e" && graphite.darkSide?.greyChart == "#9a9a9a")

@@ -38,9 +38,9 @@ private struct GlassButton<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)
         if prominent, let tint {
-            content.buttonStyle(.glassProminent).tint(tint)
+            content.buttonStyle(.glassProminent).tint(tint == theme.accentStrong ? theme.systemFill : tint)
         } else if prominent {
-            content.buttonStyle(.glassProminent)
+            content.ahProminent()
         } else {
             content.buttonStyle(.glass)
         }

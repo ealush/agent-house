@@ -424,6 +424,8 @@ struct Theme: Hashable, Sendable {
     private var plainFaint: Color { asks ? request(\.faint) : carded && tagged ? cards(\.tagFaint) : onACard ? cards(\.faint) : pair(\.faint) }
     var brand: Color { pair(\.brand) }
     var accent: Color { pair(\.accent) }
+    /// What tints a control the system writes on in white (`ThemePalette.systemFill`).
+    var systemFill: Color { Color(uiColor: shades { $0.systemFill }) }
     /// A link among words, on what they stand on (`LinkTones`): the one place that decides it.
     var link: Color { Color(uiColor: uiLink) }
     var uiLink: UIColor {
@@ -1573,4 +1575,26 @@ extension Font.Weight {
     /// Words at rest, beside a heading's 600: on a Mac regular, since Rubik's 500 and 600 look alike
     /// there and a whole list read as bold.
     static var rests: Font.Weight { MacCheck.on ? .regular : .medium }
+}
+
+extension View {
+    /// The system's prominent glass button, whose words it draws in white on the tint.
+    func ahProminent() -> some View { modifier(Prominent()) }
+}
+
+private struct Prominent: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content.buttonStyle(.glassProminent).tint(theme.systemFill)
+    }
+}
+
+/// Every switch, as the system draws it, on a tint its white knob shows on (`ThemePalette.systemFill`).
+struct AhSwitches: ToggleStyle {
+    let fill: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).tint(fill)
+    }
 }

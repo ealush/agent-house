@@ -141,7 +141,7 @@ struct ReviewBox: ViewModifier {
                 .environment(\.theme, theme.onCard)
                 .padding(padding)
                 .background(theme.cards(\.card), in: shape)
-                .overlay { if contrast == .increased { shape.strokeBorder(theme.cards(\.edge), lineWidth: 1) } }
+                .overlay { shape.strokeBorder(theme.cards(contrast == .increased ? \.edge : \.rim), lineWidth: 1) }
         } else if let elsewhere {
             content
                 .environment(\.theme, elsewhere.color == nil ? theme.inBox : theme)
