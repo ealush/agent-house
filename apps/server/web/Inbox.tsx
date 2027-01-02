@@ -42,6 +42,8 @@ import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
 import { NewButton, SectionLabel } from './PageHead.tsx';
+import { ComposerBar } from './Composer.tsx';
+import { toast } from './toast.tsx';
 import { Swipe } from './Swipe.tsx';
 import { incidentIn, needsBy, reviewIn, saidIn } from './needsPlace.ts';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, placedSpace, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
@@ -94,6 +96,8 @@ export type InboxGroup = 'status' | 'host' | 'project';
 
 type Props = {
   state: State;
+  /** In the side panel of this open session (its key): what the others need, the Chiefs and the notices, and neither list, search nor title. What that session asks stands in its own conversation. */
+  beside?: string;
   narrow: boolean;
   /** The sidebar is beside the page: it lists every session and has New session, so the Inbox leaves both to it. */
   sidebar: boolean;
@@ -184,16 +188,17 @@ const quietChoice = () => {
 };
 
 /** The home screen: what's blocked on you; then every session in a place that only you change, whatever it does: what's pinned, the Chiefs with their workers, the rest. Or by Space or host. */
-export function Inbox({ state: all, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, fromHere, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
+export function Inbox({ state: given, beside, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, fromHere, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
+  const all = beside ? { ...given, windows: given.windows.filter((w) => w.key !== beside) } : given;
   const spaces = useSpaces(all, (h) => clientFor(h));
   // How many outside agents wait to join, as OutsideNeeds finds them: part of what needs you.
   const [outside, setOutside] = useState(0);
   const [spaceDialog, setSpaceDialog] = useState<'settings' | null>(null);
   // The hosts that say which Space each session is in (`spaces` 3): there a project is never a Space.
   const spaced = spacedHosts(all, hostStateFor);
-  const projects = inboxProjects(all.windows, all.history, plainSpaces(spaces.lists), spaced);
+  const projects = inboxProjects(given.windows, all.history, plainSpaces(spaces.lists), spaced);
   const chosen = chosenProject(storedChoice, projects);
   const hubSpaces = spaces.lists.find((l) => l.host === all.hostname);
   const chosenSpace = chosen?.name ? spaceOn(spaces.lists, chosen.host, chosen.name) : null;
@@ -207,7 +212,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const toolFor = chosen?.name ? `${chosen.host}\n${chosen.name}` : '';
   useEffect(() => setSpaceTool(null), [toolFor]);
   const chosenHostState = chosen ? (hostStateFor?.(chosen.host) ?? all) : all;
-  const spacePage = usePortal(!!chosen?.name);
+  const spacePage = usePortal(!!chosen?.name && !beside);
   /** The chosen Space, as its page and its menu are told of it. */
   const its = chosen?.name ? { space: chosenSpace, spaceName: chosen.name, host: chosen.host, home: hostHome ? hostHome(chosen.host) : all.home, windows: state.windows, allWindows: all.windows, hostState: chosenHostState } : null;
   const abilities = its && spacePage ? spacePage.spaceAbilities(its) : null;
@@ -245,7 +250,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const by = groupBy === 'host' && !multiHost ? 'project' : groupBy;
   // The groups side by side, each in a place of its own: whatever a session does, no other group moves sideways.
   // The page is as wide for them in any state, so its title stands still.
-  const wide = useRoomFor(COLUMNS) && !narrow && !chosen;
+  const wide = useRoomFor(COLUMNS) && !narrow && !chosen && !beside;
   const columns = wide && by === 'status' && state.windows.length > 0;
   const waiting = pinsFirst(state.windows.filter((w) => w.status === 'waiting'));
   // In a Space, only what belongs there (needsPlace.ts).
@@ -403,6 +408,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   useEffect(() => whenIdle(() => void quietly(fetchPortal).then((m) => (portal = m), () => {})), []);
   // "/" finds, as in most lists a power user knows (GitHub, Gmail), unless you are typing.
   useEffect(() => {
+    if (beside) return;
     const slash = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
@@ -477,6 +483,44 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const title = chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox';
   const filterButton = useRef<HTMLButtonElement>(null);
   const filter = !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
+
+  const needsPart = (
+    <>
+      {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
+      {asks.length === 0 && (columns || beside) && !outside && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing {beside && 'else '}needs you.</p></>}
+      {asks.length > 0 && (
+        <>
+          {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
+          {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all) + outside} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
+          <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
+        </>
+      )}
+      {all.features?.externalAgents ? (
+        <Suspense fallback={null}>
+          <OutsideNeeds base={clientFor(state.hostname).base} asks={asks.length} onPending={setOutside} />
+        </Suspense>
+      ) : null}
+    </>
+  );
+  const noticesPart = notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length && !beside} onOpen={opener} />;
+  if (beside) {
+    const team = [...standing.pinned, ...standing.chiefs].filter((t) => t.w.supervision?.role === 'chief');
+    return (
+      <div className="panel-body mission-inbox inbox-beside" ref={flip} data-rove=".card-title:is(a, button), button.need-line, a.row, button.team-disclosure">
+        <div className="inbox-lists" {...standing.on} {...taps}>
+          {needsPart}
+          {team.length > 0 && (
+            <section aria-label={team.length > 1 ? 'Chiefs' : 'Chief'}>
+              <SectionLabel flip="h:chiefs">{team.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>
+              <Cards teams={team} allWindows={given.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} mine={standing.mine} box={(c) => [<ChiefBoxed key="box" c={c} client={clientFor(c.host)} />, null]} />
+            </section>
+          )}
+          {noticesPart}
+        </div>
+        <div className="kept-room" ref={room} aria-hidden />
+      </div>
+    );
+  }
 
   return (
     <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={title} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.team-disclosure, button.quiet-toggle, button.empty-recent-row'}>
@@ -582,21 +626,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {!incidents.length && empty}
 
             <div className="inbox-col">
-            {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
-            {asks.length === 0 && columns && !outside && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
-            {asks.length > 0 && (
-              <>
-                {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
-                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all) + outside} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
-                <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
-              </>
-            )}
-            {all.features?.externalAgents ? (
-              <Suspense fallback={null}>
-                <OutsideNeeds base={clientFor(state.hostname).base} asks={asks.length} onPending={setOutside} />
-              </Suspense>
-            ) : null}
-            {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
+            {needsPart}
+            {noticesPart}
             </div>
             {/* What isn't there isn't lost. */}
             {only && filter && (
@@ -1092,6 +1123,13 @@ export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: N
 const NONE: Win[] = [];
 /** The same in cards: a Chief with its workers is one of its own. */
 const Cards = ({ teams, ...rows }: RowsProps & { teams: Team[] }) => cardsOf(teams).map((card) => <Rows key={card[0].w.key} teams={card} {...rows} />);
+
+/** A Chief's message box in its card: the session's own (the app's ChiefComposer), with chips, long pastes, @ files, files, the mic, the draft kept. */
+export const ChiefBoxed = ({ c, client }: { c: Win; client: HostApi }) => (
+  <div className="space-chief-quick">
+    <ComposerBar client={client} target={c.uid} agent={c.agent} w={c} chief onSent={(r) => toast(r.outcome === 'queued' ? `Queued for ${c.title || c.name}` : `Sent to ${c.title || c.name}`)} />
+  </div>
+);
 
 type RowApi = { open: (w: Win) => void; bind: ReturnType<typeof usePressMenu>['bind']; actions: SessionActions };
 

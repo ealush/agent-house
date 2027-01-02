@@ -72,6 +72,8 @@ import { cutOff, errorText } from './errors.ts';
 import { backToList, sectionName, sectionHash, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewCalls.ts';
 import { ReviewContext } from './reviewContext.ts';
+import { SessionInboxContext } from './sessionInbox.ts';
+import { needsBeside } from './needsPlace.ts';
 import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
@@ -1736,6 +1738,45 @@ export function App({ onLock }: { onLock: () => void }) {
     return () => stops.forEach((f) => f());
   }, [shown, !!selected, peek, !!state]);
 
+  /** The Inbox: the page, or beside an open session what the others need (`beside`: its key). */
+  const inboxPage = (beside?: string) => (
+    <Inbox
+      beside={beside}
+      state={stateHere!}
+      narrow={narrow}
+      sidebar={!narrow && !tight && sideOpen}
+      groupBy={inboxGroup}
+      setGroupBy={setInboxGroup}
+      project={inboxProject}
+      setProject={setInboxProject}
+      onOpen={(w, reply) => {
+        open(w.key);
+        if (reply) setReplyKey((n) => n + 1);
+      }}
+      onOpenKey={open}
+      fromHere={() => fromHere()}
+      onAnswer={answer}
+      clientFor={clientFor}
+      onNew={(where) => setCreating(where ?? {})}
+      refresh={refresh}
+      hostHome={(h) => hostState(h)?.home ?? state!.home}
+      hostStateFor={(h) => hostState(h)}
+      onSettings={() => go({ page: 'settings', selected: null })}
+      onOpenNote={openNote}
+      onReview={openReview}
+      onResume={(h) => resume(h.host, h.ref)}
+      onOpenHistory={(h) => open(keyFor(h.host, h.ref))}
+      search={inboxSearch}
+      setSearch={setInboxSearch}
+      focusSearch={focusSearch}
+      touch={touch}
+      onOpenHit={openSearchHit}
+      onForget={forget}
+      onFork={(h) => setForking({ ref: h.ref, host: h.host, runsOn: h.runsOn, harness: h.harness, title: h.title })}
+      onMove={(h) => setMoving({ ref: h.ref, host: h.host, title: h.title, live: false, on: h.runsOn?.id, copies: !h.runsOn })}
+      onCancelSearch={narrow ? cancelSearchTab : undefined}
+    />
+  );
   // The top-level page (and, on a phone, its tab bar). On a phone it also lies under a
   // session while a swipe pulls the session away (backSwipe.ts).
   const pages = state && (
@@ -1763,41 +1804,7 @@ export function App({ onLock }: { onLock: () => void }) {
           <Settings onLocked={onLock} onNotifyChange={(on) => (pushActive.current = on)} features={state?.features} state={state} />
         </Suspense>
       ) : (
-        <Inbox
-          state={stateHere!}
-          narrow={narrow}
-          sidebar={!narrow && !tight && sideOpen}
-          groupBy={inboxGroup}
-          setGroupBy={setInboxGroup}
-          project={inboxProject}
-          setProject={setInboxProject}
-          onOpen={(w, reply) => {
-            open(w.key);
-            if (reply) setReplyKey((n) => n + 1);
-          }}
-          onOpenKey={open}
-          fromHere={() => fromHere()}
-          onAnswer={answer}
-          clientFor={clientFor}
-          onNew={(where) => setCreating(where ?? {})}
-          refresh={refresh}
-          hostHome={(h) => hostState(h)?.home ?? state.home}
-          hostStateFor={(h) => hostState(h)}
-          onSettings={() => go({ page: 'settings', selected: null })}
-          onOpenNote={openNote}
-          onReview={openReview}
-          onResume={(h) => resume(h.host, h.ref)}
-          onOpenHistory={(h) => open(keyFor(h.host, h.ref))}
-          search={inboxSearch}
-          setSearch={setInboxSearch}
-          focusSearch={focusSearch}
-          touch={touch}
-          onOpenHit={openSearchHit}
-          onForget={forget}
-          onFork={(h) => setForking({ ref: h.ref, host: h.host, runsOn: h.runsOn, harness: h.harness, title: h.title })}
-          onMove={(h) => setMoving({ ref: h.ref, host: h.host, title: h.title, live: false, on: h.runsOn?.id, copies: !h.runsOn })}
-          onCancelSearch={narrow ? cancelSearchTab : undefined}
-        />
+        inboxPage()
       )}
       {narrow && (
         <>
@@ -1937,6 +1944,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <JobsContext.Provider value={jobsHere}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
+    <SessionInboxContext.Provider value={narrow || !stateHere ? null : { draw: (w) => inboxPage(w.key), count: (w) => needsBeside(stateHere, w, sideSpace, spaced) }}>
     <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>
     <div
@@ -2341,6 +2349,7 @@ export function App({ onLock }: { onLock: () => void }) {
     </div>
     </SessionActionsContext.Provider>
     </HandoffContext.Provider>
+    </SessionInboxContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
     </JobsContext.Provider>

@@ -62,6 +62,7 @@ const BASE_ICONS = {
   'panel-queue': 'queue',
   'panel-snapshots': 'history',
   'panel-preview': 'globe',
+  'panel-inbox': 'inbox',
   'panel-stack': 'stack',
   'panel-terminal': 'terminal',
   'pick-model': 'model',

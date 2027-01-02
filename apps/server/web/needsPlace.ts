@@ -1,5 +1,6 @@
 import type { HistoryItem, InterruptionsState, ReviewAlert, State, Win } from './api.ts';
-import { inProject, type InboxProject, type SpacedHosts } from './inboxProject.ts';
+import { inProject, placedSpace, type InboxProject, type SpacedHosts } from './inboxProject.ts';
+import { needsYou } from './status.ts';
 
 // Where what needs you belongs (docs/spec/17-spaces.md): the main Inbox has all of it, a Space's page only its own.
 // A session's request is its session's; a question, and what an agent told you, that of the session that asked or
@@ -50,6 +51,12 @@ function needsPlaced(state: Has, place: (x: Placed) => string): Placed[] {
   for (const i of state.interruptions?.incidents ?? []) placed.push(...new Map(cutOffBy(state, i.id).map((h) => [place(h), h])).values());
   return placed.filter((x) => !!x);
 }
+
+/** How many others need you beside an open session: in the chosen Space, or anywhere. What the session itself asks is in it. */
+export const needsBeside = (state: Has, w: Pick<Win, 'key'>, p: InboxProject | null, spaced: SpacedHosts): number => {
+  const others = { ...state, windows: state.windows.filter((x) => x.key !== w.key) };
+  return p ? (needsBy(others, (x) => `${x.host}\n${placedSpace(x, spaced)}`).get(`${p.host}\n${p.name}`) ?? 0) : needsYou(others);
+};
 
 /** How many need you, by `place`. */
 export function needsBy(state: Has, place: (x: Placed) => string): Map<string, number> {

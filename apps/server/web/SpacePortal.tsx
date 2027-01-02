@@ -1,4 +1,3 @@
-import { ComposerBar } from './Composer.tsx';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
@@ -41,7 +40,7 @@ import { buildSpaceChiefBrief, checkWords, doneButFailed, expandSpacePath, notes
 import { canonicalProjectPath } from './inboxProject.ts';
 import { chiefsInSpace } from './spaceWins.ts';
 import { laidOut, yourDoing } from './stay.ts';
-import type { ChiefBox } from './Inbox.tsx';
+import { ChiefBoxed, type ChiefBox } from './Inbox.tsx';
 import type { useStanding } from './inboxLayout.ts';
 import { useNotes } from './useNotes.ts';
 import { catalogOf } from './presets.ts';
@@ -377,10 +376,7 @@ export function SpacePortal({
           {/* A Chief the Space has, over its sessions; with none, nothing (a Space needn't have one). */}
           <section className="space-chiefs" aria-label="Chief of Staff" {...besideBox(holds)}>
             {chiefCards((c) => [
-              // The session's own box (the app's ChiefComposer): chips, long pastes, @ files, files, the mic, the draft kept.
-              <div className="space-chief-quick" key="box">
-                <ComposerBar client={client} target={c.uid} agent={c.agent} w={c} chief onSent={(r) => toast(r.outcome === 'queued' ? `Queued for ${c.title || c.name}` : `Sent to ${c.title || c.name}`)} />
-              </div>,
+              <ChiefBoxed key="box" c={c} client={client} />,
               <ChiefWakes key="wakes" chief={c} client={client} unmanaged={unmanaged.length} onAdoptAll={() => void adoptAll(c)} />,
             ])}
           </section>

@@ -634,9 +634,10 @@ session names it by its uid, and opens it where it runs: a review's **Made in** 
 
 ## Side panels
 
-One panel at a time beside the session (desktop: resizable, ⌃⌥1–7; phone: a
-sheet from the session's menu). The panels you go between are tabs by name,
-in one order everywhere: Diff, Files, Terminal, Preview. Stack (REV-11), Side
+One panel at a time beside the session (desktop: resizable, ⌃⌥0–7; phone: a
+sheet from the session's menu). First the Inbox (VIEW-21), by its mark, and a
+hairline: it is everybody's, the others are this session's. The panels you go
+between are tabs by name, in one order everywhere: Diff, Files, Terminal, Preview. Stack (REV-11), Side
 chat, Queue and Snapshots are in the **···** beside them, each with its
 shortcut, and stand with the tabs while open; Queue does so with its count
 whenever something waits. × closes the panel, and the header's panel button
@@ -645,6 +646,17 @@ Agent-only panels are absent for a shell. The header is 36 px (44 for a
 finger), quieter than the session's title, the open one on a neutral tint; the
 names and everything under them start on one line, 16 px in. A panel with
 nothing in it says so in one line at the top.
+
+### VIEW-21 · Inbox — shipped (web, desktop)
+
+What the other sessions need, without leaving this one (⌃⌥0): their requests, answered
+in place as on the Inbox's page (ATT-2), then the Chief's card with its message box, then
+the notices. The Space chosen in the sidebar is this tab's too (ATT-1). What the open session
+asks stays in its conversation: the tab neither lists nor counts it, and a Chief that's open
+has no card here. The tab says how many others need you; while the panel is closed its
+button in the header does. Nothing opens the panel or changes its tab by itself, and the
+tab you're on stays from session to session. There is no list of sessions in it (the
+sidebar has that), no search, and none of it on a phone, where the Inbox is a page away.
 
 ### VIEW-9 · Diff — shipped
 

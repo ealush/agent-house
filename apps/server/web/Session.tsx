@@ -15,7 +15,7 @@ import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
-import { statusWord } from './status.ts';
+import { needWords, statusWord } from './status.ts';
 import { workersOf } from './spaceWins.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
@@ -33,6 +33,7 @@ import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
 import { reviewCalls } from './reviewCalls.ts';
 import type { Panel } from './SidePanel.tsx';
+import { SessionInboxContext } from './sessionInbox.ts';
 /** The side panel's frame, once the page is idle, or as a panel opens: its place is held until then. */
 const SidePanel = partOf(() => import('./SidePanel.tsx').then((m) => m.SidePanel));
 /** How its checkout was set up: few sessions have any to tell of. Until it's here the header is as without one. */
@@ -149,7 +150,7 @@ function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void]
 }
 
 /** "iPad and Mac" — other devices looking at this session right now. */
-function others(devices: string[]): string | null {
+function otherDevices(devices: string[]): string | null {
   const rest = [...devices];
   const mine = rest.indexOf(deviceName());
   if (mine >= 0) rest.splice(mine, 1);
@@ -217,7 +218,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // The stack a session builds is read on the host Review lives on, in a git checkout.
   const reviewHost = useContext(ReviewContext)?.host;
   const stackTab = reviewHost === w.host && !!w.branch && reviewable;
-  const has: Record<Panel, boolean> = { terminal: terminalSupported, diff: true, stack: stackTab, files: filesThere, chat: there, queue: queueShown, snapshots: turns && there, preview: there };
+  /** The Inbox beside it: the other sessions' (App). */
+  const inbox = useContext(SessionInboxContext);
+  const others = inbox?.count(w) ?? 0;
+  const has: Record<Panel, boolean> = { inbox: !!inbox, terminal: terminalSupported, diff: true, stack: stackTab, files: filesThere, chat: there, queue: queueShown, snapshots: turns && there, preview: there };
   const panel: Panel | '' = !storedPanel || has[storedPanel] ? storedPanel : has.files ? 'files' : w.branch ? 'diff' : queueShown ? 'queue' : '';
   const tab = tabPicked === 'main' || has[tabPicked] ? tabPicked : 'main';
   // Last non-empty panel, so the single header toggle reopens where you left off.
@@ -237,6 +241,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // ah.panel, but collapsed is not, so the panel would expand in every pane
   // just as the space gets tighter. Start collapsed; the toggle still opens it.
   const [panelCollapsed, setPanelCollapsed] = useState(() => !!panePath);
+  /** How many others need you, on the panel's button: open, it's on the panel's tab. */
+  const tells = others > 0 && (!panel || panelCollapsed);
   // Open when the session opened: there already. Opened later: it slides out from the edge.
   const panelAtOpen = useRef(!!panel && !panelCollapsed);
   if (!panel || panelCollapsed) panelAtOpen.current = false;
@@ -410,7 +416,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }, [replyKey]);
   const keysEnabled = keysPref === 'on' || (keysPref === 'auto' && touch);
   const showKeys = keysEnabled && tab === 'main' && view === 'terminal';
-  const elsewhere = others(w.devices);
+  const elsewhere = otherDevices(w.devices);
 
   /**
    * Give the session the keyboard: its terminal, or in the GUI its composer. Claimed every
@@ -753,6 +759,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (narrow) setTab(tab === p ? 'main' : p);
     else openPanel(p);
   };
+  useCommand('panel-inbox', () => togglePanel('inbox'), active && !!inbox);
   useCommand('panel-terminal', () => togglePanel('terminal'), active && terminalSupported);
   useCommand('panel-diff', () => togglePanel('diff'), active && !!diffTab);
   useCommand('panel-files', () => togglePanel('files'), active && filesThere);
@@ -870,6 +877,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           if (latest.current.narrow) setTab('main');
         }}
       />
+    ) : p === 'inbox' ? (
+      inbox!.draw(w)
     ) : p === 'queue' ? (
       hasComposer ? (
         <div className="queue-panel queue-dock">
@@ -982,11 +991,11 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // By what you'd come for: the session itself, its branch, handing it on, how it's shown. What the header and the
   // side panel already offer on a desktop (its branch, its review) isn't said again here; a phone's header has no
   // room for them, so there the menu is where they are. The panels are one line, on every device.
-  const panelItems: MenuEntry[] = (['terminal', 'diff', 'files', 'preview', 'stack', 'chat', 'queue', 'snapshots'] as const)
+  const panelItems: MenuEntry[] = (['inbox', 'terminal', 'diff', 'files', 'preview', 'stack', 'chat', 'queue', 'snapshots'] as const)
     .filter((p) => has[p] && (p !== 'diff' || diffTab))
     .map((p) => ({
       id: `panel-${p}`,
-      label: p === 'terminal' ? 'Terminal' : L(`panel-${p}`),
+      label: p === 'terminal' ? 'Terminal' : p === 'inbox' ? 'Inbox' : L(`panel-${p}`),
       onAction: go(() => togglePanel(p)),
       end: p === 'terminal'
         ? w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-hidden>●</span>
@@ -1227,7 +1236,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           {!narrow && reviewLink}
           {!narrow && (
             <button
-              className="icon-btn"
+              className={`icon-btn ${tells ? 'says-needs' : ''}`}
               onClick={() => {
                 if (panel && !panelCollapsed) setPanelCollapsed(true);
                 else if (panel) setPanelCollapsed(false);
@@ -1236,11 +1245,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   setPanelCollapsed(false);
                 }
               }}
-              aria-label="Toggle panel"
+              aria-label={others ? `Toggle panel, ${needWords(others)} elsewhere` : 'Toggle panel'}
               aria-pressed={!!panel && !panelCollapsed}
               title={shortcutTitle(`Side panel: ${lastPanel}${w.queued > 0 ? ` (Queue ${w.queued})` : ''}`, 'toggle-panel')}
             >
               <Icon name={panel && !panelCollapsed ? 'panel-hide' : 'panel'} size={16} />
+              {tells && <span className="panel-needs">{others}</span>}
             </button>
           )}
           <div className="menu-wrap">
@@ -1306,6 +1316,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             onReset={resetPanelWidth}
             arrive={!panelAtOpen.current}
             queued={w.queued}
+            needs={others}
             chats={panel === 'chat' ? chatHistory : null}
             onChats={setChatHistory}
             onClose={closePanel}
