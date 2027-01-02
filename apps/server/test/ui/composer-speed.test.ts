@@ -9,7 +9,8 @@
 // layout and paint, as a person sees it. That includes the wait for the frame clock: a key just
 // after a frame waits up to 16.7 ms with the page idle, however quick the page is, and a busy runner
 // has more such keys. So the 95th percentile is judged on the key's work, that wait left out; the
-// whole time is judged at its median (work put off into the wait shows there) and its slowest. Component counts come from a stand-in React DevTools hook
+// whole time is judged at its median (work put off into the wait shows there) and its slowest. The words
+// are typed three times, and a pause of the runner is told from the page's work (keyRounds.ts). Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
 // 4× CPU is a slower phone on a slower runner: over GitHub's a plain key took 7 to 26 ms there, and a new
 // line 22 to 68. So a new line is judged by what it would take on the usual one (newLineScale.ts, which
@@ -26,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { ownPageOnly } from './ownPage.ts';
+import { keysOver, ownLongTask, type KeyReading } from './keyRounds.ts';
 import { newLineThere, PHONE_NEW_LINE } from './newLineScale.ts';
 import { chrome } from './reviewHost.ts';
 import { overHttp } from './overHttp.ts';
@@ -37,7 +39,7 @@ const skip = chrome ? false : 'no Chromium';
 const BUDGET = {
   /** A key's work (its events handled, its frame drawn), the 95th percentile; and a key to its painted frame, the median. Room left in a 60 Hz frame. */
   key: 12,
-  /** The slowest key of all. */
+  /** The slowest key of all; and the most of the processor's time the page may use at any one. */
   keyMax: 33,
   /** Components one keystroke draws: the box (and the send button when it turns on), not its tray, chips, tiles or settings. */
   componentsPerKey: 3,
@@ -56,6 +58,9 @@ const BUDGET = {
 };
 /** A phone at 4× CPU: what a mid-range phone feels. */
 const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: PHONE_NEW_LINE, longTask: 100 };
+/** What is typed, and how often: an odd number (keyRounds.ts). */
+const WORDS = 'Please refactor the ranking so the inbox stays quick while typing';
+const ROUNDS = 3;
 /** Chips timed, each its own quote (the same one twice is one chip). */
 const CHIPS = 5;
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
@@ -225,6 +230,19 @@ const disarm = (page: Page) => page.evaluate(() => {
   return { ...w.__cspeed, keys: [...w.__keys] };
 });
 
+/** The processor's time the page's main thread has used since the last call, ms. What stops the page from outside isn't in it. */
+async function processorTime(page: Page): Promise<() => Promise<number>> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  let was = 0;
+  return async () => {
+    const now = (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000;
+    const used = now - was;
+    was = now;
+    return used;
+  };
+}
+
 type Action = 'at' | 'slash' | 'chip' | 'paste';
 
 /** From an action in the page to the frame that shows its result, ms. (The page's CSP allows no eval: each is named here.) */
@@ -286,22 +304,40 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   await counted.ctx.close();
   assert.deepEqual(counted.errors, []);
   const { ctx, page, box, errors } = await openLong(options, cpu);
-  // Typing: a sentence, a key every 60 ms as a quick typist.
-  await arm(page);
-  await page.keyboard.type('Please refactor the ranking so the inbox stays quick while typing', { delay: 60 });
-  await page.waitForTimeout(500);
-  const typing = await disarm(page);
-  const keys = typing.keys.map((k) => k.ms);
-  const work = typing.keys.map((k) => k.work);
+  const used = await processorTime(page);
+  // Typing: a sentence, a key every 60 ms as a quick typist, and again.
+  const rounds: KeyReading[][] = [];
+  const typingLong: number[] = [];
+  for (let n = 0; n < ROUNDS; n++) {
+    await box.fill('');
+    await page.waitForTimeout(300);
+    await arm(page);
+    const cpu: number[] = [];
+    await used();
+    for (const key of WORDS) {
+      await page.keyboard.type(key);
+      await page.waitForTimeout(60);
+      cpu.push(await used());
+    }
+    await page.waitForTimeout(500);
+    const typed = await disarm(page);
+    assert.equal(typed.keys.length, WORDS.length, 'every key timed once');
+    rounds.push(typed.keys.map((k, i) => ({ ...k, cpu: cpu[i] })));
+    typingLong.push(...typed.longTasks);
+  }
+  const { ms: keys, work, cpuMax } = keysOver(rounds);
   const perKey = counts.perCommit.length ? pct(counts.perCommit, 95) : 0;
   const drawn = Object.keys(counts.byName);
   // The box growing a line at a time: Shift+Enter, then a word.
   await box.fill('');
   await arm(page);
+  const lineCpu: number[] = [];
+  await used();
   // Each a line more until the box's ceiling (eight lines, as the app's).
   for (let i = 0; i < 7; i++) {
     await page.keyboard.press('Shift+Enter');
     await page.waitForTimeout(150);
+    lineCpu.push(await used());
   }
   await page.waitForTimeout(300);
   const growing = await disarm(page);
@@ -341,11 +377,14 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
     keyMax: r1(Math.max(0, ...keys)),
     workP50: r1(pct(work, 50)),
     workP95: r1(pct(work, 95)),
+    keyCpuMax: r1(cpuMax),
+    /** Each round's slowest key as it was, pauses too: which key, its ms, and the page's own of them. */
+    slowest: rounds.map((round) => round.reduce((most, k, i) => (k.ms > most[1] ? [i, r1(k.ms), r1(k.cpu)] : most), [0, 0, 0])),
     keys: keys.length,
     componentsPerKeyP95: perKey,
     commits: counts.perCommit.length,
     drawn: Object.entries(counts.byName).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join(' '),
-    longTasks: typing.longTasks,
+    longTasks: typingLong,
     growP50: r1(pct(grew, 50)),
     growMax: r1(Math.max(0, ...grew)),
     ...(cpu > 1 ? { growUsual: r1(newLineThere(pct(grew, 50), pct(keys, 50))) } : {}),
@@ -362,14 +401,15 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   await page.getByRole('button', { name: /^Remove/ }).first().click().catch(() => {});
   await ctx.close();
   assert.deepEqual(errors, []);
-  assert.ok(keys.length >= 50, `keys measured: ${keys.length}`);
   assert.ok(numbers.workP95 <= budget.key, `${label}: a key's work, p95 ${numbers.workP95} ms > ${budget.key}`);
   assert.ok(numbers.keyP50 <= budget.key, `${label}: a key to its frame, median ${numbers.keyP50} ms > ${budget.key}`);
   assert.ok(numbers.keyMax <= budget.keyMax, `${label}: the slowest key ${numbers.keyMax} ms > ${budget.keyMax}`);
+  assert.ok(numbers.keyCpuMax <= budget.keyMax, `${label}: one key took the page ${numbers.keyCpuMax} ms of the processor's time > ${budget.keyMax}`);
   assert.ok(perKey <= budget.componentsPerKey, `${label}: ${perKey} components per keystroke > ${budget.componentsPerKey} (${numbers.drawn})`);
   const wrong = drawn.filter((n) => NOT_PER_KEY.includes(n));
   assert.deepEqual(wrong, [], `${label}: typing drew ${wrong.join(', ')}`);
-  assert.ok(Math.max(0, ...typing.longTasks, ...growing.longTasks) <= budget.longTask, `${label}: a long task while typing: ${[...typing.longTasks, ...growing.longTasks]}`);
+  const long = Math.max(ownLongTask(typingLong, cpuMax), ownLongTask(growing.longTasks, Math.max(...lineCpu)));
+  assert.ok(long <= budget.longTask, `${label}: a long task while typing: ${r1(long)} ms of the page's own (${[...typingLong, ...growing.longTasks]})`);
   const grow = numbers.growUsual ?? numbers.growP50;
   assert.ok(grow <= budget.grow, `${label}: a new line to its frame, median ${grow} ms > ${budget.grow} (${numbers.growP50} ms here, where a key takes ${numbers.keyP50})`);
   assert.ok(numbers.at <= budget.suggest && numbers.slash <= budget.suggest, `${label}: lists took @ ${numbers.at} / ${numbers.slash} ms > ${budget.suggest}`);
