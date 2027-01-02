@@ -1038,15 +1038,16 @@ async function wholeFirst<T extends { text: string; over: string; history: numbe
   }
 }
 
-/** A window's rows, how wide it is, and what stands over them where a setup's line has been typed there: one answer, so they belong together. */
+/** A window's rows, how wide it is, what its agent's hooks have told (`RawWindow.told`), and what stands over them where a setup's line has been typed there: one answer, so they belong together. */
 const captureRowsOf = (windowId: string, from: number, ...to: string[]) =>
   wholeFirst(from, async (over) => {
-    const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width} #{history_size}', ';', 'capture-pane', '-p', '-J', '-t', windowId, '-S', String(-from), ...to, ...overToo(windowId, over, to));
+    const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width} #{history_size} #{@ah-told}', ';', 'capture-pane', '-p', '-J', '-t', windowId, '-S', String(-from), ...to, ...overToo(windowId, over, to));
     const end = out.indexOf('\n');
-    const [width, history] = out.slice(0, end).split(' ').map(Number);
+    const [, wide, above, told] = /^(\d*) (\d*) (.*)$/.exec(out.slice(0, end)) ?? [];
+    const [width, history] = [Number(wide), Number(above)];
     const [text, more] = out.slice(end + 1).split(`${END}\n`);
     if (more === undefined) throw new Error('tmux did not answer whole');
-    return { text, over: more, width: width || 0, history };
+    return { text, over: more, width: width || 0, history: history || 0, told: told ?? '' };
   });
 
 /** A window's screen. `above`: with that many rows of what has scrolled off. */
