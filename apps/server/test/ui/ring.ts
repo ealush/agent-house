@@ -31,8 +31,8 @@ export const ringNow = (page: Page): Promise<Ring | null> =>
       const over = [...row.querySelectorAll('button')].every((b) => (parseInt(getComputedStyle(b).zIndex) || 0) < parseInt(s.zIndex));
       [at, style] = [row, over ? s : null];
     }
-    // Drawn on a part of it: a tick box's own square, a divider's line, a tick of the conversation's rail.
-    const part = style ? null : [el.nextElementSibling, el.querySelector('.disc')].find((e) => e && lined(e));
+    // Drawn on a part of it: a tick box's own square, a divider's line, a tick of the conversation's rail, an agent's mark in New session.
+    const part = style ? null : [el.nextElementSibling, el.querySelector('.disc'), el.matches('.ns-tile') ? el.querySelector('.chip') : null].find((e) => e && lined(e));
     if (part) [at, style] = [part as HTMLElement, lined(part)];
     if (!style || !at) {
       if (el.matches('.divider') && getComputedStyle(el).backgroundColor === ink) return { what, ring: 'ink', cut: null };
