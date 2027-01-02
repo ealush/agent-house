@@ -950,9 +950,12 @@ export async function sendKeysWhile(target: string, seen: Seen, rows: Rows | str
   return (await tmux('if-shell', '-F', '-t', target, `#{==:${is},${was}}`, type, 'display-message -p refused')).trim() === 'typed';
 }
 
-/** Forgets what was told of a request of a window (`entry`), in whichever of its three forms (bin/ah-hook.js). */
-export async function forgetTold(windowId: string, entry: string): Promise<void> {
-  if (/^[\w:-]+$/.test(entry)) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/(main|Main|MAIN|sub|Sub|SUB)${entry.replace(/^[a-z]+/, '').replaceAll(':', '.')} ?//:@ah-told}`);
+/**
+ * Takes what was told of a request of a window (`entry`), in whichever of its three forms (bin/ah-hook.js), for over: as one that asked before, at 0
+ * for its time (permission.ts `isOver`). Its own end, its turn's and the input box take it away.
+ */
+export async function markOver(windowId: string, entry: string): Promise<void> {
+  if (/^[\w:-]+$/.test(entry)) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/(main|Main|MAIN|sub|Sub|SUB)(${entry.replace(/^[a-z]+|\d+$/g, '').replaceAll(':', '.')})${entry.split(':').at(-1)}/${entry.slice(0, entry.startsWith('main') ? 4 : 3).toUpperCase()}\\20/:@ah-told}`);
 }
 
 /** Puts `kept` in the place of all that was told, unless a hook told something since (`told`). */

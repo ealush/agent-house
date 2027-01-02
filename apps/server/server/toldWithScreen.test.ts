@@ -143,6 +143,54 @@ for (const [name, back, what] of [['kept', 0, ''], ['back', 3_600_000, ', also o
   owners(w);
 });
 
+// Two commands with the same letters. A pass that listed the window before its hooks spoke had read the twin's report with the screen, the only one
+// there was: the one drawn was the twin, to it. The next one saw the drawn one's own report, took the twin for over and forgot it, though nothing
+// on the screen had changed. Alone then, that one was proven, and its supervisor's yes went in.
+for (const [name, between] of [['as its hooks speak', false], ['as each of them asks', true]] as const) test(`a twin told of is not forgotten while the same request stands there: ah looks ${name}`, { timeout: 30_000 }, async () => {
+  const registry = open();
+  const at = between ? 'asks-each' : 'twins';
+  const next = join(dir, `next-${at}`);
+  rmSync(go, { force: true });
+  mkdirSync(join(dir, at));
+  const bash = (event: string, command: string) => `tell '${JSON.stringify({ session_id: 'c3', hook_event_name: event, tool_name: 'Bash', tool_input: { command } })}'`;
+  const notice = `tell '${JSON.stringify({ session_id: 'c3', hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' })}'`;
+  const [asked, twin] = ['cd app # then\nrm -rf build', 'cd app # then rm -rf build'];
+  writeFileSync(join(dir, at, 'claude'), `#!/bin/bash
+tell() { printf '%s' "$1" | '${process.execPath}' '${HOOK}' claude; }
+rule() { printf "%.0s$1" $(seq 80); echo; }
+rule ─; printf ' Bash command\\n Tidy up\\n'; rule ╌; printf ' cd app # then\\n rm -rf build\\n'; rule ╌; printf ' Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+while [ ! -e '${go}' ]; do sleep 0.02; done
+${bash('PreToolUse', twin)}
+${bash('PermissionRequest', twin)}
+${between ? notice : ''}
+while [ ! -e '${next}' ]; do sleep 0.02; done
+${bash('PreToolUse', asked)}
+${bash('PermissionRequest', asked)}
+${notice}
+touch '${next}-told'
+sleep 600
+`, { mode: 0o755 });
+  execFileSync(real, ['-f', '/dev/null', 'new-session', '-d', '-s', at, '-x', '80', '-y', '24', join(dir, at, 'claude')]);
+  await until(drawn(at));
+  const told = () => execFileSync(real, ['show-options', '-wqv', '-t', `${at}:`, '@ah-told'], { encoding: 'utf8' }).trim();
+  if (between) {
+    writeFileSync(go, '');
+    await until(`'${real}' show-options -wv -t ${at}: @ah-state | grep -q waiting`);
+  } else writeFileSync(armed, `'${real}' show-options -wv -t ${at}: @ah-told | grep -q ' main:'`);
+  await pass(registry, at);
+  assert.match(told(), /^tells main:\S+$/, 'the twin alone is told');
+  writeFileSync(next, '');
+  await until(`[ -e '${next}-told' ]`);
+  for (let i = 0; i < 2; i++) {
+    const w = await pass(registry, at);
+    assert.deepEqual([w.agent, w.status], ['claude', 'waiting']);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.match(told(), /^tells main:\S+ MAIN:\S+$/, 'both are still told');
+    assert.notEqual(toldOf(w.ask)?.proven, true);
+    assert.equal(guarded(w.ask, toldOf(w.ask), { tells: true })?.rule, 'not_on_screen', 'so its supervisor is refused');
+  }
+});
+
 test('whatever stands in what was told, the screen is read whole beside it', { timeout: 30_000 }, async () => {
   execFileSync(real, ['-f', '/dev/null', 'new-session', '-d', '-s', 'odd', '-x', '80', '-y', '24', 'printf "first\\nsecond\\n"; sleep 600']);
   await until(`'${real}' capture-pane -p -t odd: | grep -q second`);

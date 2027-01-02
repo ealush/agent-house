@@ -190,14 +190,24 @@ const CALL = /^(?:main|Main|MAIN|(?:sub|Sub|SUB)(?:-[0-9a-f]{8})?):(?:\d+|x):[0-
 const LONGEST = 600;
 /** Asked, and the same agent went on since: whether it's over nobody told (a no in the terminal), so it may still wait, for as long as you like. */
 const BEFORE = /^(?:MAIN|SUB)/;
+/** Taken for over, by what was drawn next or by its answer (`markOver`, tmux.ts): it waits no longer and is drawn nowhere, but that's a guess, so it still speaks against a twin. */
+const isOver = (t: string) => t.endsWith(':0');
 /** Told with a capital, and may still be drawn. */
-const open = (t: string) => BEFORE.test(t) || (/^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
+const open = (t: string) => (BEFORE.test(t) && !isOver(t)) || (/^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
 /** Whether anything told may be a request that waits, or one was cut off its end (bin/ah-hook.js). */
 export const someAsked = (said: string) => / (?:main|sub|MAIN|SUB)/.test(said) || said.startsWith('tells full');
 /** The one request that was told and may wait, or null where there are more. */
 export const onlyAsked = (said: string) => {
-  const waits = said.split(' ').filter((t) => CALL.test(t) && (/^[ms]/.test(t) || BEFORE.test(t)));
+  const waits = said.split(' ').filter((t) => CALL.test(t) && !isOver(t) && (/^[ms]/.test(t) || BEFORE.test(t)));
   return waits.length === 1 && !said.startsWith('tells full') ? waits[0]!.toLowerCase() : null;
+};
+/**
+ * Whether another one that may wait differs from `entry` in spaces and line breaks alone. Both are found on a screen that draws either, so which of
+ * them was drawn, and is over, isn't known: neither is taken for it, or the one left would pass for the other (`toldHere`).
+ */
+export const hasTwin = (said: string, entry: string): boolean => {
+  const [, length, digest = ''] = entry.split(':');
+  return said.split(' ').some((t) => CALL.test(t) && !isOver(t) && t.split(':')[1] === length && t.split(':')[2] !== digest && t.split(':')[2]!.startsWith(digest.slice(0, 32)));
 };
 /** What stays told once nothing is asked on the screen: the commands that have begun and may ask yet. */
 export const onlyBegun = (said: string) => ['tells', ...said.split(' ').filter((t) => CALL.test(t) && !/^[ms]/.test(t) && !BEFORE.test(t) && open(t))].join(' ');
@@ -235,22 +245,25 @@ const mayBe = (t: string, drawn: { text: string; sub: boolean; signed: boolean }
 
 /** Of the command that's drawn: which of those told it is (`entry`), and whether that was told alone, so all of it stands there (`alone`). Two that differ in
  *  spaces and line breaks alone may be drawn alike, so with another such one told, asking or only begun, it isn't. */
-function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean; /** Of all told with these letters, the one digest of their spaces and line breaks. */ exact?: string; /** More than one: they differ in those alone. */ twins?: true } {
+function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean; /** Of all told with these letters, the one digest of their spaces and line breaks. */ exact?: string; /** More than one: they differ in those alone. */ twins?: true; /** Another one was, and is taken for over. */ was?: true } {
   const all = said.split(' ').filter((t) => CALL.test(t));
   const told = all.filter((t) => /^[ms]/.test(t)).slice(0, MOST);
   // One that asked before may be the one that's drawn: with more than one waiting, or as long as nothing asked since.
-  const waits = all.filter((t) => /^[ms]/.test(t) || BEFORE.test(t)).slice(0, MOST);
+  const waits = all.filter((t) => /^[ms]/.test(t) || (BEFORE.test(t) && !isOver(t))).slice(0, MOST);
   const drawn = all.length ? drawnCommand(rows, width) : null;
   if (!drawn?.text) return { told, text: '', alone: false };
   const letters = digest(drawn.text);
   const is = `:${drawn.text.length}:${letters.slice(0, 32)}`;
-  const spaced = new Set(all.filter((t) => t.includes(is) && (/^[ms]/.test(t) || open(t))).map((t) => t.split(':')[2]!)
+  const spacedOf = (of: (t: string) => boolean) => new Set(all.filter((t) => t.includes(is) && of(t)).map((t) => t.split(':')[2]!)
     // Told by the hook as it was before an update, all of it is of the letters: nothing is known of its spaces.
     .filter((d) => d !== letters).map((d) => d.slice(32)));
+  const spaced = spacedOf((t) => /^[ms]/.test(t) || open(t));
   const [exact] = spaced;
   const twins = spaced.size > 1;
+  // One taken for over may be the one that's drawn after all: that takes the proof away, and warns the owner of nothing.
+  const was = spacedOf((t) => /^[ms]/.test(t) || open(t) || isOver(t)).size > spaced.size;
   const entry = waits.slice(0, drawn.count || MOST).find((t) => t.toLowerCase().startsWith(drawn.sub ? 'sub' : 'main') && t.includes(is))?.toLowerCase();
-  return { told, text: drawn.text, entry, ...(twins ? { twins } : exact && !said.startsWith('tells full') ? { exact } : {}), alone: !twins && !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
+  return { told, text: drawn.text, entry, ...(twins ? { twins } : exact && !said.startsWith('tells full') ? { exact } : {}), ...(was ? { was } : {}), alone: !twins && !was && !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
 }
 
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
@@ -340,7 +353,7 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
  */
 export function readPermission(tail: string[], hook: Ask | null, begins?: Begins, on: { width?: number; said?: string } = {}): Permission {
   const { width = 0, said: tells = '' } = on;
-  const { alone: told, exact } = tells ? toldHere(tail, width, tells) : { alone: false, exact: undefined };
+  const { alone: told, exact, was } = tells ? toldHere(tail, width, tells) : { alone: false, exact: undefined, was: undefined };
   const picker = parsePicker(tail, 8, begins);
   // Over a box with words in it, a key would go into them, whatever its rows say.
   if (!picker || !picker.context.trim() || asksOverBox(tail)) return { ask: { kind: 'tool', text: UNREAD, cut: true }, still: UNREAD, command: null, unread: true };
@@ -380,7 +393,7 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
     rest = [...(end >= 0 ? all.slice(end + 1).map((l) => `  ${l}`) : []), ...from];
   }
   // The hook's last call may be another one with the same letters. Where these hooks tell, it has to be the one they told of, to the letter.
-  const known = said !== null && !!exact && exact === digest(words(said)).slice(0, 32);
+  const known = said !== null && !!exact && !was && exact === digest(words(said)).slice(0, 32);
   const command = said !== null && (known || !tells) && endsAs(rows, said, filled(tail, rows), width, known) ? said : rows.join('\n');
   const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
   // `cut` stays unsaid where the screen doesn't show the command's end: nobody may take it for all of it.
