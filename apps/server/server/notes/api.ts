@@ -3,6 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Caller } from '../auth.ts';
 import { HttpError, readBody, saysWho, send, str } from '../http.ts';
+import { isUnknown } from '../envelope.ts';
 import { exportNote } from './export.ts';
 import type { Handoffs } from './handoff.ts';
 import { MAX_MARKDOWN, NoteError, noteId, projectOf, revisionOf, writeId, type NotesStore } from './store.ts';
@@ -49,6 +50,7 @@ export async function notesApi(
     handoffs: Handoffs;
     host: () => string;
     audit: Audit;
+    allowClaim?: () => Promise<void>;
     /** A session here by a ref (uid, `harness:harnessId`): its uid and title, or null. */
     session: (ref: string) => Promise<{ uid: string; title: string } | null>;
   },
@@ -77,6 +79,7 @@ export async function notesApi(
     }
 
     if (route('POST', '/handoffs')) {
+      if (isUnknown(saysWho(req))) await o.allowClaim?.();
       const body = await bigJson(req, HANDOFF_BODY);
       const out = await o.handoffs.hand({
         id: str(body.id, 'id', 40),

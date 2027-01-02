@@ -11,6 +11,9 @@ export type GuiActions = {
   reply: (text: string) => void;
   /** URL for a file on the session's host, via the files API (confined to its roots); '' where the host can't reach it. */
   fileUrl: (path: string) => string;
+  /** Where the session's host is addressed from this page ('' for this host, '/h/<peer>' through it):
+   *  a claimed sender's picture is a path on that host, drawn as sent. */
+  hostBase?: string;
   /** Absolute form of a path the agent wrote relative to its cwd or ~. */
   resolvePath: (path: string) => string;
   /** A path as a person reads it: relative to the project when it is inside it. */

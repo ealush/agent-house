@@ -85,6 +85,9 @@ const SpaceSettingsDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m
 // Search's results: asked for once the Inbox is up, so the field's first tap doesn't wait on them.
 const loadSearch = () => import('./SearchResults.tsx');
 const SearchResults = lazyRetry(() => loadSearch().then((m) => ({ default: m.SearchResults })));
+// Registrations of outside agents waiting on you: asked for and drawn apart from the first
+// load, and only where the host announces them (`externalAgents`).
+const OutsideNeeds = lazyRetry(() => import('./OutsideAgents.tsx'));
 
 export type InboxGroup = 'status' | 'host' | 'project';
 
@@ -184,6 +187,8 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
+  // How many outside agents wait to join, as OutsideNeeds finds them: part of what needs you.
+  const [outside, setOutside] = useState(0);
   const [spaceDialog, setSpaceDialog] = useState<'settings' | null>(null);
   // The hosts that say which Space each session is in (`spaces` 3): there a project is never a Space.
   const spaced = new Set(all.hosts.map((h) => h.name).filter((h) => ((hostStateFor?.(h) ?? (h === all.hostname ? all : null))?.features?.spaces ?? 0) >= 3));
@@ -293,7 +298,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     } catch {}
   };
   const order = [by, only, asking.map((w) => w.key), teams.map((t) => [t.w.key, t.workers.map((w) => w.key)]), recently.map((w) => w.key), quietOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
-  const needs = asking.length + cards;
+  const needs = asking.length + cards + outside;
   // For the menu: how many need you in each Space, also in one you're not looking at.
   const needsThere = needsBy(all, (x) => `${x.host}\n${placedSpace(x, spaced)}`);
   // What needs you, most urgent first: the first two open, each other one line that opens in place.
@@ -586,14 +591,19 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
 
             <div className="inbox-col">
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
-            {asks.length === 0 && columns && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
+            {asks.length === 0 && columns && !outside && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
             {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
-                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
+                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all) + outside} rolls={chosen?.name ?? ''} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
                 <NeedsList items={steady} open={openAsks} narrow={narrow} onSettled={follow} />
               </>
             )}
+            {all.features?.externalAgents ? (
+              <Suspense fallback={null}>
+                <OutsideNeeds base={clientFor(state.hostname).base} asks={asks.length} onPending={setOutside} />
+              </Suspense>
+            ) : null}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
             </div>
             {/* What isn't there isn't lost. */}

@@ -200,6 +200,24 @@ const ALL_TOOLS: readonly McpToolDef[] = [
     },
   },
   {
+    name: 'external_threads',
+    description: 'List registered outside-agent threads that wrote to this session, so you can answer one with external_reply.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'external_reply',
+    description: 'Reply to a registered outside agent in its thread with this session. Only the session the thread named may answer; the reply goes to that agent\'s inbox, nowhere else.',
+    inputSchema: {
+      type: 'object',
+      required: ['threadId', 'body'],
+      properties: {
+        threadId: { type: 'string', description: 'Thread id (xt-…) from external_threads or the message that arrived.' },
+        body: { type: 'string', description: 'Reply content.' },
+        clientId: { type: 'string', description: 'Optional idempotency id; retrying with the same id and body returns the first reply.' },
+      },
+    },
+  },
+  {
     name: 'mail_report_up',
     description:
       'Report progress, completion, handoff, or a blocker upward to your supervisor/Chief of Staff (never a directive).',
@@ -705,6 +723,27 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       if (args.unreadOnly !== false) qs.set('unread', '1');
       if (typeof args.limit === 'number' && Number.isFinite(args.limit)) qs.set('limit', String(Math.max(1, Math.min(100, Math.floor(args.limit)))));
       const res = await ctx.api.request('GET', `/api/fleet/mailbox?${qs}`);
+      if (res.status >= 400) return errText(apiError(res));
+      return okText(JSON.stringify(res.data, null, 2));
+    }
+
+    case 'external_threads': {
+      const odd = unknownArgs(name, args);
+      if (odd) return errText(odd);
+      const res = await ctx.api.request('GET', '/api/external/session/threads');
+      if (res.status >= 400) return errText(apiError(res));
+      return okText(JSON.stringify(res.data, null, 2));
+    }
+
+    case 'external_reply': {
+      const odd = unknownArgs(name, args);
+      if (odd) return errText(odd);
+      const threadId = asStr(args.threadId);
+      const body = asStr(args.body);
+      if (!threadId) return errText('threadId is required.');
+      if (!body) return errText('body is required.');
+      const res = await ctx.api.request('POST', `/api/external/threads/${encodeURIComponent(threadId)}/session-reply`,
+        { body, clientId: asStr(args.clientId) ?? randomUUID() });
       if (res.status >= 400) return errText(apiError(res));
       return okText(JSON.stringify(res.data, null, 2));
     }

@@ -287,3 +287,32 @@ write in a private window, whose storage the browser drops when it closes.
 - Keep `files.roots` narrow. Add `"~"` only if you want your whole home browsable. The default list
   includes `/tmp`.
 - Leave `peers` empty unless you use several computers, and prefer a list to `"auto"`.
+
+## Outside agent registry
+
+The registry is on where sign-in is on and the host is not joined; `AH_EXTERNAL_AGENTS=0` turns it off. `ah agent register` makes the key locally (0600 profile), the owner approves the join request in Needs you, and nothing sends before that approval. An Ed25519
+proof identifies a key. It cannot identify a person or model. A registration code or a host
+token lets a program request access. Only a signed-in person on a named device can grant it.
+A grant names a Space on this host by ID. Removing the Space revokes that grant. Restoring
+it requires fresh consent. Revoking an agent reserves its name and permanently retires its key.
+The same name asked for again is a new agent with a fresh ID, inheriting none of the old
+agent's threads, inbox or history, and the approval card says the name was revoked before.
+One token or code leaves at most two join requests waiting (five on the host), and a request
+lapses after four hours, so one program cannot fill Needs you and lock other joins out.
+
+Agent headers select a separate verifier before general API routing, including on public
+routes. They confer no browser, native, terminal, peer or session authority. Cookies,
+authorization, Origin and session headers invalidate a signed request. Registration has
+its own two exact POST targets with X-AH and either an existing CLI/API token or a separate
+one-use code. A program running under the host account may also read that account’s keys
+or full-access local token. This provides attribution within the protocol, not OS isolation.
+
+Legacy claimed senders (a name said with the host token, never checked) are open by default
+only until 1 March 2027. `AH_CLAIMED_SENDERS=0` closes them now; `=1` keeps them open past
+that date. The approval card and the agent page say which state the host is in. Closed means
+closed at admission, before routing: a caller nobody can name (a CLI/API token or a preview,
+no session named, no person signed in) is refused every write on every route, a peer's and a
+terminal WebSocket included, not only the routes that carry words. Signing in (and, from this
+machine's own terminal with the local token, making a device code or setting the master
+password, so the owner can always get in), registering,
+reads, a named session and a signed-in person are unaffected.

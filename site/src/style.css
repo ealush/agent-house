@@ -55,11 +55,12 @@ header :focus-visible, .hero :focus-visible { outline-color: var(--on); }
 .hero > .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 0 56px; align-items: end; }
 h1 { font-weight: 700; line-height: 1; letter-spacing: -.05em; white-space: nowrap; }
 h1 span { display: block; }
-h1 span:first-child { margin-left: -.032em; font-size: clamp(72px, 11.4vw, 150px); line-height: .94; }
-h1 span:last-child { font-size: clamp(28px, 4.75vw, 62.6px); font-weight: 500; letter-spacing: -.036em; line-height: 1.16; margin-top: .1em; }
+h1 span:first-child { margin-left: -.032em; font-size: clamp(44px, 4.7vw, 68px); line-height: .98; white-space: nowrap; }
+h1 span:last-child { font-size: clamp(27px, 2.9vw, 42px); font-weight: 500; letter-spacing: -.036em; line-height: 1.12; margin-top: .14em; max-width: 13em; white-space: normal; }
 .hero i { color: var(--dot); }
 .intro { padding-bottom: 6px; }
 .intro p { color: var(--on); font-size: 20px; line-height: 1.45; }
+.intro p + p { margin-top: 14px; font-size: 17px; }
 .go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 22px; }
 .btn { display: inline-flex; align-items: center; min-height: 52px; padding: 0 22px; border-radius: 8px; background: var(--cta); color: var(--cta-ink); font-weight: 600; font-size: 17px; text-decoration: none; white-space: nowrap; transition: transform .16s var(--out), background-color .16s var(--out); }
 .go .btn { color: var(--cta-ink); }
@@ -170,7 +171,7 @@ small { font-size: 15px; color: var(--dim); }
 
 /* The app on a computer, an iPad and an iPhone. */
 .screens { padding: 104px 0 72px; background: var(--blush); overflow: clip; }
-.screens h2 { max-width: 13em; }
+.screens h2 { max-width: 13em; white-space: normal; }
 .screens p { margin-top: 14px; max-width: 37em; }
 .devices { position: relative; margin-top: 52px; padding-bottom: 21%; }
 .desk { width: 76%; }
@@ -188,6 +189,11 @@ small { font-size: 15px; color: var(--dim); }
 .who ul { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 36px; }
 .who li { display: flex; align-items: center; gap: 13px; min-height: 60px; border-top: 1px solid var(--rule); font-weight: 500; }
 
+.team { padding-top: 112px; }
+.team h2 { max-width: 11em; }
+.team .part { margin-top: 28px; }
+.team p { margin-top: 14px; max-width: 37em; }
+.team .between { margin-top: 32px; color: var(--ink); font-size: 20px; font-weight: 500; }
 .chapter { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); gap: 28px var(--gap); padding-top: 128px; }
 .chapter > h2 { position: sticky; top: 36px; align-self: start; white-space: nowrap; font-weight: 700; padding-bottom: 8px; }
 .chapter > h2 i { color: var(--pink); }
@@ -279,8 +285,8 @@ footer p { flex-basis: 100%; font-size: 15px; }
   .intro p:first-child { max-width: 24em; }
   .go { margin: 0; }
   .hint { margin: 14px 0 -12px; }
-  h1 span:first-child { font-size: min(17.6vw, 150px); }
-  h1 span:last-child { font-size: min(7.34vw, 62.6px); }
+  h1 span:first-child { font-size: min(9.2vw, 68px); }
+  h1 span:last-child { font-size: min(7.6vw, 42px); }
 }
 @media (max-width: 1080px) {
   .first { grid-template: auto auto / 380px minmax(0, 1fr); gap: 32px 36px; }

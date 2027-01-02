@@ -5,7 +5,7 @@ import type { Caller } from '../auth.ts';
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
 import { isUnknown, SENDER_UNKNOWN } from '../envelope.ts';
-import { actorUid, askerOf, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
+import { actorUid, askerOf, byPerson, callerTag, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
 import { namedByHub, yoursOnly } from '../hosts/decision.ts';
 import { PERSON_ONLY } from '../supervision.ts';
 import type { Core } from '../core.ts';
@@ -13,17 +13,19 @@ import { draftParts, type Drafts, type DraftWriter } from '../drafts.ts';
 import { route, type Audit, type Route } from './router.ts';
 import { DomainError, failure } from '../errors.ts';
 import { markYours } from '../yours.ts';
+import { avatarBytes } from '../avatars.ts';
 
 export type InputRouteDeps = {
   audit: Audit;
   core: Core;
   drafts: Drafts;
+  external: import('../external/service.ts').ExternalRegistry;
 };
 
 /** The prompt the caller saw (`askId`) and answers, optional: older clients send none. */
 const promptSeen = (body: any): string | undefined => (body.prompt === undefined || body.prompt === null ? undefined : str(body.prompt, 'prompt', 64));
 
-export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
+export function inputRoutes({ audit, core, drafts, external }: InputRouteDeps): Route[] {
   /** A yes that's yours alone, asked for by someone else: by which rule, never the command (its session's conversation has it). */
   const refused = (req: IncomingMessage, uid: string) => (err: unknown): never => {
     if (err instanceof DomainError && err.code === 'guardrail_blocked') audit(req, 'session.approve.refused', { uid, rule: err.more?.rule });
@@ -42,6 +44,14 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     return { by: { kind: 'unknown' }, name: SENDER_UNKNOWN };
   };
   return [
+    // A claimed sender's picture, as this host resolved it (server/avatars.ts): versioned, so
+    // its bytes never change and a client may keep it for good. Any other name is not here.
+    route('GET', /^\/api\/avatars\/v1\/([\w.-]+)$/, async ({ res, m }) => {
+      const bytes = await avatarBytes(m[1]);
+      if (!bytes) throw new HttpError(404, 'no such avatar');
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length, 'cache-control': 'private, max-age=31536000, immutable' });
+      return res.end(bytes);
+    }),
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/send$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
       // `id`: the client's name for this message, so a retry (an answer lost on a phone's
@@ -52,8 +62,10 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const prompt = promptSeen(body);
       // A claimed name is read only for a caller ah can't name; known callers are refused, never silently renamed.
       const says = saysWho(req);
-      if ((body.from !== undefined || body.icon !== undefined) && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
-      const by = isUnknown(says) && (body.from !== undefined || body.icon !== undefined) ? core.claimedSender(body.from, body.icon) : says;
+      const claimed = body.from !== undefined || body.icon !== undefined || body.type !== undefined || body.intent !== undefined;
+      if (claimed && !isUnknown(says)) throw new HttpError(400, 'from is only for a sender without a session: a session, and you signed in, already have a name', 'invalid_sender');
+      const by = isUnknown(says) && claimed ? core.claimedSender(body.from, body.icon, body.type, body.intent) : says;
+      if (isUnknown(says)) await external.allowClaim(typeof by === 'object' ? by?.claims : undefined);
       let out;
       try {
         out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by, actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
@@ -177,7 +189,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       };
       if (body.interrupt !== undefined && typeof body.interrupt !== 'boolean') throw new HttpError(400, 'interrupt must be a boolean');
       const interrupt = body.interrupt === true;
-      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, owner: ownerAsks(req), ...namedByHub(body) });
+      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, owner: ownerAsks(req), by: ownerAsks(req) ? 'you' : callerTag(req), ...namedByHub(body) });
       if (byPerson(req, caller)) markYours(core.registry, out.uid);
       audit(req, 'session.relaunch', { uid: m[1], ...change, ...(interrupt ? { interrupt } : {}), window: out.id });
       return send(res, 200, out);
@@ -192,6 +204,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req);
       const title = body.title === undefined ? undefined : str(body.title, 'title', 200);
       const note = body.note === undefined ? undefined : str(body.note, 'note', 1000);
+      if (isUnknown(saysWho(req))) await external.allowClaim();
       const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req), by: saysWho(req) });
       audit(req, 'session.forward', { uid: m[1], hasAsk: !!out.ask, answerable: out.answerable });
       return send(res, 200, out);

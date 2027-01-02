@@ -419,6 +419,8 @@ struct RadialTransferRing: View {
 /// some room and nothing after it is pushed out.
 struct ClaimedSenderLine: View {
     let name: String
+    /// What stands beside the name: its doubt, or, for a registered outside agent, what it is.
+    var beside: String = "name not verified"
     let nameFont: Font
     let nameColor: Color
     let doubtFont: Font
@@ -434,7 +436,7 @@ struct ClaimedSenderLine: View {
             .accessibilityIdentifier("claimed-name")
     }
     private var doubt: some View {
-        Text("name not verified")
+        Text(beside)
             .font(doubtFont)
             .foregroundStyle(doubtColor)
             // On its own line at the largest sizes it wraps: never cut, and never wider than what holds it.
@@ -481,6 +483,7 @@ struct FromCard: View {
     let scene: SceneModel
     /// Nil until you fold or unfold it: then events are folded, messages and mail open.
     @State private var open: Bool?
+    @State private var showsOutside = false
     @Environment(\.theme) private var theme
     @Environment(\.rowWillResize) private var rowWillResize
 
@@ -502,8 +505,21 @@ struct FromCard: View {
             HStack(spacing: 8) {
                 FromMark(from: from, size: 18)
                 if let claimed = from.claimedName {
-                    ClaimedSenderLine(name: claimed, nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
-                                      doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                    if from.isOutsideAgent {
+                        // A registered outside agent's name opens its page; a claimed name opens nothing.
+                        Button { showsOutside = true } label: {
+                            ClaimedSenderLine(name: claimed, beside: "outside agent",
+                                              nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.accent,
+                                              doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(claimed), outside agent")
+                        .accessibilityHint("Opens its page")
+                    } else {
+                        ClaimedSenderLine(name: claimed, beside: "name not verified",
+                                          nameFont: .ah(.subheadline).weight(.semibold), nameColor: theme.text,
+                                          doubtFont: .ah(.footnote), doubtColor: theme.muted)
+                    }
                 } else if from.isUnknown {
                     Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
@@ -541,6 +557,7 @@ struct FromCard: View {
             .contentShape(Rectangle())
             // The head folds and unfolds it; the name is its own button, which opens the session.
             .onTapGesture { toggle() }
+            .sheet(isPresented: $showsOutside) { OutsideAgentPage(from: from, api: session.api) }
             if isOpen {
                 MarkdownView(text, compact: true, keepingLineBreaks: true)
                     .said()
@@ -754,6 +771,36 @@ struct AhGlyph: View {
     }
 }
 
+/// A claimed sender's picture, as the host resolved it: fetched from the host and kept by
+/// path, so a conversation of one sender asks once. It never opens anything; where it won't
+/// load (an older host, a type it doesn't have) the emoji or terminal mark stands instead.
+struct ClaimedAvatar: View {
+    let path: String
+    let size: CGFloat
+    @Environment(\.hostFiles) private var hostFiles
+    @State private var image: UIImage?
+
+    private static let kept = NSCache<NSString, UIImage>()
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
+            } else {
+                Image(systemName: "terminal").font(.system(size: size * 0.75))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+        .task(id: path) {
+            if let kept = Self.kept.object(forKey: path as NSString) { image = kept; return }
+            guard let load = hostFiles?.avatar, let data = await load(path), let drawn = UIImage(data: data) else { return }
+            Self.kept.setObject(drawn, forKey: path as NSString)
+            image = drawn
+        }
+    }
+}
+
 /// Whose a message is, before its line: ah's own mark, or its agent's; a terminal's for nobody known.
 struct FromMark: View {
     let from: MessageFrom?
@@ -762,6 +809,8 @@ struct FromMark: View {
     var body: some View {
         if from?.isAh == true {
             AhGlyph(size: size)
+        } else if let avatar = from?.claimedAvatar {
+            ClaimedAvatar(path: avatar, size: size * 1.25)
         } else if let icon = from?.claimedIcon {
             // Its chosen emoji stands where the terminal mark was.
             Text(icon).font(.system(size: size * 0.9)).frame(width: size, height: size).accessibilityHidden(true)

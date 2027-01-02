@@ -30,6 +30,10 @@ private final class Page {
     init?(top: CGFloat, over list: RowMoves? = nil) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         window = UIWindow(windowScene: scene)
+        // Above the app's own overlay window (normal + 1): its toasts and nudges stand at the
+        // bottom of the screen, where this page's answer may be, and they are not this test's cover.
+        // A test that puts a cover over the answer puts its window one above this one.
+        window.windowLevel = .normal + 10
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         host = UIHostingController(rootView: AnyView(Self.answer(top).environment(\.rowMoves, list).environment(\.overList, list == nil ? nil : "a")))
         host.safeAreaRegions = []
@@ -85,10 +89,19 @@ private final class Page {
         (view as? SteadyGroundView) ?? view.subviews.lazy.compactMap(ground).first
     }
 
+    /// What lies over the answer now, for saying so when it takes no tap.
+    var coverFrames: [CGRect] {
+        guard let ground else { return [] }
+        return AnswerWatch.shared.covers(of: ground, in: window) { $0.convert($0.bounds, to: $1) }
+    }
+
     func close() { window.isHidden = true }
 }
 
-@MainActor
+// Serialized: every test here shares `AnswerWatch` and the one window scene, and spins the
+// run loop while it waits. In parallel, another test's toast or sheet lies over this one's
+// answer at the same place, and the answer rightly takes no tap for a moment that isn't its own.
+@Suite(.serialized) @MainActor struct SteadyAnswerTests {
 @Test func anAnswerTakesTheFingerWhereItHasStood() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -105,7 +118,6 @@ private final class Page {
 }
 
 /// The app is busy as the finger comes down, and hears of it when the answer has long stood there.
-@MainActor
 @Test func aFingerIsJudgedByWhenItCameDown() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -119,7 +131,6 @@ private final class Page {
 }
 
 /// A card that has just come in over a list stands where a row was, and the finger was going for that.
-@MainActor
 @Test func anAnswerOfACardThatHasJustComeOverAListRestsAsLongAsItsRows() throws {
     let list = RowMoves()
     list.stands([])
@@ -136,7 +147,6 @@ private final class Page {
 }
 
 /// And a card, which holds every tap for its first moment.
-@MainActor
 @Test func aCardJudgesAFingerByWhenItCameDown() throws {
     let card = SettlingGroundView(frame: CGRect(x: 0, y: 0, width: 300, height: 200)), middle = CGPoint(x: 150, y: 100)
     func holds(_ came: TimeInterval) -> Bool { card.hitTest(middle, with: Finger(at: came)) != nil }
@@ -156,38 +166,48 @@ private final class Page {
 }
 
 /// A toast stands over an answer and goes by itself, as the finger comes down: the app's own toasts, in their own window.
-@MainActor
 @Test func anAnswerAToastHasJustLeftTakesNoTap() throws {
-    let page = try #require(Page(top: 620))
+    // Other suites in this test host open the software keyboard. Its screen frame is a cover
+    // in AnswerWatch even above the app's windows: y=650 was under it before any toast came.
+    // Put both the answer and the real toast above it, without dismissing another test's keyboard.
+    let page = try #require(Page(top: 300)), point = CGPoint(x: 195, y: 320)
     let scene = SceneModel(sceneID: "steady", app: AppModel(services: AppServices(
         database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: DeviceDescriptor(name: "Test", client: "test"), allowLoopback: true)))
     let over = UIWindow(windowScene: try #require(page.window.windowScene))
     over.frame = page.window.frame
-    let toasts = UIHostingController(rootView: ToastStack(scene: scene, targets: OverlayTargets()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom))
+    let targets = OverlayTargets()
+    let toasts = UIHostingController(rootView: ToastStack(scene: scene, targets: targets)
+        .frame(width: 390)
+        .padding(.top, 300)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
     toasts.safeAreaRegions = []
     toasts.view.backgroundColor = .clear
     over.rootViewController = toasts
     over.windowLevel = page.window.windowLevel + 1
     over.isHidden = false
     defer { over.isHidden = true; page.close() }
-    page.wait(1)
-    #expect(page.takes(650) == true)
+    // Till it takes a finger: a slow machine, or a cover just gone, may take longer than a moment.
+    for _ in 0..<100 where page.takes(point.y) != true { page.wait(0.05) }
+    #expect(page.takes(point.y) == true, "covers: \(page.coverFrames)")
     scene.toast("Sent to the agent, and it took it from there", duration: 60)
     page.wait(1.5)
     let up = try #require(scene.toasts.first)
+    try #require(targets.contains(point), "the toast must take touches over the answer")
+    try #require(page.coverFrames.contains { $0.contains(point) }, "the toast must cover the tested point: \(page.coverFrames)")
+    #expect(page.takes(point.y) == false, "the toast is over the answer")
     scene.dismissToast(up.id)
     // A slow machine may take longer over this than an answer's moment: the finger came down as the toast went.
     let gone = CACurrentMediaTime()
     page.wait(0.1)
-    #expect(page.takes(650, came: gone) == false, "the toast was there a moment ago")
-    page.wait(1.5)
-    #expect(page.takes(650) == true)
+    #expect(page.takes(point.y, came: gone) == false, "the toast was there a moment ago")
+    for _ in 0..<100 where page.takes(point.y) != true { page.wait(0.05) }
+    #expect(page.takes(point.y) == true, "covers: \(page.coverFrames)")
+    #expect(!targets.contains(point), "the toast no longer takes the touch")
 }
 
 /// So does what a page presents: a sheet or a dialog that closes by itself. It sleeps instead of running the
 /// run loop: UIKit ends a presentation on the main queue, which waits for this test else, and the sheet never closed.
-@MainActor
 @Test func anAnswerASheetHasJustLeftTakesNoTap() async throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -216,7 +236,6 @@ private final class Page {
 }
 
 /// And a menu, which isn't presented as a sheet is.
-@MainActor
 @Test(.enabled(if: !MacCheck.on)) func anAnswerAMenuHasJustLeftTakesNoTap() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -241,7 +260,6 @@ private final class Page {
 }
 
 /// An Inbox stands open all day: with nothing moving, nothing looks.
-@MainActor
 @Test func atRestNothingLooks() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -255,7 +273,6 @@ private final class Page {
 }
 
 /// Core Animation moves it without waking the app: it has stood where it came to rest, not since the finger came.
-@MainActor
 @Test func anAnswerThatSlidIntoPlaceTakesTheFirstTap() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -273,7 +290,6 @@ private final class Page {
 
 /// The page went out of the window and came back to the same place, with nothing moving: the answer stands there, and
 /// its first tap counts. It was swallowed however long it had stood, as nobody had looked.
-@MainActor
 @Test func anAnswerPutBackWhereItWasTakesTheFirstTap() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -287,7 +303,6 @@ private final class Page {
 }
 
 /// Its slide starts later than anyone looks for: where it comes to rest is seen all the same.
-@MainActor
 @Test func anAnswerWhoseSlideWaitsTakesTheFirstTapOnceItStands() throws {
     let page = try #require(Page(top: 300))
     defer { page.close() }
@@ -300,7 +315,6 @@ private final class Page {
 }
 
 /// A pointer passing over it, or a wheel, isn't a press; whatever else asks is judged, a Mac's click too.
-@MainActor
 @Test func onlyAPressIsHeld() throws {
     final class Event: UIEvent {
         let kind: UIEvent.EventType
@@ -316,5 +330,6 @@ private final class Page {
     #expect(!holds(Event(.hover)) && !holds(Event(.scroll)))
     page.wait(0.8)
     #expect(!holds(Event(.touches)) && !holds(nil))
+}
 }
 #endif

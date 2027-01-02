@@ -757,6 +757,13 @@ export class SpacesService {
     return this.removed.some((r) => r.removedAt >= at && r.refs.includes(ref));
   }
 
+  private removing = new Set<string>();
+
+  /** A removal is already revoking access while the directory is being archived. */
+  removingSpace(id: string): boolean {
+    return this.removing.has(id);
+  }
+
   async remove(nameIn: unknown): Promise<RemovedView> {
     if (typeof nameIn !== 'string' || !nameIn || nameIn.length > 200) throw new SpaceError(404, 'space_not_found', 'no Space by that name');
     const s = await this.find(nameIn);
@@ -768,7 +775,17 @@ export class SpacesService {
     // Its conversations, counted while its folder still places the ones that ran there.
     const refs = await this.d.refsIn(name);
     const id = this.catalog.get(name)?.id;
-    if (id) await this.d.forgetTrust?.(id);
+    if (id && this.removing.has(id)) throw new SpaceError(409, 'space_busy', 'this Space is already being removed');
+    if (id) this.removing.add(id);
+    try {
+      if (id) await this.d.forgetTrust?.(id);
+      return await this.archiveSpace(s, name, refs);
+    } finally {
+      if (id) this.removing.delete(id);
+    }
+  }
+
+  private async archiveSpace(s: SpaceView, name: string, refs: string[]): Promise<RemovedView> {
     let archive: string | null = null;
     if (s.kind === 'space') {
       const from = this.dirOf(name);

@@ -796,3 +796,135 @@ model TrustedSpace {
   /// The signed-in device that said yes, by its name then.
   by     String?
 }
+
+// A registration lives on the accepting hub. Neither its key nor an invitation is an Auth token.
+model ExternalAgent {
+  id               String @id
+  name             String
+  // Unique among agents not revoked (a partial index in the migration): a revoked
+  // name asked for again is a fresh agent, and the old row keeps its history.
+  nameKey          String
+  avatarType       String?
+  icon             String?
+  about            String?
+  state            String
+  approvedByDevice String
+  approvedAt       Int
+  lastSeenAt       Int?
+  createdAt        Int
+  revokedAt        Int?
+  @@index([nameKey])
+}
+
+model ExternalRequest {
+  id                String @id
+  name              String
+  avatarType        String?
+  icon              String?
+  about             String?
+  publicKey         String
+  fingerprint       String
+  agentId           String
+  keyId             String
+  askedSpaceIdsJson String
+  source            String
+  // Which token or code asked, hashed: the per-source pending cap reads it, and
+  // it never leaves the host (list() omits it).
+  sourceKey         String?
+  // This name was an agent here before, and was revoked. The card says so.
+  wasRevoked        Boolean @default(false)
+  state             String
+  expiresAt         Int
+  createdAt         Int
+  decidedBy         String?
+  decidedAt         Int?
+  @@index([state, expiresAt])
+  @@index([publicKey])
+  @@index([state, sourceKey])
+}
+
+model ExternalKey {
+  id        String @id
+  agentId   String
+  alg       String
+  publicKey String @unique
+  createdAt Int
+  revokedAt Int?
+  @@index([agentId])
+}
+
+model ExternalGrant {
+  id        String @id
+  agentId   String
+  spaceId   String
+  grantedBy String
+  grantedAt Int
+  revokedAt Int?
+  revision  Int @default(1)
+  @@index([agentId, spaceId])
+  @@index([spaceId, revokedAt])
+}
+
+model ExternalAudit {
+  id        String @id
+  at        Int
+  actorKind String
+  actorId   String
+  event     String
+  agentId   String?
+  threadId  String?
+  spaceId   String?
+  decision  String
+  reason    String?
+  revision  Int?
+  @@index([agentId, at])
+}
+
+model ExternalCode {
+  hash      String @id
+  expiresAt Int
+}
+
+model ExternalThread {
+  id           String @id
+  agentId      String
+  targetUid    String
+  targetTitle  String
+  spaceId      String
+  createdAt    Int
+  lastAt       Int
+  ownerSeenSeq Int @default(0)
+  closedAt     Int?
+  @@unique([agentId, targetUid])
+}
+
+model ExternalMessage {
+  seq         Int @id @default(autoincrement())
+  id          String @unique
+  threadId    String
+  agentId     String
+  targetUid   String
+  grantId     String?
+  direction   String
+  author      String
+  authorUid   String?
+  body        String
+  intent      String?
+  clientId    String
+  bodyHash    String
+  signature   String?
+  keyId       String?
+  signedAt    Int?
+  signedText  String?
+  state       String
+  reason      String?
+  createdAt   Int
+  // Written before typing. A claimed message can only be observed after a restart.
+  markJson    String?
+  attemptedAt Int?
+  @@unique([agentId, clientId])
+  @@index([agentId, direction, seq])
+  @@index([threadId, seq])
+  @@index([state, targetUid, seq])
+  @@index([grantId, state])
+}

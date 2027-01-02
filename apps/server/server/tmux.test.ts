@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { folderOf, livePath, codexInput, pendingInput, holdsMessages, allRows, wholeRows, END, SEP } from './tmux.ts';
+import { folderOf, livePath, codexInput, grokInput, pendingInput, holdsMessages, allRows, wholeRows, END, SEP } from './tmux.ts';
 
 const dialogs = fileURLToPath(new URL('./fixtures/question-dialog', import.meta.url));
 
@@ -75,6 +75,20 @@ test("codexInput reads Codex's box: its hint is only dimmer than what's typed", 
   assert.equal(codexInput(box('\x1b[1m\x1b[39m›\x1b[0m first line', '  second line')), 'first line second line');
   assert.equal(codexInput(box('\x1b[1m\x1b[39m›\x1b[0m \x1b[38;5;6m[Pasted Content 2001 chars]\x1b[39m')), '[Pasted Content 2001 chars]');
   assert.equal(codexInput(['  Would you like to run the following command?', '› 1. Yes, proceed (y)', '  2. No'].join('\n')), null, 'its dialog is no box');
+});
+
+test("grokInput reads Grok's composer, which stays up during a turn", () => {
+  const frame = (row: string, foot = ' Grok 4.7 (high) · always-approve ') =>
+    ['  some earlier row', `  ╭${'─'.repeat(74)}╮`, `  │ ${row.padEnd(72)}│`, `  ╰${'─'.repeat(30)}${foot}${'─'.repeat(4)}╯`, '  Shift+Tab:mode  │  Ctrl+c:cancel'].join('\n');
+  assert.equal(grokInput(frame('❯')), '');
+  assert.equal(grokInput(frame('❯ ')), '');
+  assert.equal(grokInput(frame('❯ fix the login')), 'fix the login');
+  const two = ['  ╭' + '─'.repeat(40) + '╮', '  │ ❯ first line' + ' '.repeat(26) + '│', '  │   second line' + ' '.repeat(25) + '│', '  ╰' + '─'.repeat(40) + '╯'].join('\n');
+  assert.equal(grokInput(two), 'first line second line');
+  assert.equal(grokInput('no frame here\n❯ leftover'), null);
+  // A plan approval draws the same frame and answers Enter itself.
+  const plan = readFileSync(fileURLToPath(new URL('./fixtures/grok/plan-approval.txt', import.meta.url)), 'utf8');
+  assert.equal(grokInput(plan), null);
 });
 
 test('pendingInput is null without an input box: shells, dialogs, other TUIs', () => {
