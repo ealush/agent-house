@@ -141,6 +141,7 @@ private extension SettingsSection {
         case .notifications: return .red
         case .hosts: return .brown
         case .agents: return .orange
+        case .outsideAgents: return .purple
         case .subscriptions: return .green
         case .voice: return .pink
         case .environment: return .teal
@@ -166,6 +167,7 @@ private struct SettingsDetail: View {
             case .notifications: NotificationsSection(app: scene.app, account: account)
             case .hosts: HostsSection(scene: scene, account: account)
             case .agents: AgentsSection(model: AgentsSettings(api: account.api))
+            case .outsideAgents: OutsideAgentsSettingsSection(api: account.api, allSpacesOffered: scene.hub?.state(host: nil)?.supports("externalAgents", version: 2) == true)
             case .subscriptions: SubscriptionsSection(model: SubscriptionsSettings(api: account.api))
             case .voice: VoiceSection(model: VoiceSettingsModel(api: account.api), scene: scene)
             case .environment: EnvironmentSection(model: EnvironmentSettings(api: account.api))

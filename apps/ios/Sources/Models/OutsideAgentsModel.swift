@@ -14,10 +14,15 @@ final class OutsideAgentsModel {
     /// Why the last decision didn't go through, by request id.
     private(set) var errors: [String: String] = [:]
     private var asked = false
+    /// All spaces (including future) only where the host announces externalAgents 2:
+    /// an older host would ignore the word and grant less than the card promised.
+    var allSpacesOffered = false
 
     init(api: APIClient) { self.api = api }
 
     var pending: [OutsideRequest] { data?.pending ?? [] }
+    var agents: [OutsideAgent] { data?.agents ?? [] }
+    private(set) var code: OutsideCode?
     var spaces: [OutsideSpace] { data?.spaces ?? [] }
     var claimed: ClaimedState? { data?.claimed }
 
@@ -29,8 +34,36 @@ final class OutsideAgentsModel {
         catch { if data == nil { data = OutsideAgents() } }
     }
 
-    func approve(_ ask: OutsideRequest, spaceIds: [String]) async {
-        await decide(ask) { try await self.api.approveOutside(ask.id, spaceIds: spaceIds) }
+    func approve(_ ask: OutsideRequest, spaceIds: [String], allSpaces: Bool = false) async {
+        await decide(ask) { try await self.api.approveOutside(ask.id, spaceIds: spaceIds, allSpaces: allSpaces) }
+    }
+
+    /// Settings edits: save Spaces, pause/resume, revoke. The host's list, asked again,
+    /// is the truth after each one.
+    func saveGrants(_ agent: OutsideAgent, spaceIds: [String], allSpaces: Bool) async {
+        await change(agent) { try await self.api.setOutsideGrants(agent.id, spaceIds: spaceIds, allSpaces: allSpaces) }
+    }
+
+    func change(_ agent: OutsideAgent, action: String) async {
+        await change(agent) { try await self.api.changeOutside(agent.id, action: action) }
+    }
+
+    func makeCode() async {
+        do { code = try await api.outsideCode() }
+        catch { errors["code"] = APIError.shown(error) }
+    }
+
+    private func change(_ agent: OutsideAgent, _ body: () async throws -> Void) async {
+        guard !busy.contains(agent.id) else { return }
+        busy.insert(agent.id)
+        defer { busy.remove(agent.id) }
+        do {
+            try await body()
+            errors[agent.id] = nil
+            await load(again: true)
+        } catch {
+            errors[agent.id] = APIError.shown(error)
+        }
     }
 
     func deny(_ ask: OutsideRequest) async {

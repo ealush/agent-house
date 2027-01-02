@@ -23,6 +23,7 @@ import { GROUPS, sectionsOf } from './settingsSections.ts';
 import { getMode } from './theme.ts';
 import { themeInUse } from './themeName.ts';
 const StoragePanel = lazy(() => import('./Storage.tsx'));
+const OutsideAgentsPanel = lazy(() => import('./OutsideAgents.tsx').then((m) => ({ default: m.OutsideAgentsPanel })));
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and
@@ -81,6 +82,7 @@ export function Settings({ onLocked, onNotifyChange, phone = false, features, st
             </div>
           )}
           {section === 'agents' && <AgentsPanel />}
+          {section === 'outside-agents' && <Suspense fallback={<p className="hint">Loading outside agents…</p>}><OutsideAgentsPanel /></Suspense>}
           {section === 'subscriptions' && <SubscriptionsPanel />}
           {section === 'voice' && <VoicePanel features={features} />}
           {section === 'environment' && <EnvironmentPanel />}
@@ -104,6 +106,7 @@ const TILE: Record<Section, string> = {
   security: '#1a73e8',
   hosts: '#3a5bc7',
   agents: '#c26a0a',
+  'outside-agents': '#7b3fc4',
   subscriptions: '#1e8e4e',
   voice: '#7b3fc4',
   environment: '#636b7a',
