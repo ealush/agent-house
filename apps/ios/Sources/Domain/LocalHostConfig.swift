@@ -65,6 +65,12 @@ enum LocalHostConfig {
         return v.minor >= minNodeVersion.minor
     }
 
+    /// A new Mac has a `git` in `/usr/bin` that isn't Git: until Apple's command line tools are
+    /// installed (`xcode-select -p` names their folder), it only offers to install them.
+    static func isAppleStub(_ path: String, developerDir: String?) -> Bool {
+        path.hasPrefix("/usr/bin/") && (developerDir ?? "").isEmpty
+    }
+
     /// Builds `brew install ...` arguments for unsatisfied prerequisites in stable order.
     static func brewInstallArguments(for prereqs: [Prereq]) -> [String] {
         var seen: Set<String> = []

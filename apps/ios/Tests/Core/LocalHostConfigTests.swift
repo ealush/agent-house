@@ -18,6 +18,13 @@ struct LocalHostConfigTests {
         #expect(!LocalHostConfig.isNodeSupported("not-a-version"))
     }
 
+    @Test func aNewMacsGitIsAStubUntilAppleToolsAreInstalled() {
+        #expect(LocalHostConfig.isAppleStub("/usr/bin/git", developerDir: nil))
+        #expect(LocalHostConfig.isAppleStub("/usr/bin/git", developerDir: ""))
+        #expect(!LocalHostConfig.isAppleStub("/usr/bin/git", developerDir: "/Library/Developer/CommandLineTools"))
+        #expect(!LocalHostConfig.isAppleStub("/opt/homebrew/bin/git", developerDir: nil))
+    }
+
     @Test func brewInstallArgumentsIncludeOnlyMissingUniqueFormulas() {
         let prereqs: [LocalHostConfig.Prereq] = [
             .init(id: "git", name: "Git", brewFormula: "git", path: "/usr/bin/git", version: "2.48", satisfied: true, detail: "Ready"),
