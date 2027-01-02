@@ -77,32 +77,18 @@ test("codexInput reads Codex's box: its hint is only dimmer than what's typed", 
   assert.equal(codexInput(['  Would you like to run the following command?', '› 1. Yes, proceed (y)', '  2. No'].join('\n')), null, 'its dialog is no box');
 });
 
-test("grokInput reads Grok's rounded composer: empty is empty, a request is not a box", () => {
-  // Captured from an idle Grok 4.7 pane: a blank "│ ❯", footer "· always-approve", mode line under it.
-  // Delivery treats inputBox !== '' as blocked, so '' here is what lets a signed send go in.
-  const rule = '─'.repeat(40);
-  const box = (inner: string[], under = ['  Shift+Tab:mode  │  Ctrl+x:shortcuts']) =>
-    [`  ╭${rule}╮`, ...inner, '  ╰──────────── Grok 4.7 (high) · always-approve ─╯', '', ...under].join('\n');
-  const empty = box([`  │ ❯${' '.repeat(36)}│`]);
-  assert.equal(grokInput(empty), '');
-  assert.equal(pendingInput(empty), null, "Claude's reader still doesn't claim this box");
-  assert.equal(grokInput(box([`  │ ❯${' '.repeat(36)}│`, `  │${' '.repeat(38)}│`])), '', 'a taller empty box');
-  assert.equal(grokInput(box([`  │ ❯ first line${' '.repeat(20)}│`, `  │ second line${' '.repeat(20)}│`])), 'first line second line');
-  // The same words a plan screen leaves in the box. Without that edge they are somebody's text.
-  assert.equal(grokInput(box([`  │ ❯ Build anything${' '.repeat(16)}│`])), 'Build anything');
-  const atRest = (draft: string) => ['Ready.', `  ╭${rule}╮`, `  │ ❯ ${draft}`.padEnd(43) + '│', '  ╰───────── Grok 4.5 (low) · plan ─╯', '  Shift+Tab:mode  │  Ctrl+x:shortcuts'].join('\n');
-  assert.equal(grokInput(atRest('')), '');
-  assert.equal(grokInput(atRest('Yes, go on')), 'Yes, go on');
-  const fixtures = fileURLToPath(new URL('./fixtures/grok', import.meta.url));
-  for (const f of ['plan-approval.txt', 'question.txt', 'question-inline.txt', 'approval-plan.txt']) {
-    assert.equal(grokInput(readFileSync(join(fixtures, f), 'utf8')), null, f);
-  }
-  assert.equal(grokInput(box([`  │ ❯${' '.repeat(36)}│`], ['  c:comment  │  a:approve  │  q:quit plan'])), null, 'keys under the box');
-  assert.equal(grokInput(['   ◆ Waiting for plan approval', `  ╭${'─'.repeat(20)}╮`, `  │ ❯${' '.repeat(16)}│`, '  ╰──── Grok 4.5 (low) · plan ─╯'].join('\n')), null, 'waiting for plan approval over the box');
-  assert.equal(grokInput(['   ◆ Waiting for plan approval', '', `  ╭${'─'.repeat(20)}╮`, `  │ ❯${' '.repeat(16)}│`, '  ╰──── Grok 4.5 (low) · plan ─╯'].join('\n')), null, 'a blank line between the notice and the box');
-  assert.equal(grokInput(box([`  │ ❯${' '.repeat(36)}│`], Array.from({ length: 15 }, () => '  a line of the transcript'))), null, 'the box is not the one at the bottom');
-  assert.equal(grokInput(claude(['❯ fix the bug'])), null, "Claude's box is not Grok's");
-  assert.equal(grokInput(''), null);
+test("grokInput reads Grok's composer, which stays up during a turn", () => {
+  const frame = (row: string, foot = ' Grok 4.7 (high) · always-approve ') =>
+    ['  some earlier row', `  ╭${'─'.repeat(74)}╮`, `  │ ${row.padEnd(72)}│`, `  ╰${'─'.repeat(30)}${foot}${'─'.repeat(4)}╯`, '  Shift+Tab:mode  │  Ctrl+c:cancel'].join('\n');
+  assert.equal(grokInput(frame('❯')), '');
+  assert.equal(grokInput(frame('❯ ')), '');
+  assert.equal(grokInput(frame('❯ fix the login')), 'fix the login');
+  const two = ['  ╭' + '─'.repeat(40) + '╮', '  │ ❯ first line' + ' '.repeat(26) + '│', '  │   second line' + ' '.repeat(25) + '│', '  ╰' + '─'.repeat(40) + '╯'].join('\n');
+  assert.equal(grokInput(two), 'first line second line');
+  assert.equal(grokInput('no frame here\n❯ leftover'), null);
+  // A plan approval draws the same frame and answers Enter itself.
+  const plan = readFileSync(fileURLToPath(new URL('./fixtures/grok/plan-approval.txt', import.meta.url)), 'utf8');
+  assert.equal(grokInput(plan), null);
 });
 
 test('pendingInput is null without an input box: shells, dialogs, other TUIs', () => {

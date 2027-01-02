@@ -3,6 +3,7 @@
 // again only when that file has grown. Lists used to show `detail`, the last tool the
 // agent ran ("$ git push …"), which says little once a turn is over.
 import { open, stat, type FileHandle } from 'node:fs/promises';
+import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as pause } from 'node:timers/promises';
 import { ADAPTERS, DOC_ADAPTERS, FOLDS } from './feed/feed.ts';
 import type { Entry } from './feed/schema.ts';
@@ -97,41 +98,55 @@ export async function readLastSaid(file: string, size: number, adapter: string):
   return doc ? lastSaid((await doc(file)) ?? []) : null;
 }
 
-/** A piece of a file, whole. Throws when the file is shorter by now. */
-async function piece(fh: FileHandle, start: number, end: number): Promise<Buffer> {
-  const buf = Buffer.alloc(end - start);
+/**
+ * A piece of a file, whole, read into `scratch` and returned as a view of it: the next
+ * piece overwrites it, so anything kept past that is copied out first. One scratch for a
+ * whole scan, not a fresh buffer per piece: an 80 MB line with no end is some hundreds
+ * of pieces, and buffers dropped faster than they are collected still count as held
+ * (the 80 MB test saw 67,895,584 bytes that way, over its 64 MB line). Throws when the
+ * file is shorter by now.
+ */
+async function piece(fh: FileHandle, start: number, end: number, scratch: Buffer): Promise<Buffer> {
+  const buf = scratch.subarray(0, end - start);
   if ((await fh.read(buf, 0, buf.length, start)).bytesRead < buf.length) throw new Error('shorter than it was');
   return buf;
 }
 
 /** The lines of a file from `size` back to `from`, where one begins, a piece at a time. */
 async function* linesBack(fh: FileHandle, size: number, from: number): AsyncGenerator<string[]> {
-  // The end of a line whose start is further up. Pieces are cut at line ends before they're read as text: no letter is.
+  // The end of a line whose start is further up, copied out of the scratch piece by
+  // piece and dropped whole once it passes MAX_LINE: never more than that held, and
+  // no second copy of it made to read it (the decoder below takes the pieces in
+  // order, so a letter split across two of them still reads as one).
   let rest: Buffer[] = [];
   let held = 0;
+  const scratch = Buffer.alloc(TAIL_BYTES);
   for (let end = size; end > from; ) {
     const start = Math.max(from, end - TAIL_BYTES);
-    const buf = await piece(fh, start, end);
+    const buf = await piece(fh, start, end, scratch);
     end = start;
     const cut = start > from ? buf.indexOf(NEWLINE) : -1;
     if (start > from && cut < 0) {
       held += buf.length;
-      rest = held > MAX_LINE ? [] : [buf, ...rest];
+      rest = held > MAX_LINE ? [] : [Buffer.from(buf), ...rest];
       continue;
     }
     // Without the line that was too long, if one ends here.
     const upTo = held > MAX_LINE ? buf.lastIndexOf(NEWLINE) + 1 : buf.length;
-    yield Buffer.concat([buf.subarray(cut + 1, upTo), ...rest]).toString('utf8').split('\n');
-    rest = [buf.subarray(0, Math.max(0, cut))];
-    held = rest[0].length;
+    const decoder = new StringDecoder('utf8');
+    const text = [buf.subarray(cut + 1, upTo), ...rest].map((part) => decoder.write(part)).join('') + decoder.end();
+    rest = cut > 0 ? [Buffer.from(buf.subarray(0, cut))] : [];
+    held = rest[0]?.length ?? 0;
+    yield text.split('\n');
   }
 }
 
 /** Where the last line that ends between `from` and `size` does, or null. */
 async function lastEnd(fh: FileHandle, size: number, from: number): Promise<number | null> {
+  const scratch = Buffer.alloc(TAIL_BYTES);
   for (let end = size; end > from; ) {
     const start = Math.max(from, end - TAIL_BYTES);
-    const cut = (await piece(fh, start, end)).lastIndexOf(NEWLINE);
+    const cut = (await piece(fh, start, end, scratch)).lastIndexOf(NEWLINE);
     if (cut >= 0) return start + cut + 1;
     end = start;
   }

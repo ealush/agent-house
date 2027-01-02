@@ -5,7 +5,7 @@ import type { Caller } from '../auth.ts';
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
 import { isUnknown, SENDER_UNKNOWN } from '../envelope.ts';
-import { actorUid, askerOf, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
+import { actorUid, askerOf, byPerson, callerTag, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
 import { namedByHub, yoursOnly } from '../hosts/decision.ts';
 import { PERSON_ONLY } from '../supervision.ts';
 import type { Core } from '../core.ts';
@@ -189,7 +189,7 @@ export function inputRoutes({ audit, core, drafts, external }: InputRouteDeps): 
       };
       if (body.interrupt !== undefined && typeof body.interrupt !== 'boolean') throw new HttpError(400, 'interrupt must be a boolean');
       const interrupt = body.interrupt === true;
-      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, owner: ownerAsks(req), ...namedByHub(body) });
+      const out = await core.relaunch(m[1], change, actorUid(req), { interrupt, owner: ownerAsks(req), by: ownerAsks(req) ? 'you' : callerTag(req), ...namedByHub(body) });
       if (byPerson(req, caller)) markYours(core.registry, out.uid);
       audit(req, 'session.relaunch', { uid: m[1], ...change, ...(interrupt ? { interrupt } : {}), window: out.id });
       return send(res, 200, out);
