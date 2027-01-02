@@ -63,9 +63,11 @@ export function useRoom<T extends HTMLElement = HTMLDivElement>(id: string, data
       }
     };
     // As it's shown: a part that fits itself to its width (Usage's chart) has done so by the next frame.
-    const frame = requestAnimationFrame(keep);
-    // Read before the page's own font was here: its words wrap otherwise in it.
-    if (document.fonts.status !== 'loaded') void document.fonts.ready.then(keep);
+    const frame = requestAnimationFrame(() => {
+      keep();
+      // Measured before its own fonts were here: its words stand otherwise in them. Asked only now, since laying them out is what sends for a font they're the first to need.
+      if (document.fonts.status !== 'loaded') void document.fonts.ready.then(keep);
+    });
     return () => {
       live = false;
       cancelAnimationFrame(frame);

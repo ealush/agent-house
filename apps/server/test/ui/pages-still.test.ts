@@ -92,6 +92,42 @@ for (const width of [390, 1440]) {
   });
 }
 
+// A part's height is kept as it's first shown, and its words may be the first in the code font: that is asked for only once they are laid out.
+test("the height kept of a part is the one in the page's own fonts, also where its words were the first to need one", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 844 }, reducedMotion: 'reduce' });
+  const page = await ctx.newPage();
+  // No machine's own copy of it, and another height until it's here, whatever this machine's fallback is.
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: `
+    @font-face { font-family: Stand-in; src: local('Rubik'), local('DejaVu Sans'), local('Liberation Sans'), local('Noto Sans'), local('Arial'); ascent-override: 300%; }
+    :root { --mono: 'JetBrains Mono Variable', Stand-in !important; }` }))));
+  // What is drawn has its effects before the next frame, as on a quick machine (React's scheduler takes this where there is one): with a frame in between, the font is on its way by then.
+  await page.addInitScript(() => Object.assign(window, { setImmediate: (run: () => void) => void Promise.resolve().then(run) }));
+  let asked = 0;
+  await page.route((u) => /jetbrains-mono[^/]*\.woff2$/.test(u.pathname), async (route) => {
+    asked++;
+    await new Promise((r) => setTimeout(r, 700));
+    await route.continue().catch(() => {});
+  });
+  // Every other font first: with one of those on its way the height is measured again anyway.
+  await page.goto(`http://localhost:${ah.port}/#settings/appearance`);
+  await page.getByRole('heading', { name: 'Appearance' }).first().waitFor();
+  await page.evaluate(async () => { await document.fonts.load('16px "Rubik Variable"', 'Search'); await document.fonts.ready; });
+  await page.waitForTimeout(300);
+  assert.equal(asked, 0, 'nothing in the code font so far');
+  await page.evaluate(() => (location.hash = 'settings/environment'));
+  await page.locator('.sec-card').getByText(/TIDE_TABLE/).first().waitFor();
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('ah.room.v1') ?? '{}').at?.['settings.environment'] as number | undefined);
+  const high = () => page.locator('.env-panels > .sec-card').evaluate((e) => e.getBoundingClientRect().height);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('ah.room.v1') ?? '{}').at?.['settings.environment']);
+  const without = await high();
+  assert.equal(asked, 1, 'its words sent for the font, which is still on its way');
+  await page.waitForFunction(() => document.fonts.status === 'loaded' && document.fonts.check("12px 'JetBrains Mono Variable'"));
+  await page.waitForTimeout(300);
+  assert.ok(Math.abs((await high()) - without) > 2, 'another height in it');
+  assert.equal(await kept(), await high(), 'the height kept is the one that stands there');
+  await ctx.close();
+});
+
 test('the shortcut table is drawn once, with each command’s sentence in its row', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
