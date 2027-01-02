@@ -25,7 +25,7 @@ const FILE: Record<string, string> = {
   grok: '/logos/grok.svg',
   muse: '/logos/meta.svg',
   hermes: '/logos/hermes-logo.png',
-  opencode: '/logos/opencode.svg',
+  opencode: '/logos/opencode-ink.svg',
   cursor: '/logos/cursor.svg',
   copilot: '/logos/copilot.svg',
   crush: '/logos/crush.png',
@@ -62,7 +62,7 @@ const ALIAS: Record<string, string> = {
 /** Logos that are full app icons (their own background): drawn edge to edge, no mat. */
 const TILE = new Set(['hermes', 'aider', 'codebuff', 'crush', 'droid', 'kiro']);
 /** White single-color marks (their dark-ground artwork): drawn in ink on a light theme. */
-const WHITE = new Set(['codex', 'grok', 'cursor', 'copilot', 'pi', 'cline', 'goose', 'kilocode', 'kimi', 'openhands', 'auggie']);
+const WHITE = new Set(['codex', 'opencode', 'grok', 'cursor', 'copilot', 'pi', 'cline', 'goose', 'kilocode', 'kimi', 'openhands', 'auggie']);
 
 /** The logo an agent id draws: its own, or, for one added here ("custom-qwen-code"), the one its name matches. */
 function logoKey(id: string): string {
