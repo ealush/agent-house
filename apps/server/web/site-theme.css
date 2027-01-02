@@ -1079,6 +1079,7 @@ a.card-title::after {
 /* A Chief's workers stand in to its name. */
 .side-row.of-team .side-session {
   padding-inline-start: 34px;
+  --side-in: 64px;
 }
 .side-more {
   display: flex;
@@ -1206,8 +1207,9 @@ a.card-title::after {
 :where(:root:not([data-touch])) .side-row .row-kill,
 :where(:root:not([data-touch])) .side-row .row-more {
   position: absolute;
-  inset-block-start: 50%;
-  translate: 0 -50%;
+  /* By the title, over what it last said. */
+  inset-block-start: 1px;
+  height: 28px;
   margin: 0;
 }
 :where(:root:not([data-touch])) .side-row .row-more { inset-inline-end: 0; }
@@ -1223,7 +1225,7 @@ a.card-title::after {
 }
 /* Read from the row, not asked of the page: "* in a row while Tab was used" would have the browser look at every
    element's styles again each time that changes, a long conversation's too. */
-.side-session > .side-text ~ * {
+.side-session > .side-text ~ :not(.side-line) {
   opacity: var(--row-says, 1);
 }
 

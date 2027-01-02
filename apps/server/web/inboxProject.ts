@@ -74,12 +74,15 @@ export function projectLabel(p: InboxProject, multiHost: boolean): string {
   return multiHost ? `${name} — ${p.host}` : name;
 }
 
-/** The stored choice (localStorage), if it is still one of the projects; else none: All Projects. */
-export function chosenProject(stored: string | null, projects: InboxProject[]): InboxProject | null {
+/**
+ * The stored choice (localStorage), if it is still one of the projects; else none: All Projects. `maybe` says of
+ * one that isn't whether it may yet be: the sidebar is drawn before every host has listed its Spaces (App).
+ */
+export function chosenProject(stored: string | null, projects: InboxProject[], maybe?: (p: InboxProject) => boolean): InboxProject | null {
   if (!stored) return null;
   try {
-    const p = JSON.parse(stored) as Partial<InboxProject>;
-    return projects.find((x) => x.name === p.name && x.host === p.host) ?? null;
+    const { name, host } = JSON.parse(stored) as InboxProject;
+    return projects.find((x) => x.name === name && x.host === host) ?? (name && maybe?.({ name, host }) ? { name, host } : null);
   } catch {
     return null;
   }

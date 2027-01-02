@@ -15,7 +15,7 @@ import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
 import { goesOnUnder, isRelaunching, UNLISTED, useRelaunches } from './relaunch.ts';
-import { useSpaces } from './spaces.ts';
+import { plainSpaces, useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
 import { useTheme } from './useTheme.ts';
@@ -27,7 +27,8 @@ import { FRESH_WINDOW, hasLegacy, isLegacyKey } from './sessionKeys.ts';
 import { focusWhenThere } from './keepKeyboard.ts';
 import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
-import { storedProject } from './inboxProject.ts';
+import { chosenProject, inboxProjects, inProject, storedProject } from './inboxProject.ts';
+import { spacedHosts } from './spaceChoices.tsx';
 import { Session } from './Session.tsx';
 import { EndedSession } from './endedPage.ts';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
@@ -595,10 +596,18 @@ export function App({ onLock }: { onLock: () => void }) {
     setLayout(null);
     setFocusPath(null);
   };
+  // The sidebar lists the chosen Space's sessions, or all of them; what walks the list walks those. Until its host
+  // has listed its Spaces, a session in it says it is there: else the list came whole and then narrowed.
+  const madeSpaces = useSpaces(state, clientFor);
+  const madeHere = madeSpaces.lists.filter((l) => l.host === state?.hostname).flatMap((l) => l.list.spaces.map((s) => s.name));
+  const spaced = state ? spacedHosts(state, hostState) : new Set<string>();
+  const sideProjects = state ? inboxProjects(state.windows, state.history, plainSpaces(madeSpaces.lists), spaced) : [];
+  const sideSpace = state ? chosenProject(inboxProject, sideProjects, (p) => !madeSpaces.lists.some((l) => l.host === p.host) && state.windows.some((w) => inProject(w, p, spaced))) : null;
+  const sideWindows = () => (state?.windows ?? []).filter((w) => inProject(w, sideSpace, spaced));
   /** Where the next view sits relative to this one: further down the sidebar, or deeper on a phone. */
   function heading(to: { page: Page; selected: string | null }): Heading | null {
     if (narrow) return to.selected && !selected ? 'push' : !to.selected && selected ? 'pop' : null;
-    const keys = sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder).map((w) => w.key);
+    const keys = sidebarOrder(sideWindows(), (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder).map((w) => w.key);
     const place = (r: { page: Page; selected: string | null }) => {
       if (r.selected) return keys.includes(r.selected) ? NAV_PAGES.length + keys.indexOf(r.selected) : -1;
       return NAV_PAGES.indexOf(r.page as (typeof NAV_PAGES)[number]);
@@ -631,7 +640,7 @@ export function App({ onLock }: { onLock: () => void }) {
 
   /** Alt+Up/Down steps through sessions in sidebar paint order, from any view. */
   const cycleSession = (dir: -1 | 1) => {
-    const keys = sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder).map((w) => w.key);
+    const keys = sidebarOrder(sideWindows(), (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder).map((w) => w.key);
     const next = cycleKey(keys, focusKey ?? selected, dir);
     if (next) open(next);
   };
@@ -1799,8 +1808,6 @@ export function App({ onLock }: { onLock: () => void }) {
     </>
   );
 
-  const madeSpaces = useSpaces(state, clientFor);
-  const madeHere = madeSpaces.lists.filter((l) => l.host === state?.hostname).flatMap((l) => l.list.spaces.map((s) => s.name));
   const openSpace = (name: string, host: string) => {
     setInboxProject(storedProject({ name, host }));
     showPage('inbox');
@@ -1850,6 +1857,11 @@ export function App({ onLock }: { onLock: () => void }) {
           onNew={over((where?: Parameters<typeof setCreating>[0]) => setCreating(where ?? {}))}
           onOpenSpace={over(openSpace)}
           onNewSpace={over((from?: { project: string; host: string }) => setMaking(from ?? {}))}
+          space={sideSpace}
+          spaces={sideProjects}
+          spaced={spaced}
+          lists={madeSpaces.lists}
+          onSpace={(p) => setInboxProject(storedProject(p))}
           made={madeHere}
           madeRead={madeSpaces.read}
           onWorktrees={over(() => setDialog('worktrees'))}

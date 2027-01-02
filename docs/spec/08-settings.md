@@ -45,7 +45,7 @@ marked. **Agent House** comes first, ah's own colors, as System, Dark or Light; 
 where the host has it (wear the host's current Omarchy theme and monospace font on every device,
 terminal included, and follow it when the desktop switches themes); then the palettes. Sessions are grouped **By Space** or not at all, and
 ordered by your latest message (the default: only you move them), the latest of either side, or as arranged; what's pinned and the Chiefs stand over them in any order (ATT-2): picked in place, or on a phone from
-a list.
+a list. Where the sessions' list is always there, its own heading has both too (ATT-1).
 
 Pictures in messages, this device: **Stack** (the default: several in a
 message sit in a pile) or **Grid** (side by side as tiles).

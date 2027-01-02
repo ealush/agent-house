@@ -96,7 +96,8 @@ export function waitsOnYou(w: Win, open = false): boolean {
   return (w.status === 'waiting' && !!w.ask) || (!open && !!w.draft?.text.trim()) || (!!w.limit && w.status !== 'busy');
 }
 
-function doing(w: Win, open: boolean): ReactNode {
+/** What it asks, has in its box or last said, else what runs there. */
+export function doing(w: Win, open: boolean): ReactNode {
   const said = snippet(w, open);
   if (said !== null) return said;
   if (w.panes > 1) return `${w.panes} panes`;

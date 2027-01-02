@@ -64,13 +64,13 @@ const shot = async (page: Page, name: string) => {
   await page.waitForTimeout(350);
   await page.screenshot({ path: join(shots, name) });
 };
-/** The sidebar as it reads: each heading, then the names of the blocks under it. */
+/** The sidebar as it reads: each heading (the list's own says whose sessions they are), then the names of the blocks under it. */
 const sidebar = (page: Page) =>
   page.locator('.sidebar').evaluate((el) => {
     const out: Record<string, string[]> = {};
     let at = '';
-    for (const n of el.querySelectorAll('.projects-label > .grow, .side-block > .side-label')) {
-      if (n.parentElement!.classList.contains('projects-label')) out[(at = n.textContent!)] = [];
+    for (const n of el.querySelectorAll('.side-pick-name, .projects-label > .grow, .side-block > .side-label')) {
+      if (!n.classList.contains('side-label')) out[(at = n.textContent!)] = [];
       else (out[at] ??= []).push((n.querySelector('.side-space-btn, .grow') as HTMLElement).textContent!);
     }
     return out;
@@ -82,7 +82,7 @@ test('a project with sessions is under Projects, and becomes a Space with them i
   await page.locator('.side-block .side-label', { hasText: 'atlas' }).waitFor({ timeout: 20_000 });
   const said = await sidebar(page);
   assert.ok(said.Projects?.includes('atlas'), JSON.stringify(said));
-  assert.equal(said.Spaces, undefined, 'no Space here, and no heading over nothing');
+  assert.deepEqual(said['All sessions'], [], 'no Space here');
   assert.deepEqual((await spaces()).spaces, []);
   await shot(page, 'space-1-projects.png');
 
@@ -115,15 +115,17 @@ test('a project with sessions is under Projects, and becomes a Space with them i
   await shot(page, 'space-2-make.png');
   await dialog.getByRole('button', { name: /Create Space/ }).click();
   await page.locator('button.title-pick', { hasText: 'atlas' }).waitFor();
-  await until(async () => (await sidebar(page)).Spaces?.includes('atlas'), 8000, 'under Spaces now');
-  assert.ok(!(await sidebar(page)).Projects?.includes('atlas'));
+  await until(async () => 'atlas' in (await sidebar(page)), 8000, 'the list is that Space’s now');
+  assert.deepEqual(await sidebar(page), { atlas: [] }, 'its name once, and no other block');
+  assert.equal(await page.locator('.sidebar .side-session').count(), 2);
   const made = (await spaces()).spaces;
   assert.deepEqual(made.map((s: any) => [s.name, s.live]), [['atlas', 2]]);
   assert.deepEqual(await sessions(), before, 'a Space, and no session of its own');
   await shot(page, 'space-3-made.png');
 
-  // Pressed again, as someone who saw nothing happen would: what's there, not another one.
-  await page.locator('.sidebar').getByRole('button', { name: 'New Space' }).click();
+  // Pressed again, as someone who saw nothing happen would: what's there, not another one. With a Space chosen it's in its heading's menu.
+  await page.locator('.sidebar .side-pick').click();
+  await page.getByRole('menuitem', { name: 'New Space…' }).click();
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Atlas');
   await dialog.getByRole('button', { name: /Create Space/ }).click();
   await dialog.getByRole('alert').getByText(/already a Space called/).waitFor();
@@ -140,7 +142,7 @@ test('a project with sessions is under Projects, and becomes a Space with them i
   await name.fill('אטלס');
   await dialog.getByRole('button', { name: 'Rename' }).click();
   await page.locator('button.title-pick', { hasText: 'אטלס' }).waitFor();
-  await until(async () => (await sidebar(page)).Spaces?.join() === 'אטלס', 8000, 'in the sidebar too');
+  await until(async () => 'אטלס' in (await sidebar(page)), 8000, 'in the sidebar too');
   assert.equal((await spaces()).spaces[0].live, 2);
   await shot(page, 'space-4-renamed.png');
   assert.deepEqual(errors, []);
@@ -159,7 +161,12 @@ test('a session in no Space: Move to Space offers to make one; a Space with no s
   await dialog.getByRole('button', { name: `Detach ${project}` }).click();
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Empty one');
   await dialog.getByRole('button', { name: /Create Space/ }).click();
-  await until(async () => (await sidebar(page)).Spaces?.includes('Empty one'), 8000, 'there with nothing in it');
+  await until(async () => 'Empty one' in (await sidebar(page)), 8000, 'the list is the new Space’s');
+  await page.locator('.sidebar').getByText('Nothing running in Empty one.').waitFor();
+  // And in the whole list it stands with nothing in it.
+  await page.locator('.sidebar .side-pick').click();
+  await page.getByRole('menuitemradio', { name: /^All sessions/ }).click();
+  await until(async () => (await sidebar(page))['All sessions']?.includes('Empty one'), 8000, 'there with nothing in it');
   await page.locator('.side-block', { hasText: 'Empty one' }).locator('.side-label').hover();
   await page.getByRole('button', { name: 'New session in Empty one' }).click();
   await page.getByRole('heading', { name: 'New session' }).waitFor();
