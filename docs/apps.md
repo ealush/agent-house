@@ -5,7 +5,7 @@ You can use Agent House from any browser. These apps add things a browser can't 
 | | Get it | Needs |
 |---|---|---|
 | **iPhone and iPad** | [App Store](https://apps.apple.com/app/agenthouse/id6834570872) | iOS or iPadOS 26+ |
-| **Mac** | [Build it](install.md#the-mac-app) (no download yet) | Xcode 26+ |
+| **Mac** | [Download](https://github.com/ealush/agent-house/releases/latest/download/Agent-House.dmg) ([how to install it](install.md#the-mac-app)) | macOS 26+ |
 | **Home Screen web app** | Open your host's address, **Share → Add to Home Screen** | any phone or tablet |
 
 To connect one to your host, see [Add your other devices](install.md#4-add-your-other-devices).
