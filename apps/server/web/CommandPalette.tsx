@@ -7,8 +7,9 @@ import { Icon, type IconName } from './icons.tsx';
 import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
 import { COMMANDS, chordFromEvent, commandActive, commandDetail, formatChord, hintChord, isMac, modLabel, haveCommandDetails, loadOverrides, matchShortcut, setShortcutCapture, returnKey, type Chord, type CommandId, type Overrides } from './shortcuts.ts';
 import { bindingError, isOverridden, resetAllOverrides, resetOverride, setOverride, whenLabel } from './shortcutEditing.ts';
-// What the palette offers of Settings comes with it (App.tsx registers it).
+// What the palette offers of Settings, projects and the queue comes with it (App.tsx and Session.tsx register it).
 export { settingsNodes } from './settingsNodes.ts';
+export { projectRows, queueRows } from './paletteRows.ts';
 import { Keycaps, useShortcutRevision } from './shortcuts.tsx';
 import { PHONE, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';

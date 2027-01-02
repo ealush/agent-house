@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Entry } from '../server/feed/schema.ts';
 import { assistantTurnCutOff, blockText, clipTail, handoffText, initialFeed, lastAssistantText, project, projector, readHandoff, readLastAssistant, reduce, transcriptProse } from '../web/gui/reducer.ts';
+import { fromLine, isOutsideAgent } from '../web/messageFrom.ts';
 import { patchLines, replaceLines, structuredLines } from '../web/gui/diff.ts';
 
 const user = (seq: number, text: string): Entry => ({ seq, id: `u${seq}`, role: 'user', step: 'message', at: seq, parts: [{ type: 'text', text }] });
@@ -112,6 +113,30 @@ test('a message from another session, or the host’s event about one, is its ow
   // A turn after one is whole, as after yours.
   assert.equal(assistantTurnCutOff([event, say(3, 'x')]), false);
   assert.match(transcriptProse([event, mail]), /^Chips padding finished its turn:\nFinished its turn\.[\s\S]*\n\nMail from Chips padding · Tests:\nTests 03 and 26$/);
+});
+
+test('a signed outside-agent message is its own block, named as that agent', () => {
+  const from = {
+    kind: 'message' as const,
+    event: 'unknown',
+    session: '5ca5495b',
+    title: 'Sender unknown',
+    claims: 'Cosmo',
+    type: 'muse',
+    intent: 'working',
+    avatar: '/api/avatars/v1/muse-working.png',
+    external: 'xa-f388b957-8c12-40b1-8a77-7eb762ad190d',
+    message: 'xm-b20be110-fd6d-449b-ba7f-07db3b41c00a',
+  };
+  const [block] = project([user(2, 'Paper #F6F1E7 and brick #B3402A.')]);
+  assert.equal(block.kind, 'user');
+  const [signed] = project([{ ...user(2, 'Paper #F6F1E7 and brick #B3402A.'), from }]);
+  assert.equal(signed.kind, 'from');
+  if (signed.kind !== 'from') return;
+  assert.deepEqual(signed.from, from);
+  assert.equal(isOutsideAgent(signed.from), true);
+  assert.equal(fromLine(signed.from), 'Cosmo · outside agent');
+  assert.equal(blockText(signed), 'Paper #F6F1E7 and brick #B3402A.');
 });
 
 test('blockText copies message prose, never tool calls, results, or reasoning', () => {

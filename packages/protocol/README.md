@@ -110,7 +110,11 @@ each gate falling back, but it's behind the app: the app says so and offers to u
 sending `requires` to `POST /api/system/update`, which moves the host's checkout only to a
 GitHub main that announces them (`apps/server/server/update.ts`).
 
-An App Store release is tagged on the main commit it was built from, `ios/v<version>`:
+An App Store release is tagged on the main commit it was built from, `ios/v<version>`.
+The release automation does it itself on a confirmed submission, on the exact
+commit the submitted Xcode Cloud build came from. A version submitted by hand
+needs the same tag by hand, or a host's list of app releases goes stale
+(it sat at 1.1.2 while 1.1.8 was installed, for want of these tags):
 
 ```bash
 scripts/tag-app-release.sh 1.2 <commit> --push   # checks MARKETING_VERSION and that it's on main

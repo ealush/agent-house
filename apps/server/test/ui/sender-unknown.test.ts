@@ -196,7 +196,7 @@ for (const [engine, type, path] of [['Chromium', chromium, chrome], ['WebKit', w
           const pic = pictured.locator('.from-icon img.claimed-avatar');
           await pic.waitFor({ timeout: 20_000 });
           assert.match(await pic.getAttribute('src') ?? '', /\/api\/avatars\/v1\/muse-question\.png$/);
-          assert.ok(await pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 'the picture loaded');
+          await until(() => pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 10_000, 'the picture loads');
           assert.equal(await pictured.locator('a').count(), 0, 'the picture opens nothing');
           assert.match(await page.locator('.msg.from', { hasText: 'Leave the search out' }).innerText(), /^Sender unknown/);
           const long = page.locator('.msg.from', { hasText: 'Long name words' });

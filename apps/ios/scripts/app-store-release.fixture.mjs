@@ -2,6 +2,7 @@
 // store records every mutation, including ones whose response was lost.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const path = process.env.MOCK_ASC;
@@ -50,7 +51,8 @@ function get(url) {
   })), [{ id: 'train', attributes: { version: '1.1.6', platform: 'IOS' } }]);
   if (p.endsWith('/ciProduct')) return ok({ id: 'product' });
   if (p.endsWith('/buildRuns')) return ok([{
-    attributes: { isPullRequestBuild: false, executionProgress: 'COMPLETE', completionStatus: 'SUCCEEDED' },
+    attributes: { isPullRequestBuild: false, executionProgress: 'COMPLETE', completionStatus: 'SUCCEEDED',
+      sourceCommit: { commitSha: 'buildCommit' in options ? options.buildCommit : execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() } },
     relationships: { sourceBranchOrTag: ref('main'), builds: { data: builds.map(id => ({ id })) } },
   }], [{ type: 'scmGitReferences', id: 'main', attributes: { canonicalName: 'refs/heads/main' } }]);
   if (p.endsWith('/appStoreVersionPhasedRelease')) return ok(state.phased ?? null);

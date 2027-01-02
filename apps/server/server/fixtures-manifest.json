@@ -236,6 +236,17 @@
   {"file": "question-dialog/claude-2.1.346-two-review-49x9.txt", "agent": "claude", "cliVersion": "2.1.346", "kind": "question", "width": 49, "height": 9, "readers": ["server/agyQuestion.test.ts", "server/questionDialog.test.ts", "server/sessions.test.ts", "server/tmux.test.ts", "test/answer-race.test.ts"]},
   {"file": "question-dialog/claude-2.1.346-two-second-120x40.txt", "agent": "claude", "cliVersion": "2.1.346", "kind": "question", "width": 120, "height": 40, "readers": ["server/agyQuestion.test.ts", "server/questionDialog.test.ts", "server/sessions.test.ts", "server/tmux.test.ts", "test/answer-race.test.ts"]},
   {"file": "question-dialog/claude-2.1.346-two-second-49x12.txt", "agent": "claude", "cliVersion": "2.1.346", "kind": "question", "width": 49, "height": 12, "readers": ["server/agyQuestion.test.ts", "server/questionDialog.test.ts", "server/sessions.test.ts", "server/tmux.test.ts", "test/answer-race.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-multi-closed-49x20.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 20, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-multi-closed-49x9.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 9, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-multi-open-49x20.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 20, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-multi-open-49x9.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 9, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-multi-words-49x12.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 12, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-single-closed-49x20.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 20, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-single-closed-49x9.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 9, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-single-open-49x12.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 12, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-single-open-49x20.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 20, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-single-open-49x9.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 9, "readers": ["server/questionDialog.test.ts"]},
+  {"file": "question-dialog/claude-2.1.358-single-words-49x9.txt", "agent": "claude", "cliVersion": "2.1.358", "kind": "question", "width": 49, "height": 9, "readers": ["server/questionDialog.test.ts"]},
   {"file": "vibe.jsonl", "agent": "vibe", "cliVersion": "unknown", "kind": "transcript", "width": null, "height": null, "readers": ["server/feed.test.ts"], "legacy": true}
  ]
 }
