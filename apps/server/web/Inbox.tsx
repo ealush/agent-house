@@ -36,7 +36,7 @@ import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
 import { handPlace } from './place.ts';
 import { needsYou, needWords, statusWord, unseen } from './status.ts';
-import { behind, cardsOf, counts, doing, long, older, teamLine, useFocusFollows, useLooks, useStanding, useSteadyTaps, type Doing } from './inboxLayout.ts';
+import { behind, cardsOf, long, older, teamLine, useFocusFollows, useLooks, useStanding, useSteadyTaps, type Doing, capital, useOnly } from './inboxLayout.ts';
 import { readAsk } from './askView.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
@@ -48,7 +48,7 @@ import { Swipe } from './Swipe.tsx';
 import { incidentIn, needsBy, reviewIn, saidIn } from './needsPlace.ts';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, placedSpace, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import type { MenuAction, MenuEntry } from './AhMenu.tsx';
-import { MenuButton, radios, spaceChoices, spacedHosts } from './spaceChoices.tsx';
+import { filters, MenuButton, radios, spaceChoices, spacedHosts } from './spaceChoices.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
 import { chiefsInSpace } from './spaceWins.ts';
 import { newSpace, plainSpaces, spaceOn, useSpaces, type HostSpaces } from './spaces.ts';
@@ -272,18 +272,11 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
   // (The sessions waiting are counted from the layout below, which may hold a new one back.)
   const rule = useSessionOrder();
   // The filter shows those that work, finished or are held up. One stays there, whatever it does next, until you choose again.
-  const [only, setOnly] = useState<Doing | null>(null);
-  const kept = useRef(new Set<string>());
-  const pick = (what: Doing | null) => {
-    if (what === only) return;
-    kept.current.clear();
-    setOnly(what);
-  };
   // A Chief's block has all of its workers, also one from another Space.
   const listed = chosen ? all.windows.filter((w) => state.windows.includes(w) || carded(w) || inTeam(w, [...state.windows, ...spaceChiefs])) : state.windows;
-  if (only) for (const w of listed) if (doing(w) === only) kept.current.add(w.key);
+  const { only, pick, shows, tally } = useOnly(listed);
   const page = `${chosen?.host}\n${chosen?.name}\n${rule}`;
-  const standing = useStanding(only ? listed.filter((w) => kept.current.has(w.key) || carded(w)) : listed, rule, `${page}\n${by}\n${only}`, waiting.map((w) => w.key), cards > 0);
+  const standing = useStanding(only ? listed.filter((w) => shows(w) || carded(w)) : listed, rule, `${page}\n${by}\n${only}`, waiting.map((w) => w.key), cards > 0);
   const { rest } = standing;
   const teams = [...standing.pinned, ...standing.chiefs];
   const [pinned, chiefs] = [standing.pinned, standing.chiefs].map((ts) => ts.filter((t) => !carded(t.w)));
@@ -485,9 +478,8 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
   );
 
   // The heading counts the rows under it: those that do it, and those that stayed though they no longer do.
-  const rowsShown = teams.flatMap((t) => [t.w, ...t.workers]).concat(rest).filter((w) => !only || kept.current.has(w.key));
-  const showing = rowsShown.filter((w) => doing(w) === only).length;
-  const changed = rowsShown.length - showing;
+  const rowsShown = teams.flatMap((t) => [t.w, ...t.workers]).concat(rest).filter(shows);
+  const [showing, changed] = tally(rowsShown);
   const title = chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox';
   const filterButton = useRef<HTMLButtonElement>(null);
   const filter = !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
@@ -639,7 +631,7 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
             </div>
             {/* What isn't there isn't lost. */}
             {only && filter && (
-              <SectionLabel count={rowsShown.length ? showing : null} also={!!changed && `· ${changed} changed`} rolls={only} first={!asks.length} flip="h:only" action={
+              <SectionLabel count={rowsShown.length ? showing : null} also={changed} rolls={only} first={!asks.length} flip="h:only" action={
                 <button type="button" className="btn ghost small" onClick={() => { pick(null); filterButton.current?.focus({ preventScroll: true }); }}>Show all</button>
               }>
                 {rowsShown.length ? capital(only) : `Nothing ${only}`}
@@ -1070,14 +1062,11 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
   );
 }
 
-const capital = (d: Doing | null) => (d ? d[0].toUpperCase() + d.slice(1) : 'All');
-
 /** Which sessions the lists show: all, or only those that work, finished or are held up. One button, filled while it's on. */
 function Filter({ button, windows, only, narrow, onPick }: { button: React.RefObject<HTMLButtonElement | null>; windows: Win[]; only: Doing | null; narrow: boolean; onPick: (d: Doing | null) => void }) {
   const says = 'Filter sessions';
-  const items = [[null, null] as const, ...counts(windows)].map(([d, n]): MenuAction => ({ id: capital(d), label: capital(d), checked: d === only, disabled: n === 0 && d !== only, end: d && <span className="menu-value">{n}</span>, onAction: () => onPick(d) }));
   return (
-    <MenuButton trigger={button} named={says} label={`${says}: ${capital(only)}`} className="icon-btn round filter-btn" data-on={only} sheet={narrow} align="end" items={[{ section: '', id: says, label: says, radio: true, items }]}>
+    <MenuButton trigger={button} named={says} label={`${says}: ${capital(only)}`} className="icon-btn round filter-btn" data-on={only} sheet={narrow} align="end" items={[{ section: '', id: says, label: says, radio: true, items: filters(windows, only, onPick) }]}>
       <Icon name="filter" size={18} />
     </MenuButton>
   );

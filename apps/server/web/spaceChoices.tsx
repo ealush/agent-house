@@ -1,5 +1,7 @@
 // The entries of a menu that chooses which Space's sessions are listed (docs/spec/17-spaces.md): the
 // Inbox's title and the sidebar's heading open the same one, and choose the same thing.
+import type { Win } from './api.ts';
+import { capital, counts, type Doing } from './inboxLayout.ts';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import type { State } from './api.ts';
@@ -60,6 +62,9 @@ export function MenuButton({ named, label, title = named, className, children, w
   );
 }
 
+/** What a list can show: all, or only those that work, finished or are held up, with how many do. One nobody does can't be chosen. */
+export const filters = (windows: Win[], only: Doing | null, pick: (d: Doing | null) => void): MenuAction[] =>
+  [[null, null] as const, ...counts(windows)].map(([d, n]) => ({ id: capital(d), label: capital(d), checked: d === only, disabled: n === 0 && d !== only, end: d && <span className="menu-value">{n}</span>, onAction: () => pick(d) }));
 /** A choice among some: each a radio item (AhMenu's `radio`). */
 export const radios = <T extends string>(options: { id: T; label: string }[], value: T, pick: (v: T) => void): MenuAction[] =>
   options.map((o) => ({ id: o.id, label: o.label, checked: o.id === value, labelClassName: 'grow menu-item-text', onAction: () => pick(o.id) }));

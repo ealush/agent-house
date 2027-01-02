@@ -20,6 +20,24 @@ export function doing(w: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn' | 'qu
 const DOINGS: Doing[] = ['working', 'finished', 'held up'];
 /** Of these windows, how many do each. */
 export const counts = (windows: Win[]) => DOINGS.map((d) => [d, windows.filter((w) => doing(w) === d).length] as const);
+/** A list narrowed to those that do one thing. One that was shown stays until you choose again, whatever it does next. */
+export function useOnly(windows: Win[]) {
+  const [only, setOnly] = useState<Doing | null>(null);
+  const kept = useRef(new Set<string>());
+  const pick = (what: Doing | null) => {
+    if (what === only) return;
+    kept.current.clear();
+    setOnly(what);
+  };
+  if (only) for (const w of windows) if (doing(w) === only) kept.current.add(w.key);
+  /** Of the rows shown: how many do it, and how many stayed though they no longer do, in words. */
+  const tally = (rows: Win[]) => {
+    const n = rows.filter((w) => doing(w) === only).length;
+    return [n, rows.length > n && `· ${rows.length - n} changed`] as const;
+  };
+  return { only, pick, tally, shows: (w: Win) => !only || kept.current.has(w.key) };
+}
+export const capital = (d: Doing | null) => (d ? d[0].toUpperCase() + d.slice(1) : 'All');
 /** "6 older · 1 working": what a closed line says of those behind it. */
 export const behind = (windows: Win[], word: string): string => [`${windows.length} ${word}`, ...counts(windows).filter(([, n]) => n).map(([d, n]) => `${n} ${d}`)].join(' · ');
 /** The line under a Chief: how many workers, and closed what they do; open, their rows say it. */

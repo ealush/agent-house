@@ -1,5 +1,5 @@
 // The sidebar's own heading (docs/spec/03-attention.md ATT-1): it says whose sessions are listed and its menu chooses one
-// Space, the same choice as the Inbox's title; beside it, how they're grouped and ordered (SET-2's, where the list is).
+// Space, the same choice as the Inbox's title; beside it, how they're grouped and ordered (SET-2's, where the list is) and a filter. Under each title stands what the session asks or last said.
 // With a Space chosen only its sessions are listed, and Alt+Down walks those. AH_UI_SHOTS=<dir> saves screenshots.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,6 +53,16 @@ function stateNow() {
   state.jobs = null; state.notices = null; state.interruptions = null;
   state.review = { fixing: [], branches: [], sessions: [], alerts: [] };
   state.features = { ...state.features, spaces: Math.max(3, state.features?.spaces ?? 0) };
+  return state;
+}
+
+/** One at work, and one that said more than its line has room for. */
+function doingThings() {
+  const state = stateNow();
+  for (const w of state.windows) {
+    if (w.title === 'Count the stars') Object.assign(w, { status: 'busy', busySince: now - 90, turnSince: now - 90 });
+    if (w.title === 'Rotate the keys') w.reply = { ...w.reply, role: 'assistant', text: 'Both keys are new. Restart when you like, nothing else needs doing here today.' };
+  }
   return state;
 }
 
@@ -111,8 +121,8 @@ const choose = async (page: Page, name: string | RegExp) => {
   await page.getByRole('menu', { name: 'Show sessions from' }).getByRole('menuitemradio', { name }).click();
 };
 const arrange = async (page: Page, group: string, name: string) => {
-  await page.locator('.sidebar').getByRole('button', { name: 'Group and order' }).click();
-  await page.getByRole('menu', { name: 'Group and order' }).getByRole('group', { name: group }).getByRole('menuitemradio', { name, exact: true }).click();
+  await page.locator('.sidebar').getByRole('button', { name: 'Filter, group and order' }).click();
+  await page.getByRole('menu', { name: 'Filter, group and order' }).getByRole('group', { name: group }).getByRole('menuitemradio', { name, exact: true }).click();
 };
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
@@ -164,9 +174,9 @@ test('grouping and order are beside the list, at once, and are Settings’ own',
   await page.getByRole('radio', { name: 'As arranged', exact: true }).waitFor();
   await arrange(page, 'Group by', 'Space');
   await listIs(page, ['Rotate the keys', 'Count the stars', 'Draft the notes', 'Tidy the desk']);
-  await page.locator('.sidebar').getByRole('button', { name: 'Group and order' }).click();
+  await page.locator('.sidebar').getByRole('button', { name: 'Filter, group and order' }).click();
   await shot(page, 'side-space-4-arrange.png');
-  assert.deepEqual(await page.getByRole('menuitemradio', { checked: true }).allInnerTexts(), ['Space', 'As arranged']);
+  assert.deepEqual(await page.getByRole('menuitemradio', { checked: true }).allInnerTexts(), ['All', 'Space', 'As arranged']);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -197,14 +207,67 @@ test('before the host has listed its Spaces the chosen one is narrowed to alread
 
 test('with a finger: both menus have a full target and stay inside the page', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open({ touch: true });
+  assert.equal(await page.locator('.sidebar .side-session .side-space').count(), 0, 'under its Space a row doesn’t say it again');
   for (const b of [pick(page), page.locator('.sidebar .side-arrange')]) {
     const height = await b.evaluate((el) => Math.max(el.getBoundingClientRect().height, parseFloat(getComputedStyle(el, '::after').height) || 0));
     assert.ok(height >= 44, `a finger's height, not ${height}`);
   }
   await page.locator('.sidebar .side-arrange').tap();
-  const box = (await page.getByRole('menu', { name: 'Group and order' }).boundingBox())!;
+  const box = (await page.getByRole('menu', { name: 'Filter, group and order' }).boundingBox())!;
   assert.ok(box.x >= 0 && box.x + box.width <= 1180 && box.y + box.height <= 820, JSON.stringify(box));
   await shot(page, 'side-space-5-touch.png');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a row has a second line: what the session asks or last said, with the time beside a resting one', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open();
+  const row = (title: string) => page.locator('.sidebar .side-session', { hasText: title });
+  await page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), doingThings());
+  await row('Count the stars').locator('.working-time').waitFor();
+  assert.equal(await row('Rotate the keys').locator('.side-line').innerText(), 'Both keys are new. Restart when you like, nothing else needs doing here today.');
+  assert.equal(await row('Rotate the keys').locator('.side-age').count(), 1, 'a resting one says when');
+  assert.equal(await row('Count the stars').locator('.side-age').count(), 0, 'a working one has its own time');
+  assert.equal(await row('Draft the notes').locator('.side-age').count(), 0, '"Needs you" stands there');
+  const boxes = await page.locator('.sidebar .side-row').evaluateAll((rows) => rows.map((r) => {
+    const box = (s: string) => r.querySelector(s)!.getBoundingClientRect();
+    const [name, line, all] = [box('.name'), box('.side-line'), r.getBoundingClientRect()];
+    return { high: Math.round(all.height), under: line.top >= name.bottom - 1, edge: Math.abs(line.left - box('.side-text').left) < 1, inside: line.right <= all.right && line.bottom <= all.bottom };
+  }));
+  assert.equal(new Set(boxes.map((b) => b.high)).size, 1, `every row as high, whatever its session does: ${JSON.stringify(boxes)}`);
+  for (const b of boxes) assert.ok(b.under && b.edge && b.inside, JSON.stringify(b));
+  // The row's buttons stand by its title: they cover nothing of what it said.
+  await row('Rotate the keys').hover();
+  const [more, line] = await Promise.all([page.locator('.side-row:hover .row-more').boundingBox(), row('Rotate the keys').locator('.side-line').boundingBox()]);
+  assert.ok(more!.y + more!.height <= line!.y + 3, JSON.stringify([more, line]));
+  await shot(page, 'side-space-6-lines.png');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('the filter shows those that work, says so over them, and keeps what it showed until you choose again', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open();
+  const push = (s: unknown) => page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), s);
+  const button = page.locator('.sidebar .side-arrange');
+  await push(doingThings());
+  await page.locator('.sidebar .working-time').waitFor();
+  await button.click();
+  const show = page.getByRole('menu', { name: 'Filter, group and order' }).getByRole('group', { name: 'Show' });
+  assert.deepEqual(await show.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim())), ['All', 'Working 1', 'Finished 0', 'Held up 0']);
+  await shot(page, 'side-space-7-filter.png');
+  await show.getByRole('menuitemradio', { name: /^Working/ }).click();
+  await listIs(page, ['Count the stars']);
+  assert.equal(await button.getAttribute('aria-label'), 'Filter, group and order: Working');
+  const said = page.locator('.sidebar .side-only > span');
+  assert.equal(await said.innerText(), 'Working 1');
+  await shot(page, 'side-space-8-working.png');
+  await push(stateNow());
+  await page.waitForFunction(() => document.querySelector('.sidebar .side-only > span')?.textContent === 'Working 0 · 1 changed');
+  assert.deepEqual(await titles(page), ['Count the stars'], 'it stays, though it rests now');
+  await page.locator('.sidebar').getByRole('button', { name: 'Show all' }).click();
+  await listIs(page, ['Count the stars', 'Rotate the keys', 'Draft the notes', 'Tidy the desk']);
+  assert.equal(await said.count(), 0);
+  assert.equal(await button.evaluate((el) => el === document.activeElement), true, 'the keyboard is on the button that brings it back');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

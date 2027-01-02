@@ -983,6 +983,47 @@ kbd {
   color: var(--text);
 }
 
+/* Under the title, from its edge to the row's end: what the session asks or last said. Out of the flow, so however
+   little room the title and the state have, this line has its own. */
+.side-session {
+  position: relative;
+  padding-block: 6px 25px;
+}
+.side-line {
+  position: absolute;
+  inset-inline: var(--side-in, 40px) 10px;
+  inset-block-end: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  line-height: 16px;
+  color: var(--page-muted);
+}
+.side-line .mono {
+  font-size: inherit;
+}
+/* When it last did something, where no state has the place. */
+.side-age {
+  flex: none;
+  font-size: var(--type-12);
+  color: var(--page-muted);
+}
+/* The filter's line: what it shows, how many, and the way back to all. */
+.side-only {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding-inline: 10px 4px;
+  font-size: var(--type-13);
+  font-weight: 600;
+}
+.side-arrange[data-on] {
+  background: var(--text);
+  color: var(--panel);
+}
+
 .side-session .side-text {
   flex: 1;
   min-width: min(4.5em, 100%);
