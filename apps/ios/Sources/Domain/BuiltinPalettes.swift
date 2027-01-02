@@ -55,9 +55,9 @@ struct BuiltinPalette: Identifiable, Equatable, Sendable {
         dark("kanagawa", "Kanagawa", bg: "#1f1f28", dark: "#16161d", darker: "#16161d", lighter: "#2a2a37", selection: "#363646",
              fg: "#dcd7ba", bright: "#dcd7ba", dim: "#727169", accent: "#7e9cd8",
              red: "#c34043", green: "#76946a", yellow: "#c0a36e", blue: "#7e9cd8", magenta: "#957fb8", cyan: "#6a9589"),
-        light("e-ink", "E-Ink", bg: "#f1ece3", dark: "#e4ded2", darker: "#d7d0c2", lighter: "#e4ded2", selection: "#c9c1b0",
-              fg: "#2a2822", bright: "#1c1b16", dim: "#635e54", accent: "#1c3d5a",
-              red: "#8e2e2e", green: "#2b5a36", yellow: "#6e480c", blue: "#1c3d5a", magenta: "#6a3054", cyan: "#1b5756"),
+        light("e-ink", "E-Ink", bg: "#f0f0f0", dark: "#e4e4e4", darker: "#d2d2d2", lighter: "#e4e4e4", selection: "#c6c6c6",
+              fg: "#3a3a3a", bright: "#000000", dim: "#666666", accent: "#141414",
+              red: "#4a4949", green: "#595a59", yellow: "#303030", blue: "#141414", magenta: "#2a2a2a", cyan: "#222222"),
     ]
 
     static func named(_ id: String) -> BuiltinPalette? { all.first { $0.id == id } }

@@ -25,7 +25,7 @@ import Testing
 @Test func aThemesGreyIsTheWebs() {
     let greys = ["tokyo-night": "#7881ac", "catppuccin-mocha": "#81869e", "catppuccin-latte": "#64677e", "nord": "#939caf", "dracula": "#8390b7",
                  "gruvbox-dark": "#9a8c7b", "gruvbox-light": "#6f655b", "solarized-dark": "#829090", "solarized-light": "#4e6d72", "one-dark": "#8e939d",
-                 "monokai": "#928f80", "github-dark": "#8b949e", "rose-pine": "#87849e", "everforest": "#979e91", "kanagawa": "#89877b", "e-ink": "#635e54"]
+                 "monokai": "#928f80", "github-dark": "#8b949e", "rose-pine": "#87849e", "everforest": "#979e91", "kanagawa": "#89877b", "e-ink": "#666666"]
     #expect(greys.count == BuiltinPalette.all.count)
     for theme in BuiltinPalette.all {
         #expect(theme.palette.muted == greys[theme.id] && theme.palette.faint == greys[theme.id], "\(theme.id): \(theme.palette.muted), \(theme.palette.faint)")

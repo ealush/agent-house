@@ -48,11 +48,11 @@ private func far(_ words: String, _ palette: ThemePalette) -> Int {
 }
 
 /// A Mac's composer is the system's glass: what it was drawn as over the page, off a Mac (macOS 27).
-/// E-Ink's is its surface taken one percent toward black, the step the measured light pages sit on.
+/// E-Ink's is its grey surface taken one percent toward black, the step the measured light pages sit on.
 @Test func aChipReadsOnTheGlassAsAMacDrawsIt() {
     let drawn = ["ah-dark": "#343648", "ah-light": "#f0f0f0", "tokyo-night": "#2a2a35", "catppuccin-mocha": "#2c2c3c", "catppuccin-latte": "#e5e7ed", "nord": "#393f4c",
                  "dracula": "#353642", "gruvbox-dark": "#303435", "gruvbox-light": "#f2e6c0", "solarized-dark": "#0d3743", "solarized-light": "#ede7d5", "one-dark": "#343941",
-                 "monokai": "#323330", "github-dark": "#151820", "rose-pine": "#333147", "everforest": "#384148", "kanagawa": "#2a2a34", "e-ink": "#e2dcd0"]
+                 "monokai": "#323330", "github-dark": "#151820", "rose-pine": "#333147", "everforest": "#384148", "kanagawa": "#2a2a34", "e-ink": "#e2e2e2"]
     for (id, palette) in palettes {
         let chip = ChipTones(on: .glass, in: palette), read = ThemePalette.contrast(chip.words, ThemePalette.mix(drawn[id]!, palette.accent, Double(chip.fill) / 100))
         #expect(read >= 4.5, "\(id): \(read)")
