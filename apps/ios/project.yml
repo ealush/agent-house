@@ -51,7 +51,12 @@ targets:
         INFOPLIST_FILE: Config/Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/AgentHubNative.entitlements
         # The Mac's own: the same Keychain group, and the microphone under the hardened runtime.
-        'CODE_SIGN_ENTITLEMENTS[sdk=macosx*]': Config/AgentHubNative-macOS.entitlements
+        # scripts/mac-release.sh names another file, and the Developer ID profile, through these two:
+        # given as build settings of their own they'd reach every target, and the Mac bridge and the
+        # packages' bundles can't have a profile.
+        AH_MAC_ENTITLEMENTS: Config/AgentHubNative-macOS.entitlements
+        'CODE_SIGN_ENTITLEMENTS[sdk=macosx*]': $(AH_MAC_ENTITLEMENTS)
+        'PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]': $(AH_MAC_PROFILE)
         PRODUCT_NAME: AgentHubNative
         # The name a Mac shows for the app: its menu bar, About, Quit and Hide, the Dock. The
         # product, module, executable and bundle ID stay AgentHubNative, and the iPhone and iPad
