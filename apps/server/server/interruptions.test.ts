@@ -209,6 +209,90 @@ test('restoring: mid-turn ones first, told before their queued prompts; idle one
   await assert.rejects(x.restore('e'), { code: 'not_interrupted', status: 409 });
 });
 
+test('a conversation that already runs under another id is not started again, and its card goes', async () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  b.records.set('old', rec('old', { status: 'busy', harnessId: 'conv' }));
+  end(b, x, b.records.get('old')!);
+  x.tick();
+  const i = x.list()[0];
+  b.deps.resume = async () => ({ uid: 'live', windowId: '@live', resumed: false });
+  const out = await x.restore('old');
+  assert.deepEqual([out.uid, out.windowId, out.resumed, out.noted], ['live', '@live', false, false]);
+  assert.equal(b.records.get('old')!.meta[INTERRUPTED], undefined, 'the card goes: it already runs');
+  assert.deepEqual(b.queues.get('old') ?? [], [], 'the note for the one that would have started is dropped');
+  assert.deepEqual(b.settled, ['old']);
+  assert.equal(i.midTurn, true);
+  assert.deepEqual(x.list(), []);
+});
+
+test('a session that comes back as itself, without starting, is not told it was restarted', async () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  b.records.set('old', rec('old', { status: 'busy' }));
+  b.queues.set('old', [{ id: 'yours', text: 'your prompt', enter: true, at: 1 }]);
+  end(b, x, b.records.get('old')!);
+  x.tick();
+  b.deps.resume = async () => ({ uid: 'old', windowId: '@old', resumed: false });
+  const out = await x.restore('old');
+  assert.deepEqual([out.uid, out.resumed, out.noted], ['old', false, false]);
+  assert.deepEqual(b.queues.get('old')?.map((q) => q.id), ['yours'], 'the note goes; the prompt stays');
+  assert.equal(b.records.get('old')!.meta[INTERRUPTED], undefined);
+  assert.deepEqual(x.list(), []);
+});
+
+test('a note that moved onto a session already running is taken off it', async () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  b.records.set('old', rec('old', { status: 'busy', harnessId: 'conv' }));
+  b.queues.set('old', [{ id: 'yours', text: 'your prompt', enter: true, at: 1 }]);
+  end(b, x, b.records.get('old')!);
+  x.tick();
+  b.deps.resume = async () => {
+    b.queues.set('live', [...(b.queues.get('old') ?? [])]);
+    b.queues.delete('old');
+    return { uid: 'live', windowId: '@live', resumed: false };
+  };
+  const out = await x.restore('old');
+  assert.equal(out.noted, false);
+  assert.deepEqual(b.queues.get('live')?.map((q) => q.id), ['yours']);
+  assert.equal(b.records.get('old')!.meta[INTERRUPTED], undefined);
+});
+
+test('a start already under way under another id clears this card, and keeps the note only there', async () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  b.records.set('old', rec('old', { status: 'busy', harnessId: 'conv' }));
+  end(b, x, b.records.get('old')!);
+  x.tick();
+  b.deps.resume = async () => {
+    b.queues.set('sib', [...(b.queues.get('old') ?? [])]);
+    b.queues.delete('old');
+    return { uid: 'sib', windowId: '@sib', resumed: true };
+  };
+  const out = await x.restore('old');
+  assert.deepEqual([out.uid, out.resumed, out.noted], ['sib', true, true]);
+  assert.equal(b.queues.get('sib')?.length, 1);
+  assert.equal(b.records.get('old')!.meta[INTERRUPTED], undefined);
+  assert.deepEqual(x.list(), []);
+});
+
+test('a busy window closed after this life was ended on purpose is not an interruption', () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  x.tick();
+  const r = rec('old', { status: 'busy', meta: { 'ah.life': 'life1', 'ah.endedBy': { by: 'you', life: 'life1' } } });
+  b.records.set('old', r);
+  end(b, x, r);
+  x.tick();
+  assert.deepEqual(x.list(), []);
+  assert.equal(b.alerts.length, 0);
+});
+
 test('a closed window is an interruption only mid-turn; dismissing forgets it and its note', async () => {
   const b = bed();
   const x = new Interruptions(b.deps);
