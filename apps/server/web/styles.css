@@ -12917,6 +12917,14 @@ select:not([multiple]) {
   color: var(--muted);
 }
 
+/* Its frame couldn't be fetched (part.tsx): it says so in the panel's place. */
+.side-panel.picker-missing {
+  width: var(--panel-width, min(44%, 560px));
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px;
+}
+
 .panel-menu > button {
   display: flex;
   align-items: center;

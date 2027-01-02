@@ -13,8 +13,7 @@ import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
 import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
-import { installCaretDirection } from './caretDir.ts';
-import { fetchingAhead, lazyRetry, quietly, untilHere } from './hostReach.ts';
+import { fetchingAhead, lazyRetry, later, quietly } from './hostReach.ts';
 import { loadNewBuild } from './newBuild.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
@@ -31,8 +30,6 @@ installPressAnswers();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
 installSwitch();
-// The caret stands at the end of a Hebrew or Arabic line that's written next (caretDir.ts).
-installCaretDirection();
 // A radio group or a row of tabs is one Tab stop (rove.ts).
 installTabStops();
 // What you write in any box, so the page never loads again over it (unsent.ts).
@@ -135,9 +132,11 @@ whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
 whenIdle(() => void quietly(loadMenus).catch(() => {}));
 // Every segmented control and toggle slides under a finger, as on iOS.
-whenIdle(() => untilHere(() => import('./slide.ts').then((m) => m.installSlide(SLIDERS))));
+later(() => import('./slide.ts'), (m) => m.installSlide(SLIDERS));
+// The caret stands at the end of a Hebrew or Arabic line that's written next, and of one begun before this came.
+later(() => import('./caretDir.ts'), (m) => m.installCaretDirection());
 // A control's title shows to the keyboard too.
-whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installTooltips())));
+later(() => import('./tooltip.ts'), (m) => m.installTooltips());
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
 whenIdle(() => void quietly(loadCommandViews).catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).
