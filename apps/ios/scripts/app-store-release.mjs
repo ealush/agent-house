@@ -225,19 +225,24 @@ function fetched(branch) {
  */
 function tagRelease(version, commit) {
   const tag = `ios/v${version}`;
-  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) {
-    throw new Error(`the submitted ${version} build names no source commit; tag it by hand: scripts/tag-app-release.sh ${version} <commit> --push`);
-  }
+  const known = /^[0-9a-f]{40}$/.test(commit ?? '');
   const existing = git('ls-remote', '--tags', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`);
   if (existing) {
     const peeled = existing.split('\n').find(line => line.endsWith(`refs/tags/${tag}^{}`)) ?? existing.split('\n')[0];
-    if (peeled.split(/\s+/)[0] === commit) {
-      console.log(`${tag} already tags ${commit.slice(0, 8)}`);
+    const at = peeled.split(/\s+/)[0];
+    // With no commit to hold it to, the tag is the one a person was asked to make (below).
+    if (!known || at === commit) {
+      console.log(`${tag} already tags ${at.slice(0, 8)}`);
       return;
     }
     throw new Error(`${tag} already exists on origin at another commit; a release's tag never moves`);
   }
-  git('fetch', '--quiet', 'origin', 'main');
+  if (!known) {
+    throw new Error(`the submitted ${version} build names no source commit; tag it by hand: scripts/tag-app-release.sh ${version} <commit> --push`);
+  }
+  // actions/checkout brings one commit, and the build's is usually older than that one.
+  const shallow = git('rev-parse', '--is-shallow-repository') === 'true';
+  git('fetch', '--quiet', ...(shallow ? ['--unshallow'] : []), 'origin', 'main');
   try {
     git('merge-base', '--is-ancestor', commit, 'FETCH_HEAD');
   } catch {
