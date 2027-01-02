@@ -147,7 +147,8 @@ func aFolderNewSessionCannotLookAtIsSaidWithTryAgain() async throws {
     #expect(await host.looks == before + 1)
     #expect(draft.setupUnread == unread)
     await host.trouble(false)
-    for _ in 0..<900 where draft.setupUnread != nil { try await Task.sleep(for: .milliseconds(10)) }
+    // The folder's warning clears before the separate setup request returns. Wait for both answers.
+    for _ in 0..<900 where draft.setupUnread != nil || draft.setupHere?.state != CheckoutSetupDTO.Stand.none { try await Task.sleep(for: .milliseconds(10)) }
     #expect(draft.setupUnread == nil && draft.setupHere?.state == CheckoutSetupDTO.Stand.none)
 
     // Send pressed before that line stood there: said once, nothing started, the words stay; the next press goes.
