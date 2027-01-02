@@ -37,7 +37,11 @@ concurrency:
 
 jobs:
   release-dmg:
-    runs-on: macos-26
+    # Xcode 26.6, the newest on macos-26, can't archive this app: it builds SwiftTerm's
+    # build tool twice into one place ("Multiple commands produce").
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     # Two architectures, then Apple's notary, which has no promised time.
     timeout-minutes: 90
     steps:
