@@ -14,7 +14,7 @@ import { isLargePaste } from './snippets.ts';
 // and layout; this is what they share.
 //
 //   const done = useCompletion('note', text, caret);
-//   const items = useSuggestions(client, '', done.trigger, dir);          // the role's own source
+//   const items = useSuggestions(find, client, '', done.trigger, dir);        // the role's own source
 //   const pick = useCompletionPicker(done, items, (it, t) => replace(t, it.value));
 //   <textarea {...pick.field} onKeyDown={(e) => pick.onKey(e) || …} onPaste={pasteFiles(attach)} />
 //   {pick.suggesting && <SuggestList {...pick.list} items={items} index={pick.index} onPick={pick.take} … />}

@@ -9,7 +9,7 @@ import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyPage, lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, offerTerminal, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, offerTerminal, showError, showMissing } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -63,7 +63,7 @@ const CaptureDialog = lazyPage(() => import('./CaptureDialog.tsx').then((m) => (
 const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
 const AttachedTerminalPanel = lazyRetry(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
 if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void quietly(f as () => Promise<unknown>).catch(() => {})), 5000);
-import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
+import { loadCommandViews, ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
@@ -75,7 +75,6 @@ import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet } from './sheet.tsx';
 import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
-import { placeOf } from './requeue.ts';
 import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 import { QueueCount, StatusDot, StatusPill } from './states.tsx';
@@ -895,43 +894,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // Palette → Session → Turn and queue: each queued message, with what you can do to it.
   usePaletteProvider(
     'queue',
-    async () => {
-      const items = await client.queue(w.uid);
-      const act = (fn: () => Promise<unknown>, done: string) => () =>
-        void fn().then(
-          () => {
-            onToast(done);
-            refresh();
-          },
-          (e) => showError(e, "Couldn't change the queue"),
-        );
-      return items.map((item, n) => {
-        const first = item.text.split('\n')[0];
-        return {
-          key: `queued:${item.id}`,
-          label: first.length > 70 ? `${first.slice(0, 69)}…` : first,
-          icon: 'queue' as const,
-          detail: n === 0 ? 'Queued · next' : `Queued · #${n + 1}`,
-          children: [
-            { key: 'send', label: 'Send now', icon: 'send' as const, detail: 'Stop the current turn and deliver this now', run: act(() => client.sendNow(w.uid, item.id), 'Sent') },
-            {
-              key: 'edit',
-              label: 'Edit',
-              icon: 'edit' as const,
-              detail: 'Take it out of the queue and into the composer',
-              run: () => void (async () => {
-                // Its box on the page first: it takes the words, and their place in the queue.
-                if (view !== 'gui') switchView('gui');
-                if (!(await takeQueued(client, w.uid, item, placeOf(items, item.id), w.runsOn?.id))) return refresh();
-                onToast('Back in the composer');
-                refresh();
-              })().catch((e) => showError(e, "Couldn't change the queue")),
-            },
-            { key: 'cancel', label: 'Cancel', icon: 'close' as const, detail: 'Drop this message', run: () => void removeQueued(client, canUndoDelete(features, 2), w.uid, item.id, refresh).then((said) => (said || onToast('Cancelled'), refresh()), (e) => showError(e, "Couldn't change the queue")) },
-          ],
-        };
-      });
-    },
+    async () =>
+      (await loadCommandViews()).queueRows({ client, w, undo: canUndoDelete(features, 2), refresh, onToast, toBox: () => view === 'gui' || switchView('gui') }),
     active && w.queued > 0,
   );
 
