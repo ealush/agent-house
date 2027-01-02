@@ -42,6 +42,13 @@ struct LocalHostConfigTests {
         #expect(Array(LocalHostConfig.toolsArguments(brewPath: nil, formulas: ["tmux"]).dropFirst(2)) == ["ah-setup", "", "tmux"])
     }
 
+    @Test func anIntelMacWithoutHomebrewIsToldBeforeAnythingStarts() {
+        #expect(LocalHostConfig.homebrewRefuses(machine: "x86_64", brewPath: nil, missing: ["tmux"]))
+        #expect(!LocalHostConfig.homebrewRefuses(machine: "x86_64", brewPath: "/usr/local/bin/brew", missing: ["tmux"]))
+        #expect(!LocalHostConfig.homebrewRefuses(machine: "x86_64", brewPath: nil, missing: []))
+        #expect(!LocalHostConfig.homebrewRefuses(machine: "arm64", brewPath: nil, missing: ["tmux"]))
+    }
+
     @Test func homebrewIsNotToldItRunsByItself() {
         let environment = LocalHostConfig.toolsEnvironment(["CI": "1", "NONINTERACTIVE": "1", "NO_COLOR": "1", "USER": "me"], home: "/Users/me", path: "/usr/bin")
         #expect(environment["CI"] == nil && environment["NONINTERACTIVE"] == nil && environment["NO_COLOR"] == nil)

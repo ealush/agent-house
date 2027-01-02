@@ -49,6 +49,9 @@ struct LocalHostSetup<Top: View>: View {
     private var settings: some View {
         serverGroup
         if manager.state != .running && manager.state != .checking {
+            if manager.homebrewRefuses {
+                Banner(text: "Homebrew can’t be installed on a Mac with an Intel processor, so the app can’t install \(missingNames) for you. Install them another way, then choose Check Again. Connecting to another host works without them.", tone: .warning)
+            }
             requirementsGroup
         }
         if needsManualCode {
@@ -243,16 +246,18 @@ struct LocalHostSetup<Top: View>: View {
         }
     }
 
-    /// Why the main button can't go yet.
+    private var missingNames: String { ListFormatter.localizedString(byJoining: manager.missingPrereqs.map(\.name)) }
+
+    /// Why the main button can't go yet, or what it does first.
     private var primaryHint: String? {
         guard !manager.busy else { return nil }
         switch manager.state {
         case .checking: return nil
         case .running: return needsManualCode && manualCode.trimmingCharacters(in: .whitespaces).isEmpty ? "Paste a setup code to connect." : nil
         case .installedStopped, .notInstalled:
-            let missing = (manager.brewPath == nil ? ["Homebrew"] : []) + manager.missingPrereqs.map(\.name)
             guard !manager.missingPrereqs.isEmpty else { return nil }
-            return "Installs \(ListFormatter.localizedString(byJoining: missing)) first."
+            if manager.homebrewRefuses { return "Install \(missingNames) to continue." }
+            return "Installs \(manager.brewPath == nil ? "Homebrew, then " : "")\(missingNames) first."
         }
     }
 
@@ -274,7 +279,7 @@ struct LocalHostSetup<Top: View>: View {
             }
             return true
         case .installedStopped, .notInstalled:
-            return !manager.prereqs.isEmpty
+            return !manager.prereqs.isEmpty && !manager.homebrewRefuses
         }
     }
 

@@ -77,6 +77,12 @@ enum LocalHostConfig {
         return prereqs.filter { !$0.satisfied }.map(\.brewFormula).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
+    /// Homebrew's installer ends at once where `uname -m` isn't `arm64`, so an Intel Mac without
+    /// Homebrew can't be given the missing tools that way. One that has Homebrew already still can.
+    static func homebrewRefuses(machine: String, brewPath: String?, missing: [String]) -> Bool {
+        machine != "arm64" && brewPath == nil && !missing.isEmpty
+    }
+
     /// `/bin/bash`'s arguments for the missing tools: Homebrew first when there is none, by its own
     /// installer as its site gives it, then the formulas. It runs in a terminal (`LocalTerminal`):
     /// the installer asks for a Return and your password.

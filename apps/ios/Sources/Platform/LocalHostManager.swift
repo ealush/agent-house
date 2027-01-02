@@ -45,6 +45,21 @@ final class LocalHostManager {
         prereqs.filter { !$0.satisfied }
     }
 
+    /// An Intel Mac without Homebrew, which Homebrew no longer installs on: the page says so before it starts.
+    var homebrewRefuses: Bool {
+        LocalHostConfig.homebrewRefuses(machine: Self.machine, brewPath: brewPath, missing: LocalHostConfig.missingFormulas(prereqs))
+    }
+
+    /// What `uname -m` says, which is what Homebrew's installer asks.
+    private static let machine: String = {
+        #if DEBUG
+        if let folder = emptyMac, FileManager.default.fileExists(atPath: "\(folder)/intel") { return "x86_64" }
+        #endif
+        var name = utsname()
+        guard uname(&name) == 0 else { return "arm64" }
+        return withUnsafeBytes(of: &name.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }()
+
     var realHome: String {
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
             return String(cString: dir)
@@ -160,7 +175,7 @@ final class LocalHostManager {
         }
 
         await refresh()
-        if installTools, !allPrereqsSatisfied {
+        if installTools, !allPrereqsSatisfied, !homebrewRefuses {
             guard await self.installTools() else { return false }
         }
         guard allPrereqsSatisfied else {
@@ -504,7 +519,8 @@ final class LocalHostManager {
 
     #if DEBUG
     /// The setup page of a Mac with nothing on it, on one that has it all: the tools are looked for in
-    /// this folder, its `install` runs in place of Homebrew's, and nothing is set up after it.
+    /// this folder, its `install` runs in place of Homebrew's, and nothing is set up after it. With a
+    /// file named `intel` in it, that Mac has an Intel processor.
     nonisolated static let emptyMac = ProcessInfo.processInfo.environment["AH_DEBUG_TOOLS"]
     #endif
 
