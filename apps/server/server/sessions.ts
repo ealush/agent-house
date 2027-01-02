@@ -1229,8 +1229,8 @@ const promptScroll = stillScreen((windowId) => captureScreen(windowId, 200));
  * on a busy machine the answer took a second, a question drawn meanwhile was missed, and nothing
  * printed after it to have the screen read again. Nor is one kept from before its window had this `width`: its rules are read by it.
  */
-export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number; /** Not null once a setup's line has been typed there. */ over?: Over | null }>, last = Infinity) {
-  const kept = new Map<string, { activity: number; asked: number } & Left>();
+export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number; /** Not null once a setup's line has been typed there. */ over?: Over | null; /** What its agent's hooks had told as the screen stood so. */ told?: string }>, last = Infinity) {
+  const kept = new Map<string, { activity: number; asked: number; told?: string } & Left>();
   const read = async (windowId: string, activity: number, wide?: number): Promise<string[]> => {
     const hit = kept.get(windowId);
     if (hit?.activity === activity && (!wide || hit.width === wide) && hit.asked > activity + 1) return hit.lines.slice(-last);
@@ -1238,10 +1238,10 @@ export function stillScreen(capture: (windowId: string) => Promise<string | { te
     const said = await capture(windowId).catch(() => null);
     // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
     if (said === null) return [];
-    const { text, width, over } = typeof said === 'string' ? { text: said, width: 0 } : said;
+    const { text, width, over, told } = typeof said === 'string' ? { text: said, width: 0 } : said;
     // All of it is kept: a request may be taller than the lines that tell whether there is one.
     const screen = screenLines(text, Infinity, width);
-    kept.set(windowId, withOver({ activity, asked, ...screen }, over));
+    kept.set(windowId, withOver({ activity, asked, told, ...screen }, over));
     return screen.lines.slice(-last);
   };
   return Object.assign(read, { kept });
@@ -1328,7 +1328,12 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // One that says only when a turn ended (Codex's) says nothing of the turn after it, nor that
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
+      const before = screenTail.kept.get(w.windowId);
       const drawn = await screenTail(w.windowId, w.activity, w.width);
+      // A request told of and drawn since the windows were listed would stand there with nothing told of it, as if its
+      // agent's hooks couldn't: a screen read now comes with what was told by then. One kept from before is the older of the two.
+      const read = screenTail.kept.get(w.windowId);
+      if (read && read !== before && read.told !== undefined) w.told = read.told;
       // Without what a setup printed there: that's nobody's to have but who opens the window.
       let said = await setupSaid(w);
       // Its line went in since the windows were listed.
