@@ -419,6 +419,28 @@ for (const [on, options] of [['desktop', desktop], ['phone', phone]] as const) {
     await ctx.close();
   });
 
+  test(`${on}: a list you scrolled comes back to what Enter takes as you type on`, T, async () => {
+    const uid = await session(`Scrolled ${on}`);
+    const { ctx, page, box, words } = await without('nothing', 503, options, uid, 0);
+    await words.click();
+    await page.keyboard.type('/');
+    const taken = box.getByRole('option', { selected: true });
+    await taken.waitFor({ timeout: 10_000 });
+    await box.getByRole('option').last().scrollIntoViewIfNeeded();
+    const inSight = () => taken.evaluate((e) => {
+      const [row, list] = [e.getBoundingClientRect(), e.closest('[role="listbox"]')!.getBoundingClientRect()];
+      return row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+    });
+    assert.equal(await inSight(), false, 'scrolled away from it');
+    // Its own first letter: it stays the best one, so nothing about which row is taken changes.
+    const best = (await taken.locator('.suggest-label').innerText()).trim();
+    await page.keyboard.type(best[1]);
+    await until(async () => (await words.inputValue()) === best.slice(0, 2), 2_000, 'typed');
+    assert.equal((await taken.locator('.suggest-label').innerText()).trim(), best, 'the same row');
+    await until(inSight, 3_000, 'the row Enter takes is in sight');
+    await ctx.close();
+  });
+
   if (on === 'desktop') test('the palette has its rows of waiting messages and of projects, and each does what it says', T, async () => {
     const uid = await session('Palette rows');
     const { ctx, page, words } = await without('nothing', 503, options, uid, 0);
