@@ -129,6 +129,8 @@ struct OutsideApprovalCard: View {
                     if allSpaces {
                         Text("Every Space on this host, any Space made later, and sessions outside any Space, until you take it back in Settings.")
                             .font(.ah(.caption)).foregroundStyle(theme.muted)
+                            // All of it, over as many lines as it takes: cut short, it hid what the tick allows.
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     // Checkboxes, not switches: a switch here rendered every Space as on,
                     // overlapping its neighbours, while none was ticked. A ticked box is
