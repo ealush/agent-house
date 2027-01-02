@@ -1,0 +1,9 @@
+  Ask  Header Color ✔   Toppings   Layout
+   Submit
+
+  Which toppings?
+  ❯ 1. [ ] Basil (Green)
+           Basil, a green topping.
+       Next
+ ↑ 1 more line · +2 more options
+  space to toggle · esc to cancel

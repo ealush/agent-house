@@ -873,7 +873,7 @@ test('phone: the page can be pinch-zoomed, and no text field is small enough for
   await ctx.close();
 });
 
-test('New session: who, where, how and the box share one edge within 720 px; starting it moves nothing', { skip, timeout: 90_000 }, async () => {
+test('New session: who, where and how stay centered on the box, within 720 px; starting it moves nothing', { skip, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page } = await open(ctx);
   await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
@@ -881,9 +881,14 @@ test('New session: who, where, how and the box share one edge within 720 px; sta
   const box = page.locator('#ns-prompt');
   await box.waitFor();
   const at = (q: string) => page.locator(q).first().evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) }; });
-  const edge = (await at('.ns-prompt')).left;
-  for (const q of ['.ns-agents', '.ns-place', '.ns-settings']) assert.equal((await at(q)).left, edge, q);
-  assert.ok((await at('.ns-prompt')).width <= 720);
+  const prompt = await at('.ns-prompt');
+  const mid = prompt.left + prompt.width / 2;
+  for (const q of ['.ns-agents', '.ns-where', '.ns-settings']) {
+    const r = await at(q);
+    assert.ok(Math.abs(r.left + r.width / 2 - mid) <= 2, `${q} centered on the box`);
+    assert.ok(r.left >= prompt.left - 1, `${q} inside the column`);
+  }
+  assert.ok(prompt.width <= 720);
   assert.equal(await page.locator('.ns-screen').getByText(/is ready/).count(), 0);
   // A start that fails gives the words back, where they were.
   let fail!: () => void;
@@ -977,6 +982,13 @@ test('phone: New session shows every agent and every setting with nothing off th
   await still(page);
   const off = await page.locator('.ns-tile, .ns-set').evaluateAll((all) => all.filter((el) => { const r = el.getBoundingClientRect(); return r.left < 12 || r.right > innerWidth - 12; }).map((el) => el.textContent));
   assert.deepEqual(off, [], 'all of them within the page');
+  // With no swipe to find one: each is what a finger lands on, over the box, in Safari with its bars too.
+  const hidden = () => page.locator('.ns-tile, .ns-set:not(.held), .ns-place, .ns-trust').evaluateAll((all) => all.filter((el) => {
+    const r = el.getBoundingClientRect();
+    return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) || r.bottom > document.querySelector('.ns-dock')!.getBoundingClientRect().top;
+  }).map((el) => el.textContent));
+  assert.ok((await page.locator('.ns-tile').count()) > 10, 'as many agents as there are');
+  assert.deepEqual(await hidden(), [], 'every agent and every setting is in sight at rest');
   const agents = page.locator('.ns-tile');
   const places = () => agents.evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n)).join(' '); }));
   const before = await places();
@@ -985,6 +997,65 @@ test('phone: New session shows every agent and every setting with nothing off th
     await page.waitForFunction((n) => document.querySelectorAll('.ns-tile')[n]!.getAttribute('aria-checked') === 'true', i);
     assert.deepEqual(await places(), before, 'heavier, not wider');
   }
+  // A mark's edge is one you can see, and a stronger one for who asks for more contrast.
+  const edge = () => page.locator('.ns-tile:not(.on) .chip').first().evaluate((el) => {
+    const c = document.createElement('canvas').getContext('2d')!;
+    const at = (color: string) => ((c.fillStyle = color), c.fillRect(0, 0, 1, 1), [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((n) => n / 255).map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)).reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i]!, 0));
+    const [line, ground] = [getComputedStyle(el).borderTopColor, getComputedStyle(el).backgroundColor].map(at);
+    return (Math.max(line!, ground!) + 0.05) / (Math.min(line!, ground!) + 0.05);
+  });
+  const usual = await edge();
+  assert.ok(usual >= 3, `its edge is ${usual.toFixed(1)}:1`);
+  await page.emulateMedia({ contrast: 'more' });
+  assert.ok((await edge()) > usual + 2, 'stronger with more contrast');
+  await page.emulateMedia({ contrast: null });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: over the keyboard New session keeps its settings, and its agents are one line that says there are more', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 15 Pro'], viewport: { width: 393, height: 852 } });
+  // Safari's keyboard: only the visual viewport is shorter.
+  await ctx.addInitScript(() => {
+    let k = 0;
+    const vv = new EventTarget();
+    Object.defineProperties(vv, { height: { get: () => innerHeight - k }, width: { get: () => innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, pageTop: { get: () => scrollY }, scale: { get: () => 1 } });
+    Object.defineProperty(window, 'visualViewport', { value: vv });
+    (window as unknown as { keyboard: (h: number) => void }).keyboard = (h) => ((k = h), vv.dispatchEvent(new Event('resize')));
+  });
+  const { page, errors } = await open(ctx);
+  const keyboard = (h: number) => page.evaluate((h) => (window as unknown as { keyboard: (h: number) => void }).keyboard(h), h);
+  await page.locator('.rows .row:visible').first().waitFor();
+  await page.getByRole('button', { name: /^New session/ }).first().tap();
+  await page.locator('.ns-tile').nth(4).waitFor();
+  await page.locator('.ns-set').first().waitFor();
+  const line = page.locator('.ns-agents-box');
+  const rows = () => page.locator('.ns-tile').evaluateAll((all) => new Set(all.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+  assert.ok((await rows()) > 1, 'in rows at rest');
+  assert.equal(await line.getAttribute('data-after'), null);
+  await page.locator('#ns-prompt').tap();
+  await keyboard(336);
+  await page.locator('html[data-keyboard]').waitFor({ state: 'attached' });
+  await page.locator('.ns-agents-box[data-after]').waitFor();
+  await still(page);
+  assert.equal(await rows(), 1, 'one line over the keyboard');
+  assert.equal(await line.getAttribute('data-before'), null, 'nothing before the first');
+  const cut = await page.locator('.ns-tile .chip').evaluateAll((all) => all.some((el) => { const r = el.getBoundingClientRect(); return r.left < innerWidth - 20 && r.right > innerWidth - 12; }));
+  assert.ok(cut, 'the mark at the edge is cut');
+  const hidden = await page.locator('.ns-tile.on, .ns-set:not(.held), .ns-place, .ns-trust').evaluateAll((all) => all.filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.left < 0 || r.right > innerWidth || !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }).map((el) => el.textContent));
+  assert.deepEqual(hidden, [], 'the picked agent and every setting are in sight');
+  // The last one picked: it comes into sight, and the other end says there's more.
+  await page.locator('.ns-tile', { hasText: 'Shell' }).evaluate((el: HTMLElement) => el.click());
+  await page.locator('.ns-agents-box[data-before]:not([data-after])').waitFor();
+  const shell = (await page.locator('.ns-tile', { hasText: 'Shell' }).boundingBox())!;
+  assert.ok(shell.x >= 0 && shell.x + shell.width <= 393, 'picked, it is in sight');
+  await keyboard(0);
+  await page.locator('html:not([data-keyboard])').waitFor({ state: 'attached' });
+  await page.locator('.ns-agents-box:not([data-before]):not([data-after])').waitFor();
+  assert.ok((await rows()) > 1, 'in rows again');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

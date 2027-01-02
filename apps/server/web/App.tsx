@@ -992,37 +992,8 @@ export function App({ onLock }: { onLock: () => void }) {
   );
 
   // Palette → Run in project: each project, then what to start there.
-  usePaletteProvider('projects', async () => {
-    if (!state) return [];
-    const host = state.hostname;
-    const projects = await clientFor(host).projects().catch(() => [] as string[]);
-    const presets = state.presets.filter((p) => p.available !== false && !p.hidden);
-    return projects.slice(0, 30).map((path) => ({
-      key: `project:${path}`,
-      label: path.replace(/\/$/, '').split('/').pop() || path,
-      icon: 'files' as const,
-      detail: path,
-      children: [
-        ...presets.map((p) => ({
-          key: `run:${p.id}`,
-          label: `New ${p.name}`,
-          agent: p.id === 'shell' ? null : p.id,
-          detail: 'Starts at once with its defaults',
-          run: () => {
-            const still = fromHere();
-            void clientFor(host)
-              .create({ preset: p.id, cwd: path, session: state.defaultSession, label: '', resume: false })
-              .then(async (out) => {
-                await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
-                if (still()) open(keyFor(host, out.uid));
-              })
-              .catch((e) => showError(e, `Couldn't start ${p.name}`));
-          },
-        })),
-        { key: 'custom', label: 'New session with options…', icon: 'plus' as const, run: () => setCreating({ cwd: path, host }) },
-      ],
-    }));
-  });
+  usePaletteProvider('projects', async () =>
+    state ? (await loadCommandViews()).projectRows({ state, client: clientFor(state.hostname), refresh, fromHere, open, more: setCreating }) : []);
 
   // Appearance → Omarchy: fetch the host's palette, again whenever it changes there.
   const { mode: themeMode } = useTheme();

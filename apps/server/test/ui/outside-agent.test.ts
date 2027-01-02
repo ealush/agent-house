@@ -137,7 +137,7 @@ for (const [name, options] of [
         assert.equal(frame, 'solid', 'a solid, quiet frame');
         const pic = registered.locator('img.claimed-avatar:visible').first();
         await pic.waitFor({ timeout: 20_000 });
-        assert.ok(await pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 'the picture loaded');
+        await until(() => pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 10_000, 'the picture loads');
 
         // The same name claimed unsigned: dashed, doubted, opens nothing. As before.
         const claimed = page.locator('.msg.from', { hasText: 'Same name, no key' });
