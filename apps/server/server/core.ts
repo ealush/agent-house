@@ -2252,10 +2252,10 @@ export class Core {
     // outside the queue. A failed count leaves it off: a later rewrite then claims nothing.
     // Grok's prompt_index is recorded too: a rewrite moves the bytes and keeps the index.
     if (!mark.file) return mark;
-    const [prior, prompt] = await Promise.all([
-      text ? copiesBefore(mark.file, text, adapter).catch(() => null) : Promise.resolve(null),
-      adapter === 'grok' ? lastPrompt(mark.file).catch(() => null) : Promise.resolve(null),
-    ]);
+    // The count first: a turn written between the two reads is then an older index and one copy
+    // more, which claims nothing. The other way round it would be taken for this send.
+    const prior = text ? await copiesBefore(mark.file, text, adapter).catch(() => null) : null;
+    const prompt = adapter === 'grok' ? await lastPrompt(mark.file).catch(() => null) : null;
     return { ...mark, ...(typeof prior === 'number' ? { prior } : {}), ...(typeof prompt === 'number' ? { prompt } : {}) };
   }
 
@@ -4127,7 +4127,7 @@ export class Core {
       }
       if (!back || !boxHoldsOnly(back, held)) return;
     }
-    if (await t.clearInput(w.id, ms)) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
+    if (await t.clearInput(w.id, ms, this.boxReader(w.id))) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
   }
 
   /**

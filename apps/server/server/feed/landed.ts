@@ -19,8 +19,9 @@ import type { Entry } from './schema.ts';
  * turns before it are not this send.
  * `prior`: user turns that were already this text when the mark was taken. A rewritten file
  * confirms the send only when one more is there.
- * `prompt`: the highest `prompt_index` already in a Grok transcript. A later index is this
- * send, wherever a rewrite moved the bytes. An older index is not.
+ * `prompt`: the highest `prompt_index` already in a Grok transcript. Only a later index is this
+ * send, wherever a rewrite moved the bytes. With it set, `size` and `eol` say nothing, and `prior`
+ * only tells a send that isn't there from one written down without a later index.
  */
 export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number; prompt?: number };
 
@@ -119,8 +120,9 @@ export type Sought = {
  * - `yes`: a turn of yours is this message, or is made of messages ah typed, this one among them.
  * - `unsure`: a turn could be it (`couldBe`: "Do not merge PR #801" has all of "merge PR #801"),
  *   or the conversation can't be read from its mark (it shrank past the mark, or the mark sits
- *   mid-line after a rewrite and no turn is the message). Never typed again unasked, and never
- *   said to have arrived.
+ *   mid-line after a rewrite and no turn is the message), or Grok has one more copy of it than at
+ *   the mark and no later prompt index on it. Never typed again unasked, and never said to have
+ *   arrived.
  * - `no`: no turn could be it. Only then may it be typed again.
  */
 export type Landing = {
@@ -239,6 +241,11 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const skip = since.map((s) => s.skip ?? 0);
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
+  // For a mark by prompt index: the turns no later index places, that are this message all the
+  // same. More of them than were counted at the mark, or one made of several of ah's messages
+  // (that count never saw those), is no receipt, and no sign that it's missing either.
+  const copies = since.map(() => 0);
+  const inJoined = new Set<number>();
   for (const turn of turns) {
     if (turn.entry.role !== 'user') continue;
     const said = turnReading(turn.entry, mails);
@@ -248,6 +255,10 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
     };
     const exact = (i: number) => (!!messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i);
+    const unplaced = sought.flatMap((_, i) => (since[i].indexed && !since[i].came(turn) ? [i] : []));
+    const same = unplaced.filter(exact);
+    for (const i of same) copies[i]++;
+    if (!same.length) for (const i of joined(said, unplaced, messages, sought)) inJoined.add(i);
     const passed = new Set<number>();
     const one = open.find((i) => {
       if (!exact(i)) return false;
@@ -268,7 +279,8 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
   const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text, mails).words.includes(messages[i].words));
-  return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
+  const unindexed = (i: number) => inJoined.has(i) || copies[i] > (since[i].indexed?.prior ?? 0);
+  return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) || unindexed(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
 }
 
 /** Times the agent went on after its tool calls: answers in `turns` with a result since the one before. */
@@ -316,6 +328,8 @@ type Since = {
   from: number;
   /** Exact copies already in the file when a rewritten mark was taken. They are not this send. */
   skip?: number;
+  /** Its mark is a prompt index. `prior`: copies counted at the mark; none when they weren't, so any copy leaves it in doubt. */
+  indexed?: { prior: number };
 };
 
 /** What an agent wrote down as taken into its own queue, and where. */
@@ -370,9 +384,10 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
   }
   const since = placed.map((p, i): Since => {
     if (p.byPrompt) {
-      const whole = ends.get(0) === size;
+      // It had a prompt at the mark: empty or gone, it's being rewritten, and says nothing.
+      const whole = size > 0 && ends.get(0) === size;
       const n = marks[i].prompt as number;
-      return { whole, from: 0, came: (t) => typeof t.prompt === 'number' && t.prompt > n };
+      return { whole, from: 0, indexed: { prior: marks[i].prior ?? 0 }, came: (t) => typeof t.prompt === 'number' && t.prompt > n };
     }
     // A count skips the copies already there. One more is this send. Anything else, including
     // a mark that never counted, is not claimed and not typed again: a compaction can drop the

@@ -218,12 +218,57 @@ test('a Grok rewrite that still lands on a newline is this send only when its pr
     assert.equal(await landing(mark, file, 'the follow-up'), 'no', 'bytes after that newline are not the send');
     const indexed = { ...mark, prompt: 5 };
     assert.equal(await conversationHas(indexed, file, 'the follow-up'), true);
-    // The same words at the old index are the earlier turn, including a handed-back pair.
+    // Words that weren't there at the mark and now are, at the old index: not a receipt, and not missing.
     writeFileSync(file, grokUser('finish the paragraph and the tests', 5) + middle + 'AFTER\n');
     const found = await findLanded(file, [{ mark: indexed, text: 'and the tests', beside: 'finish the paragraph' }]);
-    assert.equal(found[0].landed, 'no');
+    assert.equal(found[0].landed, 'unsure');
     writeFileSync(file, grokUser('the follow-up', 5) + middle + 'AFTER\n');
-    assert.equal(await landing(indexed, file, 'the follow-up'), 'no', 'an older index is not this send');
+    assert.equal(await landing({ ...indexed, prior: 0 }, file, 'the follow-up'), 'unsure', 'an older index is not this send');
+    assert.equal(await landing(indexed, file, 'the follow-up'), 'unsure', 'copies never counted: nobody can tell');
+    assert.equal(await landing({ ...indexed, prior: 1 }, file, 'the follow-up'), 'no', 'the copy that was already there');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('with a prompt index at the mark, only a higher one is a receipt, and a new copy without one is never typed again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string, i?: number) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], ...(i === undefined ? {} : { prompt_index: i }) });
+    const agent = line({ type: 'assistant', content: 'done' });
+    const before = grokUser('run the tests', 4) + agent + grokUser('something else', 5) + agent;
+    writeFileSync(file, before);
+    const mark: ConversationMark = { ...(await markConversation('grok', file)), prior: (await copiesBefore(file, 'run the tests', 'grok'))!, prompt: (await lastPrompt(file))! };
+    assert.deepEqual([mark.prior, mark.prompt], [1, 5]);
+    const now = (added: string) => {
+      writeFileSync(file, before + added);
+      return landing(mark, file, 'run the tests');
+    };
+    assert.equal(await now(''), 'no', 'only the copy from before: it never arrived');
+    assert.equal(await now(grokUser('run the tests', 6)), 'yes');
+    for (const [why, index] of [['the same index', 5], ['a lower one, as after a rewind', 2], ['none', undefined]] as const) {
+      assert.equal(await now(grokUser('run the tests', index)), 'unsure', why);
+      assert.equal(await now(grokUser('run the tests', index) + agent + grokUser('another prompt', 6)), 'unsure', `${why}, with a later prompt of other words`);
+    }
+    writeFileSync(file, grokUser('run the tests', 4) + agent);
+    assert.equal(await landing(mark, file, 'run the tests'), 'no', 'compacted, and still only the old copy');
+    writeFileSync(file, '');
+    assert.equal(await landing(mark, file, 'run the tests'), 'unsure', 'caught as it is rewritten: nothing was read');
+
+    // A handed-back pair and a joined turn, neither with a higher index.
+    writeFileSync(file, before + grokUser('finish the paragraph and the docs', 5));
+    const fresh = { ...mark, prior: 0 };
+    assert.equal((await findLanded(file, [{ mark: fresh, text: 'and the docs', beside: 'finish the paragraph' }]))[0].landed, 'unsure');
+    const two = [{ mark: fresh, text: 'finish the paragraph' }, { mark: fresh, text: 'and the docs' }];
+    assert.deepEqual((await findLanded(file, two)).map((f) => f.landed), ['unsure', 'unsure']);
+    writeFileSync(file, before + grokUser('finish the paragraph and the docs', 6));
+    assert.deepEqual((await findLanded(file, two)).map((f) => f.landed), ['yes', 'yes'], 'joined at a higher index, both are there');
+
+    // One turn confirms one of two sends of the same words; the other isn't there, nor in doubt.
+    writeFileSync(file, before + grokUser('and the docs', 6));
+    assert.deepEqual((await findLanded(file, [two[1], two[1]])).map((f) => f.landed), ['yes', 'no']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

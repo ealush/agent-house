@@ -535,9 +535,8 @@ export const DEFAULT_PRESETS: Preset[] = [
     switchEffort: '/effort {level}',
     settingsCommands: { model: '/model', effort: '/effort' },
     feed: 'grok',
-    // The composer stays up during a turn (❯ inside the rounded frame). Past queue.maxWait
-    // the oldest queued message is typed into it when that frame is empty.
-    midTurnInput: true,
+    // No midTurnInput, though its composer stays up during a turn: Enter there only queues until
+    // the turn ends, and while the agent waits on a task or a subagent it cancels that turn.
     resume: 'grok --continue',
     resumeId: 'grok --resume {id}',
     modelArgs: ['-m', '{model}'],
