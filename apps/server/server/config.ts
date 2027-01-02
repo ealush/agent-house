@@ -548,7 +548,9 @@ export const DEFAULT_PRESETS: Preset[] = [
     // to approve (over "… │ a:approve │ q:quit plan"). Its turn timer runs on meanwhile; the
     // picker over the footer is what says it waits.
     waitingPatterns: ['^\\s*\\d+/\\d+:select\\s', '^\\s*Tab:next answer\\b', '\\ba:approve\\s+│\\s+q:quit plan\\b'],
-    interruptKeys: ['Escape'],
+    // The footer says "Ctrl+c:cancel". Escape does not stop a turn, so Send Now
+    // waited out its looks and then said the agent did not stop.
+    interruptKeys: ['C-c'],
     spaceContext: {
       // Not `--add-dir`: Grok lists it, but starts no conversation with it ("additionalDirectories is not
       // supported: a session works only in its cwd", 1.0.116). The rules say where the Space's folder is.
