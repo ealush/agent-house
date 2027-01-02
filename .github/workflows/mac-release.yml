@@ -23,6 +23,10 @@ on:
         description: 'Mark the GitHub Release as a prerelease'
         type: boolean
         default: false
+      replace:
+        description: 'Replace the DMG the release already has (then correct the SHA-256 in its notes)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -112,6 +116,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_REPLACE: ${{ inputs.replace }}
         run: |
           set -euo pipefail
           args=()
@@ -126,6 +131,9 @@ jobs:
             fi
             if [[ "$INPUT_PRERELEASE" == "true" ]]; then
               args+=(--prerelease)
+            fi
+            if [[ "$INPUT_REPLACE" == "true" ]]; then
+              args+=(--replace)
             fi
           fi
           apps/ios/scripts/mac-release.sh "${args[@]}"

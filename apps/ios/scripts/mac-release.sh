@@ -5,6 +5,7 @@
 #   ./scripts/mac-release.sh                       # archive, Developer ID export, DMG, notarize + staple
 #   ./scripts/mac-release.sh --publish             # also create/update GitHub Release mac/v<version>
 #   ./scripts/mac-release.sh --tag mac/v1.1.3 --publish
+#   ./scripts/mac-release.sh --publish --replace   # put this DMG in place of the one its release has
 #   ./scripts/mac-release.sh --skip-notarize       # Developer ID sign + DMG, skip Apple notarization
 #   ./scripts/mac-release.sh --unsigned            # dry-run Release archive + ad-hoc DMG (no Developer ID)
 #   ./scripts/mac-release.sh --out path/to/out.dmg
@@ -29,6 +30,7 @@ unsigned=0
 notarize=1
 publish=0
 prerelease=0
+replace=0
 tag=""
 dmg_out=""
 team_id="${AH_TEAM_ID:-$(awk -F= '/^DEVELOPMENT_TEAM/{gsub(/[[:space:]]/, "", $2); print $2; exit}' Config/Base.xcconfig)}"
@@ -52,6 +54,10 @@ while [[ $# -gt 0 ]]; do
       prerelease=1
       shift
       ;;
+    --replace)
+      replace=1
+      shift
+      ;;
     --tag)
       [[ $# -ge 2 ]] || { echo '--tag requires a value (e.g. mac/v1.1.3)' >&2; exit 2; }
       tag="$2"
@@ -63,7 +69,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -86,6 +92,23 @@ if [[ "$publish" -eq 1 && -n "$tag" && "$tag" != *"v${app_version}" ]]; then
   echo "Can't release $tag from this commit: the app here is $app_version. A version's Mac release comes before main is raised to the next one. For $tag, tag the last commit whose project.yml says ${tag##*v}; or release $app_version." >&2
   exit 2
 fi
+
+# A release keeps the DMG it has: people have it, and its notes name its SHA-256. Creating a release
+# by hand pushes its tag, which starts the workflow for that same release.
+stop_if_released() {
+  [[ "$publish" -eq 1 && "$replace" -eq 0 ]] || return 0
+  local release="${tag:-mac/v${app_version}}" dmg="Agent-House-${app_version}.dmg" files
+  if ! files="$(gh release view "$release" --json assets --jq '.assets[].name' 2>&1)"; then
+    [[ "$files" == *'release not found'* ]] && return 0
+    echo "Can't tell whether $release already has its DMG: $files" >&2
+    exit 1
+  fi
+  if grep -qxF "$dmg" <<<"$files"; then
+    echo "$release already has its $dmg: nothing is sent. To put another in its place, add --replace, then correct the SHA-256 in its notes."
+    exit 0
+  fi
+}
+stop_if_released
 
 if [[ ! -d AgentHubNative.xcodeproj || project.yml -nt AgentHubNative.xcodeproj/project.pbxproj ]]; then
   ./scripts/bootstrap.sh
@@ -305,6 +328,8 @@ sha_file="${dmg_out}.sha256"
 echo "Ready: $dmg_out"
 cat "$sha_file"
 
+# Again, as the build and the notary take their time.
+stop_if_released
 if [[ "$publish" -eq 1 ]]; then
   checksum="$(awk '{print $1}' "$sha_file")"
   # The same DMG under a name without the version: releases/latest/download/Agent-House.dmg is the
