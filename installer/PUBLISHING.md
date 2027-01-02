@@ -3,16 +3,14 @@
 One package, the one we tell people to run with `npx <name>`; the command it installs
 is always `agenthouse`. The owner's name preference, in order:
 
-1. `agenthouse`
-2. `ahouse`
-3. `ai-house`
-4. `@ealush/agenthouse`, only if all three unscoped names fail
+1. `ahouse`
+2. `ai-house`
+3. `@ealush/agenthouse`, only if both unscoped names fail
 
-`agenthouse` is tried first despite the risk: npm refuses a new unscoped name that
-differs from an existing one in punctuation only
+`agenthouse` came first, and npm refused it on 2027-01-02: a new unscoped name may not
+differ from an existing one in punctuation only
 (<https://blog.npmjs.org/post/168978377570/new-package-moniker-rules>), and
-`agent-house` is taken, so npm may reject it as too similar. Only a publish attempt
-settles whether it does. `ahouse` and `ai-house` (and their punctuation variants) are
+`agent-house` is taken. `ahouse` and `ai-house` (and their punctuation variants) are
 unregistered, so they pass that rule, but npm's wider similarity check is undisclosed
 and only an attempt settles those too. The scoped name cannot be refused that way,
 which is why it is the last resort rather than the plan. There are no defensive
@@ -60,16 +58,17 @@ yet (no trusted publisher, and the version is about to exist), so reject it at t
 environment approval instead of approving it.
 
 If npm refuses the name (for example `403 ... Package name too similar to existing
-package agent-house`), nothing was published and no version was consumed. Rename
-only `name` in `installer/package.json` to the next name in the preference order,
-`ahouse`, then `ai-house`, then `@ealush/agenthouse`, and retry the same publish
-command. Do not change the `bin` key: it stays `agenthouse` under every name, and
-`npx <name>` runs the package's single bin.
+package …`), nothing was published and no version was consumed. Move to the next name
+in the preference order, `ai-house`, then `@ealush/agenthouse`, and retry the same
+publish command. Do not change the `bin` key: it stays `agenthouse` under every name,
+and `npx <name>` runs the package's single bin. Its path has no `./` in front: npm 12
+then warns while publishing that it removed the command (it's kept all the same, tried
+with npm 12.2.3).
 
-When a name succeeds, that is the package. Before merging, rename the repository to
-match it if it is not `agenthouse`: `name` in `installer/package.json`, `PACKAGE` in
+The repository follows the name, before merging: `name` in `installer/package.json`, `PACKAGE` in
 `installer/lib/plan.js` (move the winning name to the front of `NAME_PREFERENCE`),
-`installer/README.md`, and the `npx <name>` command in `docs/install.md`. Then merge.
+`installer/README.md`, the list in `publish-installer.yml`, and the `npx <name>` command
+in `docs/install.md`.
 
 ## Trusted publisher, right after the first publish
 

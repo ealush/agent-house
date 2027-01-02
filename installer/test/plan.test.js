@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { COMMAND, NAME_PREFERENCE, PACKAGE, PNPM_VERSION, atLeast, dirPlan, isRepoRemote, movePlan, parseArgs, planLines, prerequisites, releaseTag } from '../lib/plan.js';
 
-test('the package name follows the owner preference: agenthouse, ahouse, ai-house, scoped last', () => {
+test('the package name follows the owner preference: ahouse, ai-house, scoped last', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.deepEqual(NAME_PREFERENCE, ['agenthouse', 'ahouse', 'ai-house', '@ealush/agenthouse']);
+  assert.deepEqual(NAME_PREFERENCE, ['ahouse', 'ai-house', '@ealush/agenthouse']);
   assert.equal(pkg.name, PACKAGE);
   assert.ok(NAME_PREFERENCE.includes(pkg.name));
-  assert.deepEqual(Object.keys(pkg.bin), ['agenthouse']);
+  // No `./`: npm 12 warns of it at every publish, as if it had removed the command.
+  assert.deepEqual(pkg.bin, { agenthouse: 'bin/agenthouse.js' });
   assert.equal(COMMAND, `npx ${PACKAGE}`);
   // The publish workflow asserts the same list, so a fallback rename cannot drift.
   const workflow = readFileSync(new URL('../../.github/workflows/publish-installer.yml', import.meta.url), 'utf8');
@@ -47,7 +48,7 @@ test('parseArgs: defaults, flags, setup word, unknown refused', () => {
     dir: '~/x', yes: true, dryRun: true, tailscale: false, help: false,
   });
   assert.equal(parseArgs(['--dir=/tmp/ah']).dir, '/tmp/ah');
-  assert.throws(() => parseArgs(['--dir']), /--dir needs a folder: npx agenthouse/);
+  assert.throws(() => parseArgs(['--dir']), /--dir needs a folder: npx ahouse/);
   assert.throws(() => parseArgs(['--force']), /doesn't know/);
 });
 

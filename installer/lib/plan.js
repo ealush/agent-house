@@ -2,14 +2,12 @@
 // install plan. The bin does the looking and the running; everything here is testable
 // without a machine.
 
-// The owner's name preference, in order. `agenthouse` is first despite the risk: npm
-// refuses a new unscoped name that differs from an existing one in punctuation only,
-// and `agent-house` is taken, so the bootstrap publish may be rejected as too similar.
-// Only a publish attempt settles it. If it is refused, the fallbacks are `ahouse`, then
-// `ai-house`, and the scoped name only if all three fail (installer/PUBLISHING.md).
+// The owner's name preference, in order. `agenthouse` came first and npm refused it on
+// 2027-01-02, as too similar to the taken `agent-house`. If this one is refused too, the
+// next is `ai-house`, and the scoped name only if both fail (installer/PUBLISHING.md).
 // Whichever name wins, this constant, package.json and the docs are renamed to it
 // before merge; the command it installs is always `agenthouse` (package.json `bin`).
-export const NAME_PREFERENCE = ['agenthouse', 'ahouse', 'ai-house', '@ealush/agenthouse'];
+export const NAME_PREFERENCE = ['ahouse', 'ai-house', '@ealush/agenthouse'];
 export const PACKAGE = NAME_PREFERENCE[0];
 export const COMMAND = `npx ${PACKAGE}`;
 export const REPO = 'https://github.com/ealush/agent-house.git';
@@ -60,7 +58,7 @@ export function parseArgs(argv) {
       if (!argv[i + 1]) throw new Error(`--dir needs a folder: ${COMMAND} --dir ~/code/ah`);
       o.dir = argv[++i];
     } else if (a.startsWith('--dir=')) o.dir = a.slice('--dir='.length);
-    else if (a === 'setup' || a === 'install') continue; // `npx agenthouse setup` reads naturally too
+    else if (a === 'setup' || a === 'install') continue; // `npx ahouse setup` reads naturally too
     else throw new Error(`agenthouse doesn't know ${JSON.stringify(a)}: ${COMMAND} [--dir DIR] [--yes] [--no-tailscale] [--dry-run]`);
   }
   return o;

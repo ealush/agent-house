@@ -39,8 +39,8 @@ jobs:
           node-version: 26
           registry-url: https://registry.npmjs.org
       # The tag, the package and main must agree, or nothing publishes: the tag names
-      # the version, the name is one of the owner's preference order (agenthouse,
-      # ahouse, ai-house, scoped only if all fail; installer/PUBLISHING.md), and the
+      # the version, the name is one of the owner's preference order (ahouse,
+      # ai-house, scoped only if both fail; installer/PUBLISHING.md), and the
       # tagged commit is merged.
       - name: The tag is the version, on main
         working-directory: .
@@ -51,7 +51,7 @@ jobs:
             const p = require("./installer/package.json");
             const want = `installer/v${p.version}`;
             if (process.env.TAG !== want) throw new Error(`tag ${process.env.TAG} is not ${want}`);
-            const names = ["agenthouse", "ahouse", "ai-house", "@ealush/agenthouse"];
+            const names = ["ahouse", "ai-house", "@ealush/agenthouse"];
             if (!names.includes(p.name)) throw new Error(`package name is ${p.name}`);
             if (!p.bin?.agenthouse) throw new Error("the agenthouse bin is missing");
             console.log(`publishing ${p.name}@${p.version} from ${process.env.TAG}`);

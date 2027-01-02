@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npx agenthouse`: the short way in. It checks this machine, downloads the
+// `npx ahouse`: the short way in. It checks this machine, downloads the
 // Agent House release this installer version is pinned to (`installer/v<version>`, not
 // whatever main holds today) into ~/code/ah (or --dir), then hands over to that
 // checkout's own `ah setup`, which lists what it will do and asks before it changes

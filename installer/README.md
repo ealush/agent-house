@@ -1,10 +1,10 @@
-# agenthouse
+# ahouse
 
 The short way to install [Agent House](https://ealush.com/agent-house/): your coding
 agents, working as a team on your own computer. You make the decisions.
 
 ```bash
-npx agenthouse
+npx ahouse
 ```
 
 That checks this machine, downloads the Agent House release this installer version is
