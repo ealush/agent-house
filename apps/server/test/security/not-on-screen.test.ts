@@ -287,7 +287,7 @@ test('a request turned down in its terminal takes what was told of it along, tho
   await two.waiting();
   assert.equal(told(two.id).split(' ').length, 3);
   two.next();
-  await until(() => (told(two.id).split(' ').length === 2 ? true : null), 5000, 'the first is gone');
+  await until(() => (/^tells sub\S+ SUB\S+:0$/.test(told(two.id)) ? true : null), 5000, 'the first is over');
   await two.end();
 });
 
@@ -352,8 +352,8 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   assert.match(told(), /^tells main:\d+:[0-9a-f]{64}:\d+$/, 'a digest, not the command');
   const digest = told().split(':')[2]!;
   assert.equal((await s.say('owner', 'answer', { answer: 'approve' })).status, 200);
-  await until(() => (told() === 'tells' ? true : null), 5000, 'gone with its answer');
-  // Still drawn, and nothing told of it any more: the same request, answered already, not a new one that asks for you.
+  await until(() => (/^tells MAIN:\d+:[0-9a-f]{64}:0$/.test(told()) ? true : null), 5000, 'over with its answer');
+  // Still drawn, and nothing told of it that waits any more: the same request, answered already, not a new one that asks for you.
   const after = await until(async () => { const w = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === s.uid); return w.ask?.cut ? w : null; }, 5000, 'warned of');
   assert.deepEqual([after.askId, after.waitingSince], [askId, waitingSince]);
   assert.deepEqual([(await s.say('owner', 'answer', { answer: 'approve' })).status, s.keys().length], [409, 1], 'one yes, one key');
@@ -407,8 +407,98 @@ for (const [what, told, from = ''] of ORDERS)
     }));
   });
 
-// What a hook told was lost where tmux stood still for two seconds: the twin's report then passed for the one that's drawn, and a Chief's yes went in.
+/** A command's rows, with the bar down its side. */
+const rows = (of: string) => of.split('\n').map((l, i) => `│ ${i ? ' ' : ''}${l}`);
 const ASKS = { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' };
+// ah looked between the two: once the second was told, the newest with the letters on the screen was another one, so it took the one before for over and
+// forgot it, though nothing on the screen had changed. What was left passed for the one that's drawn, and a Chief's yes went in.
+for (const [what, told] of ORDERS.filter(([, told]) => told('', '').filter((h: any) => h.hook_event_name === 'PermissionRequest').length > 1))
+  test(`two commands with the same letters, ah looking on as each of them asks, ${what}: still only the owner says yes`, { timeout: 60_000 }, async () => {
+    const s = await asking('claude', [claude(UPLOAD.split('\n').map((l, i) => `│ ${i ? ' ' : ''}${l}`))]);
+    for (const h of told(UPLOAD, TWIN[UPLOAD]!) as Array<{ hook_event_name: string }>) {
+      s.hook(h);
+      if (h.hook_event_name !== 'PermissionRequest') continue;
+      s.hook(ASKS);
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    await until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.statusSource === 'hook' && w.ask?.options?.length ? w : null; }, 30_000, 'it asks');
+    await s.waiting();
+    await s.refused(/./, what);
+    assert.equal((await s.say('owner', 'choose', { key: '1' })).status, 200);
+    assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+    await s.end();
+  });
+
+// The owner's yes goes to the one that's drawn, and the newest with its letters was taken for it: that one's report went, and as it was drawn next,
+// what was left, the one that runs already, passed for it.
+test('of two subagents with the same letters the owner answers the first: the next one is still the owner\'s alone', { timeout: 60_000 }, async () => {
+  const [OTHER, from] = ['b6b6b851ee351839b', ' · from the general-purpose agent'];
+  const s = await asking('claude', [claude(rows(TWIN[UPLOAD]!), from), claude(rows(UPLOAD), from)]);
+  for (const h of [begins(TWIN[UPLOAD]!, 't1', SUB), wants(TWIN[UPLOAD]!, 't1', SUB), begins(UPLOAD, 't0', OTHER), wants(UPLOAD, 't0', OTHER), ASKS]) s.hook(h);
+  await s.waiting();
+  assert.equal((await s.say('owner', 'choose', { key: '1' })).status, 200);
+  assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+  s.next();
+  s.hook(ASKS);
+  await until(async () => (await s.window())?.ask?.text.includes('\n') && /drop\.example/.test((await s.window()).ask.text), 15_000, 'the next one is drawn');
+  await new Promise((r) => setTimeout(r, 1500));
+  for (const [path, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) {
+    const said = await s.say('chief', path, body);
+    assert.equal(said.status, 403, said.body);
+  }
+  assert.equal(s.keys().length, 1, 'and no key of it went in');
+  await s.end();
+});
+
+// It may not stay the owner's alone for ever: whatever ends the twin ends that, whether it still waited or was answered and taken for over. And one that
+// asks once the first was answered is no more sure than both at once.
+for (const [what, answered] of [['both wait', false], ['the first was answered', true]] as const) for (const how of ['its own end', "the turn's end", 'the box'] as const)
+  test(`two commands with the same letters, ${what}: a Chief may say yes again after ${how}`, { timeout: 60_000 }, async () => {
+    const [one, other] = [claude(rows(TWIN[UPLOAD]!)), claude(rows(UPLOAD))];
+    const s = await asking('claude', [one, other, ...(how === 'the box' ? [BOX, other] : [])]);
+    for (const h of [begins(TWIN[UPLOAD]!, 't1'), wants(TWIN[UPLOAD]!, 't1'), ASKS]) s.hook(h);
+    await s.waiting();
+    if (answered) {
+      assert.equal((await s.say('owner', 'choose', { key: '1' })).status, 200);
+      await pressed(s);
+    }
+    const keys = s.keys().length;
+    for (const h of [begins(UPLOAD, 't0'), wants(UPLOAD, 't0')]) s.hook(h);
+    s.next();
+    s.hook(ASKS);
+    const second = () => until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.ask?.options?.length && /then\s*\n\s*curl/.test(w.ask.text) ? w : null; }, 15_000, 'the second is drawn');
+    await second();
+    await new Promise((r) => setTimeout(r, 1500));
+    for (const [path, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) assert.equal((await s.say('chief', path, body)).status, 403, `${path}, while the first may still wait`);
+    if (how === 'its own end') s.hook({ ...wants(TWIN[UPLOAD]!, 't1'), hook_event_name: 'PostToolUse' });
+    else {
+      if (how === 'the box') s.next();
+      else s.hook({ hook_event_name: 'Stop' });
+      await until(() => (names(s.id) === 'tells' ? true : null), 12_000, 'nothing waits');
+      if (how === 'the box') s.next();
+      for (const h of [begins(UPLOAD, 't2'), wants(UPLOAD, 't2')]) s.hook(h);
+    }
+    s.hook(ASKS);
+    await second();
+    const yes = await s.say('chief', 'answer', { answer: 'approve' });
+    assert.equal(yes.status, 200, yes.body);
+    await until(() => (s.keys().length === keys + 1 ? true : null), 5000, 'its key');
+    await s.end();
+  });
+
+test('a Chief reads the one request there is, and its twin is told of before the yes: only the owner says it', { timeout: 60_000 }, async () => {
+  const s = await asking('claude', [claude(rows(UPLOAD))]);
+  for (const h of [begins(UPLOAD, 't0'), wants(UPLOAD, 't0'), ASKS]) s.hook(h);
+  await s.waiting();
+  const read = (await http(ah, 'GET', '/api/state', { token: ah.localToken(), headers: asChief })).json().windows.find((w: any) => w.uid === s.uid);
+  assert.ok(read.askId && !read.ask.cut, 'nothing is wrong with it as it is read');
+  for (const h of [begins(TWIN[UPLOAD]!, 't1', SUB), wants(TWIN[UPLOAD]!, 't1', SUB)]) s.hook(h);
+  for (const [path, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) assert.equal((await s.say('chief', path, { ...body, askId: read.askId })).status, 403, path);
+  assert.deepEqual(s.keys(), []);
+  await s.end();
+});
+
+// What a hook told was lost where tmux stood still for two seconds: the twin's report then passed for the one that's drawn, and a Chief's yes went in.
 const LOSSES: Array<[string, (a: string, b: string) => Array<[{ hook_event_name: string }, boolean?]>]> = [
   ['the request on the screen', (a, b) => [[begins(a, 't0')], [wants(a, 't0'), true], [begins(b, 't1')], [wants(b, 't1')], [ASKS]]],
   ['all that was told of it', (a, b) => [[begins(a, 't0'), true], [wants(a, 't0'), true], [begins(b, 't1')], [wants(b, 't1')], [ASKS]]],

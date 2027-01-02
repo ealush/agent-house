@@ -12,7 +12,7 @@ import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { movedOf } from './ending.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetWants, keepTold, listWindows, markOver, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, onTerminal, processStarted, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
@@ -22,7 +22,7 @@ import { rowSetup, setupDetail, setupGate, type RowSetup } from './checkouts/set
 import { forgetSetupSaid, setupSaid, setupSaidNow, underSetup, withOver, type Left } from './setupSaid.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { PART_NOTE, REPORT, asksLeave, drawnWhole, hasTwin, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { menuFoot, modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, asksModelSwitch, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -1490,7 +1490,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
-          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, was).catch(() => {});
+          if (was && entry && was !== entry && w.told.toLowerCase().includes(was) && !hasTwin(w.told, was)) markOver(w.windowId, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
           boxSince.delete(w.windowId);
         } else if (asksNothing(tail, w.width)) {

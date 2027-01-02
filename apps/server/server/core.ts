@@ -51,7 +51,7 @@ import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
+import { asksLeave, hasTwin, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, modelOffer, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step, waysToResume, switchesModel } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
@@ -3046,11 +3046,11 @@ export class Core {
     return { judged };
   }
 
-  /** What was told of a request goes with its answer: the next one is proven by its own. Which one it was isn't known where several wait and none is all in sight: then they stay. */
+  /** What was told of a request is over with its answer: the next one is proven by its own. Which one it was isn't known where several wait and none is all in sight, or where one has a twin: then they stay. */
   private requestOver({ id, ask }: WindowView): void {
     const told = toldOf(ask);
     const over = told?.entry ?? onlyAsked(told?.said ?? '');
-    if (over) t.forgetTold(id, over).catch(() => {});
+    if (over && !hasTwin(told!.said, over)) t.markOver(id, over).catch(() => {});
   }
 
   /** An answer's look at the screen before its first key: when it fails, nothing was typed, and the caller is told so. */

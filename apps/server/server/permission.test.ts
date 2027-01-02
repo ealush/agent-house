@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beginsOn, parsePicker, screenLines } from './choices.ts';
 import { CUT_NOTE } from './askWords.ts';
-import { leaveStands, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
+import { hasTwin, leaveStands, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
 import { asksNothing, asksOverBox, inputBoxUp } from './agentgate.ts';
 import { askFingerprint, readRequest } from './sessions.ts';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
@@ -540,4 +540,30 @@ test("a request is on the screen or it isn't: every one recorded, whole, short, 
   }
   assert.deepEqual(wrong, []);
   assert.equal(leaveStands(['● Pick one', '', ' Select model', ' ❯ 1. Default', '   2. Smaller', '', ' Enter to confirm · Esc to cancel']), false, 'a menu asks for no leave');
+});
+
+// Forgotten as over, a request's twin left the other to pass for it. Also once another command is drawn: which of the two that one came after isn't known.
+test('a request told of has a twin where another differs in spaces and line breaks alone, in whichever form that is told', () => {
+  const half = (c: string) => c.repeat(32);
+  const entry = (who: string, length: number | string, letters: string, exact: string, at = 1) => `${who}:${length}:${half(letters)}${half(exact)}:${at}`;
+  const one = entry('main', 20, 'a', 'b');
+  for (const other of ['main', 'Main', 'MAIN', 'sub-0011aabb', 'SUB-0011aabb']) assert.equal(hasTwin(`tells ${entry('main', 9, 'd', 'd')} ${entry(other, 20, 'a', 'c')} ${one}`, one), true, other);
+  for (const [what, said] of [['one taken for over', `tells ${one} ${entry('MAIN', 20, 'a', 'c', 0)}`], ['itself', `tells ${one}`], ['the very same command again', `tells ${one} ${entry('MAIN', 20, 'a', 'b', 2)}`], ['other letters', `tells ${one} ${entry('main', 20, 'c', 'b')}`], ['nothing', '']] as const) assert.equal(hasTwin(said, one), false, what);
+});
+
+test('a command taken for over still takes the proof from its twin, and nothing else: no warning, and no other command is held up', () => {
+  const [asked, twin, third] = ['cd app # then\nrm -rf build', 'cd app # then rm -rf build', 'cd app # then\n\nrm -rf build'];
+  const rows = drawn('', asked, 80);
+  const over = (c: string, whose = 'MAIN') => tells(c, whose, 0);
+  assert.equal(refused(rows, tells(asked), 80), null, 'told alone');
+  for (const [what, told] of [
+    ['its twin is over', `${tells(asked)} ${over(twin)}`],
+    ["a subagent's twin is over", `${tells(asked)} ${over(twin, 'SUB-0123abcd')}`],
+    ['two of its twins are', `${tells(asked)} ${over(twin)} ${over(third)}`],
+    ['the twin is what is told, and this one is over', `${tells(twin)} ${over(asked)}`],
+    ['both are over', `${over(twin)} ${over(asked)}`],
+  ] as const) assert.equal(refused(rows, told, 80), 'not_on_screen', what);
+  for (const told of [`${tells(asked)} ${over(twin)}`, `${tells(asked)} ${over(twin)} ${over(third)}`]) assert.equal(owners(rows, told, 80).warns, false, 'the owner sees what they saw');
+  for (const told of [`${tells(asked)} ${over(asked)}`, `${tells(asked)} ${over('git push --force\nls -la /somewhere/else/that/is/longer')}`]) assert.equal(refused(rows, told, 80), null, 'the same one from before, or another one, says nothing of it');
+  for (const told of [`${tells(asked)} ${tells(twin)} ${tells(third)}`, `${tells(third)} ${tells(twin, 'MAIN', 5)} ${tells(asked, 'MAIN', 5)}`]) assert.equal(refused(rows, told, 80), 'not_on_screen', 'three alike');
 });
