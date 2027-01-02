@@ -179,6 +179,8 @@ import Testing
     #expect(scene.windowTitle == "Inbox")
     // Filtered, it says to what, but for its notes and its search, which aren't.
     scene.inboxPage.choose(.held, of: InboxSections(rows: [], reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: false))
+    #expect(scene.windowTitle == "Inbox", "beside the sidebar its page has no list to filter")
+    scene.workspace.sidebarVisible = false
     #expect(scene.windowTitle == "Inbox · Held up")
     scene.inboxShowsNotes = true
     #expect(scene.windowTitle == "Inbox")

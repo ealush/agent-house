@@ -876,8 +876,9 @@ final class HubStore {
 
     /// Narrowed to one project, the sections and their summary are that project's; the badge
     /// stays everyone's (it asks `inbox(narrow:)`).
-    func inbox(narrow: Bool, project: InboxProject? = nil, order: DevicePreferences.SessionOrder = .yours, older: OlderFold = OlderFold()) -> InboxSections {
-        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, leading: project.flatMap { $0.isOutside ? nil : chiefs(of: $0) }, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+    /// `boxed`: every Chief there has its card, with every Space shown too.
+    func inbox(narrow: Bool, project: InboxProject? = nil, order: DevicePreferences.SessionOrder = .yours, older: OlderFold = OlderFold(), boxed: Bool = false) -> InboxSections {
+        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, leading: boxed ? led(in: project) : project.flatMap { $0.isOutside ? nil : chiefs(of: $0) }, order: order, older: older, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
     }
 
     /// What the Inbox beside an open session has (`project`: the chosen Space, or all): what the others need, and the
@@ -892,8 +893,11 @@ final class HubStore {
 
     /// The Chiefs there, each with its workers, as a Space's page has them. Not the open one.
     func chiefs(beside open: String, in project: InboxProject?, order: DevicePreferences.SessionOrder = .yours) -> InboxSections {
-        let led: [SessionRow] = if let project, !project.isOutside { chiefs(of: project) } else { rows.filter { $0.isChief && project?.holds($0) ?? true } }
-        return InboxSections(rows: [], among: rows, leading: led.filter { $0.key != open }, order: order, reviews: [], hostsOnline: 0, hostsTotal: 0, narrow: false)
+        InboxSections(rows: [], among: rows, leading: led(in: project).filter { $0.key != open }, order: order, reviews: [], hostsOnline: 0, hostsTotal: 0, narrow: false)
+    }
+
+    private func led(in project: InboxProject?) -> [SessionRow] {
+        if let project, !project.isOutside { chiefs(of: project) } else { rows.filter { $0.isChief && project?.holds($0) ?? true } }
     }
 
     /// The Chiefs of Staff whose charge this Space is.

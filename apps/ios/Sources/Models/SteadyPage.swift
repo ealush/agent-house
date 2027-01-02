@@ -146,6 +146,13 @@ final class SteadyPage {
         return lists.standing(writingTo: writing.chief, since: writing.since, closed: gone)
     }
 
+    /// Those at work, in the lists' order, without the Chiefs that have a card: as they stood when a finger came down,
+    /// each as it is now.
+    func atWork(_ lists: InboxSections) -> [SessionRow] {
+        let working = Set((still.held ?? lists).everyone.filter { Standing($0) == .working }.map(\.key)).subtracting(lists.leads.map(\.key))
+        return lists.everyone.filter { working.contains($0.key) }
+    }
+
     /// The caret is in the box of `chief`, on a page `drawn` so.
     func write(to chief: String, on project: InboxProject?, drawn: InboxSections) {
         guard writing?.chief != chief || writing?.project != project else { return }

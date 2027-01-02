@@ -523,9 +523,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
 
 - **Needs you, Held up, Working, Finished, then "6 quiet"**, the Mac's groups: *Held up* is a
   session at its plan's limit, or with messages that weren't sent or wait in it at rest; *Finished*
-  hasn't been seen since. The quiet ones are one row, opened by a tap. It starts closed beside a
-  sidebar, which lists them anyway, and open where there's none (a phone, an iPad with its sidebar
-  hidden).
+  hasn't been seen since. The quiet ones are one row, opened by a tap. It starts open
+  where the page has the list (a phone, an iPad with its sidebar hidden).
 - **A request that waits its turn is as findable as the open one**: a 64 pt row
   right under the open card, on a card of the Inbox's own, its mark in pink when no agent's mark says who asks, and a chevron.
 - **One text edge** (iPad): the title, the headings and every row's name start on one line, 52 pt
