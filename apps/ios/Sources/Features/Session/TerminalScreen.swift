@@ -62,8 +62,9 @@ struct TerminalScreen: View {
     /// Bumped to attach afresh (back from the background).
     @State private var attachment = 0
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
 
-    private var ground: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.palette.terminal.background)) }
+    private var ground: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.terminal(dark: scheme == .dark).background)) }
     private var asksHere: Bool { !attached && !session.questions.isEmpty }
     /// The request whose card stands over the terminal. It can be put aside (a sign-in that wants its code pasted into
     /// the terminal, a screen it reads wrong): it's back for the next question.
@@ -153,7 +154,7 @@ struct TerminalScreen: View {
         }
         .background(ground)
         .task(id: "\(session.key)#\(attached)#\(attachment)") {
-            let made = TerminalController(session: session, fontSize: scene.app.preferences.terminalFontSize, palette: theme.palette.terminal, attached: attached)
+            let made = TerminalController(session: session, fontSize: scene.app.preferences.terminalFontSize, palette: theme.terminal(dark: scheme == .dark), attached: attached)
             // The one before (another session's, in the same pane) detaches: left running, its
             // socket stayed open and counted this device as watching that session.
             controller?.stop()
@@ -177,7 +178,7 @@ struct TerminalScreen: View {
                 attachment += 1
             }
         }
-        .onChange(of: theme.palette.terminal) { _, palette in controller?.apply(palette) }
+        .onChange(of: theme.terminal(dark: scheme == .dark)) { _, palette in controller?.apply(palette) }
         .onChange(of: scene.app.preferences.terminalFontSize) { _, size in controller?.setFontSize(size) }
     }
 }
@@ -689,11 +690,12 @@ struct KeyBar: View {
     let send: (String) -> Void
     let paste: () -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
 
     /// The terminal's own ground and ink: the bar is part of it, not a light strip under a
     /// dark terminal.
-    private var ground: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.palette.terminal.background)) }
-    private var ink: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.palette.terminal.foreground)) }
+    private var ground: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.terminal(dark: scheme == .dark).background)) }
+    private var ink: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.terminal(dark: scheme == .dark).foreground)) }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {

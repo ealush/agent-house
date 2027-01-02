@@ -29,9 +29,17 @@ function appPalettes() {
   });
 }
 
+test('the app pairs the same palettes with a dark side as the shared source does', () => {
+  const swift = readFileSync(new URL('apps/ios/Sources/Domain/BuiltinPalettes.swift', repo), 'utf8');
+  const app = [...swift.matchAll(/(?:dark|light)\("([\w-]+)"[^\n]*\n[^\n]*\n[^\n]*\.paired\(with: "([\w-]+)"\)/g)].map((m) => [m[1], m[2]]);
+  const shared = (source.palettes as Array<{ id: string; dark?: string }>).filter((p) => p.dark).map((p) => [p.id, p.dark]);
+  assert.deepEqual(app, shared);
+  assert.deepEqual(shared, [['graphite', 'graphite-dark']]);
+});
+
 test('the app carries the palettes the shared source has, in the same order, with the same colours', () => {
   const app = appPalettes();
-  assert.equal(app.length, 16);
+  assert.equal(app.length, 17);
   assert.deepEqual(app, source.palettes.map(({ id, name, mode, colors }) => ({ id, name, mode, colors })));
 });
 

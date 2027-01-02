@@ -1438,7 +1438,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         if navigationItem.rightBarButtonItems != items { navigationItem.setRightBarButtonItems(items, animated: isViewLoaded && view.window != nil) }
         // The live terminal fills the screen under a see-through bar: over a dark one its title
         // and buttons go light.
-        let overDarkTerminal = session.isLive && !(session.surface == .gui && session.hasGUI) && current.palette.terminal.isDark
+        let overDarkTerminal = session.isLive && !(session.surface == .gui && session.hasGUI) && current.terminal(dark: traitCollection.userInterfaceStyle == .dark).isDark
         if isViewLoaded, view.window != nil {
             navigationController?.navigationBar.overrideUserInterfaceStyle = overDarkTerminal ? .dark : .unspecified
         }

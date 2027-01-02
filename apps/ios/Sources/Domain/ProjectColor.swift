@@ -36,7 +36,7 @@ enum ProjectColor {
 
     /// Seven greys when accent, limited and working are greys. Nil for every other theme, which keeps the hues.
     private static func greyShades(in palette: ThemePalette) -> [String]? {
-        guard greyByte(palette.accent) != nil, greyByte(palette.limited) != nil, greyByte(palette.run) != nil, let text = greyByte(palette.text) else { return nil }
+        guard ThemePalette.greyByte(palette.accent) != nil, ThemePalette.greyByte(palette.limited) != nil, ThemePalette.greyByte(palette.run) != nil, let text = ThemePalette.greyByte(palette.text) else { return nil }
         let grounds = [palette.raised, palette.surface].flatMap { [$0, ThemePalette.mix($0, palette.text, 0.05)] }
         let ok = (0...255).filter { n in
             n != text && grounds.allSatisfy { ThemePalette.contrast(greyHex(n), $0) >= LinkTones.read }
@@ -45,14 +45,6 @@ enum ProjectColor {
         let pool = apart.count >= 7 ? apart : ok
         guard pool.count >= 7 else { return nil }
         return (0..<7).map { i in greyHex(pool[Int((Double(i) * Double(pool.count - 1) / 6).rounded())]) }
-    }
-
-    /// A channel when `#rrggbb` is a true grey.
-    private static func greyByte(_ hex: String) -> Int? {
-        let digits = hex.hasPrefix("#") ? hex.dropFirst().prefix(6) : hex.prefix(6)
-        guard digits.count == 6, let n = Int(digits, radix: 16) else { return nil }
-        let red = n >> 16, green = (n >> 8) & 0xff, blue = n & 0xff
-        return red == green && green == blue ? red : nil
     }
 
     private static func greyHex(_ byte: Int) -> String { String(format: "#%02x%02x%02x", byte, byte, byte) }

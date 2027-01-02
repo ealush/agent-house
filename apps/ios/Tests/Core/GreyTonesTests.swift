@@ -10,7 +10,7 @@ import Testing
 
 @Test func greyWordsReadInEveryTheme() {
     let palettes = [("ah-dark", ThemePalette.dark), ("ah-light", .light)] + BuiltinPalette.all.map { ($0.id, $0.palette) }
-    #expect(palettes.count == 18)
+    #expect(palettes.count == 19)
     for (id, palette) in palettes {
         for (name, grey) in [("text2", palette.text2), ("muted", palette.muted), ("faint", palette.faint)] {
             for ground in [palette.background, palette.surface] {
@@ -25,7 +25,7 @@ import Testing
 @Test func aThemesGreyIsTheWebs() {
     let greys = ["tokyo-night": "#7881ac", "catppuccin-mocha": "#81869e", "catppuccin-latte": "#64677e", "nord": "#939caf", "dracula": "#8390b7",
                  "gruvbox-dark": "#9a8c7b", "gruvbox-light": "#6f655b", "solarized-dark": "#829090", "solarized-light": "#4e6d72", "one-dark": "#8e939d",
-                 "monokai": "#928f80", "github-dark": "#8b949e", "rose-pine": "#87849e", "everforest": "#979e91", "kanagawa": "#89877b", "graphite": "#666666"]
+                 "monokai": "#928f80", "github-dark": "#8b949e", "rose-pine": "#87849e", "everforest": "#979e91", "kanagawa": "#89877b", "graphite": "#666666", "graphite-dark": "#9c9c9c"]
     #expect(greys.count == BuiltinPalette.all.count)
     for theme in BuiltinPalette.all {
         #expect(theme.palette.muted == greys[theme.id] && theme.palette.faint == greys[theme.id], "\(theme.id): \(theme.palette.muted), \(theme.palette.faint)")
@@ -42,7 +42,7 @@ import Testing
 /// The filter button while it filters, on a phone's ground and on a wide page: its icon reads, and nobody misses that it's on.
 @Test func aChosenFilterIsSeenInEveryTheme() {
     let palettes = [("ah-dark", ThemePalette.dark), ("ah-light", .light)] + BuiltinPalette.all.map { ($0.id, $0.palette) }
-    #expect(palettes.count == 18)
+    #expect(palettes.count == 19)
     for (id, palette) in palettes {
         for flat in [false, true] {
             let page = flat ? palette.surface : CardTones(palette).ground, tones = FilterTones(palette, flat: flat), clear = FilterTones(palette, flat: flat, clear: true)

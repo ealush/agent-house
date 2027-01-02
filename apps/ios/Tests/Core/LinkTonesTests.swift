@@ -11,7 +11,7 @@ import Testing
 private let palettes: [(id: String, palette: ThemePalette)] = [("ah-dark", .dark), ("ah-light", .light)] + BuiltinPalette.all.map { ($0.id, $0.palette) }
 
 @Test func aLinkReadsOnEveryGroundInEveryPalette() {
-    #expect(palettes.count == 18)
+    #expect(palettes.count == 19)
     for (id, palette) in palettes {
         for ground in LinkTones.Ground.allCases {
             for table in [false, true] {

@@ -1,11 +1,9 @@
-// Paint the stored theme before first render (no dark flash in light mode).
-// A file, not an inline script: the page's CSP allows only 'self' scripts.
+// The stored theme, painted before first render. A file, for the CSP; shipped as is, so kept short.
 try {
   var m = localStorage.getItem('ah.theme') || 'system';
-  // The host's Omarchy theme, or one of the built-in palettes (theme.ts), each its own key.
   var o = m === 'omarchy' || m === 'palette' ? JSON.parse(localStorage.getItem(m === 'omarchy' ? 'ah.omarchy.palette' : 'ah.palette') || 'null') : null;
+  if (o?.dark && matchMedia('(prefers-color-scheme: dark)').matches) o = o.dark;
   var t = o ? o.mode : m === 'light' || m === 'dark' ? m : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  // Omarchy: the cached desktop background, so the first paint isn't ah's own.
   if (o && o.colors && o.colors.background) document.documentElement.style.background = o.colors.background;
   document.documentElement.dataset.theme = t;
   if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#eef0f4');

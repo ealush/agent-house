@@ -421,7 +421,7 @@ button.pill {
 }
 
 .gui {
-  --gui-bar: var(--accent);
+  --gui-bar: var(--gui-bar-grey, var(--accent));
 }
 
 /* Page titles sit inside .page-head, whose h1 rule would otherwise win. */

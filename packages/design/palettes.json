@@ -1,5 +1,5 @@
 {
-  "$comment": "The palettes both clients carry: each an Omarchy colors.toml, mapped the way a host's theme is (web/theme.ts omarchyVars, the app's ThemePalette.omarchy). apps/ios/Sources/Domain/BuiltinPalettes.swift carries the same values; apps/server/test/palettes.test.ts holds the two together.",
+  "$comment": "The palettes both clients carry: each an Omarchy colors.toml, mapped the way a host's theme is (web/theme.ts omarchyVars, the app's ThemePalette.omarchy). apps/ios/Sources/Domain/BuiltinPalettes.swift carries the same values; apps/server/test/palettes.test.ts holds the two together. A palette naming a `dark` one follows the device's light or dark look with the two; that one is not listed on its own.",
   "palettes": [
     {
       "id": "tokyo-night",
@@ -350,23 +350,47 @@
       "id": "graphite",
       "name": "Graphite",
       "mode": "light",
+      "dark": "graphite-dark",
       "colors": {
-        "background": "#f0f0f0",
-        "dark_background": "#e4e4e4",
-        "darker_background": "#d2d2d2",
-        "lighter_background": "#e4e4e4",
-        "selection": "#c6c6c6",
-        "foreground": "#3a3a3a",
-        "bright_foreground": "#000000",
+        "background": "#f7f7f7",
+        "dark_background": "#ffffff",
+        "darker_background": "#f0f0f0",
+        "lighter_background": "#f4f4f4",
+        "selection": "#e0e0e0",
+        "foreground": "#3d3d3d",
+        "bright_foreground": "#0a0a0a",
         "dark_foreground": "#666666",
         "muted": "#666666",
         "accent": "#141414",
-        "red": "#743c3c",
-        "green": "#2e5640",
-        "yellow": "#303030",
+        "red": "#8a3f3f",
+        "green": "#2f6146",
+        "yellow": "#4a4a4a",
         "blue": "#141414",
-        "magenta": "#2a2a2a",
-        "cyan": "#222222"
+        "magenta": "#3a3a3a",
+        "cyan": "#2a2a2a"
+      }
+    },
+    {
+      "id": "graphite-dark",
+      "name": "Graphite",
+      "mode": "dark",
+      "colors": {
+        "background": "#0f0f0f",
+        "dark_background": "#161616",
+        "darker_background": "#0a0a0a",
+        "lighter_background": "#242424",
+        "selection": "#333333",
+        "foreground": "#cccccc",
+        "bright_foreground": "#f7f7f7",
+        "dark_foreground": "#9c9c9c",
+        "muted": "#9c9c9c",
+        "accent": "#efefef",
+        "red": "#d99a9a",
+        "green": "#94c2a6",
+        "yellow": "#bdbdbd",
+        "blue": "#efefef",
+        "magenta": "#c8c8c8",
+        "cyan": "#dadada"
       }
     }
   ]

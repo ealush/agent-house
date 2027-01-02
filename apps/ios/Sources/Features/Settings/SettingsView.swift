@@ -522,11 +522,12 @@ private struct AppearanceSection: View {
 
     /// Every look, as a swatch: ah's three and the host's, then the palettes the app carries.
     private var choices: [(DevicePreferences.Appearance, String, ThemePalette)] {
-        let own: ThemePalette = colorScheme == .dark ? .dark : .light
+        let dark = colorScheme == .dark
+        let own: ThemePalette = dark ? .dark : .light
         return [
             (.system, "ah", own), (.dark, "ah Dark", .dark), (.light, "ah Light", .light),
             (.omarchy, "Omarchy", app.preferences.appearance == .omarchy ? theme.palette : own),
-        ] + BuiltinPalette.all.map { (.palette($0.id), $0.name, $0.palette) }
+        ] + BuiltinPalette.listed.map { (.palette($0.id), $0.name, (dark ? $0.darkSide : nil) ?? $0.palette) }
     }
 
     var body: some View {
@@ -556,7 +557,7 @@ private struct AppearanceSection: View {
             } header: {
                 Text("Palette")
             } footer: {
-                Text("ah follows the device’s look. Omarchy takes the host’s theme and font. Every other palette has its own light or dark look.")
+                Text("ah follows the device’s look. Omarchy takes the host’s theme and font. Graphite follows the device’s look too. Every other palette has its own light or dark look.")
             }
             AhSection {
                 Toggle("Focus mode", isOn: $app.preferences.focusMode)

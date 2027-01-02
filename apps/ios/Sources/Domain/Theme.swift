@@ -68,6 +68,26 @@ struct ThemePalette: Hashable, Sendable {
     /// theme the surface.
     var platter: String { isDark ? raised : surface }
 
+    /// A channel of "#rrggbb" when it's a true grey.
+    static func greyByte(_ hex: String) -> Int? {
+        let digits = hex.hasPrefix("#") ? hex.dropFirst().prefix(6) : hex.prefix(6)
+        guard digits.count == 6, let n = Int(digits, radix: 16) else { return nil }
+        let red = n >> 16, green = (n >> 8) & 0xff, blue = n & 0xff
+        return red == green && green == blue ? red : nil
+    }
+
+    /// Data in charts where the accent is a grey: a grey too, 3:1 or more on the surface. Nil keeps ah's blue. The web's
+    /// `chartTones`.
+    var greyChart: String? {
+        guard Self.greyByte(accent) != nil else { return nil }
+        let start = isDark ? "#9a9a9a" : "#6e6e6e"
+        for step in 0...20 {
+            let tone = Self.mix(start, text, Double(step) / 20)
+            if AnswerTones.ratio(tone, surface) >= 3 { return tone }
+        }
+        return text
+    }
+
     // The design system's derived layers, from the palette (so a host's Omarchy theme gets them too).
     var lineStrong: String { isDark ? "#ffffff29" : "#00000029" }
     /// The ring around a floating control, as a solid color: the text's, mixed into the ground it
