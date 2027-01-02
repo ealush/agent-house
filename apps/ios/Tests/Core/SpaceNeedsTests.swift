@@ -250,6 +250,51 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(shown().count == 4)
 }
 
+/// Its menu's Show: those that work alone, a Chief's workers without opening them. One that ends stays until you choose
+/// again, one that starts joins; ⌘1–⌘9 go by the rows, next and previous session by the whole list.
+@MainActor
+@Test func theSidebarsFilterShowsThoseThatWorkAndKeepsWhatItShowed() throws {
+    let (app, scene) = try deskScene()
+    defer { withExtendedLifetime(app) {} }
+    func host(_ windows: [String]) throws {
+        let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
+        try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+        scene.joinSidebarPick()
+    }
+    func listed() -> [String] { scene.listedSidebarSections.flatMap(\.rows).map(\.dto.uid).sorted() }
+    try host([window("pears", "busy", space: "Orchard"), window("plums", "idle", space: "Orchard"), window("peas", "busy", space: "Garden")])
+    #expect(listed() == ["pears", "peas", "plums"])
+    #expect(StandingCount.of(scene.shownSidebarSections.flatMap(\.rows)).first == StandingCount(standing: .working, count: 2))
+
+    scene.pickInSidebar(.working)
+    #expect(listed() == ["pears", "peas"])
+    #expect(scene.numberedSessions.map(\.dto.uid).sorted() == ["pears", "peas"], "⌘1 is the first you see")
+    #expect(Set(scene.cycleOrder).count == 3, "next and previous session go through all of them")
+
+    try host([window("pears", "idle", space: "Orchard"), window("plums", "busy", space: "Orchard"), window("peas", "busy", space: "Garden")])
+    #expect(listed() == ["pears", "peas", "plums"], "the one that ended stays, the one that began joins")
+    #expect(FilteredWords(.working, shown: scene.listedSidebarSections.flatMap(\.rows)).changed == "1 changed")
+    scene.inboxProject = orchard
+    #expect(listed() == ["pears", "plums"], "within the chosen Space")
+    scene.pickInSidebar(.working)
+    #expect(listed() == ["pears", "plums"], "the same again changes nothing")
+
+    scene.inboxProject = nil
+    scene.pickInSidebar(.held)
+    #expect(listed().isEmpty)
+    scene.pickInSidebar(nil)
+    #expect(listed().count == 3)
+}
+
+/// Every row has a second line: what it asks or last said, and with nothing yet what runs there.
+@Test func aSidebarsRowSaysWhatRunsThereUntilSomethingIsSaid() throws {
+    func dto(_ more: String) throws -> SessionDTO { try JSONDecoder().decode(SessionDTO.self, from: Data((window("pears", "idle", space: nil).dropLast() + more + "}").utf8)) }
+    #expect(SessionSnippet.doing(try dto("")) == "p", "a shell's folder: its name may be just Shell")
+    #expect(SessionSnippet.doing(try dto(#","panes":3"#)) == "3 panes")
+    #expect(SessionSnippet.doing(try dto(#","agent":"claude","model":"claude-haiku-4-5-20251001""#)) == "Claude · Haiku 4.5")
+    #expect(SessionSnippet.doing(try dto(#","agent":"claude","draft":{"text":"and the tests","at":1,"rev":1}"#)) == "Draft: and the tests")
+}
+
 @Test func aQuestionsAlertOpensTheInboxAtThatQuestion() {
     // Its address is `/#jobs`: read as a session's id, it opened a session that doesn't exist.
     for page in ["jobs", "interrupted", "sessions", "inbox"] {

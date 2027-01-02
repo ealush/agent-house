@@ -19,9 +19,9 @@ extension SceneModel {
     /// The sessions ⌘1–⌘9 open: the first nine the sidebar shows, top to bottom (a folded
     /// block's rows aren't shown, nor a Chief's closed workers but for the open one, so they aren't counted).
     var numberedSessions: [SessionRow] {
-        let sections = shownSidebarSections, unheaded = isUnheaded(sections)
+        let sections = listedSidebarSections, unheaded = isUnheaded(sections)
         let shown = sections.filter { unheaded || $0.id == SessionOrdering.recentSection || !isGroupCollapsed($0.id) }
-        return Array(InboxCardRow.sessions(shown, opened: Set(app.preferences.sidebarTeams), open: sidebarSession).prefix(9))
+        return Array(InboxCardRow.sessions(shown, opened: sidebarTeams(in: sections), open: sidebarSession).prefix(9))
     }
 
     /// ⌘1–⌘9: open the sidebar's `number`th session (1-based), if it has that many.

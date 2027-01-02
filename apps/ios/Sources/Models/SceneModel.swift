@@ -1053,6 +1053,32 @@ final class SceneModel {
         return sidebarSections(of: hub.rows.filter { project.holds($0) })
     }
 
+    /// The sidebar's filter (ATT-1): those alone, in every Space; each stays that was once shown, until you choose again.
+    private(set) var sidebarPick: StandingPick?
+
+    func pickInSidebar(_ standing: Standing?) {
+        guard sidebarPick?.standing != standing else { return }
+        sidebarPick = standing.map { StandingPick($0, among: hub?.rows ?? []) }
+    }
+
+    /// Those that have come to it since.
+    func joinSidebarPick() {
+        guard var next = sidebarPick, let hub else { return }
+        next.join(hub.rows)
+        if next != sidebarPick { sidebarPick = next }
+    }
+
+    /// What the sidebar's list has now: of `shownSidebarSections`, those of its filter. Next and previous session go through them all.
+    var listedSidebarSections: [SessionOrdering.Section] {
+        guard let pick = sidebarPick, !narrow else { return shownSidebarSections }
+        return sidebarSections(of: shownSidebarSections.flatMap(\.rows).filter { pick.keys.contains($0.key) })
+    }
+
+    /// The Chiefs whose workers the sidebar shows; under a filter all of them, for those are what it's for.
+    func sidebarTeams(in sections: [SessionOrdering.Section]) -> Set<String> {
+        sidebarPick == nil ? Set(app.preferences.sidebarTeams) : Set(sections.flatMap { $0.families.workers.keys })
+    }
+
     /// Its one block stands under no heading, and can't be folded: the list's own says the same.
     func isUnheaded(_ sections: [SessionOrdering.Section]) -> Bool {
         sections.count == 1 && (sections[0].id == InboxProject.outsideTitle || (!narrow && shownInboxProject != nil))
