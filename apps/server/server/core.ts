@@ -7,6 +7,7 @@ import type { ReviewState } from './review/service.ts';
 import type { JobsState } from './jobs/scheduler.ts';
 import type { Went } from './jobs/turn.ts';
 import type { RecoveryView } from './recovery/engine.ts';
+import { endMark, endedBy, INTERRUPTED } from './ending.ts';
 import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
@@ -45,7 +46,7 @@ import { queuedForGood, queueSaved } from './queued.ts';
 import type { ExternalDelivery } from './external/ledger.ts';
 import { deliverExternal } from './external/delivery.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { confirms, conversationAnswered, copiesBefore, findLanded, lastPrompt, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
@@ -660,7 +661,7 @@ export class Core {
       },
       paste: (windowId, text, enter, w, id) => (w ? this.typeInto(w, text, enter, id) : t.pasteText(windowId, text, enter)),
       applyLaunchChange: (uid, change) => this.applyLaunchChange(uid, change),
-      transcriptMark: (w) => this.transcriptMark(w),
+      transcriptMark: (w, text) => this.transcriptMark(w, text),
       landed: (uid, sought) => this.landed(uid, sought),
       limited: (w) => this.atLimit(w),
       writing: async (w) => {
@@ -2243,11 +2244,20 @@ export class Core {
    * view reads it (any harness with a feed); null for one ah can't read (a shell, a
    * custom agent), which nothing then confirms.
    */
-  private async transcriptMark(w: WindowView): Promise<ConversationMark | null> {
+  private async transcriptMark(w: WindowView, text?: string): Promise<ConversationMark | null> {
     const adapter = this.feedOf(w.uid, w.agent);
     if (!confirms(adapter)) return null;
     const conversation = w.harnessId ?? this.registry.get(w.uid)?.harnessId;
-    return { ...(await markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId))), ...(conversation ? { conversation } : {}) };
+    const mark = { ...(await markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId))), ...(conversation ? { conversation } : {}) };
+    // How many turns were already these words. Every caller gets it, including a delivery from
+    // outside the queue. A failed count leaves it off: a later rewrite then claims nothing.
+    // Grok's prompt_index is recorded too: a rewrite moves the bytes and keeps the index.
+    if (!mark.file) return mark;
+    // The count first: a turn written between the two reads is then an older index and one copy
+    // more, which claims nothing. The other way round it would be taken for this send.
+    const prior = text ? await copiesBefore(mark.file, text, adapter).catch(() => null) : null;
+    const prompt = adapter === 'grok' ? await lastPrompt(mark.file).catch(() => null) : null;
+    return { ...mark, ...(typeof prior === 'number' ? { prior } : {}), ...(typeof prompt === 'number' ? { prompt } : {}) };
   }
 
   /** The file of the conversation a message was typed into; null while there's none. */
@@ -2888,7 +2898,7 @@ export class Core {
         blocked: async () => await this.exitedSince(w) || !!(await this.asksFirst(w)) || (await this.inputBox(w.id)) !== '',
         mark: async () => {
           await this.snapshots.turnStart(item.uid, item.text);
-          return this.transcriptMark(w);
+          return this.transcriptMark(w, item.text);
         },
         landed: async mark => (await this.landed(item.uid, [{ text: item.text, mark }]))[0]?.landed === 'yes',
         paste: async () => {
@@ -3792,7 +3802,7 @@ export class Core {
    * launch flag, and it's wanted most with a prompt on screen): the turn is stopped, the
    * session restarts with the change, and the agent is asked to carry on, first in line.
    */
-  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
+  async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean; /** Who ends the old window (`endedBy`). */ by?: string } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
     // No change is a plain restart: same flags, a fresh process (new environment).
     if (Number(change.model !== undefined) + Number(change.effort !== undefined) + Number(change.mode !== undefined) > 1) throw new CoreError(400, 'choose one setting to relaunch with');
     if (this.stopping) throw stoppingNow();
@@ -3923,13 +3933,27 @@ export class Core {
         // which isn't ready for it, so nothing is delivered into the old one as it stops.
         beforeCommand: () =>
           this.withInput(uid, async () => {
-            if (opts.interrupt) stopped = await this.stopTurn(uid);
-            else if (this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
+            if (!opts.interrupt && this.justSent(uid)) throw new CoreError(409, 'a message just went in, so the relaunch was cancelled; nothing changed', 'message_in_flight');
+            // Closed on purpose, before the turn is stopped. An agent that dies while it
+            // is being stopped is this end, not a window that vanished mid-turn. The
+            // conversation goes on under the new id. Taken back if the window stays.
+            const was = this.registry.get(uid);
+            const mine = !!was && endedBy(was) === null;
+            if (mine) this.registry.setMeta(uid, 'ah.endedBy', endMark(was, opts.by ?? 'you'));
+            // A close noticed while the new window was being made, before this mark, is this
+            // relaunch too. The card would stay: the conversation goes on under the new id.
+            if (this.registry.get(uid)?.meta[INTERRUPTED]) this.registry.setMeta(uid, INTERRUPTED, undefined);
             try {
-              await t.killWindow(w.id);
-            } catch {
-              // A check that fails can't say it's gone: cancel rather than risk two agents.
-              if (await t.windowExists(w.id).catch(() => true)) throw new CoreError(409, "the old window wouldn't stop, so the relaunch was cancelled; nothing changed");
+              if (opts.interrupt) stopped = await this.stopTurn(uid);
+              try {
+                await t.killWindow(w.id);
+              } catch {
+                // A check that fails can't say it's gone: cancel rather than risk two agents.
+                if (await t.windowExists(w.id).catch(() => true)) throw new CoreError(409, "the old window wouldn't stop, so the relaunch was cancelled; nothing changed");
+              }
+            } catch (err) {
+              if (mine && (await t.windowExists(w.id).catch(() => true))) this.registry.setMeta(uid, 'ah.endedBy', undefined);
+              throw err;
             }
           }),
       });
@@ -4118,7 +4142,7 @@ export class Core {
       }
       if (!back || !boxHoldsOnly(back, held)) return;
     }
-    if (await t.clearInput(w.id, ms)) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
+    if (await t.clearInput(w.id, ms, this.boxReader(w.id))) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
   }
 
   /**
@@ -4165,7 +4189,8 @@ export class Core {
 
   /** How this window's input box is read: each agent draws its own. */
   private boxReader(windowId: string): (target: string) => Promise<string | null> {
-    return this.state?.windows.find((w) => w.id === windowId)?.agent === 'codex' ? t.codexBox : t.inputBox;
+    const agent = this.state?.windows.find((w) => w.id === windowId)?.agent;
+    return agent === 'codex' ? t.codexBox : agent === 'grok' ? t.grokBox : t.inputBox;
   }
 
   /** What sits unsent in the window's input box ('' empty, null unreadable). */
@@ -4199,7 +4224,7 @@ export class Core {
       else if (boxHoldsOnly(box, left)) {
         if (!(await t.clearInput(w.id, 1000, this.boxReader(w.id)))) throw new t.BoxHeld();
       } else if (box) {
-        const rows = await t.boxRows(w.id, w.agent === 'codex');
+        const rows = await t.boxRows(w.id, w.agent === 'grok' ? 'grok' : w.agent === 'codex');
         if (left.some((text) => leftStands(rows, text))) throw new t.BoxHeld();
       }
     } catch {

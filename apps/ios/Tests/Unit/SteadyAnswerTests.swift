@@ -167,13 +167,20 @@ private final class Page {
 
 /// A toast stands over an answer and goes by itself, as the finger comes down: the app's own toasts, in their own window.
 @Test func anAnswerAToastHasJustLeftTakesNoTap() throws {
-    let page = try #require(Page(top: 620))
+    // Other suites in this test host open the software keyboard. Its screen frame is a cover
+    // in AnswerWatch even above the app's windows: y=650 was under it before any toast came.
+    // Put both the answer and the real toast above it, without dismissing another test's keyboard.
+    let page = try #require(Page(top: 300)), point = CGPoint(x: 195, y: 320)
     let scene = SceneModel(sceneID: "steady", app: AppModel(services: AppServices(
         database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: NoHost(), device: DeviceDescriptor(name: "Test", client: "test"), allowLoopback: true)))
     let over = UIWindow(windowScene: try #require(page.window.windowScene))
     over.frame = page.window.frame
-    let toasts = UIHostingController(rootView: ToastStack(scene: scene, targets: OverlayTargets()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom))
+    let targets = OverlayTargets()
+    let toasts = UIHostingController(rootView: ToastStack(scene: scene, targets: targets)
+        .frame(width: 390)
+        .padding(.top, 300)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
     toasts.safeAreaRegions = []
     toasts.view.backgroundColor = .clear
     over.rootViewController = toasts
@@ -181,18 +188,22 @@ private final class Page {
     over.isHidden = false
     defer { over.isHidden = true; page.close() }
     // Till it takes a finger: a slow machine, or a cover just gone, may take longer than a moment.
-    for _ in 0..<100 where page.takes(650) != true { page.wait(0.05) }
-    #expect(page.takes(650) == true, "covers: \(page.coverFrames)")
+    for _ in 0..<100 where page.takes(point.y) != true { page.wait(0.05) }
+    #expect(page.takes(point.y) == true, "covers: \(page.coverFrames)")
     scene.toast("Sent to the agent, and it took it from there", duration: 60)
     page.wait(1.5)
     let up = try #require(scene.toasts.first)
+    try #require(targets.contains(point), "the toast must take touches over the answer")
+    try #require(page.coverFrames.contains { $0.contains(point) }, "the toast must cover the tested point: \(page.coverFrames)")
+    #expect(page.takes(point.y) == false, "the toast is over the answer")
     scene.dismissToast(up.id)
     // A slow machine may take longer over this than an answer's moment: the finger came down as the toast went.
     let gone = CACurrentMediaTime()
     page.wait(0.1)
-    #expect(page.takes(650, came: gone) == false, "the toast was there a moment ago")
-    for _ in 0..<100 where page.takes(650) != true { page.wait(0.05) }
-    #expect(page.takes(650) == true, "covers: \(page.coverFrames)")
+    #expect(page.takes(point.y, came: gone) == false, "the toast was there a moment ago")
+    for _ in 0..<100 where page.takes(point.y) != true { page.wait(0.05) }
+    #expect(page.takes(point.y) == true, "covers: \(page.coverFrames)")
+    #expect(!targets.contains(point), "the toast no longer takes the touch")
 }
 
 /// So does what a page presents: a sheet or a dialog that closes by itself. It sleeps instead of running the

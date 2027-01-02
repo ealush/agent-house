@@ -52,6 +52,10 @@ test('composer can switch effort live where the harness supports it', () => {
   assert.equal(byId('claude').switchEffort, '/effort {level}');
   assert.equal(byId('muse').switchEffort, '/effort {level}');
   assert.equal(byId('grok').switchEffort, '/effort {level}');
+  // Grok's footer says Ctrl+C cancels a turn. Escape leaves it working, and Send Now then says it did not stop.
+  assert.deepEqual(byId('grok').interruptKeys, ['C-c']);
+  // Enter during its turn queues until the end, or cancels a turn waiting on a task or subagent.
+  assert.equal(byId('grok').midTurnInput, undefined);
   assert.equal(byId('hermes').switchEffort, '/reasoning {level}');
   // codex effort goes through the /model picker; opencode has no effort setting.
   assert.equal(byId('codex').switchEffort, undefined);
