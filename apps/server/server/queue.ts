@@ -7,7 +7,7 @@
 // on the other.
 import { BoxHeld, PromptUp } from './tmux.ts';
 import { IMAGE_PATH } from './imagePaths.ts';
-import { couldBe, lengthAt, linesFor, squash, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { couldBe, lengthAt, linesFor, squash, turnId, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { devlog } from './devlog.ts';
 import type { Registry } from './registry.ts';
 import type { WindowView } from './sessions.ts';
@@ -310,7 +310,7 @@ const UNSURE: Landing = { landed: 'unsure' };
 const UNSEEN_RETRIES = 1;
 
 /** A message its conversation has, and the turn it's in. */
-type Found = { id: string; text: string; turn: number };
+type Found = { id: string; text: string; there: Landing };
 /** Where messages their senders named stand in a conversation (`ah.landed` in the session's record), oldest first. */
 type Landings = { file: string; at: Array<[id: string, turn: number]> };
 /**
@@ -321,8 +321,11 @@ type Landings = { file: string; at: Array<[id: string, turn: number]> };
 type Into = Array<[id: string, conversation: string | null, at: number, size: number]>;
 
 /** `u` with the turns that were other messages of ah's, where they'd be taken for one that holds it. */
-function without<T extends { item: QueueItem; taken?: number[] }>(u: T, turns: Found[]): T {
-  const more = turns.filter((t) => t.id !== u.item.id && !u.taken?.includes(t.turn) && couldBe(t.text, u.item.text)).map((t) => t.turn);
+function without<T extends Place & { item: QueueItem }>(u: T, turns: Found[]): T {
+  const more = turns.flatMap((t) => {
+    const turn = turnId(u.mark, t.there);
+    return turn !== undefined && t.id !== u.item.id && !u.taken?.includes(turn) && couldBe(t.text, u.item.text) ? [turn] : [];
+  });
   return more.length ? { ...u, taken: [...(u.taken ?? []), ...more] } : u;
 }
 
@@ -637,8 +640,10 @@ export class QueueManager {
   }
 
   /** The conversation has a message its sender named, in the turn it was found in. Kept for the conversation it's in now, as many as `noteDelivered` keeps. */
-  private noteLanded(uid: string, { id, named }: QueueItem, { file, turn }: Landing): void {
+  private noteLanded(uid: string, { id, named }: QueueItem, { file, turn: known, at: stands }: Landing): void {
     const r = this.registry.get(uid);
+    // Where its line stands, not its prompt index: a job reads on from there (placeOf).
+    const turn = stands ?? known;
     if (!r || !named || !file || turn === undefined) return;
     const was = r.meta['ah.landed'] as Landings | undefined;
     const at: Landings['at'] = was?.file === file ? was.at : [];
@@ -746,7 +751,7 @@ export class QueueManager {
     all.forEach((u, i) => this.noteLanded(uid, u.item, found[i]));
     const there = new Set(shown.filter((_, i) => found[typed.length + i].landed === 'yes').map((u) => u.item.id));
     this.outOfBox(uid, all.flatMap((u, i) => (found[i].landed === 'yes' ? [u.item.text] : [])));
-    const turns = all.flatMap((u, i): Found[] => (found[i].landed === 'yes' && found[i].turn !== undefined ? [{ id: u.item.id, text: u.item.text, turn: found[i].turn! }] : []));
+    const turns = all.flatMap((u, i): Found[] => (found[i].landed === 'yes' && found[i].turn !== undefined ? [{ id: u.item.id, text: u.item.text, there: found[i] }] : []));
     // From what's there now: one added, sent again or let go while this read stays as it is.
     const now = this.notSentOf(uid);
     const left = now.filter((u) => !there.has(u.item.id)).map((u) => without(u, turns));
@@ -992,9 +997,8 @@ export class QueueManager {
       const left = shown.filter((u) => u.item.id !== itemId);
       // Not sure is no reason to hold it back: sending it again is your word.
       if (found[0].landed === 'yes') {
-        const turn = found[0].turn;
         this.noteLanded(uid, one.item, found[0]);
-        this.setNotSent(uid, turn === undefined ? left : left.map((u) => without(u, [{ id: itemId, text: one.item.text, turn }])));
+        this.setNotSent(uid, left.map((u) => without(u, [{ id: itemId, text: one.item.text, there: found[0] }])));
         devlog.event('queue', { action: 'landed-after-all', uid, item: itemId });
         return 'landed';
       }

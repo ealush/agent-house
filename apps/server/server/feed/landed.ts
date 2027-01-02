@@ -127,8 +127,12 @@ export type Sought = {
  */
 export type Landing = {
   landed: 'yes' | 'unsure' | 'no';
-  /** The turn it's in, for `Sought.taken`. */
+  /** The turn it's in, as its own mark tells turns apart (see `turnId`): for `Sought.taken`. */
   turn?: number;
+  /** Where that turn stands in the file now: a line's offset, a document's seq. A rewrite moves it. */
+  at?: number;
+  /** Grok's `prompt_index` of that turn, which a rewrite keeps. */
+  prompt?: number;
   /** The conversation that turn is in. */
   file?: string;
   /**
@@ -142,6 +146,14 @@ export type Landing = {
   /** For a `no`: how many times the agent went on after a tool call since. One that takes what it was given at each (Preset.midTurnInput) hasn't got it any more. */
   steps?: number;
 };
+
+/**
+ * The turn of `there` as `mark` tells turns apart, for that message's `Sought.taken`: by prompt index
+ * where the mark has one (a rewrite moves the offset), else by where it stands. None when it can't be told.
+ */
+export function turnId(mark: ConversationMark, there: Landing): number | undefined {
+  return typeof mark.prompt === 'number' && mark.file === there.file ? there.prompt : (there.at ?? there.turn);
+}
 
 /**
  * Which of `sought` the conversation in `file` has after their marks. Asked for all that's still
@@ -159,9 +171,9 @@ export async function findLanded(file: string, sought: Sought[]): Promise<Landin
  */
 export async function conversationAnswered(file: string, sought: Sought[]): Promise<boolean> {
   const { turns, found } = await look(file, sought);
-  const { landed, turn } = found[0];
+  const { landed, at } = found[0];
   if (landed !== 'yes') return landed === 'unsure';
-  return turns.some((t) => t.key > turn! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
+  return turns.some((t) => t.key > at! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
 }
 
 /**
@@ -171,8 +183,8 @@ export async function conversationAnswered(file: string, sought: Sought[]): Prom
  */
 export async function mayComeBack(file: string, sought: Sought[]): Promise<boolean> {
   const { turns, found } = await look(file, sought);
-  const { landed, turn = -1 } = found[0];
-  return landed !== 'unsure' && !turns.some(({ key, entry }) => key > turn && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
+  const { landed, at = -1 } = found[0];
+  return landed !== 'unsure' && !turns.some(({ key, entry }) => key > at && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
 }
 
 /** An entry of the agent's own after a prompt: a word, thinking, a tool step, or the turn written down as interrupted. */
@@ -245,11 +257,17 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   // same. More of them than were counted at the mark, or one made of several of ah's messages
   // (that count never saw those), is no receipt, and no sign that it's missing either.
   const copies = since.map(() => 0);
-  const inJoined = new Set<number>();
+  const doubt = new Set<number>();
+  // One prompt index is one message. Grok has been seen to give two lines the same: the second
+  // is then neither a receipt of its own nor surely the first again.
+  const claimed = new Set<number>();
+  const times = new Map<number, number>();
+  for (const t of turns) if (t.entry.role === 'user' && t.prompt !== undefined) times.set(t.prompt, (times.get(t.prompt) ?? 0) + 1);
+  const anothers = (i: number, t: Turn) => (since[i].indexed ? claimed.has(t.prompt!) || !!sought[i].taken?.includes(t.prompt!) : !!sought[i].taken?.includes(t.key));
   for (const turn of turns) {
     if (turn.entry.role !== 'user') continue;
     const said = turnReading(turn.entry, mails);
-    const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
+    const open = sought.flatMap((_, i) => (!found[i] && since[i].came(turn) && !anothers(i, turn) ? [i] : []));
     const both = (i: number) => {
       const [m, b] = [messages[i], besides[i]];
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
@@ -258,7 +276,12 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     const unplaced = sought.flatMap((_, i) => (since[i].indexed && !since[i].came(turn) ? [i] : []));
     const same = unplaced.filter(exact);
     for (const i of same) copies[i]++;
-    if (!same.length) for (const i of joined(said, unplaced, messages, sought)) inJoined.add(i);
+    if (!same.length) for (const i of joined(said, unplaced, messages, sought)) doubt.add(i);
+    if ((times.get(turn.prompt!) ?? 0) > 1) {
+      for (const [i, s] of sought.entries()) {
+        if (since[i].indexed && since[i].came(turn) && anothers(i, turn) && (exact(i) || couldBe(turnText(turn.entry), s.text))) doubt.add(i);
+      }
+    }
     const passed = new Set<number>();
     const one = open.find((i) => {
       if (!exact(i)) return false;
@@ -273,13 +296,14 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     // so it is not proof a later send of one of them arrived.
     const joinedAre = one !== undefined ? [] : joined(said, open.filter((i) => !passed.has(i)), messages, sought);
     const are = one !== undefined ? [one] : joinedAre.filter((i) => since[i].skip === undefined);
-    for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
+    for (const i of are) found[i] = { landed: 'yes', turn: since[i].indexed ? turn.prompt : turn.key, at: turn.key, ...(turn.prompt !== undefined ? { prompt: turn.prompt } : {}), file };
+    if (are.length && turn.prompt !== undefined) claimed.add(turn.prompt);
     if (!are.length) others.push({ turn, open: open.filter((i) => !passed.has(i) && (!said.words || besides[i]?.words !== said.words)) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
   const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text, mails).words.includes(messages[i].words));
-  const unindexed = (i: number) => inJoined.has(i) || copies[i] > (since[i].indexed?.prior ?? 0);
+  const unindexed = (i: number) => doubt.has(i) || copies[i] > (since[i].indexed?.prior ?? 0);
   return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) || unindexed(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
 }
 

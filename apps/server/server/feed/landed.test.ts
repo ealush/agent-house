@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync, openS
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered as answered, copiesBefore, findLanded, lastPrompt, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
+import { conversationAnswered as answered, copiesBefore, findLanded, lastPrompt, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, turnId, type ConversationMark, type Sought } from './landed.ts';
 import { linkHints } from '../sessionLinks.ts';
 import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
@@ -269,6 +269,50 @@ test('with a prompt index at the mark, only a higher one is a receipt, and a new
     // One turn confirms one of two sends of the same words; the other isn't there, nor in doubt.
     writeFileSync(file, before + grokUser('and the docs', 6));
     assert.deepEqual((await findLanded(file, [two[1], two[1]])).map((f) => f.landed), ['yes', 'no']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a taken Grok turn stays another message's when a rewrite moves its line", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string, i: number) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: i });
+    const agent = (n: number) => line({ type: 'assistant', content: 'D'.repeat(n) });
+    const text = 'run the tests again';
+    const first = agent(2000) + grokUser('something else', 5);
+    writeFileSync(file, first);
+    // Both sent before either was there.
+    const mark: ConversationMark = { ...(await markConversation('grok', file)), prior: 0, prompt: 5 };
+    appendFileSync(file, grokUser(text, 6) + agent(10));
+    const size = readFileSync(file).length;
+    const [one] = await findLanded(file, [{ mark, text }]);
+    assert.deepEqual([one.landed, one.turn], ['yes', 6]);
+    assert.equal(turnId(mark, one), 6);
+    assert.equal(one.at, Buffer.byteLength(first), 'where its line stands is told apart from which turn it is');
+    const byBytes: ConversationMark = { ...mark, prompt: undefined };
+    assert.equal(turnId(byBytes, one), one.at, 'a message marked by bytes knows that turn by its offset');
+    const second = async () => (await findLanded(file, [{ mark, text, taken: [one.turn!] }]))[0];
+    assert.equal((await second()).landed, 'no', 'not rewritten yet');
+    for (const [what, pad] of [['shorter', 10], ['longer', 9000]] as const) {
+      const rewritten = agent(pad) + grokUser('something else', 5) + grokUser(text, 6) + agent(10);
+      writeFileSync(file, rewritten);
+      assert.ok(what === 'shorter' ? rewritten.length < size : rewritten.length > size);
+      assert.notEqual(rewritten.indexOf(grokUser(text, 6)), one.at);
+      assert.equal((await second()).landed, 'no', `${what}: the first one's turn`);
+      // Asked about the first alone, its answer is still looked for after where its line stands now.
+      assert.equal(await answered(file, [{ mark, text }]), true, what);
+      assert.equal(await mayComeBack(file, [{ mark, text }]), false, what);
+      // Two lines under the first one's index: which is whose can't be told.
+      writeFileSync(file, rewritten + grokUser(text, 6));
+      assert.equal((await second()).landed, 'unsure', `${what}: again at the same index`);
+      assert.deepEqual((await findLanded(file, [{ mark, text }, { mark, text }])).map((f) => f.landed), ['yes', 'unsure']);
+      writeFileSync(file, rewritten + grokUser(text, 7));
+      const there = await second();
+      assert.deepEqual([there.landed, there.turn], ['yes', 7], `${what}: a second copy at a later index`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
