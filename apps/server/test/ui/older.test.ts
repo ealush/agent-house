@@ -140,7 +140,8 @@ async function open(phone: boolean, answer: Answer = {}, { place, steps = 0 }: {
     w.__scroller = el;
     const look = () => {
       const lines: Record<number, number> = {};
-      for (const p of document.querySelectorAll<HTMLElement>('.gui-feed p, .gui-feed .bubble')) {
+      // One element each: yours is its bubble. Its words in there begin lower, and come over the edge of the screen on their own.
+      for (const p of document.querySelectorAll<HTMLElement>('.gui-feed p:not(.bubble p), .gui-feed .bubble')) {
         const seq = Number(/^Message (\d+)\./.exec(p.textContent ?? '')?.[1]);
         const r = p.getBoundingClientRect();
         if (seq && r.bottom > 0 && r.top < innerHeight) lines[seq] = r.top;
@@ -273,6 +274,29 @@ for (const phone of [true, false]) {
     for (const [i, f] of frames.slice(1).entries()) assert.ok(moves(frames[i], f).length, `from one frame to the next all of ${Object.keys(frames[i].lines).join(', ')} went, for ${Object.keys(f.lines).join(', ')}`);
     const jumps = frames.slice(1).flatMap((f, i) => moves(frames[i], f)).filter((m) => m.by > 1 || m.by < -130);
     assert.deepEqual(jumps, [], 'every frame, the lines go up by what was scrolled');
+    await o.ctx.close();
+  });
+
+  test(`${where}: a line that comes over the edge of the screen is measured as one line, yours too`, { skip, timeout: 60_000 }, async () => {
+    const o = await open(phone, { status: 500 });
+    await o.toTop();
+    await o.rest();
+    // 2 px a frame, past message 372, which is yours: from under the screen till it is in sight.
+    const seen = await o.page.evaluate(async () => {
+      const w = window as unknown as { __frames: Frame[]; __scroller: HTMLElement };
+      const mine = [...document.querySelectorAll<HTMLElement>('.gui-feed .bubble')].find((b) => b.textContent?.startsWith('Message 372.'))!;
+      const frame = () => new Promise(requestAnimationFrame);
+      w.__scroller.scrollTop += mine.getBoundingClientRect().top - innerHeight - 6;
+      for (let i = 0; i < 4; i++) await frame();
+      w.__frames = [];
+      for (let i = 0; i < 20; i++) {
+        w.__scroller.scrollTop += 2;
+        await frame();
+      }
+      return w.__frames;
+    });
+    assert.ok(!(372 in seen[0].lines) && 372 in seen.at(-1)!.lines, 'it came into sight');
+    assert.deepEqual(seen.slice(1).flatMap((f, i) => moves(seen[i], f)).filter((m) => m.by > 0.5), [], 'no line goes down as the feed goes up');
     await o.ctx.close();
   });
 
