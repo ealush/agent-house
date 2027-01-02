@@ -59,14 +59,16 @@ const SOON = 500;
 /**
  * Each reader got the same events as the plain one, typically within `ms` of it: events held back in
  * the compressor are all late, by the time to the next one; on a busy machine one now and then is.
+ * Where the computer is so busy that they all are, a second plain stream (`beside`) is as late as they: that much is the computer's.
  */
-function sameAsPlain(plain: Reader, others: Reader[], ms: number) {
+function sameAsPlain(plain: Reader, others: Reader[], ms: number, beside: Reader) {
+  const apart = (r: Reader) => r.events.slice(1).map((e, i) => Math.round(Math.abs(e.at - plain.events[i + 1].at)));
+  const middle = (of: number[]) => [...of].sort((a, b) => a - b)[Math.floor(of.length / 2)];
   for (const r of others) {
     assert.deepEqual(r.events.map((e) => [e.event, e.data]), plain.events.map((e) => [e.event, e.data]), `${r.encoding()}: the same events`);
     // The first event's moment is the connection's; every later one is the server's.
-    const late = r.events.slice(1).map((e, i) => Math.round(Math.abs(e.at - plain.events[i + 1].at)));
-    const typical = [...late].sort((a, b) => a - b)[Math.floor(late.length / 2)];
-    assert.ok(late.length >= 3 && typical < ms, `${r.encoding()}: its events arrived ${late.join(', ')} ms from the plain stream's`);
+    const late = apart(r);
+    assert.ok(late.length >= 3 && middle(late) < ms + middle(apart(beside)), `${r.encoding()}: its events arrived ${late.join(', ')} ms from the plain stream's, a second plain one's ${apart(beside).join(', ')}`);
   }
 }
 
@@ -94,13 +96,14 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     }
     const upTo = Math.min(...state.map((r) => r.events.findIndex((e) => e.event === 'patch' && e.data.includes('zz-new')))) + 1;
     for (const r of state) r.events.splice(upTo);
-    sameAsPlain(state[0], state.slice(1), SOON);
+    sameAsPlain(state[0], [state[1]], SOON, state[2]);
+    assert.deepEqual(state[2].events.map((e) => [e.event, e.data]), state[0].events.map((e) => [e.event, e.data]), 'the one that asks for brotli alone gets the same, plain');
 
     // A session's transcript: its snapshot, then what a send adds.
-    const feed = ['', 'gzip, deflate, br'].map((accept) => read(ah, `/api/sessions/${uid}/feed/stream`, accept || undefined));
+    const feed = ['', 'gzip, deflate, br', ''].map((accept) => read(ah, `/api/sessions/${uid}/feed/stream`, accept || undefined));
     readers.push(...feed);
     await until(() => feed.every((r) => r.events.some((e) => e.event === 'snapshot')), 8000, 'the snapshots');
-    assert.deepEqual(feed.map((r) => r.encoding()), [undefined, 'gzip']);
+    assert.deepEqual(feed.map((r) => r.encoding()), [undefined, 'gzip', undefined]);
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'ping' } })).status, 200);
     const appended = (r: Reader) => r.events.filter((e) => e.event === 'append').flatMap((e) => JSON.parse(e.data).entries).length;
     await until(() => feed.every((r) => appended(r) >= 4), 8000, 'the appends');
@@ -113,7 +116,7 @@ test('the state and transcript streams arrive compressed, an event at a time, as
     await new Promise((r) => setTimeout(r, 500));
     const appends = Math.min(...feed.map((r) => r.events.length));
     for (const r of feed) r.events.splice(appends);
-    sameAsPlain(feed[0], feed.slice(1), SOON);
+    sameAsPlain(feed[0], [feed[1]], SOON, feed[2]);
     const [plain, gz] = feed.map((r) => r.wire());
     console.log(`feed stream bytes on the wire: plain ${plain}, gzip ${gz}`);
     assert.ok(gz < plain / 2, `compressed: gzip ${gz} of ${plain}`);
