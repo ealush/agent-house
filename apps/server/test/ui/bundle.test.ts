@@ -19,8 +19,9 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
  * every drag and the springs, toasts, which must show offline, the press, dialogs, the status
  * dot); React Aria loads apart, never here. 184 once what only later screens use had left it,
  * the notes on this device with them: the limit stays, the room is for what the first screen needs.
+ * 196 once the composer ranks a session's slash commands there (36 bytes over 195).
  */
-const ENTRY_BUDGET = 195;
+const ENTRY_BUDGET = 196;
 
 /**
  * The first script names every later file, each with eight characters of its contents' hash, and those compress a little
