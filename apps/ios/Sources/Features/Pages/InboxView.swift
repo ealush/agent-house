@@ -527,52 +527,9 @@ struct InboxTitle: View {
     @State private var beside = true
     @Environment(\.theme) private var theme
 
-    /// Only hosts that work out each session's Space (`spaces` 3) are listed; an older one keeps
-    /// the menu it had (its projects too, and "All Spaces").
-    private var placing: Bool { !hub.placingHosts.isEmpty }
-
-    /// A Space's entry: its name (and host, with more than one), beneath it how many need you there and its
-    /// projects' names.
-    private func entry(_ choice: InboxProject, symbol: String, needing: Int) -> some View {
-        let projects = (hub.spaces.space(choice)?.projects ?? []).map(SpacePlacement.name)
-        let beneath = [SpaceNeeds.words(needing), projects.isEmpty ? nil : projects.joined(separator: ", ")].compactMap { $0 }
-        return entry(hub.multiHost && !choice.isOutside ? "\(choice.name) — \(choice.host)" : choice.title, beneath: beneath, symbol: symbol, choice)
-    }
-
-    /// A toggle, checked where you are: a picker's options lose their second line in a menu.
-    private func entry(_ name: String, beneath: [String], symbol: String, _ choice: InboxProject?) -> some View {
-        Toggle(isOn: Binding(get: { project == choice }, set: { _ in scene.inboxProject = choice })) {
-            Text(name)
-            if !beneath.isEmpty { Text(beneath.joined(separator: " · ")) }
-            Image(systemName: symbol)
-        }
-    }
-
     var body: some View {
-        let menu = hub.inboxMenu
-        let needs = hub.needs, needing = needs.counts
         let title = Menu {
-            entry(placing ? "All Sessions" : "All Spaces", beneath: [SpaceNeeds.words(needs.count)].compactMap { $0 }, symbol: "square.stack", nil)
-            if !menu.spaces.isEmpty {
-                MenuSection("Spaces") {
-                    ForEach(menu.spaces, id: \.self) { choice in entry(choice, symbol: "square.stack.3d.up", needing: needing[choice] ?? 0) }
-                }
-            }
-            // An older host's projects; a `spaces` 3 host lists none (they attach to Spaces).
-            if !menu.projects.isEmpty {
-                MenuSection("Projects") {
-                    ForEach(menu.projects, id: \.self) { choice in entry(choice, symbol: "folder", needing: needing[choice] ?? 0) }
-                }
-            }
-            if menu.outside {
-                Section { entry(.outside, symbol: "tray", needing: needing[.outside] ?? 0) }
-            }
-            // The shown Space's settings and Chief are its own menu's, in the bar.
-            if hub.state(host: nil)?.supports("spaces") == true {
-                Section {
-                    Button("New Space…", systemImage: "plus") { scene.sheet = .newSpace() }
-                }
-            }
+            SpaceChoices(scene: scene, hub: hub, project: project)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 AhTitleWord(word: project?.title ?? "Inbox")
@@ -594,7 +551,7 @@ struct InboxTitle: View {
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
-        .accessibilityLabel(project.map { "\($0.title), the Inbox narrowed to it" } ?? (placing ? "Inbox, all sessions" : "Inbox, all Spaces"))
+        .accessibilityLabel(project.map { "\($0.title), the Inbox narrowed to it" } ?? (hub.placingHosts.isEmpty ? "Inbox, all Spaces" : "Inbox, all sessions"))
         .accessibilityHint("Shows one Space's sessions, or makes a new Space")
         .accessibilityIdentifier("inbox-project")
         .accessibilityAddTraits(.isHeader)
@@ -624,6 +581,61 @@ struct InboxTitle: View {
         // Alone in its row (no line beside it, no notes), the list made the row and the title one
         // element, and activating it by its middle opened nothing: as a container it opens.
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The Spaces to show, each with how many need you there, and a new one: the menu of the Inbox's title and of the
+/// sidebar's list.
+struct SpaceChoices: View {
+    let scene: SceneModel
+    let hub: HubStore
+    /// The one shown, when one is.
+    let project: InboxProject?
+
+    /// A Space's entry: its name (and host, with more than one), beneath it how many need you there and its
+    /// projects' names.
+    private func entry(_ choice: InboxProject, symbol: String, needing: Int) -> some View {
+        let projects = (hub.spaces.space(choice)?.projects ?? []).map(SpacePlacement.name)
+        let beneath = [SpaceNeeds.words(needing), projects.isEmpty ? nil : projects.joined(separator: ", ")].compactMap { $0 }
+        return entry(hub.multiHost && !choice.isOutside ? "\(choice.name) — \(choice.host)" : choice.title, beneath: beneath, symbol: symbol, choice)
+    }
+
+    /// A toggle, checked where you are: a picker's options lose their second line in a menu.
+    private func entry(_ name: String, beneath: [String], symbol: String, _ choice: InboxProject?) -> some View {
+        Toggle(isOn: Binding(get: { project == choice }, set: { _ in scene.inboxProject = choice })) {
+            Text(name)
+            if !beneath.isEmpty { Text(beneath.joined(separator: " · ")) }
+            Image(systemName: symbol)
+        }
+    }
+
+    /// Every one of them. An older host keeps the words it had.
+    static func all(_ hub: HubStore) -> String { hub.placingHosts.isEmpty ? "All Spaces" : "All Sessions" }
+
+    var body: some View {
+        let menu = hub.inboxMenu
+        let needs = hub.needs, needing = needs.counts
+        entry(Self.all(hub), beneath: [SpaceNeeds.words(needs.count)].compactMap { $0 }, symbol: "square.stack", nil)
+        if !menu.spaces.isEmpty {
+            MenuSection("Spaces") {
+                ForEach(menu.spaces, id: \.self) { choice in entry(choice, symbol: "square.stack.3d.up", needing: needing[choice] ?? 0) }
+            }
+        }
+        // An older host's projects; a `spaces` 3 host lists none (they attach to Spaces).
+        if !menu.projects.isEmpty {
+            MenuSection("Projects") {
+                ForEach(menu.projects, id: \.self) { choice in entry(choice, symbol: "folder", needing: needing[choice] ?? 0) }
+            }
+        }
+        if menu.outside {
+            Section { entry(.outside, symbol: "tray", needing: needing[.outside] ?? 0) }
+        }
+        // The shown Space's settings and Chief are its own menu's, in the bar.
+        if hub.state(host: nil)?.supports("spaces") == true {
+            Section {
+                Button("New Space…", systemImage: "plus") { scene.sheet = .newSpace() }
+            }
+        }
     }
 }
 
@@ -1170,7 +1182,8 @@ struct SessionRowView: View, Equatable {
                 if dense { AgentMark(agent: row.dto.agent) } else { AgentMark(agent: row.dto.agent, size: pageMark) }
                 VStack(alignment: .leading, spacing: 4) {
                     titleLine(onAccent: onAccent)
-                    if !dense { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2, reservesSpace: crown) }
+                    if dense { Text(AskParts.keepingPaths(SessionSnippet.doing(row.dto, open: isOpen))).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2) }
+                    else { detailText(onAccent).font(.ah(.caption)).foregroundStyle(secondary(onAccent)).lineLimit(2, reservesSpace: crown) }
                     if let openOn, !crown { OpenElsewhere(device: openOn) }
                     // An idle row's mark is nothing to see: its time starts where the words do.
                     HStack(spacing: 8) {
@@ -1188,19 +1201,24 @@ struct SessionRowView: View, Equatable {
             }
             .padding(.vertical, 12)
         } else if dense {
-            // The sidebar's: the name and the mark. What was said is in the Inbox and the session.
-            Group {
-                if row.word == .needsYou, !row.unavailable {
-                    // The name comes before its label: where both don't fit, the label is a mark.
-                    ViewThatFits(in: .horizontal) {
-                        denseLine(onAccent, short: false, whole: true)
-                        denseLine(onAccent, short: true, whole: false)
+            // The sidebar's: the name and the mark, and under them, to the row's end, what it asks or last said.
+            // Always there, so what a session does changes no row's height.
+            HStack(alignment: .top, spacing: 10) {
+                AgentMark(agent: row.dto.agent).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    if row.word == .needsYou, !row.unavailable {
+                        // The name comes before its label: where both don't fit, the label is a mark.
+                        ViewThatFits(in: .horizontal) {
+                            denseLine(onAccent, short: false, whole: true)
+                            denseLine(onAccent, short: true, whole: false)
+                        }
+                    } else {
+                        denseLine(onAccent, short: false, whole: false)
                     }
-                } else {
-                    denseLine(onAccent, short: false, whole: false)
+                    Text(AskParts.keepingPaths(SessionSnippet.doing(row.dto, open: isOpen))).font(.ah(.footnote)).foregroundStyle(secondary(onAccent)).lineLimit(1)
                 }
             }
-            .frame(minHeight: InboxView.sidebarRow)
+            .frame(minHeight: InboxView.sidebarSession)
         } else {
             // A page's row, with room: a larger mark, the title with how it stands and when it
             // last moved at the line's end, and the last thing said the whole width under them.
@@ -1235,7 +1253,6 @@ struct SessionRowView: View, Equatable {
     /// `whole`: the name at its full width, for finding out whether everything fits.
     private func denseLine(_ onAccent: Bool, short: Bool, whole: Bool) -> some View {
         HStack(spacing: 10) {
-            AgentMark(agent: row.dto.agent)
             titleLine(onAccent: onAccent).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
             Spacer(minLength: 4)
             if let openOn { OpenElsewhere(device: openOn, words: false) }
@@ -1301,10 +1318,10 @@ struct SessionRowView: View, Equatable {
             if let machine {
                 Text(machine).font(.ah(.caption).weight(.regular)).foregroundStyle(quiet).lineLimit(1)
             } else {
-                if !dense, row.word != .working {
+                if dense ? row.word.hasTime && !row.unavailable : row.word != .working {
                     Elapsed(seconds: row.lastActive, short: true)
                         .font(.ah(.caption).monospacedDigit())
-                        .foregroundStyle(onAccent ? .white.opacity(0.8) : theme.said)
+                        .foregroundStyle(quiet)
                         .fixedSize()
                 }
             }
@@ -1624,7 +1641,7 @@ struct SessionListView: View {
 
     var body: some View {
         // As they stand under a finger.
-        let sections = SessionOrdering.Section.standing(scene.sidebarSections, as: still.held, closed: hub.hidden)
+        let sections = SessionOrdering.Section.standing(scene.listedSidebarSections, as: still.held, closed: hub.hidden)
         let order = sections.map { $0.rows.map(\.key) }
         List(selection: Binding(get: { selected }, set: { tag in
             guard let tag else { return }
@@ -1650,7 +1667,26 @@ struct SessionListView: View {
                         .accessibilityLabel(waiting > 0 ? "\(page.title), \(waiting) need you" : page.title)
                 }
             }
-            SessionBlocks(scene: scene, hub: hub, sections: sections, needs: hub.needs, sidebar: true, openKey: selected)
+            if !hub.rows.isEmpty || !scene.notes.summaries.isEmpty {
+                Section {
+                    SidebarListHead(scene: scene, hub: hub)
+                    if let pick = scene.sidebarPick {
+                        FilterHeading(sidebar: true, standing: pick.standing, shown: sections.flatMap(\.rows)) { scene.pickInSidebar(nil) }
+                            .modifier(SidebarRowGround(selected: false))
+                            .selectionDisabled()
+                            #if targetEnvironment(macCatalyst)
+                            .frame(height: MacSidebar.row)
+                            .macSidebarRow()
+                            #endif
+                    } else if let project = scene.shownInboxProject, sections.isEmpty, scene.sidebarNotes.isEmpty {
+                        Text(project.isOutside ? "Nothing running outside a Space" : "Nothing running in \(project.name)")
+                            .font(.ah(.footnote)).foregroundStyle(theme.muted)
+                            .modifier(SidebarRowGround(selected: false))
+                            .selectionDisabled()
+                    }
+                }
+            }
+            SessionBlocks(scene: scene, hub: hub, sections: sections, needs: hub.needs, sidebar: true, filtered: scene.sidebarPick != nil, notes: scene.sidebarPick == nil ? scene.sidebarNotes : [], openKey: selected)
             if hub.awaitingState {
                 ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).ahRow(false) }
             } else if !hub.unreached && hub.rows.isEmpty && scene.notes.summaries.isEmpty {
@@ -1660,9 +1696,14 @@ struct SessionListView: View {
         }
         .listStyle(.sidebar)
         .standsStill(still, drawn: sections)
+        // What you choose over the list is there at once: nothing of the last list is held, though the finger was just on it.
+        .onChange(of: scene.shownInboxProject) { still.letGo() }
+        .onChange(of: scene.sidebarPick?.standing) { still.letGo() }
+        .onChange(of: hub.rows, initial: true) { scene.joinSidebarPick() }
+        .onChange(of: [scene.app.preferences.sessionSort.rawValue, scene.app.preferences.sessionOrder.rawValue]) { still.letGo() }
         // A folder from Finder starts a session there (a host on this Mac).
         .macFolderDrop { scene.beginNewSession(dropped: $0) }
-        // Its rows are one line each, close together: one that slid to its new place went through the others' names, and
+        // Its rows are close together: one that slid to its new place went through the others' names, and
         // could stay on one. The order changes at once, whatever else is animated.
         .animation(nil, value: order)
         // Under all that moves its rows: order, workers and projects opened or folded, a banner over them.
@@ -1672,6 +1713,114 @@ struct SessionListView: View {
         .focused($listFocused)
         .modifier(SidebarRows())
         .onChange(of: scene.focusRequest) { _, request in if request?.target == .sidebar { listFocused = true } }
+    }
+}
+
+/// Over the sidebar's sessions: which Space they're of, and how they're grouped and ordered.
+struct SidebarListHead: View {
+    let scene: SceneModel
+    let hub: HubStore
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let project = scene.shownInboxProject
+        HStack(spacing: 8) {
+            Menu {
+                SpaceChoices(scene: scene, hub: hub, project: project)
+            } label: {
+                HStack(spacing: 5) {
+                    Text(project?.title ?? SpaceChoices.all(hub))
+                        .font(.ah(MacCheck.on ? .callout : .headline).weight(.semibold))
+                        .foregroundStyle(theme.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    // In the accent while it narrows the list, as beside the Inbox's title.
+                    Image(systemName: "chevron.down")
+                        .font(.ah(.caption).weight(.bold))
+                        .foregroundStyle(project == nil ? theme.muted : theme.accent)
+                }
+                .frame(minHeight: InboxView.sidebarRow)
+                .contentShape(Rectangle())
+                .transaction { $0.animation = nil }
+            }
+            .menuOrder(.fixed)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel(project.map { "\($0.title), the list narrowed to it" } ?? SpaceChoices.all(hub))
+            .accessibilityHint("Shows one Space's sessions, or makes a new Space")
+            .accessibilityIdentifier("sidebar-space")
+            Spacer(minLength: 4)
+            SidebarArrangeButton(scene: scene, hub: hub, picked: scene.sidebarPick?.standing, color: UIColor(scene.sidebarPick == nil ? theme.text2 : theme.accent))
+                .frame(width: InboxView.sidebarRow, height: InboxView.sidebarRow)
+                // Its glyph ends where the rows' marks do.
+                .padding(.trailing, -(InboxView.sidebarRow - 17) / 2)
+        }
+        .modifier(SidebarRowGround(selected: false))
+        .selectionDisabled()
+        .accessibilityElement(children: .contain)
+        #if targetEnvironment(macCatalyst)
+        .macSidebarRow()
+        #endif
+    }
+}
+
+/// Which of the sidebar's sessions are listed, and how they're grouped and ordered (the same choices as in Settings).
+/// The system's button and menu, made as it opens (`FilterMenuButton`): the list is drawn at each line a session
+/// writes, and a menu drawn anew loses the press that's on it.
+struct SidebarArrangeButton: UIViewRepresentable {
+    let scene: SceneModel
+    let hub: HubStore
+    let picked: Standing?
+    let color: UIColor
+
+    static let name = "Filter, Group and Order"
+
+    func makeUIView(context: Context) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = .zero
+        let button = UIButton(configuration: config)
+        button.showsMenuAsPrimaryAction = true
+        button.preferredMenuElementOrder = .fixed
+        button.accessibilityLabel = Self.name
+        button.accessibilityIdentifier = "sidebar-arrange"
+        button.toolTip = Self.name
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak coordinator = context.coordinator] done in done(coordinator?.parent.choices() ?? []) }])
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.parent = self
+        let look = UIImage.SymbolConfiguration(pointSize: picked == nil ? 13 : 17, weight: .semibold)
+        button.configuration?.image = UIImage(systemName: picked == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill", withConfiguration: look)
+        button.configuration?.baseForegroundColor = color
+        button.accessibilityValue = picked?.title ?? "All"
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func choices() -> [UIMenuElement] {
+        let now = scene.app.preferences
+        func item(_ title: String, _ on: Bool, _ choose: @escaping (inout DevicePreferences) -> Void) -> UIAction {
+            UIAction(title: title, state: on ? .on : .off) { _ in choose(&scene.app.preferences) }
+        }
+        func section(_ title: String, _ items: [UIMenuElement]) -> UIMenu { UIMenu(title: title, options: [.displayInline, .singleSelection], children: items) }
+        return [
+            section("Show", FilterMenuButton(counts: StandingCount.of(scene.shownSidebarSections.flatMap(\.rows)), picked: picked, color: color) { scene.pickInSidebar($0) }.choices()),
+            section("Group By", [
+                item("Nothing", now.sessionSort == .recent) { $0.sessionSort = .recent },
+                item(hub.multiHost ? "Host" : "Space", now.sessionSort == .project) { $0.sessionSort = .project },
+            ]),
+            section("Order", [
+                item("Your Latest Message", now.sessionOrder == .yours) { $0.sessionOrder = .yours },
+                item("Latest Message", now.sessionOrder == .message) { $0.sessionOrder = .message },
+                item("As Arranged", now.sessionOrder == .manual) { $0.sessionOrder = .manual },
+            ]),
+        ]
+    }
+
+    @MainActor final class Coordinator {
+        var parent: SidebarArrangeButton
+        init(parent: SidebarArrangeButton) { self.parent = parent }
     }
 }
 
@@ -1700,6 +1849,8 @@ struct SessionBlocks: View {
     let needs: SpaceNeeds
     /// The iPad sidebar: dense, selectable rows on its glass.
     var sidebar = false
+    /// The sidebar's list is filtered: a Chief's workers among them stand under it, with no line to open them by, and no block is shut.
+    var filtered = false
     /// The notes to place among the blocks (the Inbox's, narrowed to its project); every note by default.
     var notes: [NotesModel.Summary]? = nil
     /// The sidebar's selected row, the session on screen beside it.
@@ -1710,18 +1861,19 @@ struct SessionBlocks: View {
 
     var body: some View {
         let notes = NoteGrouping.place(notes ?? scene.notes.summaries, sections: sections, multiHost: hub.multiHost)
-        // With no Spaces, a heading saying these are in none says nothing.
-        let onlyOutside = sidebar && sections.count == 1 && sections[0].id == InboxProject.outsideTitle
+        // With no Spaces, a heading saying these are in none says nothing; nor does a Space's under its own name.
+        let unheaded = sidebar && scene.isUnheaded(sections)
         ForEach(sections) { section in
             // The latest-active list is one block with no header: nothing to fold or move.
             let recent = section.id == SessionOrdering.recentSection
             let under = notes.inSections[section.id] ?? []
             let families = section.families
-            let lines = InboxCardRow.rows(families.sessions, on: "block:\(section.id)", workers: families.workers, opened: Set(sidebar ? scene.app.preferences.sidebarTeams : scene.app.preferences.openTeams), open: openKey, apart: cards, after: under.count)
+            let lines = InboxCardRow.rows(families.sessions, on: "block:\(section.id)", workers: families.workers, opened: sidebar ? scene.sidebarTeams(in: sections) : Set(scene.app.preferences.openTeams), open: openKey, apart: cards, after: under.count)
+                .filter { if filtered, case .team = $0.part { false } else { true } }
             AhSection {
-                if recent || onlyOutside { InboxLead() }
+                if recent && !sidebar { InboxLead() }
                 // A folded block keeps its header alone, so the blocks below it come up.
-                if recent || !scene.isGroupCollapsed(section.id) {
+                if recent || unheaded || filtered || !scene.isGroupCollapsed(section.id) {
                     ForEach(lines) { line in
                         let row = line.row
                         if line.part == .gap {
@@ -1751,7 +1903,7 @@ struct SessionBlocks: View {
                     }
                 }
             } header: {
-                if !recent, !onlyOutside {
+                if !recent, !unheaded {
                     let header = GroupHeader(scene: scene, hub: hub, section: section, first: section.id == sections.first?.id, last: section.id == sections.last?.id, waiting: hub.needsYou(in: section, needs), sidebar: sidebar)
                     if cards { header.cardHeading() } else { header }
                 }
@@ -1789,7 +1941,7 @@ struct SessionBlocks: View {
         let elsewhere = chief == nil ? row.chief(among: hub.rows)?.title : nil
         #if targetEnvironment(macCatalyst)
         if sidebar {
-            MacSessionRow(row: row, section: section.id, multiHost: hub.multiHost, isOpen: row.key == openKey, led: chief != nil, from: scene.from(row)).macSidebarRow()
+            MacSessionRow(row: row, multiHost: hub.multiHost, isOpen: row.key == openKey, led: chief != nil, from: scene.from(row)).macSidebarRow()
         } else {
             SessionRowView(row: row, multiHost: false, shownSpace: row.spaceName == section.id ? section.id : nil, isOpen: row.key == openKey, under: chief, elsewhere: elsewhere) { if moves.takesTap { scene.openClicked(row.key) } }.equatable().modifier(UnderNames(on: chief != nil))
         }
@@ -2857,6 +3009,9 @@ extension InboxView {
         return 44
         #endif
     }
+
+    /// A session's there: two lines.
+    static let sidebarSession: CGFloat = 60
 
     /// The line beside the title ("Nothing needs you."): 15 pt, the Mac's body size on a Mac.
     static var summaryFont: Font {

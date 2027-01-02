@@ -869,7 +869,7 @@ private struct ChooserContent: View {
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.key) { index, row in
                     #if targetEnvironment(macCatalyst)
-                    MacSessionRow(row: row, section: "", multiHost: scene.hub?.multiHost ?? false, isOpen: false)
+                    MacSessionRow(row: row, multiHost: scene.hub?.multiHost ?? false, isOpen: false, oneLine: true)
                         .padding(.horizontal, 10)
                         .background(index == selection ? theme.text.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .onTapGesture { scene.fillPane(path, with: row.key) }

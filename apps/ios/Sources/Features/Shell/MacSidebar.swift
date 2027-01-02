@@ -1,7 +1,7 @@
 #if targetEnvironment(macCatalyst)
 import SwiftUI
 
-/// The Mac window's sidebar: the search field, the two pages, and every session on one line each,
+/// The Mac window's sidebar: the search field, the two pages, and every session on two lines each,
 /// the same list on every page. What's new is in the window's bar (`MacWindowToolbar`); what has no
 /// button of its own, and which host this is, at the foot.
 struct MacSidebar: View {
@@ -9,8 +9,10 @@ struct MacSidebar: View {
     @Environment(\.theme) private var theme
     @FocusState private var typing: Bool
 
-    /// One line's height, for pages, sessions, notes and headings alike.
+    /// One line's height, for pages, notes and headings alike.
     static let row: CGFloat = 34
+    /// A session's: its name, and what it asks or last said.
+    static let session: CGFloat = 46
 
     var body: some View {
         if let hub = scene.hub {
@@ -126,37 +128,38 @@ struct MacPageRow: View {
     }
 }
 
-/// A session on one line of the Mac's sidebar: its agent, its name and its one mark at the end (on a
-/// page, its project too). Everything else about it (its project, what was last said, its branch's files and
+/// A session in the Mac's sidebar: its agent, its name and its one mark at the end, and under them what it asks or last
+/// said (where a pane is filled, one line: its name alone). Everything else about it (its project, its branch's files and
 /// pull request, a terminal, a fork) is in the tooltip and on its own page.
 struct MacSessionRow: View {
     let row: SessionRow
-    /// The block it's under: a project said there isn't said again.
-    let section: String
     let multiHost: Bool
     let isOpen: Bool
-    /// When it last moved, on a page (the Inbox's quiet ones).
-    var when = false
     /// Under its Chief: moved in a little.
     var led = false
     /// The device that's at it now: opening it here carries on from there.
     var from: String? = nil
+    /// Where a pane is filled: its name alone.
+    var oneLine = false
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: when ? 10 : MacSpace.s) {
-            AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: when ? 22 : 18)
-            // The title comes first: it isn't cut to make room for "Needs you".
-            ViewThatFits(in: .horizontal) {
-                if when, let place { HStack(spacing: 10) { HStack(spacing: 6) { title; Text(place).font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize(); Spacer(minLength: MacSpace.xs); end() } }
-                HStack(spacing: MacSpace.s) { title.fixedSize(); Spacer(minLength: MacSpace.xs); end() }
-                HStack(spacing: MacSpace.s) { title; Spacer(minLength: MacSpace.xs); end(tight: true) }
+        HStack(alignment: oneLine ? .center : .top, spacing: MacSpace.s) {
+            AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 18).padding(.top, oneLine ? 0 : 1)
+            VStack(alignment: .leading, spacing: 1) {
+                // The title comes first: it isn't cut to make room for "Needs you".
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: MacSpace.s) { title.fixedSize(); Spacer(minLength: MacSpace.xs); end() }
+                    HStack(spacing: MacSpace.s) { title; Spacer(minLength: MacSpace.xs); end(tight: true) }
+                }
+                if !oneLine {
+                    Text(AskParts.keepingPaths(SessionSnippet.doing(row.dto, open: isOpen))).font(.ah(.caption)).foregroundStyle(quiet)
+                }
             }
-            if when { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
         }
         .padding(.leading, led ? 16 : 0)
         .lineLimit(1)
-        .frame(height: MacSidebar.row)
+        .frame(height: oneLine ? MacSidebar.row : MacSidebar.session)
         .opacity(row.unavailable ? 0.55 : 1)
         .contentShape(Rectangle())
         .help(details)
@@ -165,6 +168,9 @@ struct MacSessionRow: View {
         .accessibilityIdentifier("session:\(row.title)")
         .accessibilityAddTraits(.isButton)
     }
+
+    /// On the open session's ground the muted color alone is too faint in the light theme (4.4:1).
+    private var quiet: Color { isOpen ? theme.text2 : theme.muted }
 
     private var title: some View {
         Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
@@ -178,7 +184,7 @@ struct MacSessionRow: View {
     @ViewBuilder private func marks(tight: Bool) -> some View {
         if row.dto.supervision?.role == .chief { glyph("crown.fill") }
         if row.dto.pinned { glyph("pin.fill") }
-        if SessionSnippet.showsDraft(row.dto, open: isOpen) { glyph("pencil") }
+        if oneLine, SessionSnippet.showsDraft(row.dto, open: isOpen) { glyph("pencil") }
         if row.dto.queued > 0 {
             if tight {
                 HStack(spacing: 3) { glyph("text.line.last.and.arrowtriangle.forward"); Text("\(row.dto.queued)").font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize()
@@ -186,16 +192,14 @@ struct MacSessionRow: View {
                 Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
             }
         }
-        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight, list: true) }
+        if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else {
+            MacStatusMark(row: row, tight: tight, list: true)
+            if !oneLine, row.word.hasTime { Elapsed(seconds: row.lastActive, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(quiet).fixedSize() }
+        }
     }
 
     private func glyph(_ symbol: String) -> some View {
         Image(systemName: symbol).font(.system(size: 10, weight: .medium)).foregroundStyle(theme.faint)
-    }
-
-    private var place: String? {
-        let words = [row.place(multiHost: false), row.dto.project == section ? nil : row.dto.project].compactMap { $0 }.filter { !$0.isEmpty }
-        return words.isEmpty ? nil : words.joined(separator: " · ")
     }
 
     /// The page's row, for the words it says about a session.
