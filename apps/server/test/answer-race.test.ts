@@ -516,7 +516,8 @@ for (const hooked of [true, false])
         ways[way as string] = (ways[way as string] ?? 0) + 1;
         if (sent) {
           const r = await (sent as ReturnType<typeof http>);
-          await sleep(200);
+          // ah has sent the key by then; how soon its agent has read it is the computer's.
+          for (const since = Date.now(); r.status === 200 && !s.keys().length && Date.now() - since < 10_000;) await sleep(50);
           if (r.status !== 200 || !s.keys().length) wrong.push(`${f}: ${way}: ${r.status} ${r.body} ${s.keys().join(' ') || 'no key'}`);
         }
         await s.end();

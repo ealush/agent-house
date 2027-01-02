@@ -398,12 +398,17 @@ async function workerProcess(ctx: BrowserContext): Promise<number> {
   return [...pids][0];
 }
 
+/** Whether every thread of a process is stopped (T): the name before the state may have spaces and brackets of its own. */
+const still = (pid: number) => readdirSync(`/proc/${pid}/task`).every((t) => /^[Tt]$/.test(readFileSync(`/proc/${pid}/task/${t}/stat`, 'utf8').split(') ').at(-1)![0]!));
+
 test('ah opens in a new page while its service worker can’t answer, as after a crash of the tab it lives in', { skip, timeout: 90_000 }, async () => {
   const { ctx } = await installed();
   const pid = await workerProcess(ctx);
   try {
     // What a crashed tab leaves while its process is still being taken down: a worker that's there, and silent.
     process.kill(pid, 'SIGSTOP');
+    // kill() is back before it stands still, and until then it may answer.
+    if (existsSync(`/proc/${pid}`)) await until(async () => still(pid), 5000, 'every thread of it stands still');
     const silent = await Promise.race([ctx.serviceWorkers()[0].evaluate(() => false), new Promise<true>((r) => setTimeout(() => r(true), 1500))]);
     assert.ok(silent, 'it is the worker that was stopped');
     const next = await ctx.newPage();
