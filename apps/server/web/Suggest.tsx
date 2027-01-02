@@ -3,6 +3,7 @@ import type { HostApi, SlashCommand, Win } from './api.ts';
 import { rankSessions } from './sessionRank.ts';
 import { rankReviews } from './reviewLinks.ts';
 import { stand } from './heldPick.ts';
+import { rankCommands } from './suggestRank.ts';
 import type { ReviewState } from './api.ts';
 
 // Composer autocomplete. "/" at the start of a message lists the agent's slash
@@ -29,20 +30,6 @@ export function triggerAt(text: string, caret: number): Trigger | null {
 export type Item = { value: string; label: string; detail?: string };
 
 const commandCache = new Map<string, Promise<SlashCommand[]>>();
-
-function rankCommands(list: SlashCommand[], q: string): Item[] {
-  const query = q.toLowerCase();
-  return list
-    .map((c) => {
-      const name = c.name.toLowerCase();
-      const s = !query ? 1 : name.startsWith(query) ? 3 : name.includes(query) ? 2 : c.description.toLowerCase().includes(query) ? 1 : 0;
-      return { c, s };
-    })
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s)
-    .slice(0, 40)
-    .map(({ c }) => ({ value: `/${c.name} `, label: `/${c.name}`, detail: [c.description, c.source === 'built-in' ? '' : c.source].filter(Boolean).join(' · ') }));
-}
 
 /**
  * Suggestions for the current trigger. Files are fetched as you type; commands once per session;

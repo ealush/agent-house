@@ -16,11 +16,14 @@ const NAMES = { slash: 'Commands', session: 'Sessions and reviews', file: 'Files
  * What "@", "#" and "/" find, on the message box: two lines each, so nothing is cut to fit beside its name, and the best
  * one at the foot, nearest your words, where it stays as the others go. The words keep the keyboard (useCompletionPicker).
  */
-export function Finder({ items, index, onPick, kind, id, optionId, sessions, reviews, stands, project }: { items: Item[]; index: number; onPick: (i: number) => void; kind: Trigger['kind']; id: string; optionId: (i: number) => string; sessions?: Win[]; reviews: ReviewState | null; /** This host can say how a pull request stands. */ stands: boolean; /** Where this session works: another's place is named. */ project?: string | null }) {
+export function Finder({ items, index, onPick, kind, id, optionId, sessions, reviews, stands, project, query }: { items: Item[]; index: number; onPick: (i: number) => void; kind: Trigger['kind']; id: string; optionId: (i: number) => string; sessions?: Win[]; reviews: ReviewState | null; /** This host can say how a pull request stands. */ stands: boolean; /** Where this session works: another's place is named. */ project?: string | null; /** What is typed after the trigger. A live list for the same query (sessions changing under #) does not scroll. */ query: string }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
+    // Typing replaces the rows while the highlight stays on the first. Scroll
+    // follows that, not a refresh of the same query: # rebuilds its rows
+    // whenever a session changes, and a scrolled list stays where it was.
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [index]);
+  }, [index, kind, query]);
   return (
     <ul ref={list} id={id} className="suggest finder" role="listbox" aria-label={NAMES[kind]}>
       {items.map((it, i) => {

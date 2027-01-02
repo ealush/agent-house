@@ -1472,7 +1472,7 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
             rows={1}
             placeholder={isShell ? 'Optional. Sent once it starts.' : `Message ${who}`}
           />
-          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} onPick={picker.take} />}
+          {picker.suggesting && completion.trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={completion.trigger.kind} query={completion.trigger.query} onPick={picker.take} />}
           {chips.length > 0 && <MentionLayer area={promptArea} text={prompt} mentions={chips} onOpen={() => promptArea.current?.focus()} onRemove={(m) => m.file && removeFile(m.file.id)} onMove={setTextAt} />}
         </div>
         <div className="composer-actions">

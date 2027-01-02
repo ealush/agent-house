@@ -229,21 +229,45 @@ struct CompletionTrigger: Equatable, Sendable {
         let detail: String?
     }
 
-    /// Ranked slash commands (`rankCommands`): prefix, then contains, then description.
+    /// Ranked slash commands (`rankCommands` in web/suggestRank.ts): an exact alias,
+    /// then a name prefix, then a name that contains the query or an alias that
+    /// starts with it, then the description. `/t` is /theme; `/c` stays /compact.
     static func rank(_ commands: [SlashCommand], query: String) -> [Item] {
         let q = query.lowercased()
         return commands.compactMap { c -> (SlashCommand, Int)? in
-            let name = c.name.lowercased()
-            let score = q.isEmpty ? 1 : name.hasPrefix(q) ? 3 : name.contains(q) ? 2 : c.description.lowercased().contains(q) ? 1 : 0
+            let score = commandScore(c, query: q)
             return score > 0 ? (c, score) : nil
         }
         .enumerated().sorted { a, b in a.element.1 != b.element.1 ? a.element.1 > b.element.1 : a.offset < b.offset }
-        .prefix(40)
+        // The whole menu for this session, not a first page of it.
+        .prefix(400)
         .map { pair in
             let c = pair.element.0
             let detail = [c.description, c.source == "built-in" ? "" : c.source].filter { !$0.isEmpty }.joined(separator: " · ")
             return Item(value: "/\(c.name) ", label: "/\(c.name)", detail: detail.isEmpty ? nil : detail)
         }
+    }
+
+    /// Same scores as web/suggestRank.ts. An alias is the trailing `(/clear)`.
+    private static func commandScore(_ command: SlashCommand, query: String) -> Int {
+        if query.isEmpty { return 1 }
+        let name = command.name.lowercased()
+        let byName = name.hasPrefix(query) ? 3 : name.contains(query) ? 2 : 0
+        let byText = command.description.lowercased().contains(query) ? 1 : 0
+        return max(byName, byText, aliasScore(command.description, query: query))
+    }
+
+    /// 4 when the query is an alias, 2 when an alias starts with it.
+    private static func aliasScore(_ description: String, query: String) -> Int {
+        guard !query.isEmpty, description.hasSuffix(")"), let open = description.range(of: "(/", options: .backwards) else { return 0 }
+        let inside = description[open.upperBound..<description.index(before: description.endIndex)]
+        var prefix = 0
+        for alias in inside.split(separator: ", /") {
+            let a = alias.lowercased()
+            if a == query { return 4 }
+            if a.hasPrefix(query) { prefix = 2 }
+        }
+        return prefix
     }
 
     static func files(_ paths: [String]) -> [Item] {

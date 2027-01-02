@@ -278,7 +278,7 @@ export const NoteText = forwardRef<NoteTextHandle, TextProps>(function NoteText(
         <ComposerMic mic={mic} className="icon-btn small note-mic" />
         {suggesting && place && (
           <div className={`note-suggest ${place.above ? 'above' : ''}`} style={{ top: place.top }}>
-            <SuggestList {...picker.list} items={suggestions} index={picker.index} kind="file" onPick={picker.take} />
+            <SuggestList {...picker.list} items={suggestions} index={picker.index} kind="file" query={trigger?.query ?? ''} onPick={picker.take} />
           </div>
         )}
       </div>
