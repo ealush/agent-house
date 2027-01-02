@@ -238,9 +238,9 @@ final class SessionModel: Identifiable {
     var filesAPI: APIClient { api.on(reach.machine?.id) }
 
     /// One of its files, where they can be read.
-    func readFile(_ path: String) async -> Data? {
+    func readFile(_ path: String) async throws -> Data? {
         guard reach.files else { return nil }
-        return try? await filesAPI.file(path)
+        return try await filesAPI.file(path)
     }
 
     /// `reach`, for what's made before the session is and asks it later.

@@ -8851,6 +8851,41 @@ ul.queue-items {
   border-radius: var(--corner-block);
 }
 
+/* Where a picture from ah didn't come (HostPicture.tsx): why, and a press tries again. Also in a document's sheet. */
+.picture-notice {
+  display: flex;
+  width: fit-content;
+  max-width: min(100%, 360px);
+  min-height: 60px;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--corner-block);
+  background: var(--sunken);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--type-13);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.picture-notice > span {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.picture-notice strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+button.picture-notice {
+  cursor: pointer;
+}
+
 /* A Markdown document, read as it's meant to be: a page's width, its pictures within it.
    Under .gui for a message's Markdown look, on the sheet's own ground. A note's preview is one too. */
 :is(.file-preview-doc, .note-preview).gui {

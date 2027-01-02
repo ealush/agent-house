@@ -52,7 +52,7 @@ final class HostFileStore {
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let streamsMedia: @MainActor () -> Bool
-    @ObservationIgnored private var running: [HostPath: Task<URL?, Never>] = [:]
+    @ObservationIgnored private var running: [HostPath: Task<URL?, any Error>] = [:]
     @ObservationIgnored private let reach: @MainActor () -> MachineReach
 
     /// `streamsMedia`: whether the host streams media (`features.media`): its pictures and videos
@@ -87,25 +87,30 @@ final class HostFileStore {
     /// The copy of `source` (a host path or a picture's `data:` URL) on this device, fetched if
     /// it isn't here yet; nil when it can't be had, or is bigger than `limit`.
     func local(_ source: String, atMost limit: Int? = nil) async -> URL? {
+        try? await fetched(source, atMost: limit)
+    }
+
+    /// `local`, throwing why it didn't come: a picture's tile says so, and asks again.
+    func fetched(_ source: String, atMost limit: Int? = nil) async throws -> URL? {
         if source.hasPrefix("data:") { return await inline(source) }
         guard reach().files else { return nil }
         let path = place(source)
-        guard Uploads.isUpload(source) else { return await download(path, limit: limit, keep: false) }
+        guard Uploads.isUpload(source) else { return try await download(path, limit: limit, keep: false) }
         if let url = kept[path], FileManager.default.fileExists(atPath: url.path) { return url }
         if let limit, let size = sizes[path], size > limit { return nil }
         // One fetch of a file at a time: a thumbnail's under way is the copy Quick Look opens,
         // unless it gives up on the size and this one wants it whole.
         while let task = running[path] {
-            if let url = await task.value { return url }
+            if let url = try? await task.value { return url }
             if let limit, let size = sizes[path], size > limit { return nil }
             if running[path] == task { break }
         }
-        let task = Task { await download(path, limit: limit, keep: true) }
+        let task = Task { try await download(path, limit: limit, keep: true) }
         running[path] = task
-        return await task.value
+        return try await task.value
     }
 
-    private func download(_ path: HostPath, limit: Int?, keep: Bool) async -> URL? {
+    private func download(_ path: HostPath, limit: Int?, keep: Bool) async throws -> URL? {
         let name = Uploads.stripTimestamp((path.path as NSString).lastPathComponent)
         let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = dir.appendingPathComponent(name.isEmpty ? "file" : name)
@@ -132,7 +137,7 @@ final class HostFileStore {
             }
         } catch {
             try? FileManager.default.removeItem(at: dir)
-            return nil
+            throw error
         }
     }
 

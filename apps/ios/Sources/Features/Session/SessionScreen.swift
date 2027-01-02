@@ -328,12 +328,13 @@ extension HostFiles {
         self.init(
             place: session.filesAPI.place,
             away: !session.reach.files,
-            load: { [session] path in await session.readFile(path) },
+            load: { [session] path in try await session.readFile(path) },
             avatar: { [api = session.api] path in try? await api.send(api.request("GET", path)) },
             open: session.reach.files ? open : nil,
             browse: session.reach.files ? browse : nil,
             kept: session.files,
             mentions: session.mentionLookup)
+        returns = { [hub] in hub.returns }
         sessions = { [session] in session.sessionChipLabels() }
         sessionAgents = { [session] in session.sessionChipAgents() }
         openSession = { [scene, session] uid in scene.open(session.sessionKey(for: uid)) }
