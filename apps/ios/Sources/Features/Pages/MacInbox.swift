@@ -6,6 +6,8 @@ import SwiftUI
 struct MacInbox: View {
     @Bindable var scene: SceneModel
     let hub: HubStore
+    /// In the side panel of this open session (its key): what the others need, the Chiefs and the notices, no lists.
+    var beside: String? = nil
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var jobs: JobsModel?
@@ -16,7 +18,8 @@ struct MacInbox: View {
     /// The requests opened by hand, besides the first.
     @State private var opened: Set<String> = []
     /// What stands still while it's looked at.
-    private var page: SteadyPage { scene.inboxPage }
+    private var page: SteadyPage { beside == nil ? scene.inboxPage : panelPage }
+    @State private var panelPage = SteadyPage()
     /// The requests' order, and with it which one is open, held while the page is on screen: you read one
     /// with the pointer somewhere else, then go and click.
     @State private var standing = StandingOrder()
@@ -29,31 +32,35 @@ struct MacInbox: View {
 
     var body: some View {
         let project = scene.shownInboxProject
-        let sections = hub.inbox(narrow: false, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
+        let sections = beside.map { hub.chiefs(beside: $0, in: project, order: scene.app.preferences.sessionOrder) } ?? hub.inbox(narrow: false, project: project, order: scene.app.preferences.sessionOrder, older: page.older)
         // As they stand under the pointer, and over a box you write in.
         let lists = page.drawn(sections, on: project, closed: hub.hidden)
-        let groups = groups(lists)
+        let groups = beside == nil ? groups(lists) : []
         // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
-        let all = hub.needs, waits = all.narrowed(to: project)
+        let all = hub.needs, waits = beside.map { hub.needs(beside: $0, in: project) } ?? all.narrowed(to: project)
         let elsewhere = project != nil && waits.count == 0 ? SpaceNeeds.elsewhere(all.count) : nil
-        let requests = requests(sections, waits)
+        let requests = requests(beside == nil ? sections.waiting : waits.asks, waits), reviews = beside == nil ? sections.reviews : waits.reviews
         let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
         let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
         let leads = SpaceChiefCards.lines(lists, filtered: page.pick != nil, scene: scene).filter(\.isSession).map(\.id)
         let order = groups.flatMap { lines($0).filter(\.isSession).map(\.id) }
         ScrollViewReader { proxy in
             List {
-                if !scene.workspace.sidebarVisible {
+                if beside == nil, !scene.workspace.sidebarVisible {
                     // With the sidebar on screen, it says these.
                     ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }.modifier(Plain())
                     HostBehindBanner(hub: hub).modifier(Plain())
                 }
-                if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
+                if beside == nil, let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
                     SpaceChiefCards(scene: scene, hub: hub, project: space, portal: portal, lists: lists, page: page, filtered: page.pick != nil, lit: keyRow)
                 }
-                needsYou(sections, drawn, live: live, cards: cards)
+                needsYou(reviews, drawn, live: live, cards: cards)
+                if beside != nil {
+                    if live.isEmpty, reviews.isEmpty { NothingElse(words: elsewhere).modifier(Plain()) }
+                    SpaceChiefCards(scene: scene, hub: hub, project: project, portal: portal, lists: lists, page: page, filtered: false, lit: keyRow)
+                }
                 // With the sidebar hidden, nothing else says so.
-                if let project, let elsewhere {
+                if beside == nil, let project, let elsewhere {
                     NeedsElsewhere(words: "Nothing needs you in \(project.title). \(elsewhere).") { scene.inboxProject = nil }.modifier(Plain())
                 }
                 if let notices = waits.notices, let jobs {
@@ -63,7 +70,9 @@ struct MacInbox: View {
                     .environment(\.overList, "notices")
                 }
                 ForEach(groups) { group in list(group, of: lists, now: sections) }
-                if hub.awaitingState {
+                if beside != nil {
+                    EmptyView()
+                } else if hub.awaitingState {
                     ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).modifier(Plain()) }
                 } else if hub.unreached {
                     NotConnected(scene: scene).modifier(Plain())
@@ -79,7 +88,7 @@ struct MacInbox: View {
             .contentMargins(.top, MacSpace.s, for: .scrollContent)
             .contentMargins(.bottom, MacSpace.xl, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .standsStill(page.still, drawn: lists, over: drawn.map(\.id) + sections.reviews.map { "\($0.stackId):\($0.pr):\($0.kind)" } + (waits.notices == nil ? [] : ["notices"]))
+            .standsStill(page.still, drawn: lists, over: drawn.map(\.id) + reviews.map { "\($0.stackId):\($0.pr):\($0.kind)" } + (waits.notices == nil ? [] : ["notices"]))
             .modifier(SettlesOnOpening(page: page, hub: hub, project: project, inBackground: scene.inBackground))
             .onAppear { here = true }
             .onDisappear { here = false }
@@ -140,7 +149,7 @@ struct MacInbox: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: order)
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: requests.map(\.id))
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: page.pick)
-        .ahPage(project?.title ?? "Inbox")
+        .modifier(PageName(title: beside == nil ? project?.title ?? "Inbox" : nil))
         .toolbar(.hidden, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
         .onChange(of: requests.map(\.id), initial: true) { openAsked(requests) }
@@ -174,9 +183,9 @@ struct MacInbox: View {
         scene.askedAbout = nil
     }
 
-    private func requests(_ inbox: InboxSections, _ waits: SpaceNeeds) -> [Request] {
+    private func requests(_ asks: [SessionRow], _ waits: SpaceNeeds) -> [Request] {
         (interruptions == nil ? [] : waits.interrupted.map(Request.interrupted))
-            + inbox.waiting.map(Request.ask)
+            + asks.map(Request.ask)
             + (jobs == nil ? [] : waits.decisions.map(Request.job))
     }
 
@@ -219,10 +228,10 @@ struct MacInbox: View {
     }
 
     /// `live` are the ones that still ask; the others only keep their room over an open card.
-    @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request], live: Set<String>, cards: Set<String>) -> some View {
-        if !live.isEmpty || !inbox.reviews.isEmpty {
+    @ViewBuilder private func needsYou(_ reviews: [ReviewStateDTO.Alert], _ requests: [Request], live: Set<String>, cards: Set<String>) -> some View {
+        if !live.isEmpty || !reviews.isEmpty {
             Section {
-                heading("Needs you", requests.filter { live.contains($0.id) && asks($0) }.count + inbox.reviews.count)
+                heading("Needs you", requests.filter { live.contains($0.id) && asks($0) }.count + reviews.count)
                 ForEach(requests) { request in
                     // Lines are told apart by a hairline; a card's own ground does it.
                     let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }
@@ -238,7 +247,7 @@ struct MacInbox: View {
                     .environment(\.overList, request.id)
                     .opacity(ended ? 0.4 : 1).disabled(ended).accessibilityHidden(ended)
                 }
-                ForEach(inbox.reviews, id: \.self) { alert in
+                ForEach(reviews, id: \.self) { alert in
                     MacRequestLine(title: alert.said, detail: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", symbol: "checkmark.rectangle.stack") {
                         scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr))
                     }
@@ -376,6 +385,12 @@ struct MacInbox: View {
     private func move(_ keys: [String], by step: Int, _ proxy: ScrollViewProxy) {
         keyRow = InboxKeyNav.moved(keys, from: keyRow, by: step)
         if let keyRow { proxy.scrollTo(InboxKeyNav.id(keyRow)) }
+    }
+
+    /// A page names itself; beside a session it's that page's panel.
+    private struct PageName: ViewModifier {
+        let title: String?
+        @ViewBuilder func body(content: Content) -> some View { if let title { content.ahPage(title) } else { content } }
     }
 
     /// A row on the page's own ground, no margins or line of the list's.

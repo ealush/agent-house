@@ -647,7 +647,7 @@ finger), quieter than the session's title, the open one on a neutral tint; the
 names and everything under them start on one line, 16 px in. A panel with
 nothing in it says so in one line at the top.
 
-### VIEW-21 · Inbox — shipped (web, desktop)
+### VIEW-21 · Inbox — shipped (web on a computer or tablet, iPad, Mac)
 
 What the other sessions need, without leaving this one (⌃⌥0): their requests, answered
 in place as on the Inbox's page (ATT-2), then the Chief's card with its message box, then
@@ -657,6 +657,8 @@ has no card here. The tab says how many others need you; while the panel is clos
 button in the header does. Nothing opens the panel or changes its tab by itself, and the
 tab you're on stays from session to session. There is no list of sessions in it (the
 sidebar has that), no search, and none of it on a phone, where the Inbox is a page away.
+On the iPad and Mac only the Inbox goes with you from one session to the next (any other panel closes
+with its session, unless that stays in a pane); a nudge isn't shown for a request the tab has.
 
 ### VIEW-9 · Diff — shipped
 

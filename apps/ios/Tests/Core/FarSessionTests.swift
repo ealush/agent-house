@@ -131,7 +131,7 @@ private func settle(_ done: () -> Bool) async throws {
     func panels(_ reach: MachineReach) -> Set<SceneSnapshot.Panel> { Set(SceneSnapshot.Panel.allCases.filter { $0.works(reach) }) }
     let all = Set(SceneSnapshot.Panel.allCases)
     #expect(panels(.here) == all)
-    #expect(panels(MachineReach(mac, on: try house(4))) == [.diff, .queue])
+    #expect(panels(MachineReach(mac, on: try house(4))) == [.inbox, .diff, .queue])
     #expect(panels(MachineReach(mac, on: try house(5))) == all.subtracting([.files, .stack]))
     #expect(panels(MachineReach(mac, on: try house(6))) == all.subtracting([.stack]))
     #expect(panels(MachineReach(mac, on: try house(9))) == all)

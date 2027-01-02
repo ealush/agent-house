@@ -1522,7 +1522,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
     private func panelActions() -> [UIMenuElement] {
         // Only what this session has: no Diff or Stack without a branch, no Queue or Snapshots
         // in a shell.
-        SceneSnapshot.Panel.allCases.filter { $0.applies(to: session) }.map { panel in
+        SceneSnapshot.Panel.offered(session, narrow: true).map { panel in
             UIAction(title: panel.title, subtitle: TerminalGlyph.subtitle(panel, session), image: TerminalGlyph.panelImage(panel, session), state: session.panel == panel ? .on : .off) { [weak self] _ in
                 guard let self else { return }
                 session.panel = session.panel == panel ? nil : panel
