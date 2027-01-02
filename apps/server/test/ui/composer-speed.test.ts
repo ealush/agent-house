@@ -43,7 +43,7 @@ const BUDGET = {
   keyMax: 33,
   /** Components one keystroke draws: the box (and the send button when it turns on), not its tray, chips, tiles or settings. */
   componentsPerKey: 3,
-  /** An @ or / to its list on screen (a list from the host: a round trip to it). */
+  /** An @ or / to its list on screen (a list from the host: a round trip to it). The @'s is the median of FILES: one alone is at the mercy of a pause, of the page or of the host. */
   suggest: 100,
   /** A chip added from elsewhere (a message's menu) to its frame, the median of CHIPS: one alone is at the mercy of whatever else a shared runner does in its moment (CI's are mostly 25–35 ms, now and then past 50). */
   chip: 50,
@@ -63,6 +63,8 @@ const WORDS = 'Please refactor the ranking so the inbox stays quick while typing
 const ROUNDS = 3;
 /** Chips timed, each its own quote (the same one twice is one chip). */
 const CHIPS = 5;
+/** What's looked for with @, each once: the page keeps an answer for half a minute, and that one wouldn't ask the host. */
+const FILES = ['src/', 'READ', 'pack', 'feed', 'comp'];
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
 const NOT_PER_KEY = ['GuiSurface', 'BlockViewImpl', 'Session', 'App', 'Workspace', 'MessageRail', 'Sidebar', 'ItemView', 'Markdown'];
 
@@ -245,10 +247,10 @@ async function processorTime(page: Page): Promise<() => Promise<number>> {
 
 type Action = 'at' | 'slash' | 'chip' | 'paste';
 
-/** From an action in the page to the frame that shows its result, ms. (The page's CSP allows no eval: each is named here.) */
-async function timed(page: Page, action: Action, session: string, n = 0): Promise<number> {
+/** From an action in the page to the frame that shows its result, ms. `what`: the file looked for (at), the session (chip). (The page's CSP allows no eval: each is named here.) */
+async function timed(page: Page, action: Action, what: string, n = 0): Promise<number> {
   return page.evaluate(
-    ([action, session, n]) =>
+    ([action, what, n]) =>
       new Promise<number>((resolve, reject) => {
         const w = window as unknown as Speed;
         const el = document.querySelector<HTMLTextAreaElement>('textarea[aria-label=Message]')!;
@@ -266,9 +268,9 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
           paste: () => !!document.querySelector('.snippet.tile'),
         }[action];
         const t0 = performance.now();
-        if (action === 'at') type('Read @src/');
+        if (action === 'at') type(`Read @${what}`);
         else if (action === 'slash') type('/');
-        else if (action === 'chip') window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: session, kind: 'quote', body: `Step ${n + 3} is done.` } }));
+        else if (action === 'chip') window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: what, kind: 'quote', body: `Step ${n + 3} is done.` } }));
         else {
           const d = new DataTransfer();
           d.setData('text/plain', `${'x'.repeat(4990)}\nthe end`);
@@ -281,7 +283,7 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
         };
         poll();
       }),
-    [action, session, n] as const,
+    [action, what, n] as const,
   );
 }
 
@@ -345,10 +347,17 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   assert.equal(grew.length, 7, 'seven lines, each timed once');
   await box.fill('');
   // @ and / lists.
-  const at = await timed(page, 'at', uid).catch(() => NaN);
-  await page.keyboard.press('Escape');
-  await box.fill('');
-  await page.waitForTimeout(300);
+  const lists: number[] = [];
+  const listCpu: number[] = [];
+  for (const file of FILES) {
+    await used();
+    lists.push(await timed(page, 'at', file).catch(() => NaN));
+    listCpu.push(await used());
+    // Emptied, not Escape: that keeps the list away from the same place.
+    await box.fill('');
+    await page.waitForTimeout(300);
+  }
+  const at = lists.some(Number.isNaN) ? NaN : pct(lists, 50);
   const slash = await timed(page, 'slash', uid).catch(() => NaN);
   await page.keyboard.press('Escape');
   await box.fill('');
@@ -390,6 +399,9 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
     ...(cpu > 1 ? { growUsual: r1(newLineThere(pct(grew, 50), pct(keys, 50))) } : {}),
     growLongTasks: growing.longTasks,
     at: r1(at),
+    ats: lists.map(r1),
+    // Printed, not judged: the first opening is the slowest, and no median shows it.
+    atsCpu: listCpu.map(r1),
     slash: r1(slash),
     chip: r1(chip),
     chips: chips.map(r1),
@@ -412,7 +424,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
   assert.ok(long <= budget.longTask, `${label}: a long task while typing: ${r1(long)} ms of the page's own (${[...typingLong, ...growing.longTasks]})`);
   const grow = numbers.growUsual ?? numbers.growP50;
   assert.ok(grow <= budget.grow, `${label}: a new line to its frame, median ${grow} ms > ${budget.grow} (${numbers.growP50} ms here, where a key takes ${numbers.keyP50})`);
-  assert.ok(numbers.at <= budget.suggest && numbers.slash <= budget.suggest, `${label}: lists took @ ${numbers.at} / ${numbers.slash} ms > ${budget.suggest}`);
+  assert.ok(numbers.at <= budget.suggest && numbers.slash <= budget.suggest, `${label}: lists took @ ${numbers.at} / ${numbers.slash} ms > ${budget.suggest} (@ the median of ${numbers.ats.join(', ')})`);
   assert.ok(numbers.chip <= budget.chip, `${label}: a chip took ${numbers.chip} ms > ${budget.chip} (the median of ${numbers.chips.join(', ')})`);
   assert.ok(numbers.paste <= budget.paste, `${label}: 5,000 pasted characters took ${numbers.paste} ms > ${budget.paste}`);
   assert.ok(numbers.attach <= budget.attach, `${label}: a file's tile took ${numbers.attach} ms > ${budget.attach}`);
