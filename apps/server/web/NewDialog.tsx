@@ -17,6 +17,7 @@ import { showError } from './ask.tsx';
 import { sayNotStarted } from './askMore.ts';
 import { toast } from './toast.tsx';
 import { look } from './agents.ts';
+import { useAgentLine } from './agentLine.ts';
 import { frontAgents } from './frontAgents.ts';
 import { useKeepChosen } from './heldList.ts';
 import { AgentLogo } from './logos.tsx';
@@ -1115,6 +1116,9 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   );
 
   const who = preset?.name ?? 'The agent';
+  const agentLine = useAgentLine(preset?.id);
+  // Nothing else to explain: the line under the folder says what Send does.
+  const placeIsCalm = !why && !(machine && !on) && !(on && cantStart(on)) && !isNew && !naming && !(on && outside && !settling) && !(shown && DIR_PROBLEM[shown]) && !(lacks && lacks.on === machine);
   const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you in a project you’ve trusted before, and to its Space’s folder once you have. In a new one, you’re asked once.`;
   // Beside a folder's name, the folder it's in.
   const parentOf = (p: string) => {
@@ -1146,8 +1150,16 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
   const wondered = useRef(false);
   if (isRepo === undefined) wondered.current = true;
   const holdsTree = supportsCheckouts && !isShell && !isNew && !resume && (isRepo === undefined || (!isRepo && wondered.current && !touched.current));
+  const treeRoom = useRef<HTMLSpanElement>(null);
+  // Alone on its line it goes on holding that line.
+  useLayoutEffect(() => {
+    const el = treeRoom.current;
+    if (!el) return;
+    el.removeAttribute('data-no');
+    if (isRepo === false && el.offsetTop === (el.previousElementSibling as HTMLElement | null)?.offsetTop) el.setAttribute('data-no', '');
+  }, [isRepo, holdsTree, preset?.id]);
   const heldTree = holdsTree && (
-    <span className="ns-set held" aria-hidden="true">
+    <span ref={treeRoom} className="ns-set held" aria-hidden="true">
       <span className="ns-set-name">Worktree</span> <span className="ns-set-value">{worktree ? 'Own' : 'Shared'}</span>
     </span>
   );
@@ -1522,8 +1534,11 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
             <p><span className="dot busy" aria-hidden="true" /> <span>Starting {who}…</span></p>
           </div>
         )}
+        <div className="ns-who">
         {agents.length > 0 && (
+          <div className="ns-agents-box">
           <div
+            ref={agentLine}
             className="ns-agents"
             role="radiogroup"
             aria-label="Agent"
@@ -1549,13 +1564,15 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
                 onClick={() => (p.command ? pickAgent(p.id) : setPresetId(p.id))}
               >
                 <span className="chip xl">
-                  <AgentLogo id={p.command ? p.id : 'shell'} size={28} />
+                  <AgentLogo id={p.command ? p.id : 'shell'} size={34} />
                 </span>
                 <span className="ns-tile-name" data-name={p.command ? p.name : 'Shell'}>{p.command ? p.name : 'Shell'}</span>
               </button>
             ))}
           </div>
+          </div>
         )}
+        {preset && <h3 className="ns-picked">{preset.command ? who : 'Shell'}</h3>}
         <div className="ns-where">
         <Popover
           up={false}
@@ -1654,6 +1671,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
             )}
           </Popover>
         )}
+        </div>
+        {placeIsCalm && <p className="ns-lead">{isShell ? 'Send starts it, with a command or without.' : 'Send starts it, with a message or without.'}</p>}
         </div>
         {(why || (machine && !on) || (on && cantStart(on))) && (
           <p className="hint" role="status">

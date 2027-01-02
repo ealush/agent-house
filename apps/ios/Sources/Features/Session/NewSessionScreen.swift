@@ -736,8 +736,16 @@ struct NewSessionScreen: View {
     #else
     @ScaledMetric(relativeTo: .body) private var chipHeight: CGFloat = 36
     #endif
-    /// An agent's capsule and the folder's: with the 8 between two lines a finger has 44.
-    @ScaledMetric(relativeTo: .body) private var choice: CGFloat = 36
+    /// An agent's mark, and the least room one has in its row with its name under it.
+    @ScaledMetric(relativeTo: .caption) private var mark: CGFloat = 56
+    @ScaledMetric(relativeTo: .caption) private var cell: CGFloat = 70
+    /// Over the keyboard the marks are smaller, a finger's size still.
+    @ScaledMetric(relativeTo: .caption) private var lowMark: CGFloat = 44
+    @ScaledMetric(relativeTo: .caption) private var lowCell: CGFloat = 62
+    private static let largestMark: CGFloat = 84
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The on-screen keyboard is up.
+    @State private var keyboardUp = false
     /// How tall what's under the agents is: they have the rest of the room.
     @State private var under: CGFloat = 0
     /// Each ask for the keyboard (the box's text takes it on a change).
@@ -754,8 +762,6 @@ struct NewSessionScreen: View {
     private static let isMac = true
     #else
     private static let isMac = false
-    /// Elsewhere the options are chips over the box.
-    private var optionsMenu: AnyView? { nil }
     #endif
 
     /// The window's height, on a Mac: where the group stands.
@@ -800,6 +806,14 @@ struct NewSessionScreen: View {
                 draft.choose(folder: folder)
             } else { scene.toast("Drop a folder on this Mac to start there") }
         }
+        #if !targetEnvironment(macCatalyst)
+        .task {
+            for await up in NotificationCenter.default.notifications(named: UIResponder.keyboardWillShowNotification).map({ _ in true }) { rides(up) }
+        }
+        .task {
+            for await up in NotificationCenter.default.notifications(named: UIResponder.keyboardWillHideNotification).map({ _ in false }) { rides(up) }
+        }
+        #endif
         .task { await draft.load() }
         .task(id: draft.machine) { await scene.hub?.readMachines() }
         // With a keyboard attached the box takes it as the screen comes in, and whenever the
@@ -845,27 +859,23 @@ struct NewSessionScreen: View {
     #if targetEnvironment(macCatalyst)
     // MARK: The Mac's
 
-    /// One group: which agent, where, what to say, and what was changed about how. The box stands at
-    /// the window's middle (49% of its height, the bar's included) and stays there as the options
-    /// under it come and go. Once it starts, the choices go and the box is where a session's is.
+    /// One group in the middle of the window: which agent, its name, where, then every setting under the
+    /// box. The box stays at the window's middle (49% of its height, the bar's included). Once it starts,
+    /// the choices go and the box is where a session's is.
     @ViewBuilder private var desk: some View {
         if choosing {
-            VStack(alignment: .leading, spacing: MacSpace.s) {
-                Spacer(minLength: MacSpace.l)
-                if let error = draft.error { Banner(text: error, tone: .error) }
-                FlowLayout(alignment: .leading, spacing: MacSpace.s) {
-                    ForEach(draft.presets, id: \.id) { macAgent($0) }
+            let above = max(0, deskHeight * 0.49 - Self.bar - ComposerSize.box / 2 - MacSpace.s)
+            ScrollView {
+                VStack(spacing: 22) {
+                    if let error = draft.error { Banner(text: error, tone: .error) }
+                    marks(low: false)
+                    identity(brief: false)
                 }
-                HStack(spacing: MacSpace.xs) {
-                    folderLine
-                    if let machines = draft.machines { machineLine(machines) }
-                }
-                hint
+                .frame(maxWidth: .infinity, minHeight: above)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: max(0, deskHeight * 0.49 - Self.bar - ComposerSize.box / 2 - MacSpace.s), alignment: .bottom)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: above)
             .padding(.horizontal, SessionScreen.gutter)
-            .padding(.bottom, MacSpace.s)
             .transition(.opacity)
         } else {
             conversation.frame(maxHeight: .infinity)
@@ -879,54 +889,18 @@ struct NewSessionScreen: View {
             }
             .zIndex(1)
         if choosing {
-            Group { if let preset = draft.preset, !preset.isShell { settings(preset) } }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, SessionScreen.gutter)
-                .padding(.top, MacSpace.xs)
-                .transition(.opacity)
-            Spacer(minLength: MacSpace.l)
+            ScrollView {
+                if let preset = draft.preset { settings(preset).padding(.top, MacSpace.m) }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity)
+            .padding(.horizontal, SessionScreen.gutter)
+            .transition(.opacity)
         }
     }
 
     /// The window bar's height, over the page.
     private static let bar: CGFloat = 52
-
-    /// Every option with its value, behind one control in the box.
-    private var optionsMenu: AnyView? {
-        guard let preset = draft.preset else { return nil }
-        return AnyView(Menu {
-            if !preset.isShell { settingChips(preset, inMenu: true) }
-            Divider()
-            Button("More…", systemImage: "ellipsis") { showingMore = true }
-        } label: { ComposerOptionsGlyph() }
-            .menuOrder(.fixed)
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .fixedSize()
-            .tint(.primary)
-            .help("Model, Effort, Permissions and More")
-            .accessibilityLabel("Options"))
-    }
-
-    private func macAgent(_ p: PresetDTO) -> some View {
-        let on = p.id == draft.presetID
-        let name = p.isShell ? "Shell" : p.name
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return Button { draft.choose(preset: p) } label: {
-            HStack(spacing: MacSpace.s) {
-                AgentMark(agent: p.isShell ? nil : p.id, size: 20)
-                Text(name).font(.ah(.body).weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.text : theme.text2).lineLimit(1)
-            }
-            .padding(.horizontal, MacSpace.s)
-            .frame(height: 32)
-            .background(on ? theme.text.opacity(0.1) : .clear, in: shape)
-            .contentShape(shape)
-            .ahHover(mac: shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-    }
     #endif
 
     // MARK: Header (iPad)
@@ -990,36 +964,63 @@ struct NewSessionScreen: View {
 
     // MARK: What it starts with
 
-    /// One group on the box, in reach of the thumb that writes in it: which agent, where, and every setting
-    /// it starts with. It moves up with the box, all of it in sight over the keyboard, and scrolls where
-    /// there's less room than it takes (a small phone, the largest text).
+    /// The middle of the screen, where the conversation will be: the agents to start, the one picked
+    /// by name, where it starts, then every setting. All of it is on the page at rest; where that's more
+    /// than a small phone has, the page scrolls. With less room (the keyboard, a phone on its side) the name and the
+    /// line under the folder, which only say again, go first.
     private var stage: some View {
         GeometryReader { proxy in
+            let brief = proxy.size.height < 560, low = keyboardUp && brief
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let error = draft.error { Banner(text: error, tone: .error).padding(.horizontal, 12) }
-                    WithinHeight(height: max(0, proxy.size.height - under - 36)) { agents }
-                    VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            // Beside each other, or the machine under the folder where both don't fit on a line.
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 12) { places }
-                                VStack(alignment: .leading, spacing: 8) { places }
+                VStack(spacing: low ? 12 : 20) {
+                    if let error = draft.error { Banner(text: error, tone: .error).padding(.horizontal, 20) }
+                    if keyboardUp || typeSize.isAccessibilitySize {
+                        WithinHeight(height: max(0, proxy.size.height - under - (low ? 28 : 44))) {
+                            ViewThatFits(in: .vertical) {
+                                marks(low: low)
+                                AgentLine(presets: draft.presets, picked: draft.preset?.id, width: proxy.size.width, cell: low ? lowCell : cell, mark: min(low ? lowMark : mark, Self.largestMark)) { agentTile($0, low: low) }
                             }
-                            hint
                         }
-                        .padding(.horizontal, 16)
+                    } else {
+                        marks(low: false)
+                    }
+                    VStack(spacing: low ? 10 : 18) {
+                        identity(brief: brief)
                         if let preset = draft.preset { settings(preset) }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { under = $0 }
                 }
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .bottomLeading)
+                .padding(.vertical, low ? 8 : 12)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .defaultScrollAnchor(.bottom)
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private func rides(_ up: Bool) {
+        guard up != keyboardUp else { return }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { keyboardUp = up }
+    }
+
+    /// The picked agent's name, then where it starts, then what the first message does.
+    private func identity(brief: Bool) -> some View {
+        VStack(spacing: 2) {
+            if !brief, let preset = draft.preset {
+                Text(preset.isShell ? "Shell" : preset.name)
+                    .font(.ah(.title2).weight(.semibold))
+                    .contentTransition(.opacity)
+            }
+            // Beside each other, or the machine under the folder where both don't fit on a line.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { places }
+                VStack(spacing: 4) { places }
+            }
+            hint(brief: brief)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
     }
 
     @ViewBuilder private var places: some View {
@@ -1027,41 +1028,51 @@ struct NewSessionScreen: View {
         if let machines = draft.machines { machineLine(machines) }
     }
 
-    /// Every agent there is to start, in sight at once, as many to a line as fit. Where they'd push
-    /// something off the page (an iPad's narrow window over the keyboard, a small phone, the largest text)
-    /// they're one line that scrolls sideways, the picked one first: neither it nor a setting is ever hidden.
-    private var agents: some View {
-        ViewThatFits(in: .vertical) {
-            FlowLayout(alignment: .leading, spacing: 8) { ForEach(draft.presets, id: \.id) { agentCapsule($0) } }
-                .padding(.horizontal, 12)
-            AgentLine(presets: draft.presets, picked: draft.preset?.id) { agentCapsule($0) }
+    /// Every agent there is to start, marks with their names, in rows as even as they come and centered.
+    private func marks(low: Bool) -> some View {
+        MarkRows(cell: low ? lowCell : cell, gap: low ? 8 : 12) {
+            ForEach(draft.presets, id: \.id) { agentTile($0, low: low) }
         }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
     }
 
-    /// An agent to start: its mark and name with an edge of its own, the one picked filled with ink's tint.
-    private func agentCapsule(_ p: PresetDTO) -> some View {
+    /// An agent to start: its mark, ringed when it's the one picked, and its name under that.
+    private func agentTile(_ p: PresetDTO, low: Bool) -> some View {
         let on = p.id == draft.presetID
         let name = p.isShell ? "Shell" : p.name
+        // At the largest text the name grows as asked; the mark stops where it would take the page.
+        let size = min(low ? lowMark : mark, Self.largestMark)
+        let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
         return Button {
             Haptics.selection()
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { draft.choose(preset: p) }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.2)) { draft.choose(preset: p) }
         } label: {
-            HStack(spacing: 7) {
-                AgentMark(agent: p.isShell ? nil : p.id, size: 18)
-                Text(name).font(.ah(.callout).weight(on ? .semibold : .regular)).foregroundStyle(theme.text).lineLimit(1)
+            VStack(spacing: low ? 4 : 6) {
+                AgentMark(agent: p.isShell ? nil : p.id, size: size * 0.55)
+                    .frame(width: size, height: size)
+                    .background(on ? theme.accentTint : theme.raised, in: shape)
+                    .modifier(MarkEdge(on: on, shape: shape))
+                    .ahHover(shape)
+                // A long name is a touch smaller before it's cut.
+                Text(name)
+                    .font(.ah(.caption).weight(on ? .semibold : .regular)).foregroundStyle(on ? theme.text : theme.muted)
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .modifier(StartChoice(on: on, height: choice))
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(AhPressStyle(hover: false))
-        .ahHover(Capsule())
         .id(p.id)
         .accessibilityLabel(name)
+        .accessibilityIdentifier("new-session-agent")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
-    /// Under the folder: why it isn't on the machine last used, then what the folder needs first.
+    /// Under the agent: why it isn't on the machine last used, then what the first message does,
+    /// or what the folder needs first.
     @ViewBuilder
-    private var hint: some View {
+    private func hint(brief: Bool) -> some View {
         Group {
             if let note = draft.machineNote { Label(note, systemImage: "desktopcomputer").foregroundStyle(theme.text2) }
             if let problem = draft.machineProblem ?? draft.dirProblem {
@@ -1069,6 +1080,9 @@ struct NewSessionScreen: View {
             } else if draft.dirState == .new {
                 Label("Starting makes \(draft.folderName) in \((draft.cwd as NSString).deletingLastPathComponent)", systemImage: "folder.badge.plus")
                     .foregroundStyle(theme.text2)
+            } else if !draft.gitUnanswered, !brief {
+                Text(draft.preset?.isShell == true ? "Send starts it, with a command or without." : "Send starts it, with a message or without.")
+                    .foregroundStyle(theme.muted)
             }
             if draft.gitUnanswered {
                 VStack(alignment: .leading, spacing: 0) {
@@ -1084,7 +1098,8 @@ struct NewSessionScreen: View {
             }
         }
         .font(.ah(.callout))
-        .multilineTextAlignment(.leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     /// Said once, until you've answered: what this project's checkouts lack, or what it proposes.
@@ -1093,7 +1108,7 @@ struct NewSessionScreen: View {
         let v = draft.setupHere, asks = v.flatMap(SetupWords.asks), unread = draft.gitUnanswered ? nil : draft.setupUnread
         let settled = draft.notStarted && draft.sendSays == nil
         if asks != nil || unread != nil || settled {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 0) {
                 Text("\(Text(draft.notStarted ? "Not started yet. " : "").fontWeight(.semibold))\([unread, asks, settled && v != nil ? "Its setup is known now." : nil].compactMap(\.self).joined(separator: " "))")
                     .font(.ah(.footnote)).foregroundStyle(theme.text2).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("new-session-setup-asks")
@@ -1107,39 +1122,40 @@ struct NewSessionScreen: View {
                 .font(.ah(.footnote).weight(.semibold))
                 .buttonStyle(.borderless)
             }
-            .frame(maxWidth: Self.isMac ? nil : 420, alignment: .leading)
-            .padding(.horizontal, Self.isMac ? 8 : 16)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 16)
         }
     }
 
-    /// Model, effort, permissions and More, each a tap from its menu: as many to a row as fit,
-    /// each at its own width, never squeezed into a cut-off or wrapped label.
+    /// Model, effort, permissions and the rest, centered under the agent: as many to a row as fit,
+    /// each at its own width, never squeezed into a cut-off or wrapped label. Every one of them is
+    /// here, on a Mac as on a phone.
     private func settings(_ preset: PresetDTO) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 10) {
             settingLine(preset)
             setupAsk
             if preset.trust != nil {
                 TrustFolderToggle(agent: preset.name, once: draft.trustsOnce, on: $draft.trust)
-                    // Its switch near its words on a wide page.
-                    .frame(maxWidth: Self.isMac ? nil : 420, alignment: .leading)
-                    .padding(.horizontal, Self.isMac ? 8 : 16)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .padding(.horizontal, 16)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func settingLine(_ preset: PresetDTO) -> some View {
-        FlowLayout(alignment: .leading, spacing: 8) {
+        FlowLayout(alignment: .center, spacing: 8) {
             if !preset.isShell { settingChips(preset) }
-            if !Self.isMac { moreChip }
+            moreChip
         }
-        // A Mac drew each menu's chip as its own pull-down, squat and boxed beside More's glass
-        // capsule: the label as written, as the folder line's.
+        // A Mac drew each menu's chip as its own pull-down, squat and boxed: the label as written.
         #if targetEnvironment(macCatalyst)
         .menuStyle(.button)
         .buttonStyle(.plain)
-        #else
-        .padding(.horizontal, 12)
         #endif
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
     }
 
     /// "in orbit-web", the folder's name a menu of the host's projects and the ways to another.
@@ -1147,8 +1163,8 @@ struct NewSessionScreen: View {
 
     /// "in", then the capsule that says where: only that is the button.
     private func placed(_ word: String, @ViewBuilder _ menu: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            if !Self.isMac { Text(word).font(.ah(.callout)).foregroundStyle(theme.muted).accessibilityHidden(true) }
+        HStack(spacing: 6) {
+            Text(word).font(.ah(.title3)).foregroundStyle(theme.muted).accessibilityHidden(true)
             menu()
         }
     }
@@ -1182,11 +1198,11 @@ struct NewSessionScreen: View {
             HStack(spacing: 5) {
                 Image(systemName: draft.dirState == .new ? "folder.badge.plus" : "folder")
                     .imageScale(.small)
-                    .foregroundStyle(draft.dirProblem != nil ? theme.danger : theme.text)
-                Text(draft.folderName).foregroundStyle(draft.dirProblem != nil ? theme.danger : theme.text).lineLimit(1)
+                    .foregroundStyle(draft.dirProblem != nil ? theme.danger : theme.accent)
+                Text(draft.folderName).foregroundStyle(draft.dirProblem != nil ? theme.danger : theme.accent).lineLimit(1)
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(theme.muted)
             }
-            .modifier(PlaceLine(height: choice))
+            .modifier(PlaceLine(control: control))
         }
         .menuOrder(.fixed)
         // A Mac's pull-down drew only the label's first words and picture ("in" and the
@@ -1211,11 +1227,11 @@ struct NewSessionScreen: View {
             HStack(spacing: 5) {
                 Image(systemName: "desktopcomputer")
                     .imageScale(.small)
-                    .foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.text)
-                Text(name).foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.text).lineLimit(1)
+                    .foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.accent)
+                Text(name).foregroundStyle(draft.machineProblem != nil ? theme.danger : theme.accent).lineLimit(1)
                 Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(theme.muted)
             }
-            .modifier(PlaceLine(height: choice))
+            .modifier(PlaceLine(control: control))
         }
         .menuOrder(.fixed)
         #if targetEnvironment(macCatalyst)
@@ -1228,11 +1244,10 @@ struct NewSessionScreen: View {
     }
 
     /// Model, effort and permissions, as a running session's chips show them.
+    /// Every one of them, on the page.
     @ViewBuilder
-    /// The Mac shows only the changed ones under its box; `inMenu`, all of them, as its menu's lines.
-    private func settingChips(_ preset: PresetDTO, inMenu: Bool = false) -> some View {
-        let all = inMenu || !Self.isMac
-        if let models = preset.models, !models.isEmpty, all || draft.model != preset.defaultModel || !draft.customModel.isEmpty {
+    private func settingChips(_ preset: PresetDTO) -> some View {
+        if let models = preset.models, !models.isEmpty {
             let current = models.first { $0.id == draft.model }
             Menu {
                 Picker("Model", selection: Binding(get: { draft.model }, set: { draft.choose(model: $0) })) {
@@ -1240,25 +1255,25 @@ struct NewSessionScreen: View {
                     ForEach(models, id: \.id) { m in Text(m.name).tag(Optional(m.id)) }
                 }
             } label: {
-                chip("Model", "cpu", current?.name ?? (draft.customModel.isEmpty ? nil : draft.customModel), inMenu: inMenu, usual: preset.defaultModel)
+                chip("Model", "cpu", current?.name ?? (draft.customModel.isEmpty ? nil : draft.customModel))
             }
             .menuOrder(.fixed)
             .tint(.primary)
         }
         let levels = LaunchState.levels(preset, model: draft.model)
-        if !levels.isEmpty, all || draft.effort != preset.defaultEffort {
+        if !levels.isEmpty {
             Menu {
                 Picker("Effort", selection: Binding(get: { draft.effort }, set: { draft.choose(effort: $0) })) {
                     Text("Default\(preset.defaultEffort.map { " · \(LaunchState.effortName($0))" } ?? "")").tag(String?.none)
                     ForEach(levels, id: \.self) { Text(LaunchState.effortName($0)).tag(Optional($0)) }
                 }
             } label: {
-                chip("Effort", "gauge.with.dots.needle.50percent", draft.effort.map { LaunchState.effortName($0) + (Self.isMac && !inMenu ? " effort" : "") }, inMenu: inMenu, usual: preset.defaultEffort.map(LaunchState.effortName))
+                chip("Effort", "gauge.with.dots.needle.50percent", draft.effort.map { LaunchState.effortName($0) + (Self.isMac ? " effort" : "") })
             }
             .menuOrder(.fixed)
             .tint(.primary)
         }
-        if let modes = preset.modes, modes.count > 1, all || draft.mode != "default" {
+        if let modes = preset.modes, modes.count > 1 {
             let current = modes.first { $0.id == draft.mode }
             Menu {
                 Picker("Permissions", selection: $draft.mode) {
@@ -1268,12 +1283,12 @@ struct NewSessionScreen: View {
                     }
                 }
             } label: {
-                chip("Permissions", current?.dangerous == true ? "exclamationmark.shield.fill" : "lock.shield", current.map { Self.isMac && !inMenu && ["plan", "auto"].contains($0.id) ? "\($0.name) mode" : $0.name }, danger: current?.dangerous == true, inMenu: inMenu)
+                chip("Permissions", current?.dangerous == true ? "exclamationmark.shield.fill" : "lock.shield", current.map { Self.isMac && ["plan", "auto"].contains($0.id) ? "\($0.name) mode" : $0.name }, danger: current?.dangerous == true)
             }
             .menuOrder(.fixed)
             .tint(.primary)
         }
-        if draft.placesSpaces && (!draft.availableSpaces.isEmpty || draft.spaceName != nil) && (all || draft.spaceName != draft.folderSpace) {
+        if draft.placesSpaces && (!draft.availableSpaces.isEmpty || draft.spaceName != nil) {
             // "No Space", then the host's Spaces; the folder's project's is marked.
             let folderSpace = draft.folderSpace
             let listed = draft.availableSpaces
@@ -1292,13 +1307,13 @@ struct NewSessionScreen: View {
                     }
                 }
             } label: {
-                chip("Space", "square.stack.3d.up", draft.spaceName ?? "No Space", inMenu: inMenu)
+                chip("Space", "square.stack.3d.up", draft.spaceName ?? "No Space")
             }
             .menuOrder(.fixed)
             .tint(.primary)
             .accessibilityLabel("Space, \(draft.spaceName ?? "none")")
             .accessibilityIdentifier("new-session-space")
-        } else if !draft.placesSpaces, draft.supportsVirtualSpaces, !draft.availableSpaces.isEmpty || draft.spaceName != nil, all || draft.spaceName != nil {
+        } else if !draft.placesSpaces, draft.supportsVirtualSpaces, !draft.availableSpaces.isEmpty || draft.spaceName != nil {
             let spaceOptions: [String] = {
                 var list = draft.availableSpaces
                 if let current = draft.spaceName, !list.contains(current) { list.insert(current, at: 0) }
@@ -1312,12 +1327,12 @@ struct NewSessionScreen: View {
                     }
                 }
             } label: {
-                chip("Space", "square.stack.3d.up", draft.spaceName, inMenu: inMenu)
+                chip("Space", "square.stack.3d.up", draft.spaceName)
             }
             .menuOrder(.fixed)
             .tint(.primary)
         }
-        if draft.supportsSupervision && (!draft.availableChiefs.isEmpty || draft.supervisionChoice != .independent || draft.spaceName != nil) && (all || draft.supervisionChoice != .independent) {
+        if draft.supportsSupervision && (!draft.availableChiefs.isEmpty || draft.supervisionChoice != .independent || draft.spaceName != nil) {
             Menu {
                 Picker("Supervision", selection: $draft.supervisionChoice) {
                     Label("Independent", systemImage: "person").tag(NewSessionDraft.SupervisionChoice.independent)
@@ -1332,20 +1347,20 @@ struct NewSessionScreen: View {
                 case .chief: "crown.fill"
                 case .worker: "person.2.fill"
                 }
-                chip("Supervision", symbol, draft.supervisionLabel, inMenu: inMenu)
+                chip("Supervision", symbol, draft.supervisionLabel)
             }
             .menuOrder(.fixed)
             .tint(.primary)
         }
-        if let v = draft.setupHere, all || SetupWords.value(v).asks {
+        if let v = draft.setupHere {
             Button { settingUp = draft.setupPage() } label: {
-                chip("Setup", "shippingbox", inMenu ? SetupWords.value(v).says : SetupWords.chip(v), inMenu: inMenu)
+                chip("Setup", "shippingbox", SetupWords.chip(v))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Setup of new checkouts, \(SetupWords.value(v).says)")
             .accessibilityIdentifier("new-session-setup")
         } else if draft.setupSlow {
-            chip("Setup", "shippingbox", inMenu ? "Checking…" : "Checking the setup…", inMenu: inMenu)
+            chip("Setup", "shippingbox", "Checking the setup…")
                 .accessibilityIdentifier("new-session-setup-checking")
         }
     }
@@ -1358,19 +1373,7 @@ struct NewSessionScreen: View {
 
     /// A setting's chip: its glyph, a quiet label and the value in force ("Model Opus 5.5"),
     /// glass as a running session's are.
-    @ViewBuilder
-    private func chip(_ name: String, _ symbol: String, _ value: String?, danger: Bool = false, quiet: Bool = false, inMenu: Bool = false, usual: String? = nil) -> some View {
-        if inMenu {
-            // A menu's line: what it sets, its value under it.
-            Text(name)
-            Text(value ?? usual.map { "Default · \($0)" } ?? "Default")
-            Image(systemName: symbol)
-        } else {
-            settingChip(name, symbol, value, danger: danger, quiet: quiet)
-        }
-    }
-
-    private func settingChip(_ name: String, _ symbol: String, _ value: String?, danger: Bool, quiet: Bool) -> some View {
+    private func chip(_ name: String, _ symbol: String, _ value: String?, danger: Bool = false, quiet: Bool = false) -> some View {
         HStack(spacing: 4) {
             if !Self.isMac || danger { Image(systemName: symbol).imageScale(.small).foregroundStyle(Self.isMac ? theme.danger : value == nil ? theme.muted : theme.text2) }
             // At its default it says what it sets ("Model"); chosen, the value ("Opus 5.5").
@@ -1432,7 +1435,7 @@ struct NewSessionScreen: View {
     @ViewBuilder
     private var box: some View {
         if let box = draft.box {
-            ComposerBox(composer: box, role: .newSession(draft, start: send), scene: scene, maxTextHeight: nil, options: optionsMenu, keyboardAsk: keyboardAsk, sendSays: draft.sendSays != nil) {
+            ComposerBox(composer: box, role: .newSession(draft, start: send), scene: scene, maxTextHeight: nil, keyboardAsk: keyboardAsk, sendSays: draft.sendSays != nil) {
                 if draft.dictates?.isDictating != true { sendButton(empty: box.isEmpty) }
             }
         } else {
@@ -1481,27 +1484,108 @@ struct NewSessionScreen: View {
     }
 }
 
-/// The agents on one line, the one picked as it comes up leading it: it keeps its order from then on.
-private struct AgentLine<Capsule: View>: View {
+/// The edge that makes a mark a button: the accent round the one picked, stronger for all with Increase Contrast.
+private struct MarkEdge: ViewModifier {
+    let on: Bool
+    let shape: RoundedRectangle
+    @Environment(\.theme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            shape.strokeBorder(on ? theme.accent : theme.answer(contrast == .increased ? \.strong : \.edge, on: .surface), lineWidth: on ? 2 : 1).allowsHitTesting(false)
+        }
+    }
+}
+
+/// The agents in rows of equal places, each row centered: as many rows as they need, and as even as they come
+/// (fourteen are 5, 5 and 4 on a phone, 7 and 7 on a wide page).
+private struct MarkRows: Layout {
+    /// The least width one has.
+    let cell: CGFloat
+    let gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let grid = grid(proposal.width ?? cell * CGFloat(subviews.count), subviews)
+        return CGSize(width: proposal.width ?? grid.width * CGFloat(grid.columns), height: CGFloat(grid.rows) * (grid.height + gap) - gap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let grid = grid(bounds.width, subviews)
+        for i in subviews.indices {
+            let row = i / grid.columns
+            let inRow = min(grid.columns, subviews.count - row * grid.columns)
+            let x = bounds.midX + (CGFloat(i % grid.columns) - CGFloat(inRow) / 2) * grid.width
+            subviews[i].place(at: CGPoint(x: x, y: bounds.minY + CGFloat(row) * (grid.height + gap)), proposal: ProposedViewSize(width: grid.width, height: grid.height))
+        }
+    }
+
+    private func grid(_ room: CGFloat, _ subviews: Subviews) -> (columns: Int, rows: Int, width: CGFloat, height: CGFloat) {
+        let count = subviews.count
+        let most = max(1, min(count, Int(room / cell)))
+        let rows = (count + most - 1) / most
+        let columns = (count + rows - 1) / rows
+        let width = min(room / CGFloat(columns), cell * 1.25)
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        return (columns, rows, width, height)
+    }
+}
+
+/// The agents on one line, where the keyboard or the largest text leaves no room for all their rows. The picked
+/// one is in sight; an edge with more past it fades under a chevron, and the line starts with half a mark at its end.
+private struct AgentLine<Tile: View>: View {
     let presets: [PresetDTO]
     let picked: String?
-    @ViewBuilder let capsule: (PresetDTO) -> Capsule
-    @State private var leads: String?
+    let width: CGFloat
+    let cell: CGFloat
+    let mark: CGFloat
+    @ViewBuilder let tile: (PresetDTO) -> Tile
+    @State private var more = More()
+    @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private struct More: Equatable { var before = false, after = false }
+
+    /// As many whole ones as fit, and a half.
+    private var step: CGFloat {
+        let room = width - 12
+        guard CGFloat(presets.count) * cell > room else { return cell }
+        return room / (max(1, (room / cell - 0.5).rounded(.down)) + 0.5)
+    }
+
     var body: some View {
-        let first = leads ?? picked
         ScrollViewReader { reader in
             ScrollView(.horizontal) {
-                HStack(spacing: 8) { ForEach(presets.filter { $0.id == first } + presets.filter { $0.id != first }, id: \.id) { capsule($0) } }
+                HStack(alignment: .top, spacing: 0) { ForEach(presets, id: \.id) { tile($0).frame(width: step) } }
+                    .frame(minWidth: max(0, width - 24))
             }
             .contentMargins(.horizontal, 12, for: .scrollContent)
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onChange(of: picked) { _, id in withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(id) } }
+            .onScrollGeometryChange(for: More.self) {
+                More(before: $0.contentOffset.x + $0.contentInsets.leading > 1, after: $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width + $0.contentInsets.trailing - 1)
+            } action: { more = $1 }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(more.before ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing).frame(width: 36)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(more.after ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 36)
+                }
+            }
+            .overlay(alignment: .topLeading) { if more.before { chevron("chevron.left") } }
+            .overlay(alignment: .topTrailing) { if more.after { chevron("chevron.right") } }
+            .onAppear { reader.scrollTo(picked, anchor: .center) }
+            .onChange(of: picked) { _, id in withAnimation(reduceMotion ? nil : .smooth) { reader.scrollTo(id, anchor: .center) } }
         }
-        .onAppear { leads = picked }
-        .onDisappear { leads = nil }
+    }
+
+    private func chevron(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.text2)
+            .frame(width: 20, height: mark)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -1518,38 +1602,18 @@ private struct WithinHeight: Layout {
     }
 }
 
-/// The folder's and the machine's menus: capsules as the agents' are, a control's size on a Mac.
+/// The folder's and the machine's names: a title's size, the accent on the name itself.
 private struct PlaceLine: ViewModifier {
-    let height: CGFloat
+    let control: CGFloat
     func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
         content
-            .font(.ah(.body))
-            .padding(.horizontal, MacSpace.s)
-            .frame(height: 28)
+            .font(.ah(.title3).weight(.medium))
+            .padding(.horizontal, 4)
+            .frame(minHeight: control)
             .contentShape(Rectangle())
+            #if targetEnvironment(macCatalyst)
             .ahHover(mac: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        #else
-        content.font(.ah(.callout).weight(.medium)).modifier(StartChoice(height: height))
-        #endif
-    }
-}
-
-/// What you tap to choose how a session starts: an agent, its folder. A fine edge round each, so none is
-/// a plain word; the one picked is filled too.
-private struct StartChoice: ViewModifier {
-    var on = false
-    let height: CGFloat
-    @Environment(\.theme) private var theme
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 13)
-            .frame(minHeight: height)
-            .background(on ? theme.text.opacity(0.12) : .clear, in: Capsule())
-            .overlay { Capsule().strokeBorder(theme.answer(contrast == .increased ? \.strong : \.edge, on: .surface), lineWidth: 1) }
-            .touchTarget()
+            #endif
     }
 }
 
