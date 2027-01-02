@@ -752,6 +752,8 @@ test('desktop: a row of the sidebar and the highlight behind it move on one spri
   assert.deepEqual(side.highlight, side.sidebar, 'the highlight keeps with its row');
   // The Inbox's rows are left alone: they keep the curve and the time it had.
   await page.evaluate(() => (location.hash = '#inbox'));
+  // (They are on the page while the sidebar is away.)
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
   await page.locator('.inbox-lists [data-flip]').first().waitFor();
   await page.waitForTimeout(1200);
   await watch();

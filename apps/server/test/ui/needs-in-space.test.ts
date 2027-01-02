@@ -202,6 +202,8 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: on a Sp
     for (const w of state.windows) if (w.title !== 'Rotate the keys') Object.assign(w, { space: 'Orbit', project: second });
     return state;
   })());
+  // The page has the rows while the sidebar is away.
+  if (!phone) await page.getByRole('button', { name: 'Hide sidebar' }).click();
   const names = page.locator('main .rows .row .of');
   assert.match(await names.first().innerText(), /studio/, 'among all sessions each says where it is');
   await goTo('Orbit');

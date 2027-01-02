@@ -100,7 +100,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     await page.locator('.team-rows .row', { hasText: 'Retry tests' }).waitFor();
     await teams.click();
     await page.locator('.team-rows').waitFor({ state: 'detached' });
-    const row = page.locator('.session-entry-link', { hasText: 'Payments' });
+    const row = page.locator('.session-entry-link').filter({ has: page.locator('.name', { hasText: 'Payments' }) });
     assert.equal(await row.locator('.queue-count').innerText(), '1 queued');
     assert.match(await row.locator('.working-time').innerText(), /^8m$/, 'no seconds in a list');
     // One question and the fixture's two job decisions need you; the filter counts who works, and its own line says who works under it; the two marks differ in colour.

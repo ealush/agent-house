@@ -4,7 +4,6 @@ import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry, quietly } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
-import { DecisionCard } from './DecisionCard.tsx';
 import { useLate, withLate } from './ownAnswers.ts';
 import { Notices } from './Notices.tsx';
 import { partOf } from './part.tsx';
@@ -36,9 +35,9 @@ import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
 import { handPlace } from './place.ts';
 import { needsYou, needWords, statusWord, unseen } from './status.ts';
-import { behind, cardsOf, long, older, teamLine, useFocusFollows, useLooks, useStanding, useSteadyTaps, type Doing, capital, useOnly } from './inboxLayout.ts';
+import { asNow, behind, capital, cardsOf, doing, long, older, teamLine, useFocusFollows, useLooks, useOnly, useStanding, useSteady, useSteadyTaps, type Doing } from './inboxLayout.ts';
 import { readAsk } from './askView.ts';
-import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
+import { detailNode, sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
 import { SessionActionsContext, sessionItems, sessionSwipes, usePressMenu, type SessionActions } from './PressMenu.tsx';
 import { useNow } from './clock.ts';
 import { NewButton, SectionLabel } from './PageHead.tsx';
@@ -55,10 +54,12 @@ import { newSpace, plainSpaces, spaceOn, useSpaces, type HostSpaces } from './sp
 
 // After a crash only. Its first line stands there until it's here, once the page has nothing else to do: with its answers it grows, and none under it moves (stay.ts).
 const InterruptedCard = partOf(() => import('./InterruptedCard.tsx').then((m) => m.InterruptedCard));
-const InterruptedHead = ({ title }: { title: string }) => (
-  <article className="card card-needs card-interrupted">
+const DecisionCard = partOf(() => import('./DecisionCard.tsx').then((m) => m.DecisionCard));
+/** A card's head, until the card is here. */
+const CardHead = ({ title, icon = 'flag', kind = '' }: { title: string; icon?: 'flag' | 'reload'; kind?: string }) => (
+  <article className={`card card-needs ${kind}`}>
     <div className="card-head">
-      <span className="glow"><span className="chip"><Icon name="reload" size={14} /></span></span>
+      <span className="glow"><span className="chip"><Icon name={icon} size={14} /></span></span>
       <span className="card-title" tabIndex={-1}>{title}</span>
     </div>
   </article>
@@ -99,7 +100,7 @@ type Props = {
   /** In the side panel of this open session (its key): what the others need, the Chiefs and the notices, and neither list, search nor title. What that session asks stands in its own conversation. */
   beside?: string;
   narrow: boolean;
-  /** The sidebar is beside the page: it lists every session and has New session, so the Inbox leaves both to it. */
+  /** The sidebar is beside the page: it lists every session, filters them and has New session, so the Inbox leaves that to it and says what goes on. */
   sidebar: boolean;
   groupBy: InboxGroup;
   setGroupBy: (g: InboxGroup) => void;
@@ -177,7 +178,7 @@ const where = (w: Win, machine: string | null) => {
   return [machine, spaceLabel].filter(Boolean).join(' · ');
 };
 
-// Whether this device keeps the older sessions open or closed; unset, open where no sidebar lists them.
+// Whether this device keeps the older sessions open or closed; unset, open: nothing else lists them where the page does.
 const QUIET_KEY = 'ah.inbox.quiet';
 const quietChoice = () => {
   try {
@@ -250,7 +251,9 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
   const by = groupBy === 'host' && !multiHost ? 'project' : groupBy;
   // The groups side by side, each in a place of its own: whatever a session does, no other group moves sideways.
   // The page is as wide for them in any state, so its title stands still.
-  const wide = useRoomFor(COLUMNS) && !narrow && !chosen && !beside;
+  /** The sidebar has the sessions: the page is what needs you, the Chiefs, what works now and what you were told. */
+  const board = sidebar && !beside;
+  const wide = useRoomFor(COLUMNS) && !narrow && !chosen && !beside && !board;
   const columns = wide && by === 'status' && state.windows.length > 0;
   const waiting = pinsFirst(state.windows.filter((w) => w.status === 'waiting'));
   // In a Space, only what belongs there (needsPlace.ts).
@@ -287,8 +290,7 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
   const isOld = (w: Win) => !only && old.has(w.key) && long(w);
   const [recently, folded] = [rest.filter((w) => !isOld(w)), rest.filter(isOld)];
   const [quietKept, setQuietKept] = useState(quietChoice);
-  // A chosen Space's page is about that Space: all of its sessions, open.
-  const quietOpen = quietKept ? quietKept === 'open' : !sidebar || !!chosen;
+  const quietOpen = quietKept !== 'closed';
   const toggleQuiet = () => {
     const to = quietOpen ? 'closed' : 'open';
     setQuietKept(to);
@@ -321,7 +323,7 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
       key: `interrupted:${i.id}`,
       mark: <Icon name="reload" size={14} />,
       title: i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`,
-      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={answering(clientFor(state.hostname), answers(`interrupted:${i.id}`))} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} sorry="card card-needs card-interrupted" meanwhile={<InterruptedHead title={i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`} />} />,
+      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={answering(clientFor(state.hostname), answers(`interrupted:${i.id}`))} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} sorry="card card-needs card-interrupted" meanwhile={<CardHead kind="card-interrupted" icon="reload" title={i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`} />} />,
     })),
     ...asking.map((w): Need => ({
       key: w.key,
@@ -347,7 +349,7 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
       title: d.title,
       line: d.from?.title || d.name,
       at: d.askedAt || undefined,
-      card: <DecisionCard d={d} client={answering(clientFor(state.hostname), answers(`decision:${d.runId}`))} onOpen={d.from && opener(d.from.uid)} />,
+      card: <DecisionCard d={d} client={answering(clientFor(state.hostname), answers(`decision:${d.runId}`))} onOpen={d.from && opener(d.from.uid)} sorry="card card-needs" meanwhile={<CardHead title={d.title} />} />,
     })),
   ];
   const shown = useRef<string[]>([]);
@@ -481,8 +483,12 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
   const rowsShown = teams.flatMap((t) => [t.w, ...t.workers]).concat(rest).filter(shows);
   const [showing, changed] = tally(rowsShown);
   const title = chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox';
+  const led = teams.filter((t) => t.w.supervision?.role === 'chief');
+  // Those at work, in the lists' order, a Chief in its card; the rows stand while you're at them (inboxLayout.ts).
+  const atWork = useSteady(page, () => rowsShown.filter((w) => doing(w) === 'working' && !led.some((t) => t.w === w)));
+  const working = board ? asNow(rowsShown)(atWork.it) : [];
   const filterButton = useRef<HTMLButtonElement>(null);
-  const filter = !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
+  const filter = !board && !!state.windows.length && <Filter button={filterButton} windows={listed} only={only} narrow={narrow} onPick={pick} />;
 
   const needsPart = (
     <>
@@ -503,18 +509,19 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
     </>
   );
   const noticesPart = notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length && !beside} onOpen={opener} />;
+  /** The Chiefs, each with its message box. A Space's page has its own over this. */
+  const chiefsPart = (team: Team[]) => team.length > 0 && (
+    <section aria-label={team.length > 1 ? 'Chiefs' : 'Chief'}>
+      <SectionLabel flip="h:chiefs">{team.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>
+      <Cards teams={team} allWindows={given.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} mine={standing.mine} box={(c) => [<ChiefBoxed key="box" c={c} client={clientFor(c.host)} />, null]} />
+    </section>
+  );
   if (beside) {
-    const team = [...standing.pinned, ...standing.chiefs].filter((t) => t.w.supervision?.role === 'chief');
     return (
       <div className="panel-body mission-inbox inbox-beside" ref={flip} data-rove=".card-title:is(a, button), button.need-line, a.row, button.team-disclosure">
         <div className="inbox-lists" {...standing.on} {...taps}>
           {needsPart}
-          {team.length > 0 && (
-            <section aria-label={team.length > 1 ? 'Chiefs' : 'Chief'}>
-              <SectionLabel flip="h:chiefs">{team.length > 1 ? 'Chiefs' : 'Chief'}</SectionLabel>
-              <Cards teams={team} allWindows={given.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} mine={standing.mine} box={(c) => [<ChiefBoxed key="box" c={c} client={clientFor(c.host)} />, null]} />
-            </section>
-          )}
+          {chiefsPart(led)}
           {noticesPart}
         </div>
         <div className="kept-room" ref={room} aria-hidden />
@@ -543,7 +550,7 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
               narrow={narrow}
               onPick={(p) => setProject(storedProject(p))}
               onNewSpace={hubSpaces ? () => newSpace() : undefined}
-              groups={state.windows.length > 0 ? groups : []}
+              groups={state.windows.length > 0 && !board ? groups : []}
               by={by}
               onGroup={setGroupBy}
             />
@@ -621,7 +628,22 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
       ) : (() => {
         const top = pinned.length + chiefs.length > 0;
         const rows = { allWindows: all.windows, multiHost, narrow, onOpen, inProject: chosen ? folders(state.windows) : undefined, open: !!only, mine: standing.mine };
-        const sessionContent = (
+        const sessionContent = board ? (
+          <div className="inbox-lists board" {...atWork.on} {...taps}>
+            {!incidents.length && empty}
+            {needsPart}
+            {!asks.length && !outside && !empty && <p className="inbox-none">Nothing needs you.</p>}
+            {chiefsPart(led.filter((t) => !carded(t.w)))}
+            {!empty && (
+              <section aria-label="Working now">
+                <SectionLabel count={working.length || null} flip="h:working">Working now</SectionLabel>
+                {working.length > 0 ? <Rows windows={working} {...rows} atWork /> : <p className="inbox-none">Nothing is working.</p>}
+              </section>
+            )}
+            {noticesPart}
+            {incidents.length > 0 && empty}
+          </div>
+        ) : (
           <div className={`inbox-lists${columns ? ` columns${top ? ' three' : ''}` : ''}`} {...standing.on} {...taps}>
             {!incidents.length && empty}
 
@@ -687,6 +709,7 @@ export function Inbox({ state: given, beside, project: storedChoice, setProject,
             onTool={setSpaceTool}
             refresh={refresh ?? (async () => null)}
             filter={filter}
+            board={board}
             chiefCards={(box) => <Cards teams={teams.filter((t) => carded(t.w))} {...rows} box={box} />}
             holds={standing.on}
           >
@@ -1076,11 +1099,11 @@ function Filter({ button, windows, only, narrow, onPick }: { button: React.RefOb
 type Folders = 'one' | 'several';
 const folders = (ws: Win[]): Folders => (ws.every((w) => w.project === ws[0].project) ? 'one' : 'several');
 
-type RowsProps = { allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; inProject?: Folders; open?: boolean; mine?: () => void; box?: ChiefBox };
+type RowsProps = { allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; inProject?: Folders; open?: boolean; mine?: () => void; box?: ChiefBox; /** They're listed for what they do now: each says that, and how many files it has changed. */ atWork?: boolean };
 /** What a Chief's card on its Space's page has besides its row and its workers: its message box between them, and what stands under all. */
 export type ChiefBox = (w: Win) => [ReactNode, ReactNode];
 /** `teams`: sessions with those that stand under them. `inProject`: the rows sit under their Space's heading, so they only show their repo folders, and only where these differ. `open`: every Chief's workers show. `mine`: you did something to one of them; these are the Inbox's own lists, with the cards over them. */
-export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: NONE })), allWindows = windows, multiHost, narrow, onOpen, inProject, open, mine, box }: RowsProps & { windows?: Win[]; teams?: Team[] }) {
+export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: NONE })), allWindows = windows, multiHost, narrow, onOpen, inProject, open, mine, box, atWork }: RowsProps & { windows?: Win[]; teams?: Team[] }) {
   // A finger held on a row: its menu, as iOS lists open one (PressMenu.tsx).
   const actions = useContext(SessionActionsContext);
   const { bind, menu } = usePressMenu();
@@ -1115,7 +1138,7 @@ export function Rows({ windows = [], teams = windows.map((w) => ({ w, workers: N
       {teams.map(({ w, workers }) => {
         const chief = w.chief ?? w.supervision?.managedBy;
         const shown = open || kept.has(`team:${w.key}`);
-        return <SessionRow key={w.key} w={w} workers={workers} team={workers.length && !open ? teamLine(workers, shown) : ''} open={shown} asked={!!mine} manager={(chief && allWindows.find((x) => x.host === w.host && x.uid === chief)) || null} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={!!actions} api={api} box={box} />;
+        return <SessionRow key={w.key} w={w} workers={workers} team={workers.length && !open ? teamLine(workers, shown) : ''} open={shown} asked={!!mine} manager={(chief && allWindows.find((x) => x.host === w.host && x.uid === chief)) || null} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={!!actions} api={api} box={box} atWork={atWork} />;
       })}
     </ul>
   );
@@ -1134,7 +1157,7 @@ export const ChiefBoxed = ({ c, client }: { c: Win; client: HostApi }) => (
 type RowApi = { open: (w: Win) => void; bind: ReturnType<typeof usePressMenu>['bind']; actions: SessionActions };
 
 /** One session in the Inbox: drawn again when it changed, or when its age's clock moves. Always as high, whatever it does. `workers`: those in its block, `team` the line that counts them, `open` shows them; `under`: it's one of them. `asked`: what it asks is on its card over the list. */
-const SessionRow = memo(function SessionRow({ w, workers, team, open, under, asked, manager, multiHost, narrow, inProject, acts, api, box }: { w: Win; workers: Win[]; team?: string; open?: boolean; under?: boolean; asked: boolean; manager: Win | null; multiHost: boolean; narrow: boolean; inProject: Folders | undefined; acts: boolean; api: RowApi; box?: ChiefBox }) {
+const SessionRow = memo(function SessionRow({ w, workers, team, open, under, asked, manager, multiHost, narrow, inProject, acts, api, box, atWork }: { w: Win; workers: Win[]; team?: string; open?: boolean; under?: boolean; asked: boolean; manager: Win | null; multiHost: boolean; narrow: boolean; inProject: Folders | undefined; acts: boolean; api: RowApi; box?: ChiefBox; atWork?: boolean }) {
   const now = useNow();
   const { color } = look(w.agent);
   const place = inProject
@@ -1149,14 +1172,14 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
   const mark = says === 'asks' || says === 'held' ? null : <StatusMark w={w} />;
   const handoff = useContext(HandoffContext);
   // What it last said, asks, or has waiting in its box (sessionLine.tsx).
-  const said = says === 'asks' ? (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent).kind : 'Waiting for you') : sessionLine(box ? { ...w, draft: null } : w);
+  const said = says === 'asks' ? (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent).kind : 'Waiting for you') : atWork && since && w.detail ? detailNode(w.detail) : sessionLine(box ? { ...w, draft: null } : w);
   const [write, more] = box?.(w) ?? [];
   // Said by class: a :has() in the stylesheet would have a whole conversation styled again at its first letter.
   const signs = w.queued > 0 || !!shownPull(w.scm);
   const worker = (x: Win) => <SessionRow key={x.key} w={x} workers={NONE} under asked={asked} manager={w} multiHost={multiHost} narrow={narrow} inProject={inProject} acts={acts} api={api} />;
   const bare = !signs && !w.pinned && (!!since || !mark || word === 'idle');
   return (
-    <li className="session-entry" data-flip={`row:${w.key}`}>
+    <li className="session-entry" data-flip={`${atWork ? 'at' : 'row'}:${w.key}`}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
         {/* A link to the session: a click opens it here, ⌘/Ctrl or a middle click in a new tab (NAV-11). */}
         <a
@@ -1188,6 +1211,7 @@ const SessionRow = memo(function SessionRow({ w, workers, team, open, under, ask
           <span className="when">
             <span className="marks">
               <QueueCount count={w.queued} />
+              {atWork && !!w.scm?.dirty && <span title="Uncommitted changes">{w.scm.dirty} file{w.scm.dirty > 1 && 's'}</span>}
               <ScmMark scm={w.scm} />
               {!since && mark}
               {w.pinned && <span className="pin-mark" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={12} /></span>}

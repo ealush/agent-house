@@ -1188,7 +1188,7 @@ for (const key of ['Enter', 'Space']) for (const who of ['another session', 'the
     await page.evaluate(({ ms, next, asked }) => {
       const t = Object.assign(window as unknown as { push: (type: string, data: unknown) => void }, { view: 0, keys: [] as Array<{ at: number; row: boolean }> });
       addEventListener('keydown', (e) => {
-        t.keys.push({ at: e.timeStamp, row: !!document.activeElement?.matches('a.row') });
+        t.keys.push({ at: e.timeStamp, row: !!document.activeElement?.matches('a.row, a.side-session') });
         if (t.keys.length === 1) setTimeout(() => t.push('state', next), ms);
       }, true);
       const look = () => {

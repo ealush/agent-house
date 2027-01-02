@@ -72,13 +72,14 @@ type Page_ = { push: (state: unknown) => void; frames: Frame[] };
 
 const SIZES = { desktop: { width: 1440, height: 900 }, 'low desktop': { width: 1440, height: 560 }, 'small window': { width: 1024, height: 768 }, phone: { width: 393, height: 852 } };
 /** The Inbox, one of its closed lines opened and answered, and what its Chief does then: every frame since the answer. */
-async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: 'press' | 'key', then: (push: (to: Sessions) => Promise<void>, at: Sessions, page: Page) => Promise<void>, chief: Status, /** Of the sessions, only these. */ few?: string[]) {
+async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: 'press' | 'key', then: (push: (to: Sessions) => Promise<void>, at: Sessions, page: Page) => Promise<void>, chief: Status, /** Of the sessions, only these. */ few?: string[], /** The sidebar is put away: the sessions' lists are on the page, beside the cards. */ lists = false) {
   const phone = size === 'phone';
   const ctx = await by.newContext({ viewport: SIZES[size], ...(phone ? { isMobile: true, hasTouch: true } : {}) });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   let at = Object.fromEntries(Object.entries(sessions(chief)).filter(([name]) => !few || few.includes(name)));
   let sent = 0;
+  if (lists) await page.addInitScript(() => localStorage.setItem('ah.side', '0'));
   await overHttp(page);
   await page.addInitScript(() => {
     const w = window as unknown as Page_;
@@ -201,7 +202,7 @@ for (const [size, who, chief] of [
 
 test('desktop: a card gone at the page’s end leaves the page where it is; the room under it goes as you scroll up', { skip, timeout: 60_000 }, async () => {
   // Few enough that the cards reach further down than the lists beside them.
-  const { ctx, page, scrolledTo } = await answer(browser, 'low desktop', 'Tides', 'press', () => new Promise((r) => setTimeout(r, 1500)), 'busy', ['Chief', ...ASKING]);
+  const { ctx, page, scrolledTo } = await answer(browser, 'low desktop', 'Tides', 'press', () => new Promise((r) => setTimeout(r, 1500)), 'busy', ['Chief', ...ASKING], true);
   const now = () => page.evaluate(() => {
     const box = document.querySelector('.inbox-lists')!.closest('.page')!;
     return { at: box.scrollTop, most: box.scrollHeight - box.clientHeight };
@@ -249,7 +250,7 @@ for (const [name, engine, path] of [['Chromium', null, ''], ['Firefox', firefox,
         const box = document.querySelector('.inbox-lists')!.closest<HTMLElement>('.page')!;
         const [r, b] = [at.getBoundingClientRect(), box.getBoundingClientRect()];
         const over = [r.top + 2, r.bottom - 2].every((y) => at.contains(document.elementFromPoint(r.left + r.width / 2, y)));
-        return { is: at.matches('a.row, .need-line, .quiet-toggle, .team-disclosure'), over, under: r.bottom - b.bottom, above: b.top - r.top, scroll: box.scrollTop };
+        return { is: at.matches('a.row, a.side-session, .need-line, .quiet-toggle, .team-disclosure'), over, under: r.bottom - b.bottom, above: b.top - r.top, scroll: box.scrollTop };
       });
       assert.ok(row.is, 'the keyboard is on a row, or on the line of the Chief it stands behind');
       assert.ok(row.over && row.under < 1 && row.above < 1, `it is seen whole: ${JSON.stringify(row)}`);

@@ -1687,9 +1687,10 @@ a.card-title::after {
   grid-template-rows: 1fr 1fr;
   gap: 2px;
 }
-.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > .age {
+.app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > :not(.marks) {
   grid-row: 1;
   align-self: end;
+  justify-self: end;
 }
 .app:not(.narrow) :is(.inbox-lists:not(.columns), .space-chiefs) .rows .session-entry-link > .when > .marks {
   grid-row: 2;

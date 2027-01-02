@@ -1035,16 +1035,16 @@ for (const works of [false, true])
       const from = Date.now();
       for (let there = 0; there < n; ) {
         await page.keyboard.press('Enter');
-        if (await page.evaluate(() => !!document.activeElement?.closest('.inbox-lists') && !document.activeElement.closest('.card-foot'))) there++;
+        if (await page.evaluate(() => !!document.activeElement?.closest('.inbox-lists, a.side-session') && !document.activeElement.closest('.card-foot'))) there++;
         assert.equal(new URL(page.url()).hash, '', 'still the Inbox');
         assert.ok(Date.now() - from < 20_000, 'the keyboard was never handed on');
         await page.waitForTimeout(80);
       }
-      await page.locator(works ? '.inbox-lists a.row:focus' : '.need-open:not([inert]) .card-title:focus', { hasText: name }).waitFor({ timeout: 5000 });
+      await page.locator(works ? ':is(.inbox-lists a.row, a.side-session):focus' : '.need-open:not([inert]) .card-title:focus', { hasText: name }).waitFor({ timeout: 5000 });
     };
     const opened = () => page.waitForFunction(() => location.hash !== '', null, { timeout: 5000 });
     await mashed(6);
-    await page.locator('.inbox-lists :focus').click();
+    await page.locator(':is(.inbox-lists *, a.side-session):focus').click();
     await opened();
     if (works) writeFileSync(goOn, '');
     await mashed(1);
