@@ -129,9 +129,13 @@ test('the workflow replaces a DMG only when its box is ticked, never for a tag',
   const dir = mkdtempSync(join(tmpdir(), 'ah-mac-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'apps/ios/scripts'), { recursive: true });
-  writeFileSync(join(dir, 'apps/ios/scripts/mac-release.sh'), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
-  const asked = env => spawnSync('bash', ['-c', step], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_REF_NAME: 'mac/v1.1.7', INPUT_TAG: '', INPUT_PUBLISH: '', INPUT_PRERELEASE: '', INPUT_REPLACE: '', ...env } }).stdout.trim();
+  writeFileSync(join(dir, 'apps/ios/scripts/mac-release.sh'), '#!/bin/sh\necho "${*:-called with:}"\n', { mode: 0o755 });
+  const asked = env => spawnSync('/bin/bash', ['-c', step], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_REF_NAME: 'mac/v1.1.7', INPUT_TAG: '', INPUT_PUBLISH: '', INPUT_PRERELEASE: '', INPUT_REPLACE: '', ...env } }).stdout.trim();
   assert.equal(asked({ EVENT: 'push' }), '--tag mac/v1.1.7 --publish');
+  // With nothing ticked there are no options at all: bash 3.2, a Mac's own, calls an empty list unbound.
+  assert.equal(asked({ EVENT: 'workflow_dispatch', INPUT_PUBLISH: 'false' }), 'called with:');
+  // Newer ones don't, so on Linux the line itself is read.
+  assert.doesNotMatch(step.replaceAll('${args[@]+"${args[@]}"}', ''), /\$\{args\[@\]\}/);
   assert.equal(asked({ EVENT: 'workflow_dispatch', INPUT_PUBLISH: 'true', INPUT_REPLACE: 'false' }), '--publish');
   assert.equal(asked({ EVENT: 'workflow_dispatch', INPUT_PUBLISH: 'true', INPUT_REPLACE: 'true' }), '--publish --replace');
 });
