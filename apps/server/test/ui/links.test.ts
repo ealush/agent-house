@@ -62,7 +62,9 @@ const opened = (ctx: BrowserContext) => ctx.waitForEvent('page', { timeout: 4000
 test('desktop: Inbox and sidebar rows are links: a click opens here, Ctrl-click and a middle click in a new tab', { skip, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  for (const scope of ['main .rows', '.sidebar'] as const) {
+  // (The Inbox's page has the rows while the sidebar is away.)
+  for (const [scope, turn] of [['main .rows', 'Hide sidebar'], ['.sidebar', 'Show sidebar']] as const) {
+    await page.getByRole('button', { name: turn }).click();
     const row = page.locator(`${scope} a[href$="#${one}"]`).first();
     await row.waitFor();
     assert.match((await row.textContent()) ?? '', /First session/);

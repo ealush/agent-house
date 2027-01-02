@@ -887,7 +887,7 @@ for (const [what, to] of GOES) for (const [by, phone, does] of SHUTS) test(`the 
   const took = await page.evaluate((from) => performance.now() - from, from);
   if (by === 'the mouse off the list') assert.ok(took > 900 && took < 3500, `${Math.round(took)} ms after it left`);
   await rest(page);
-  const gap = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.need-line, .need-open > .card')].map((e) => e.getBoundingClientRect().top)) - document.querySelector('.inbox-col .section-label')!.getBoundingClientRect().bottom);
+  const gap = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.need-line, .need-open > .card')].map((e) => e.getBoundingClientRect().top)) - document.querySelector('.inbox-lists .section-label')!.getBoundingClientRect().bottom);
   assert.ok(gap < 32, `no hole under the heading: ${gap} px`);
   assert.deepEqual(await roomSays(page), []);
   await shot('room-closed');

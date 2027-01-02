@@ -124,7 +124,8 @@ const looks = (page: Page) => page.evaluate(() => {
     open: text('.need-open .card-title').join(''), lines: text('.need-line .need-title').join(''),
     tops: Object.fromEntries([...document.querySelectorAll<HTMLElement>('.need-open .card-title')].map((e) => [e.innerText, Math.round(e.getBoundingClientRect().top)])),
     title: /^\((\d+)\)/.exec(document.title)?.[1] ?? '0',
-    rows: text('.rows .name').join(''),
+    // (Beside the sidebar the rows are there.)
+    rows: text('.rows .name, .side-session .name').join(''),
     room: document.querySelectorAll('[data-stay-over]').length,
   };
 });

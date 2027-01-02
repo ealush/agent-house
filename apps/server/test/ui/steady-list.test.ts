@@ -49,6 +49,7 @@ export function stateOf(sessions: Many, tick = 0) {
   return state;
 }
 
+/** The lists on the page: a computer's sidebar, which has them otherwise, is put away unless `kept` has it open. */
 export async function open(browser: Browser, dist: string, options: Parameters<Browser['newContext']>[0], sessions: Many, kept: Record<string, string> = {}, spaces: unknown[] = []) {
   const ctx = await browser.newContext(options);
   const page = await ctx.newPage();
@@ -75,7 +76,7 @@ export async function open(browser: Browser, dist: string, options: Parameters<B
       close() { this.readyState = 2; }
     }
     window.EventSource = Events as unknown as typeof EventSource;
-  }, kept);
+  }, { 'ah.side': '0', ...kept });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
@@ -413,7 +414,7 @@ test("what's pinned stands first with a pin under its time, after what it's at, 
       assert.deepEqual(rows.filter((r) => !r.under || !r.free || !r.after), [], where);
       assert.deepEqual(rows.slice(0, 2).map((r) => r.marks), [1, 0], `${where}: with something to say, and without`);
       assert.equal(await page.locator('.inbox-lists').getByRole('img', { name: 'Pinned' }).count(), 2, `${where}: a screen reader hears it`);
-      if (!('hasTouch' in options)) assert.equal(await page.locator('.side-pinned').getByRole('img', { name: 'Pinned' }).count(), 2, `${where}: in the sidebar too`);
+      if (!('hasTouch' in options)) await page.getByRole('button', { name: 'Show sidebar' }).click(), await page.locator('.side-pinned').waitFor(), assert.equal(await page.locator('.side-pinned').getByRole('img', { name: 'Pinned' }).count(), 2, `${where}: in the sidebar too`);
       assert.deepEqual(errors, []);
     } finally { await ctx.close(); }
   }
@@ -619,6 +620,8 @@ for (const [where, options] of [['phone', PHONE], ['computer', DESK]] as const) 
       await until(page, async () => (await names(page, rows)).length === 0, 'and closed again');
       if (options === DESK) {
         // The sidebar has the same line; the session on screen is never behind it.
+        await page.getByRole('button', { name: 'Show sidebar' }).click();
+        await page.locator('.sidebar .side-row').first().waitFor();
         const side = page.locator('.sidebar .side-row.of-team');
         assert.equal(await side.count(), 0);
         const more = page.locator('.side-more');
@@ -659,6 +662,7 @@ test('one an agent starts comes in at the end of its list; one you write to is t
   } finally { await ctx.close(); }
 });
 
+const BESIDE = { 'ah.side': '1' };
 test("the sidebar has what's pinned in one group over the projects, in your order, and not a second time under its own", T, async () => {
   const HOUSE: Many = {
     'Release notes': { is: 'busy', you: 60, pinned: true, order: 200, project: 'orbit-web', opened: 650 },
@@ -667,7 +671,7 @@ test("the sidebar has what's pinned in one group over the projects, in your orde
     'Search is slow': { is: 'idle', you: 60, project: 'orbit-api', opened: 700 },
     'Dark theme': { is: 'idle', you: 60, project: 'orbit-web', opened: 600 },
   };
-  const { ctx, page, errors, push } = await open(browser, dist, DESK, HOUSE);
+  const { ctx, page, errors, push } = await open(browser, dist, DESK, HOUSE, BESIDE);
   try {
     const reads = () => page.locator('.side-scroll').evaluate((el) => [...el.querySelectorAll('.side-label > .grow, .side-row .name, .side-more, .side-needs')].map((x) => x.textContent!.trim()));
     const PINNED = ['Payments lead', 'Refund flow needs you', 'Release notes'];
@@ -679,7 +683,7 @@ test("the sidebar has what's pinned in one group over the projects, in your orde
 });
 
 test('the sidebar stands under the pointer too: who comes or ends does it once you are off the list, or by your own hand', T, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, DESK, TEN, OPENED());
+  const { ctx, page, errors, push } = await open(browser, dist, DESK, TEN, { ...OPENED(), ...BESIDE });
   try {
     const rows = '.side-row .side-session';
     const all = async () => (await page.locator(`${rows} .name`).allInnerTexts()).map((x) => x.trim());

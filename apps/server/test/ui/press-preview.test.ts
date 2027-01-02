@@ -380,6 +380,8 @@ async function open([name, type, path]: (typeof ENGINES)[number], ws: W[], opts:
 
   await overHttp(page);
   await page.addInitScript(({ first, nowMs, holdFlag }) => {
+    // In a wide window the rows are on the page while the sidebar is away.
+    localStorage.setItem('ah.side', '0');
     // Freeze Date.now() at 9:41 while leaving timers untouched.
     const RealDate = Date;
     class FixedDate extends RealDate {

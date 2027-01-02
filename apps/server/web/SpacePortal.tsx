@@ -149,6 +149,8 @@ type Props = {
   refresh: (host?: string) => Promise<State | null>;
   /** Which of its sessions are shown: the Inbox's own button, beside the switch. */
   filter: React.ReactNode;
+  /** The sidebar lists its sessions: here is what goes on among them. */
+  board: boolean;
   /** Its Chiefs, each in a card: the Inbox's own row and workers (Inbox.tsx SessionRow), with this in it. */
   chiefCards: (box: ChiefBox) => React.ReactNode;
   /** What keeps the Inbox's lists still while you choose from them. */
@@ -241,6 +243,7 @@ export function SpacePortal({
   onTool,
   refresh,
   filter,
+  board,
   chiefCards,
   holds,
   children,
@@ -348,7 +351,7 @@ export function SpacePortal({
 
   const openTaskCount = tasks.filter((t) => !taskClosed(t)).length;
   const tabs: Array<{ id: PortalTab; label: string; count?: number }> = [
-    { id: 'overview', label: 'Sessions', count: windows.length },
+    board ? { id: 'overview', label: 'Inbox' } : { id: 'overview', label: 'Sessions', count: windows.length },
     ...(absPath ? [{ id: 'notes' as const, label: 'Notes', count: spaceNotes.length }] : []),
   ];
   const close = () => onTool(null);

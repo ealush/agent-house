@@ -67,6 +67,8 @@ async function at([name, type, path]: (typeof ENGINES)[number], ws: W[] = window
   await overHttp(page);
   await page.addInitScript(({ first, feed }) => {
     localStorage.setItem('ah.view', 'gui');
+    // The lists under the Chiefs are on the page while the sidebar is away (beside it: inbox-page.test.ts).
+    localStorage.setItem('ah.side', '0');
     const open = new Set<EventTarget>();
     let last: unknown = first;
     class Events extends EventTarget {

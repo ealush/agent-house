@@ -57,6 +57,8 @@ async function open([name, type, path]: (typeof engines)[number], { width = 1440
   await page.addInitScript(({ state, theme }) => {
     localStorage.setItem('ah.theme', theme);
     localStorage.setItem('ah.view', 'gui');
+    // The page has the rows while the sidebar is away.
+    if (localStorage.getItem('ah.side') === null) localStorage.setItem('ah.side', '0');
     window.EventSource = class extends EventTarget {
       static CLOSED = 2;
       readyState = 1;
@@ -88,6 +90,7 @@ for (const engine of engines) describe(engine[0], { skip: !engine[2] || !existsS
     assert.doesNotMatch(await atlas.innerText(), /\/uploads\/|\/home\//);
     assert.match(await orbit.innerText(), /Draft:\s*1 file/);
     assert.doesNotMatch(await orbit.innerText(), /\/uploads\/|\/home\//);
+    await page.getByRole('button', { name: 'Show sidebar' }).click();
     const side = page.locator('.side-session', { hasText: 'Atlas' });
     assert.match((await side.getAttribute('title')) ?? '', /^Draft: 1 image · check the spacing$/m);
     if (engine[0] === 'Chromium' && process.env.AH_DRAFT_SHOTS) {

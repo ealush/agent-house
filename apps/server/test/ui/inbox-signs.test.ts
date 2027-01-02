@@ -52,7 +52,7 @@ function stateOf(empty: boolean) {
       lastActive: now - 5, busySince: now - 313, turnSince: now - 313, answerable: false, askId: null, ask: null }],
   };
 }
-async function open(width: number, empty = false, also?: (state: ReturnType<typeof stateOf>) => void) {
+async function open(width: number, empty = false, also?: (state: ReturnType<typeof stateOf>) => void, side = true) {
   const phone = width < 600;
   const answer = () => {
     const state = stateOf(empty);
@@ -63,6 +63,7 @@ async function open(width: number, empty = false, also?: (state: ReturnType<type
   const page = await ctx.newPage();
   page.setDefaultTimeout(9000);
   await overHttp(page);
+  if (!side) await page.addInitScript(() => localStorage.setItem('ah.side', '0'));
   await page.addInitScript(() => {
     window.EventSource = class extends EventTarget {
       static CLOSED = 2;
@@ -161,13 +162,14 @@ for (const width of [393, 1180, 1440]) {
     assert.ok(dot.width <= 1 && dot.height <= 1, 'the dot itself is not drawn');
     await ctx.close();
   });
+  // (With the sidebar closed: beside it the page has no list, and its rows are sidebar-space.test.ts's.)
   test(`${width} wide: a row says itself what its session does, and the line over the lists how many`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page } = await open(width, false, (state) => {
       const works = state.windows[1];
       Object.assign(works, { detail: '$ pnpm test --shard 2' });
       for (const [i, title] of ['Sort the photos', 'Name the icons'].entries())
         state.windows.push({ ...works, uid: `bbe90020${i}`, id: `@C${i}`, name: title, title, harnessId: `bbe90020${i}`, status: 'attention', busySince: null, turnSince: null, detail: null, reply: { role: 'assistant', text: 'All of them have one now.', at: now - 400 }, lastActive: now - 400 });
-    });
+    }, false);
     const rows = page.locator('.inbox-lists .session-entry-link', { hasText: /Sort the photos|Name the icons/ });
     assert.equal(await rows.count(), 2);
     for (const row of await rows.all()) {

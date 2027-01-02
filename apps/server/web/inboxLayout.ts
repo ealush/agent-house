@@ -179,7 +179,7 @@ export function useLooks(): number {
 
 /**
  * The keyboard stays on the session it was on when its row moves to another list (a new element
- * there), or its card has gone and its row is what's left: `order` changes with every move. Cards are found by their `data-flip` key, rows by the same with `row:` before it.
+ * there), or its card has gone and its row is what's left: `order` changes with every move. Cards are found by their `data-flip` key, rows by the same with `row:` before it, or `at:` among those at work, who may have one under their Chief too.
  */
 export function useFocusFollows(box: { current: HTMLElement | null }, order: string) {
   const on = useRef<string | null>(null);
@@ -190,7 +190,7 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
     if (!el) return;
     const into = (e: FocusEvent) => {
       put.current = null;
-      on.current = (e.target as HTMLElement).closest<HTMLElement>('[data-flip]')?.dataset.flip?.replace(/^row:/, '') ?? null;
+      on.current = (e.target as HTMLElement).closest<HTMLElement>('[data-flip]')?.dataset.flip?.replace(/^(row|at):/, '') ?? null;
     };
     const out = (e: FocusEvent) => {
       // Gone because its row went, not because you left it: the layout effect below finds it again.
@@ -213,7 +213,7 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
     if (!on.current || (at !== document.body && at !== put.current)) return;
     // Its card, its row, or the closed line it's in.
     const key = CSS.escape(on.current);
-    const to = box.current?.querySelector<HTMLElement>(`[data-flip="${key}"], [data-flip="row:${key}"], [data-holds~="${key}"]`);
+    const to = box.current?.querySelector<HTMLElement>(`[data-flip="${key}"], [data-flip="row:${key}"], [data-flip="at:${key}"], [data-holds~="${key}"]`);
     // A row, a card's title, or a line that is itself the button.
     // Where the sidebar has the rows, its row there, or its Chief's closed line.
     const stop = to?.matches('button') ? to : to ? to.querySelector<HTMLElement>('a.row, .card-title') : document.querySelector<HTMLElement>(`.side-session[href="${CSS.escape(sessionLink(on.current, location.origin))}"], .side-more[data-holds~="${key}"]`);
