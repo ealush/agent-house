@@ -1292,7 +1292,6 @@ export function buildWindows(config: Config, viewerMap: Map<string, string[]>, r
 }
 
 async function readWindows(config: Config, viewerMap: Map<string, string[]>, registry: Registry, launching: ReadonlySet<string>, launchLine: ReadonlyMap<string, string>, wentOn: WentOn): Promise<WindowView[]> {
-  const began = Date.now() / 1000;
   const [raw, tree] = await Promise.all([listWindows(), procTree()]);
   const server = serverSeen().pid;
   const sameServer = server > 0 && server === lastRead;
@@ -1329,11 +1328,12 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // One that says only when a turn ended (Codex's) says nothing of the turn after it, nor that
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
+      const before = screenTail.kept.get(w.windowId);
       const drawn = await screenTail(w.windowId, w.activity, w.width);
       // A request told of and drawn since the windows were listed would stand there with nothing told of it, as if its
       // agent's hooks couldn't: a screen read now comes with what was told by then. One kept from before is the older of the two.
       const read = screenTail.kept.get(w.windowId);
-      if (read?.told !== undefined && read.asked >= began) w.told = read.told;
+      if (read && read !== before && read.told !== undefined) w.told = read.told;
       // Without what a setup printed there: that's nobody's to have but who opens the window.
       let said = await setupSaid(w);
       // Its line went in since the windows were listed.
