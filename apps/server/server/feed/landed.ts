@@ -50,6 +50,10 @@ export async function markConversation(adapter: string, file: string | null): Pr
  */
 export async function copiesBefore(file: string, text: string, adapter: string): Promise<number | null> {
   if (!file || !ADAPTERS[adapter]) return null;
+  const size = (await stat(file).catch(() => null))?.size ?? 0;
+  // The count only sees the first 64 MB. Past that an old copy is invisible, and a rewrite
+  // would call it new. No count, so a rewrite claims nothing.
+  if (size > LANDED_READ) return null;
   const { turns } = await turnsAfter(file, [{ adapter, file, size: 0, seq: 0, at: 0 }]);
   const want = reading(text);
   if (!want.words) return 0;
@@ -221,7 +225,10 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
       }
       return true;
     });
-    const are = one !== undefined ? [one] : joined(said, open.filter((i) => !passed.has(i)), messages, sought);
+    // A joined turn is several messages in one. On a rewrite the exact count did not see it,
+    // so it is not proof a later send of one of them arrived.
+    const joinedAre = one !== undefined ? [] : joined(said, open.filter((i) => !passed.has(i)), messages, sought);
+    const are = one !== undefined ? [one] : joinedAre.filter((i) => since[i].skip === undefined);
     for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
     if (!are.length) others.push({ turn, open: open.filter((i) => !passed.has(i) && (!said.words || besides[i]?.words !== said.words)) });
   }

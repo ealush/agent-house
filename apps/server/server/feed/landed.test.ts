@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync, openSync, ftruncateSync, closeSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -191,6 +191,44 @@ test('a rewritten transcript needs one more copy than was already there', async 
     // The send did arrive, and the older copy is still there too.
     writeFileSync(file, grokUser('continue') + grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
     assert.equal(await conversationHas(marked, file, 'continue'), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a rewritten transcript does not take an older joined turn as sends that never arrived', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('check the logs\nthen the docs') + agentSays('P'.repeat(4000)));
+    const mark = await markConversation('claude', file);
+    assert.equal(mark.eol, true);
+    const marked = { ...mark, prior: 0 };
+    writeFileSync(file, user('check the logs\nthen the docs') + agentSays('Q'.repeat(mark.size)));
+    const buf = readFileSync(file);
+    assert.ok(mark.size < buf.length && buf[mark.size - 1] !== 0x0a, 'the mark sits mid-line');
+    const found = await findLanded(file, [
+      { mark: marked, text: 'check the logs' },
+      { mark: marked, text: 'then the docs' },
+    ]);
+    assert.deepEqual(found.map((f) => f.landed), ['unsure', 'unsure']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a transcript longer than the read is not counted, so a rewrite claims nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('continue'));
+    const fh = openSync(file, 'r+');
+    try {
+      ftruncateSync(fh, (64 << 20) + 1);
+    } finally {
+      closeSync(fh);
+    }
+    assert.equal(await copiesBefore(file, 'continue', 'claude'), null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
