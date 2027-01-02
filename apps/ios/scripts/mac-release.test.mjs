@@ -134,6 +134,8 @@ test('the workflow replaces a DMG only when its box is ticked, never for a tag',
   assert.equal(asked({ EVENT: 'push' }), '--tag mac/v1.1.7 --publish');
   // With nothing ticked there are no options at all: bash 3.2, a Mac's own, calls an empty list unbound.
   assert.equal(asked({ EVENT: 'workflow_dispatch', INPUT_PUBLISH: 'false' }), 'called with:');
+  // Newer ones don't, so on Linux the line itself is read.
+  assert.doesNotMatch(step.replaceAll('${args[@]+"${args[@]}"}', ''), /\$\{args\[@\]\}/);
   assert.equal(asked({ EVENT: 'workflow_dispatch', INPUT_PUBLISH: 'true', INPUT_REPLACE: 'false' }), '--publish');
   assert.equal(asked({ EVENT: 'workflow_dispatch', INPUT_PUBLISH: 'true', INPUT_REPLACE: 'true' }), '--publish --replace');
 });
