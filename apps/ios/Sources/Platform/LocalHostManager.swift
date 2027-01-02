@@ -478,11 +478,11 @@ final class LocalHostManager {
         let dirs = allSearchDirs(home: home)
         let pathEnv = dirs.joined(separator: ":")
 
-        func which(_ name: String) -> String? {
+        func which(_ name: String, except: (String) -> Bool = { _ in false }) -> String? {
             let fm = FileManager.default
             for dir in dirs {
                 let candidate = "\(dir)/\(name)"
-                if fm.isExecutableFile(atPath: candidate) { return candidate }
+                if !except(candidate), fm.isExecutableFile(atPath: candidate) { return candidate }
             }
             return nil
         }
@@ -494,7 +494,9 @@ final class LocalHostManager {
             return res.output.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
         }
 
-        let gitPath = which("git")
+        // Never run to find out: the stub answers with a dialog of its own.
+        let developerDir = version("/usr/bin/xcode-select", args: ["-p"])
+        let gitPath = which("git", except: { LocalHostConfig.isAppleStub($0, developerDir: developerDir) })
         let gitVer = version(gitPath, args: ["--version"])
         let tmuxPath = which("tmux")
         let tmuxVer = version(tmuxPath, args: ["-V"])
