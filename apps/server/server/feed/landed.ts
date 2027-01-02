@@ -19,8 +19,11 @@ import type { Entry } from './schema.ts';
  * turns before it are not this send.
  * `prior`: user turns that were already this text when the mark was taken. A rewritten file
  * confirms the send only when one more is there.
+ * `prompt`: the highest `prompt_index` already in a Grok transcript. Only a later index is this
+ * send, wherever a rewrite moved the bytes. With it set, `size` only tells a file that got shorter,
+ * `eol` nothing, and `prior` only a send that isn't there from one written down without a later index.
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number; prompt?: number };
 
 /** How long a conversation was that couldn't be read then: nothing in it is known to come after. */
 export const UNREAD = Number.MAX_SAFE_INTEGER;
@@ -67,6 +70,37 @@ export async function copiesBefore(file: string, text: string, adapter: string):
   return n;
 }
 
+/**
+ * The highest `prompt_index` on a user line in `file`, or null when there is none or the
+ * file is longer than was read. Grok keeps the index across a rewrite; the byte offset does not.
+ */
+export async function lastPrompt(file: string): Promise<number | null> {
+  const size = (await stat(file).catch(() => null))?.size ?? 0;
+  if (!size || size > LANDED_READ) return null;
+  const fh = await open(file, 'r').catch(() => null);
+  if (!fh) return null;
+  try {
+    const buf = Buffer.alloc(size);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    let max: number | null = null;
+    for (let at = 0; at < bytesRead; ) {
+      const nl = buf.indexOf(0x0a, at);
+      const end = nl < 0 ? bytesRead : nl;
+      const line = buf.toString('utf8', at, end);
+      if (line.includes('"prompt_index"')) {
+        try {
+          const d = JSON.parse(line);
+          if (d?.type === 'user' && typeof d.prompt_index === 'number' && Number.isFinite(d.prompt_index) && (max === null || d.prompt_index > max)) max = d.prompt_index;
+        } catch { /* a line still being written */ }
+      }
+      at = end + 1;
+    }
+    return max;
+  } finally {
+    await fh.close();
+  }
+}
+
 /** A message ah typed, to look for in its conversation. */
 export type Sought = {
   text: string;
@@ -86,14 +120,19 @@ export type Sought = {
  * - `yes`: a turn of yours is this message, or is made of messages ah typed, this one among them.
  * - `unsure`: a turn could be it (`couldBe`: "Do not merge PR #801" has all of "merge PR #801"),
  *   or the conversation can't be read from its mark (it shrank past the mark, or the mark sits
- *   mid-line after a rewrite and no turn is the message). Never typed again unasked, and never
- *   said to have arrived.
+ *   mid-line after a rewrite and no turn is the message), or Grok has one more copy of it than at
+ *   the mark and no later prompt index on it. Never typed again unasked, and never said to have
+ *   arrived.
  * - `no`: no turn could be it. Only then may it be typed again.
  */
 export type Landing = {
   landed: 'yes' | 'unsure' | 'no';
-  /** The turn it's in, for `Sought.taken`. */
+  /** The turn it's in, as its own mark tells turns apart (see `turnId`): for `Sought.taken`. */
   turn?: number;
+  /** Where that turn stands in the file now: a line's offset, a document's seq. A rewrite moves it. */
+  at?: number;
+  /** Grok's `prompt_index` of that turn, which a rewrite keeps. */
+  prompt?: number;
   /** The conversation that turn is in. */
   file?: string;
   /**
@@ -107,6 +146,14 @@ export type Landing = {
   /** For a `no`: how many times the agent went on after a tool call since. One that takes what it was given at each (Preset.midTurnInput) hasn't got it any more. */
   steps?: number;
 };
+
+/**
+ * The turn of `there` as `mark` tells turns apart, for that message's `Sought.taken`: by prompt index
+ * where the mark has one (a rewrite moves the offset), else by where it stands. None when it can't be told.
+ */
+export function turnId(mark: ConversationMark, there: Landing): number | undefined {
+  return typeof mark.prompt === 'number' && mark.file === there.file ? there.prompt : (there.at ?? there.turn);
+}
 
 /**
  * Which of `sought` the conversation in `file` has after their marks. Asked for all that's still
@@ -124,9 +171,9 @@ export async function findLanded(file: string, sought: Sought[]): Promise<Landin
  */
 export async function conversationAnswered(file: string, sought: Sought[]): Promise<boolean> {
   const { turns, found } = await look(file, sought);
-  const { landed, turn } = found[0];
+  const { landed, at } = found[0];
   if (landed !== 'yes') return landed === 'unsure';
-  return turns.some((t) => t.key > turn! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
+  return turns.some((t) => t.key > at! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
 }
 
 /**
@@ -136,8 +183,8 @@ export async function conversationAnswered(file: string, sought: Sought[]): Prom
  */
 export async function mayComeBack(file: string, sought: Sought[]): Promise<boolean> {
   const { turns, found } = await look(file, sought);
-  const { landed, turn = -1 } = found[0];
-  return landed !== 'unsure' && !turns.some(({ key, entry }) => key > turn && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
+  const { landed, at = -1 } = found[0];
+  return landed !== 'unsure' && !turns.some(({ key, entry }) => key > at && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
 }
 
 /** An entry of the agent's own after a prompt: a word, thinking, a tool step, or the turn written down as interrupted. */
@@ -192,8 +239,8 @@ export async function lastSaidMayComeBack(file: string, adapter: string): Promis
 /** How much of a conversation's end `lastSaidMayComeBack` reads: the entry that settles it stands there, or it can't be told. */
 const LAST_SAID_READ = 1 << 20;
 
-/** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). */
-type Turn = { key: number; entry: Entry };
+/** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). `prompt`: Grok's `prompt_index`, which a rewrite keeps. */
+type Turn = { key: number; entry: Entry; prompt?: number };
 
 async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; found: Landing[] }> {
   const { turns, since, queued } = await turnsAfter(file, sought.map((s) => s.mark));
@@ -206,10 +253,21 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const skip = since.map((s) => s.skip ?? 0);
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
+  // For a mark by prompt index: the turns no later index places, that are this message all the
+  // same. More of them than were counted at the mark, or one made of several of ah's messages
+  // (that count never saw those), is no receipt, and no sign that it's missing either.
+  const copies = since.map(() => 0);
+  const doubt = new Set<number>();
+  // One prompt index is one message. Grok has been seen to give two lines the same: the second
+  // is then neither a receipt of its own nor surely the first again.
+  const claimed = new Set<number>();
+  const times = new Map<number, number>();
+  for (const t of turns) if (t.entry.role === 'user' && t.prompt !== undefined) times.set(t.prompt, (times.get(t.prompt) ?? 0) + 1);
+  const anothers = (i: number, t: Turn) => (since[i].indexed ? claimed.has(t.prompt!) || !!sought[i].taken?.includes(t.prompt!) : !!sought[i].taken?.includes(t.key));
   for (const turn of turns) {
     if (turn.entry.role !== 'user') continue;
     const said = turnReading(turn.entry, mails);
-    const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
+    const open = sought.flatMap((_, i) => (!found[i] && since[i].came(turn) && !anothers(i, turn) ? [i] : []));
     const both = (i: number) => {
       // A handed-back prompt plus this message, in one older turn. The count did not see that
       // pair, so on a rewrite it is not proof this send arrived.
@@ -218,6 +276,16 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
       return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
     };
     const exact = (i: number) => (!!messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i);
+    const unplaced = sought.flatMap((_, i) => (since[i].indexed && !since[i].came(turn) ? [i] : []));
+    const same = unplaced.filter(exact);
+    for (const i of same) copies[i]++;
+    // Another message that is the whole turn by itself doesn't make those it may be joined of missing.
+    for (const i of joined(said, unplaced.filter((k) => messages[k].words !== said.words), messages, sought)) doubt.add(i);
+    if ((times.get(turn.prompt!) ?? 0) > 1) {
+      for (const [i, s] of sought.entries()) {
+        if (since[i].indexed && since[i].came(turn) && anothers(i, turn) && (exact(i) || couldBe(turnText(turn.entry), s.text))) doubt.add(i);
+      }
+    }
     const passed = new Set<number>();
     const one = open.find((i) => {
       if (!exact(i)) return false;
@@ -232,13 +300,15 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     // so it is not proof a later send of one of them arrived.
     const joinedAre = one !== undefined ? [] : joined(said, open.filter((i) => !passed.has(i)), messages, sought);
     const are = one !== undefined ? [one] : joinedAre.filter((i) => since[i].skip === undefined);
-    for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
+    for (const i of are) found[i] = { landed: 'yes', turn: since[i].indexed ? turn.prompt : turn.key, at: turn.key, ...(turn.prompt !== undefined ? { prompt: turn.prompt } : {}), file };
+    if (are.length && turn.prompt !== undefined) claimed.add(turn.prompt);
     if (!are.length) others.push({ turn, open: open.filter((i) => !passed.has(i) && (!said.words || besides[i]?.words !== said.words)) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
   const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text, mails).words.includes(messages[i].words));
-  return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
+  const unindexed = (i: number) => doubt.has(i) || copies[i] > (since[i].indexed?.prior ?? 0);
+  return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) || unindexed(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
 }
 
 /** Times the agent went on after its tool calls: answers in `turns` with a result since the one before. */
@@ -286,6 +356,8 @@ type Since = {
   from: number;
   /** Exact copies already in the file when a rewritten mark was taken. They are not this send. */
   skip?: number;
+  /** Its mark is a prompt index. `prior`: copies counted at the mark; none when they weren't, so any copy leaves it in doubt. */
+  indexed?: { prior: number };
 };
 
 /** What an agent wrote down as taken into its own queue, and where. */
@@ -320,21 +392,37 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
   // mid-line was not a rewrite. The line was still
   // being written, bytes before it are older, and an earlier copy of those words is not this send.
   const placed = await Promise.all(marks.map(async (mark) => {
-    const at = mark.file === file ? mark.size : 0;
-    const stale = mark.eol === true && mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
-    return { at, stale };
+    // Grok's prompt_index survives the rewrite that moves the bytes. Read the whole file and
+    // trust the index, including when the old offset still lands on a newline.
+    const byPrompt = typeof mark.prompt === 'number' && mark.file === file;
+    const at = byPrompt ? 0 : mark.file === file ? mark.size : 0;
+    const stale = !byPrompt && mark.eol === true && mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
+    return { at, stale, byPrompt };
   }));
   const turns = new Map<number, Entry>();
+  const prompts = new Map<number, number>();
   const queued = new Map<number, string>();
   const ends = new Map<number, number>();
   let read = 0;
-  for (const from of [...new Set(placed.map((p) => (p.stale ? 0 : p.at)))].sort((a, b) => a - b)) {
+  let start: LinesRead | null = null;
+  for (const from of [...new Set(placed.map((p) => (p.stale || p.byPrompt ? 0 : p.at)))].sort((a, b) => a - b)) {
     // Shrunk below the mark: rewritten, and nobody can tell what came after it.
     if (from > size) continue;
-    if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued);
+    if (!ends.size || read < size) {
+      const lines = await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued, prompts);
+      if (from === 0) start = lines;
+    }
     ends.set(from, read);
   }
   const since = placed.map((p, i): Since => {
+    if (p.byPrompt) {
+      const n = marks[i].prompt as number;
+      // Shorter than at the mark, without a prompt that was there then, or ending inside a line: it may
+      // be half written again, this message not back yet. What's missing from it says nothing, also
+      // where a rewind or a compaction is all there was.
+      const whole = ends.get(0) === size && size >= marks[i].size && !!start?.ended && start.highest >= n;
+      return { whole, from: 0, indexed: { prior: marks[i].prior ?? 0 }, came: (t) => typeof t.prompt === 'number' && t.prompt > n };
+    }
     // A count skips the copies already there. One more is this send. Anything else, including
     // a mark that never counted, is not claimed and not typed again: a compaction can drop the
     // old copy and leave only the new one, which looks the same as a send that never arrived.
@@ -348,7 +436,11 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     const whole = ends.get(from) === size;
     return { whole, from, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
   });
-  return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since, queued: [...queued].map(([key, text]) => ({ key, text })) };
+  return {
+    turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry, ...(prompts.has(key) ? { prompt: prompts.get(key) } : {}) })),
+    since,
+    queued: [...queued].map(([key, text]) => ({ key, text })),
+  };
 }
 
 /** Whether `at` is the start of a line: the start of the file, or the byte before it is a newline. */
@@ -365,13 +457,19 @@ async function lineBoundary(file: string, at: number): Promise<boolean> {
   }
 }
 
+/** What was read of a line transcript: whether its last line is finished, and the highest `prompt_index` of a user line (counted as `lastPrompt` does). */
+type LinesRead = { ended: boolean; highest: number };
+
 /** The entries of a line transcript between two offsets, each by where its line starts. */
-async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>, queued: Map<number, string>): Promise<void> {
-  if (to <= from) return;
+async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>, queued: Map<number, string>, prompts: Map<number, number>): Promise<LinesRead> {
+  const lines: LinesRead = { ended: true, highest: -Infinity };
+  if (to <= from) return lines;
   const fh = await open(file, 'r');
   try {
     const buf = Buffer.alloc(to - from);
     const { bytesRead } = await fh.read(buf, 0, buf.length, from);
+    // Cut short since its size was taken.
+    if (bytesRead < buf.length) lines.ended = false;
     for (let at = 0; at < bytesRead; ) {
       const nl = buf.indexOf(0x0a, at);
       const end = nl < 0 || nl > bytesRead ? bytesRead : nl;
@@ -379,14 +477,21 @@ async function readTurns(file: string, from: number, to: number, parse: Adapter,
       if (line.trim() && !into.has(from + at)) {
         try {
           const d = JSON.parse(line);
+          if (d?.type === 'user' && Number.isFinite(d.prompt_index)) lines.highest = Math.max(lines.highest, d.prompt_index);
           const e = parse(d, into.size + 1);
-          if (e) into.set(from + at, e);
+          if (e) {
+            into.set(from + at, e);
+            if (typeof d.prompt_index === 'number' && Number.isFinite(d.prompt_index)) prompts.set(from + at, d.prompt_index);
+          }
           const held = ENQUEUED(d);
           if (held !== null) queued.set(from + at, held);
-        } catch {}
+        } catch {
+          if (end === bytesRead) lines.ended = false;
+        }
       }
       at = end + 1;
     }
+    return lines;
   } finally {
     await fh.close();
   }

@@ -46,7 +46,7 @@ import { queuedForGood, queueSaved } from './queued.ts';
 import type { ExternalDelivery } from './external/ledger.ts';
 import { deliverExternal } from './external/delivery.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, copiesBefore, findLanded, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { confirms, conversationAnswered, copiesBefore, findLanded, lastPrompt, lastSaidMayComeBack, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
@@ -2251,9 +2251,13 @@ export class Core {
     const mark = { ...(await markConversation(adapter, await this.transcriptFile(w.uid, w.harnessId))), ...(conversation ? { conversation } : {}) };
     // How many turns were already these words. Every caller gets it, including a delivery from
     // outside the queue. A failed count leaves it off: a later rewrite then claims nothing.
-    if (!text || !mark.file) return mark;
-    const prior = await copiesBefore(mark.file, text, adapter).catch(() => null);
-    return typeof prior === 'number' ? { ...mark, prior } : mark;
+    // Grok's prompt_index is recorded too: a rewrite moves the bytes and keeps the index.
+    if (!mark.file) return mark;
+    // The count first: a turn written between the two reads is then an older index and one copy
+    // more, which claims nothing. The other way round it would be taken for this send.
+    const prior = text ? await copiesBefore(mark.file, text, adapter).catch(() => null) : null;
+    const prompt = adapter === 'grok' ? await lastPrompt(mark.file).catch(() => null) : null;
+    return { ...mark, ...(typeof prior === 'number' ? { prior } : {}), ...(typeof prompt === 'number' ? { prompt } : {}) };
   }
 
   /** The file of the conversation a message was typed into; null while there's none. */
@@ -4138,7 +4142,7 @@ export class Core {
       }
       if (!back || !boxHoldsOnly(back, held)) return;
     }
-    if (await t.clearInput(w.id, ms)) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
+    if (await t.clearInput(w.id, ms, this.boxReader(w.id))) console.log(`interrupt: cleared the prompt ${w.id}'s stop handed back`);
   }
 
   /**
@@ -4185,7 +4189,8 @@ export class Core {
 
   /** How this window's input box is read: each agent draws its own. */
   private boxReader(windowId: string): (target: string) => Promise<string | null> {
-    return this.state?.windows.find((w) => w.id === windowId)?.agent === 'codex' ? t.codexBox : t.inputBox;
+    const agent = this.state?.windows.find((w) => w.id === windowId)?.agent;
+    return agent === 'codex' ? t.codexBox : agent === 'grok' ? t.grokBox : t.inputBox;
   }
 
   /** What sits unsent in the window's input box ('' empty, null unreadable). */
@@ -4219,7 +4224,7 @@ export class Core {
       else if (boxHoldsOnly(box, left)) {
         if (!(await t.clearInput(w.id, 1000, this.boxReader(w.id)))) throw new t.BoxHeld();
       } else if (box) {
-        const rows = await t.boxRows(w.id, w.agent === 'codex');
+        const rows = await t.boxRows(w.id, w.agent === 'grok' ? 'grok' : w.agent === 'codex');
         if (left.some((text) => leftStands(rows, text))) throw new t.BoxHeld();
       }
     } catch {
