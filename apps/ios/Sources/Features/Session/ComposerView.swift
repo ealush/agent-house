@@ -1354,10 +1354,14 @@ struct SuggestionList: View {
     @ScaledMetric(relativeTo: .callout) private var rowHeight: CGFloat = 40
 
     var body: some View {
-        let shown = Array(items.prefix(12))
+        // Slash commands are every one this session's harness has, and the list scrolls.
+        // Files and sessions stay a short page: the host already ranked those.
+        let shown = items.first?.value.hasPrefix("/") == true ? items : Array(items.prefix(12))
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
+                // A fixed row height, so a long menu (a hundred slash commands) does not
+                // build every row on each keystroke. scrollTo still reaches a row by its id.
+                LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { i, item in
                         Button { pick(item) } label: {
                             HStack(spacing: 9) {
@@ -1390,6 +1394,9 @@ struct SuggestionList: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(CGFloat(min(shown.count, rows)) * (rowHeight + 1) + 12, max(room, rowHeight + 12)))
             .onChange(of: index) { _, i in proxy.scrollTo(i) }
+            // The highlight often stays on the first row while the words change, so
+            // the index alone never asks the list to come back to it.
+            .onChange(of: items) { _, _ in proxy.scrollTo(index) }
         }
         // The composer's glass and its corners, so the list reads as the box opening upward.
         .ahGlass(quiet: true, in: RoundedRectangle(cornerRadius: 22, style: .continuous))

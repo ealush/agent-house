@@ -1,0 +1,12 @@
+─────────────────────────────────────────────────
+  Ask  Header Color ✔   Toppings ✔   Layout
+   Submit
+
+  Which toppings?
+  ↑ 2. [ ] Olives (Black)
+           Olives, a black topping.
+  ❯ 3. [✔] Keep 1
+       Next
+  +1 more option · Option 3 selected
+  enter to confirm · ctrl+g to edit in
+  Omarchy-launch-editor · esc to cancel

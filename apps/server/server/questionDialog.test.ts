@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chatSteps, claudeQuestionGroups, dialogAt, dialogStyle, dialogSteps, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, untouchedAt, type Question } from './choices.ts';
-import { askFingerprint, isQuestionDialog, type Ask } from './sessions.ts';
+import { askFingerprint, fieldOpen, isQuestionDialog, stillAsked, type Ask, type AskingNow } from './sessions.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/question-dialog/${name}`, import.meta.url), 'utf8');
 const QUESTIONS: Question[] = JSON.parse(fixture('ask.json'));
@@ -197,3 +197,27 @@ test("2.1.346: a permission prompt ends in \"esc to cancel\" too, and isn't a qu
 test('2.1.300 screens are still read as 2.1.300', () => {
   for (const size of SIZES) assert.equal(dialogStyle(lines(fixture(`claude-2.1.300-${size}.txt`))), 'v1');
 });
+
+// Words of your own are typed only into their field. Real screens of 2.1.358: the list as it came, its third row's key pressed
+// (or moved down to, where several are picked), and with words in. In the lowest pane the options are out of sight.
+for (const [what, question, closed, open] of [
+  ['one choice', 'Which color should the orbit page have?', 'single-closed-49x20', ['single-open-49x20', 'single-open-49x12', 'single-open-49x9', 'single-words-49x9']],
+  ['several', 'Which toppings?', 'multi-closed-49x20', ['multi-open-49x20', 'multi-open-49x9', 'multi-words-49x12']],
+] as const)
+  test(`the field for words of your own is seen open only once it is: ${what}`, () => {
+    const at = (name: string) => ({ drawn: fixture(`claude-2.1.358-${name}.txt`).split('\n'), ask: { kind: 'choice' }, hook: null }) as unknown as AskingNow;
+    const q = { question, options: 2 };
+    const low = closed.replace('49x20', '49x9');
+    const isOpen = (now: AskingNow, first: string = closed) => fieldOpen(at(first).drawn, now.drawn, stillAsked(at(closed), now, q)!, q);
+    for (const name of [closed, low]) assert.equal(isOpen(at(name)), null, name);
+    for (const name of open) for (const first of [closed, low]) assert.match(isOpen(at(name), first) ?? '', /^ {2}❯ 3\. /, `${name} after ${first}`);
+    // Highlighted in a way ah doesn't know: not taken for open.
+    for (const name of open) assert.equal(isOpen({ ...at(name), drawn: at(name).drawn.map((l) => l.replace('❯', '»')) }), null, `${name}, another mark`);
+    // A row under the list that only reads like it, further in.
+    assert.equal(isOpen({ ...at(closed), drawn: [...at(closed).drawn, '       ❯ 3. a line of a description'] }), null);
+    // The same where the options are out of sight.
+    const lowest = at(open.find((name) => name.endsWith('-49x9'))!);
+    assert.equal(isOpen({ ...lowest, drawn: lowest.drawn.map((l) => l.replace('❯ 3.', '     ❯ 3.')) }), null);
+    // The conversation above says such a row; the list still stands under it.
+    assert.equal(isOpen({ ...at(closed), drawn: ['❯ 3. Type something else', ...at(closed).drawn] }), null);
+  });

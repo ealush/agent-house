@@ -896,6 +896,16 @@ export function dialogStyle(lines: string[]): DialogStyle {
 }
 
 /**
+ * A question dialog caught before its footer's last row: a narrow pane wraps that, and "enter to confirm · ctrl+g to edit in"
+ * alone reads as the foot of any picker. Told by what only this dialog draws, its free-text row or the keys of the open field,
+ * while "esc to cancel" isn't there yet.
+ */
+export function questionHalfDrawn(lines: string[], picker: Picker): boolean {
+  if (v2Footer(lines) >= 0) return false;
+  return lines.slice(picker.start ?? 0).some((l) => ROW.exec(l)?.[4] === 'Type something else') || lines.slice(picker.end + 1).some((l) => /^\s*enter to (?:confirm|submit) · ctrl\+g to edit in\b/.test(l));
+}
+
+/**
  * A 2.1.346 question dialog at any size: its footer at the bottom, and above it something only
  * that dialog draws (its header, a checkbox, the free-text row, Submit or Next, the review, its
  * scroll marks) or, in a pane too short for any of those, a footer with a question's keys over an
