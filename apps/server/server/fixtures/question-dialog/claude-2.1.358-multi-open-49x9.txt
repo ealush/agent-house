@@ -1,0 +1,9 @@
+  Ask  Header Color ✔   Toppings   Layout
+   Submit
+
+  Which toppings?
+  ❯ 3. [ ] Type something else
+       Next
+ ↑ 1 more line · +2 more options
+  enter to confirm · ctrl+g to edit in
+  Omarchy-launch-editor · esc to cancel

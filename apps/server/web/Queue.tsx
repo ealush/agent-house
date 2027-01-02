@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostApi, QueueItem } from './api.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { errorText } from './errors.ts';
-import { offerResume, removeQueued } from './ask.tsx';
+import { offerResume } from './ask.tsx';
+import { removeQueued } from './queueActs.ts';
 import { every } from './poll.ts';
 import { Loading } from './loadingStates.tsx';
 

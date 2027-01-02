@@ -1,0 +1,9 @@
+─────────────────────────────────────────────────
+  Ask  Header Color   Toppings   Layout
+   Submit
+
+  Which color should the orbit page have?
+  ❯ 3. Keep 1 old one
+  +2 more options
+  enter to submit · ctrl+g to edit in
+  Omarchy-launch-editor · esc to cancel

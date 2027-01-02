@@ -563,8 +563,9 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("started-empty")
     }
 
-    /// 42. New session shows every setting there is as a button of its own, over the keyboard too, and a
-    /// changed one says its value. The agents are one row, the picked one first in it.
+    /// 42. New session shows every agent and every setting there is as a button of its own, with no swipe to
+    /// find one. Over the keyboard every setting is still there, and the agents are one line on a phone: the
+    /// picked one in sight, and a mark cut by the edge where there are more. A changed setting says its value.
     func test42NewSessionShowsEverySetting() throws {
         if isPhone, app.tabBars.buttons["Inbox"].exists { app.tabBars.buttons["Inbox"].tap() }
         let new = app.buttons["New Session"].firstMatch
@@ -572,30 +573,61 @@ final class ConversationLayoutUITests: XCTestCase {
         new.tap()
         let field = app.textViews["new-session-message"]
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no box on New Session")
-        let claude = app.buttons["Claude Code"].firstMatch, codex = app.buttons["Codex"].firstMatch
+        let claude = app.buttons["Claude Code"].firstMatch, codex = app.buttons["Codex"].firstMatch, shell = app.buttons["Shell"].firstMatch
         XCTAssertTrue(claude.waitForExistence(timeout: 10), "no Claude Code to start")
-        // On a phone and on a whole iPad every agent is in sight, none off the side.
-        for agent in [claude, codex, app.buttons["Shell"].firstMatch] {
-            XCTAssertTrue(agent.exists && agent.isHittable, "\(agent) isn't in sight")
-            XCTAssertGreaterThanOrEqual(agent.frame.minX, window.minX)
-            XCTAssertLessThanOrEqual(agent.frame.maxX, window.maxX)
-        }
         claude.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        func within(_ button: XCUIElement, _ what: String, _ when: String) {
+            XCTAssertTrue(button.exists && button.isHittable, "\(what) isn't in sight \(when)")
+            XCTAssertGreaterThanOrEqual(button.frame.minX, window.minX, "\(what) runs off the window \(when)")
+            XCTAssertLessThanOrEqual(button.frame.maxX, window.maxX, "\(what) runs off the window \(when)")
+            XCTAssertLessThan(button.frame.maxY, field.frame.minY + 1, "\(what) isn't over the box \(when)")
+        }
+        // At rest every agent is in sight, on a phone as on an iPad: none past an edge, none to swipe to.
+        let agents = app.buttons.matching(identifier: "new-session-agent").allElementsBoundByIndex
+        XCTAssertGreaterThan(agents.count, 5, "too few agents here to tell")
+        for agent in agents + [codex, shell] { within(agent, agent.label, "at rest") }
         func setting(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
         func inSight(_ when: String) {
-            XCTAssertTrue(claude.isHittable && claude.isSelected, "the picked agent isn't in sight \(when)")
-            for name in ["Folder, ", "Model, ", "Effort, ", "Permissions, ", "More settings"] {
-                let button = setting(name)
-                XCTAssertTrue(button.exists && button.isHittable, "\(name) isn't in sight \(when)")
-                XCTAssertLessThan(button.frame.maxY, field.frame.minY + 1, "\(name) isn't over the box \(when)")
-            }
+            XCTAssertTrue(claude.isSelected, "Claude Code isn't the picked one \(when)")
+            within(claude, "the picked agent", when)
+            for name in ["Folder, ", "Model, ", "Effort, ", "Permissions, ", "More settings"] { within(setting(name), name, when) }
+            for name in ["Space, ", "Supervision, ", "Setup of new checkouts, "] where setting(name).exists { within(setting(name), name, when) }
+            within(app.switches["new-session-trust"].firstMatch, "the trust switch", when)
         }
-        Thread.sleep(forTimeInterval: 0.6)
         inSight("at rest")
+        keep("at-rest")
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard after tapping the box")
         Thread.sleep(forTimeInterval: 1)
         inSight("over the keyboard")
+        keep("over-the-keyboard")
+        if isPhone {
+            // One line, and the mark at its end is cut: there are more.
+            XCTAssertEqual(codex.frame.midY, claude.frame.midY, accuracy: 1)
+            XCTAssertEqual(shell.frame.midY, claude.frame.midY, accuracy: 1, "the agents aren't one line")
+            XCTAssertTrue(agents.contains { $0.frame.minX < window.maxX - 8 && $0.frame.maxX > window.maxX + 8 }, "nothing at the edge says there are more agents")
+            // Off the edge a mark has no point to press, and asking whether it has one fails: by where it is.
+            func whole(_ mark: XCUIElement) -> Bool { mark.exists && mark.frame.minX >= window.minX && mark.frame.maxX <= window.maxX }
+            XCTAssertFalse(whole(shell), "all of them fit, and it's one line")
+            func swipe(to mark: XCUIElement, by distance: CGFloat) {
+                let y = claude.frame.midY - window.minY
+                for _ in 0..<8 where !whole(mark) {
+                    let from = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.midX - distance / 2, dy: y))
+                    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: distance, dy: 0)))
+                    Thread.sleep(forTimeInterval: 0.5)
+                }
+                XCTAssertTrue(whole(mark) && mark.isHittable, "the line doesn't reach \(mark.label)")
+            }
+            swipe(to: shell, by: -220)
+            shell.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+            XCTAssertTrue(shell.isSelected && whole(shell), "picked, it isn't in sight")
+            keep("over-the-keyboard-shell")
+            swipe(to: claude, by: 220)
+            claude.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
         setting("Effort, ").tap()
         let high = app.buttons["High"].firstMatch
         XCTAssertTrue(high.waitForExistence(timeout: 5), "no High effort to pick, one tap from the page")
