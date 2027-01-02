@@ -15,7 +15,7 @@ import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
-import { statusWord } from './status.ts';
+import { needWords, statusWord } from './status.ts';
 import { workersOf } from './spaceWins.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
@@ -32,6 +32,10 @@ import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Branch.tsx';
 import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
 import { reviewCalls } from './reviewCalls.ts';
+import type { Panel } from './SidePanel.tsx';
+import { SessionInboxContext } from './sessionInbox.ts';
+/** The side panel's frame, once the page is idle, or as a panel opens: its place is held until then. */
+const SidePanel = partOf(() => import('./SidePanel.tsx').then((m) => m.SidePanel));
 /** How its checkout was set up: few sessions have any to tell of. Until it's here the header is as without one. */
 const Setup = partOf(() => import('./NewDialog.tsx').then((m) => m.Setup), false);
 // Side chat and past chats (with the markdown renderer) load when the Chat panel first opens.
@@ -63,13 +67,12 @@ const CaptureDialog = lazyPage(() => import('./CaptureDialog.tsx').then((m) => (
 const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
 const AttachedTerminalPanel = lazyRetry(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
 if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void quietly(f as () => Promise<unknown>).catch(() => {})), 5000);
+import { Glide } from './Glide.tsx';
 import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcutRevision } from './shortcuts.tsx';
-import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
 import { leadTo } from './asks.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
-import { Glide } from './Glide.tsx';
 import { leaving } from './motion.ts';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet } from './sheet.tsx';
@@ -81,8 +84,6 @@ import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 import { QueueCount, StatusDot, StatusPill } from './states.tsx';
 import { clock } from './dates.ts';
 import { SessionMark } from './SessionMark.tsx';
-
-type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
 type Props = {
   w: Win;
@@ -150,59 +151,13 @@ function stored<T extends string>(key: string, fallback: T): [T, (v: T) => void]
 }
 
 /** "iPad and Mac" — other devices looking at this session right now. */
-function others(devices: string[]): string | null {
+function otherDevices(devices: string[]): string | null {
   const rest = [...devices];
   const mine = rest.indexOf(deviceName());
   if (mine >= 0) rest.splice(mine, 1);
   const uniq = [...new Set(rest)];
   if (!uniq.length) return null;
   return uniq.length === 1 ? uniq[0] : `${uniq.slice(0, -1).join(', ')} and ${uniq.at(-1)}`;
-}
-
-/** Drag handle on the side panel's edge. Double-click resets the width. */
-function PanelDivider({ onResize, onReset }: { onResize: (dx: number) => void; onReset: () => void }) {
-  const dragging = useRef<number | null>(null);
-  const lastX = useRef(0);
-  return (
-    <div
-      className="divider v panel-divider"
-      title="Drag to resize (double-click to reset). Focused: arrows resize, Home resets."
-      tabIndex={0}
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize side panel"
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          e.preventDefault();
-          onResize((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 120 : 40));
-        } else if (e.key === 'Home') {
-          e.preventDefault();
-          onReset();
-        }
-      }}
-      onPointerDown={(e) => {
-        dragging.current = e.pointerId;
-        lastX.current = e.clientX;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      }}
-      onPointerMove={(e) => {
-        if (dragging.current !== e.pointerId) return;
-        onResize(e.clientX - lastX.current);
-        lastX.current = e.clientX;
-      }}
-      onPointerUp={() => {
-        dragging.current = null;
-      }}
-      onPointerCancel={() => {
-        dragging.current = null;
-      }}
-      onLostPointerCapture={() => {
-        dragging.current = null;
-      }}
-      onDoubleClick={onReset}
-    />
-  );
 }
 
 const DEFAULT_PANEL_WIDTH = 420;
@@ -264,7 +219,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // The stack a session builds is read on the host Review lives on, in a git checkout.
   const reviewHost = useContext(ReviewContext)?.host;
   const stackTab = reviewHost === w.host && !!w.branch && reviewable;
-  const has: Record<Panel, boolean> = { terminal: terminalSupported, diff: true, stack: stackTab, files: filesThere, chat: there, queue: queueShown, snapshots: turns && there, preview: there };
+  /** The Inbox beside it: the other sessions' (App). */
+  const inbox = useContext(SessionInboxContext);
+  const others = inbox?.count(w) ?? 0;
+  const has: Record<Panel, boolean> = { inbox: !!inbox, terminal: terminalSupported, diff: true, stack: stackTab, files: filesThere, chat: there, queue: queueShown, snapshots: turns && there, preview: there };
   const panel: Panel | '' = !storedPanel || has[storedPanel] ? storedPanel : has.files ? 'files' : w.branch ? 'diff' : queueShown ? 'queue' : '';
   const tab = tabPicked === 'main' || has[tabPicked] ? tabPicked : 'main';
   // Last non-empty panel, so the single header toggle reopens where you left off.
@@ -457,7 +415,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }, [replyKey]);
   const keysEnabled = keysPref === 'on' || (keysPref === 'auto' && touch);
   const showKeys = keysEnabled && tab === 'main' && view === 'terminal';
-  const elsewhere = others(w.devices);
+  const elsewhere = otherDevices(w.devices);
 
   /**
    * Give the session the keyboard: its terminal, or in the GUI its composer. Claimed every
@@ -800,6 +758,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (narrow) setTab(tab === p ? 'main' : p);
     else openPanel(p);
   };
+  useCommand('panel-inbox', () => togglePanel('inbox'), active && !!inbox);
   useCommand('panel-terminal', () => togglePanel('terminal'), active && terminalSupported);
   useCommand('panel-diff', () => togglePanel('diff'), active && !!diffTab);
   useCommand('panel-files', () => togglePanel('files'), active && filesThere);
@@ -952,6 +911,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           if (latest.current.narrow) setTab('main');
         }}
       />
+    ) : p === 'inbox' ? (
+      inbox!.draw(w)
     ) : p === 'queue' ? (
       hasComposer ? (
         <div className="queue-panel queue-dock">
@@ -990,26 +951,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       />
     );
 
-  // The side panel's tabs, in one order everywhere: the first ones by name, the rest in its menu.
-  const panels = (
-    [
-      ['diff', 'diff', diffTab, true],
-      ['files', 'files', has.files, true],
-      ['terminal', 'terminal', terminalSupported, true],
-      ['preview', 'globe', has.preview, true],
-      ['stack', 'stack', stackTab, false],
-      ['chat', 'sparkle', has.chat, false],
-      ['queue', 'queue', queueShown, false],
-      ['snapshots', 'history', has.snapshots, false],
-    ] as const
-  )
-    .filter(([, , shown]) => shown)
-    .map(([id, icon, , main]) => ({ id, icon, main, label: id === 'terminal' ? 'Terminal' : L(`panel-${id}`) }));
-  // The open one in view, in a panel too narrow for all their names.
-  // Braces: scrolling returns a promise in newer browsers, which React would call as the effect's cleanup.
-  useEffect(() => {
-    body.current?.querySelector('.side-panel [role="tab"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [panel, panelCollapsed]);
   // The ··· menu (AhMenu): what this session can do, each item also a command (the palette, chords).
   const go = (fn: () => void) => () => {
     setMenu(false);
@@ -1084,27 +1025,16 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // By what you'd come for: the session itself, its branch, handing it on, how it's shown. What the header and the
   // side panel already offer on a desktop (its branch, its review) isn't said again here; a phone's header has no
   // room for them, so there the menu is where they are. The panels are one line, on every device.
-  const panelItems: MenuEntry[] = [
-    ...(terminalSupported
-      ? [
-          {
-            id: 'panel-terminal',
-            label: 'Terminal',
-            onAction: go(() => togglePanel('terminal')),
-            end: w.terminal ? <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-hidden>●</span> : undefined,
-          },
-        ]
-      : []),
-    ...(diffTab && has.diff ? [{ id: 'panel-diff', label: L('panel-diff'), onAction: go(() => togglePanel('diff')), end: <ShortcutHint id="panel-diff" /> }] : []),
-    ...(has.files ? [{ id: 'panel-files', label: L('panel-files'), onAction: go(() => togglePanel('files')), end: <ShortcutHint id="panel-files" /> }] : []),
-    ...(has.preview ? [{ id: 'panel-preview', label: L('panel-preview'), onAction: go(() => togglePanel('preview')), end: <ShortcutHint id="panel-preview" /> }] : []),
-    ...(stackTab && has.stack ? [{ id: 'panel-stack', label: L('panel-stack'), onAction: go(() => togglePanel('stack')), end: <ShortcutHint id="panel-stack" /> }] : []),
-    ...(has.chat ? [{ id: 'panel-chat', label: L('panel-chat'), onAction: go(() => togglePanel('chat')), end: <ShortcutHint id="panel-chat" /> }] : []),
-    ...(queueShown && has.queue
-      ? [{ id: 'panel-queue', label: L('panel-queue'), onAction: go(() => togglePanel('queue')), end: <>{w.queued > 0 && <span className="menu-value">{w.queued}</span>}<ShortcutHint id="panel-queue" /></> }]
-      : []),
-    ...(has.snapshots ? [{ id: 'panel-snapshots', label: L('panel-snapshots'), onAction: go(() => togglePanel('snapshots')), end: <ShortcutHint id="panel-snapshots" /> }] : []),
-  ];
+  const panelItems: MenuEntry[] = (['inbox', 'terminal', 'diff', 'files', 'preview', 'stack', 'chat', 'queue', 'snapshots'] as const)
+    .filter((p) => has[p] && (p !== 'diff' || diffTab))
+    .map((p) => ({
+      id: `panel-${p}`,
+      label: p === 'terminal' ? 'Terminal' : p === 'inbox' ? 'Inbox' : L(`panel-${p}`),
+      onAction: go(() => togglePanel(p)),
+      end: p === 'terminal'
+        ? w.terminal && <span className={`terminal-indicator${w.terminal.busy ? ' busy' : ''}`} aria-hidden>●</span>
+        : <>{p === 'queue' && w.queued > 0 && <span className="menu-value">{w.queued}</span>}<ShortcutHint id={`panel-${p}`} /></>,
+    }));
   // At most ten at the first level, the frequent ones first; the rest one step further, by name.
   const reviewItem: MenuEntry[] =
     review && (narrow || !reviewLink) && (inReview || (w.branch && reviewable))
@@ -1349,11 +1279,13 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
                   setPanelCollapsed(false);
                 }
               }}
-              aria-label="Toggle panel"
+              aria-label={others ? `Toggle panel, ${needWords(others)} elsewhere` : 'Toggle panel'}
               aria-pressed={!!panel && !panelCollapsed}
               title={shortcutTitle(`Side panel: ${lastPanel}${w.queued > 0 ? ` (Queue ${w.queued})` : ''}`, 'toggle-panel')}
             >
               <Icon name={panel && !panelCollapsed ? 'panel-hide' : 'panel'} size={16} />
+              {/* On its tab while the panel is open. */}
+              {others > 0 && (!panel || panelCollapsed) && <span className="panel-needs">{others}</span>}
             </button>
           )}
           <div className="menu-wrap">
@@ -1368,7 +1300,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       <ChiefSubsessions w={w} hostWindows={hostWindows} onOpenKey={onOpenKey} onMention={view === 'gui' ? (uid) => composer.current?.insert(`#${uid}`) : undefined} />
       {w.setup && <Setup at="note" key={w.key} client={client} w={w} onTerminal={() => openPanel('terminal')} refresh={refresh} />}
       </MobileOverlay>
-      <div className="session-body" ref={body}>
+      <div className="session-body" ref={body} style={{ ['--panel-width' as string]: typeof panelWidth === 'number' ? `${panelWidth}px` : panelWidth }}>
         <div className={`session-main${floatGlass ? ' mobile-chat' : ''}`} {...fileDrop.handlers}>
           <Suspense fallback={<div className="surface" />}>
             <Surface
@@ -1409,55 +1341,25 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           {fileDrop.over && <div className="drop-hint">Drop to attach to your message</div>}
         </div>
 
-        {!narrow && panel && !panelCollapsed && (panel === 'terminal' || panel === 'files' || panel === 'chat' || panel === 'queue' || panel === 'snapshots' || panel === 'preview' || panel === 'stack' || diffTab) && (
-          <>
-            <PanelDivider onResize={resizePanel} onReset={resetPanelWidth} />
-              <aside className={`side-panel ${panelAtOpen.current ? '' : 'arrive'}`} style={{ width: panelWidth }}>
-                <div className="tabs" data-rove>
-                  {/* The panels you go between, by name; the others in a menu, and beside them while open.
-                      In a narrow panel the names scroll; the buttons on the right always stay. */}
-                  <div className="tabs-scroll" role="tablist" aria-label="Side panels">
-                    <Glide match="[aria-selected='true']" />
-                    {panels.filter((p) => p.main || p.id === panel || (p.id === 'queue' && w.queued > 0)).map(({ id, label }) => (
-                      <button key={id} role="tab" aria-selected={panel === id} title={shortcutTitle(label, `panel-${id}`)} className="panel-tab" onClick={() => setPanel(id)}>
-                        {label}
-                        {id === 'queue' && w.queued > 0 && <span className="panel-count">{w.queued}</span>}
-                      </button>
-                    ))}
-                  </div>
-                  {panels.some((p) => !p.main) && (
-                    <Popover className="icon-btn small" title="More panels" label={<Icon name="more" size={16} />} up={false} align="right" menu="More panels">
-                      {(close) => (
-                        <div className="picker panel-menu">
-                          {panels.filter((p) => !p.main).map(({ id, icon, label }) => (
-                            <button key={id} type="button" role="menuitem" aria-current={panel === id || undefined} onClick={() => { close(); setPanel(id); }}>
-                              <Icon name={icon} size={16} />
-                              <span>{label}</span>
-                              <ShortcutHint id={`panel-${id}`} />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </Popover>
-                  )}
-                  {panel === 'chat' && (
-                    <button
-                      className="icon-btn small"
-                      onClick={() => setChatHistory(!chatHistory)}
-                      aria-label={chatHistory ? 'Back to current chat' : 'Past chats'}
-                      aria-pressed={chatHistory}
-                      title={chatHistory ? 'Back to current chat' : 'Past chats'}
-                    >
-                      <Icon name="history" size={14} />
-                    </button>
-                  )}
-                  <button className="icon-btn small" onClick={() => closePanel()} aria-label="Close panel" title="Close panel">
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-                {panelView(panel)}
-              </aside>
-          </>
+        {!narrow && panel && !panelCollapsed && (panel !== 'diff' || diffTab) && (
+          <SidePanel
+            has={{ ...has, diff: !!diffTab }}
+            panel={panel}
+            onPanel={setPanel}
+            width={panelWidth}
+            onResize={resizePanel}
+            onReset={resetPanelWidth}
+            arrive={!panelAtOpen.current}
+            queued={w.queued}
+            needs={others}
+            chats={panel === 'chat' ? chatHistory : null}
+            onChats={setChatHistory}
+            onClose={closePanel}
+            sorry="side-panel"
+            meanwhile={<aside className="side-panel" style={{ width: panelWidth }} />}
+          >
+            {panelView(panel)}
+          </SidePanel>
         )}
       </div>
 

@@ -48,6 +48,7 @@ export const DETAILS: Partial<Record<CommandId, string>> = {
   'panel-queue': 'Review, send or cancel queued follow-ups. Again to close.',
   'panel-snapshots': 'Per-turn snapshots and restore. Again to close.',
   'panel-preview': 'A dev server running in this session (Storybook, Vite…), in a browser pane served from the host. Again to close.',
+  'panel-inbox': 'What the other sessions need, the Chiefs and the notices, beside this one. Again to close.',
   'panel-stack': 'The stack this session is building: its branches bottom to top, each with its pull request, and Review. Again to close.',
   'session-menu': 'Open the session menu; arrows move, Enter runs, Escape closes.',
   'scrollback': "The terminal's scrollback as selectable, copyable text.",
