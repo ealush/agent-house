@@ -1,4 +1,5 @@
 #if DEBUG
+import SwiftTerm
 import UIKit
 
 /// Debug builds only: ways to run the app unattended where UI tests can't drive it (a Mac
@@ -22,6 +23,8 @@ import UIKit
 ///   transition never ends and a snapshot catches the page before it.
 /// - On the Mac a snapshot has the window's title bar and toolbar too, as AppKit draws them. `cmd:toolbar`
 ///   lists the toolbar's items in `debug.log`, and `cmd:press:<label>` presses one.
+/// - `AH_DEBUG_TOOLS=<folder>` (Mac): Setup as on a Mac with nothing on it (`LocalHostManager.emptyMac`);
+///   `cmd:set-up` does what its main button does, `cmd:cancel` its Cancel, `cmd:type:<text>` types a line in its terminal.
 /// - `AH_DEBUG_SETUP=remote` opens Setup on Another Host instead of This Mac (Mac).
 @MainActor
 enum DebugHooks {
@@ -65,6 +68,14 @@ enum DebugHooks {
         }
     }
 
+    #if targetEnvironment(macCatalyst)
+    private static func setupTerminals() -> [TerminalView] {
+        func terminals(in view: UIView) -> [TerminalView] { (view as? TerminalView).map { [$0] } ?? view.subviews.flatMap(terminals) }
+        return UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.flatMap(terminals)
+            .filter { $0.accessibilityIdentifier == "serverSetupTerminal" }
+    }
+    #endif
+
     private static var snapshotFolder: URL?
     static let still = ProcessInfo.processInfo.environment["AH_STILL"] == "1"
 
@@ -101,6 +112,21 @@ enum DebugHooks {
                 return
             }
             if id == "toolbar" { return toolbar(press: nil) }
+            if LocalHostManager.emptyMac != nil {
+                let manager = LocalHostManager.shared
+                if id == "set-up" {
+                    Task { trace("set up: \(await manager.setupAndStart(installHooks: false, installTools: true)) \(manager.error ?? "-")") }
+                    return
+                }
+                if id == "cancel" { return manager.cancelActiveCommand() }
+                if id.hasPrefix("type:") {
+                    // Through the view, as keys go.
+                    let view = setupTerminals().first
+                    view?.insertText(String(id.dropFirst(5)))
+                    view?.insertText("\n")
+                    return trace("typed: \(view != nil)")
+                }
+            }
             if id == "stand-in-voice" { DictationModel.makeCapture = { StandInVoice() }; return trace("route stand-in voice") }
             if id.hasPrefix("press:") { return toolbar(press: String(id.dropFirst(6))) }
             #endif
@@ -219,6 +245,13 @@ enum DebugHooks {
         // What the title bar says (it can't be captured unattended): each window's title and subtitle.
         for (index, scene) in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).enumerated() {
             trace("window-\(index + 1) title '\(scene.title ?? "")' subtitle '\(scene.subtitle)' titlebar toolbar \(scene.titlebar?.toolbar != nil) style \(scene.titlebar?.toolbarStyle.rawValue ?? -1) titleVisibility \(scene.titlebar?.titleVisibility.rawValue ?? -1)")
+        }
+        #endif
+        #if targetEnvironment(macCatalyst)
+        // A window nobody can see gets no display ticks, so its terminal isn't drawn: what it holds, as words.
+        for view in setupTerminals() {
+            let screen = view.terminalStateSnapshot()
+            trace("setup terminal \(screen.dimensions.cols)x\(screen.dimensions.rows) keyboard \(view.isFirstResponder): \(screen.visibleRows.map(\.text).filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: " | "))")
         }
         #endif
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

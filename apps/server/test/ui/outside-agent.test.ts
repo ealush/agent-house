@@ -60,7 +60,10 @@ const agents = {
     fingerprint: 'SHA256:9f2c1ab4', source: 'the command line', askedSpaceIds: ['ah'], permissions: ['message sessions', 'receive replies'], expiresAt: Date.now() + 86_400_000,
     wasRevoked: true,
   }],
-  agents: [{ id: 'xa-0123abcd', name: 'Cosmo', avatarType: 'muse', about: 'Evyatar’s Muse.', state: 'active', fingerprint: 'SHA256:77aa10c3', lastSeenAt: Date.now(), spaceIds: ['ah'] }],
+  agents: [
+    { id: 'xa-0123abcd', name: 'Cosmo', avatarType: 'muse', about: 'Evyatar’s Muse.', state: 'active', fingerprint: 'SHA256:77aa10c3', lastSeenAt: Date.now(), spaceIds: [], allSpaces: true },
+    { id: 'xa-old', name: 'Old', avatarType: 'muse', state: 'revoked', fingerprint: 'SHA256:00old', spaceIds: [], allSpaces: false },
+  ],
   spaces: [{ id: 'ah', name: 'Ah' }, { id: 'home', name: 'Home' }],
   claimed: { open: true, flipAt: 1803859200 },
 };
@@ -102,7 +105,9 @@ async function open(options: BrowserContextOptions): Promise<{ page: Page; decid
   await page.route('**/api/external/**', (r) => {
     const req = r.request();
     if (req.method() === 'GET') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(agents) });
-    decided.push({ url: new URL(req.url()).pathname, body: req.postDataJSON() });
+    if (new URL(req.url()).pathname === '/api/external/codes')
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 'xac_test-code', expiresAt: Math.floor(Date.now() / 1000) + 600 }) });
+    decided.push({ url: new URL(req.url()).pathname, method: req.method(), body: req.postDataJSON() });
     return r.fulfill({ contentType: 'application/json', body: '{}' });
   });
   await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
@@ -132,7 +137,7 @@ for (const [name, options] of [
         assert.equal(frame, 'solid', 'a solid, quiet frame');
         const pic = registered.locator('img.claimed-avatar:visible').first();
         await pic.waitFor({ timeout: 20_000 });
-        assert.ok(await pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 'the picture loaded');
+        await until(() => pic.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0), 10_000, 'the picture loads');
 
         // The same name claimed unsigned: dashed, doubted, opens nothing. As before.
         const claimed = page.locator('.msg.from', { hasText: 'Same name, no key' });
@@ -148,6 +153,7 @@ for (const [name, options] of [
         await dialog.waitFor({ timeout: 20_000 });
         await until(async () => (await dialog.innerText()).includes('Evyatar’s Muse.'), 10_000, 'the agent page read the owner API');
         assert.match(await dialog.innerText(), /Cosmo\s+outside agent/);
+        assert.match(await dialog.innerText(), /All spaces \(including future\)/);
         await shot(page, `page-${name}-${colorScheme}`);
         await dialog.getByRole('button', { name: 'Close' }).click();
 
@@ -167,11 +173,34 @@ for (const [name, options] of [
         assert.match(await card.innerText(), /Ah\s+· asked for/);
         assert.equal(await card.locator('input[type=checkbox]:checked').count(), 0, 'none pre-ticked');
         await shot(page, `approval-${name}-${colorScheme}`);
-        await card.getByLabel(/Ah/).check();
+        await card.getByLabel(/All spaces \(including future\)/).check();
+        await shot(page, `approval-all-${name}-${colorScheme}`);
         await card.getByRole('button', { name: 'Approve' }).click();
         await until(() => decided().length === 1, 10_000, 'approved');
-        assert.deepEqual(decided(), [{ url: '/api/external/requests/xr-1/approve', body: { spaceIds: ['ah'] } }]);
+        assert.deepEqual(decided(), [{ url: '/api/external/requests/xr-1/approve', method: 'POST', body: { spaceIds: [], allSpaces: true } }]);
         await until(async () => (await card.count()) === 0, 10_000, 'the card is gone once decided');
+
+        // Settings → Outside agents: list, edit Spaces back from all/future, revoke,
+        // a revoked agent's rekey state, and a fresh registration code.
+        await page.goto(`http://localhost:${ah.port}/#settings/outside-agents`);
+        const panel = page.locator('.outside-settings');
+        await panel.waitFor({ timeout: 20_000 });
+        await until(async () => (await panel.innerText()).includes('All spaces (including future)'), 10_000, 'settings lists the grant');
+        assert.match(await panel.innerText(), /Old[\s\S]*Revoked: its key is retired/);
+        assert.match(await panel.innerText(), /registers again with a new key/);
+        const cosmo = panel.locator('[data-outside-agent="xa-0123abcd"]');
+        await cosmo.getByLabel(/All spaces \(including future\)/).uncheck();
+        await cosmo.getByLabel(/Home/).check();
+        await shot(page, `settings-${name}-${colorScheme}`);
+        await cosmo.getByRole('button', { name: 'Save Spaces' }).click();
+        await until(() => decided().length === 2, 10_000, 'spaces saved');
+        assert.deepEqual(decided()[1], { url: '/api/external/agents/xa-0123abcd/grants', method: 'PUT', body: { spaceIds: ['home'], allSpaces: false } });
+        await cosmo.getByRole('button', { name: 'Revoke access…' }).click();
+        await cosmo.getByRole('button', { name: 'Revoke Cosmo for good' }).click();
+        await until(() => decided().length === 3, 10_000, 'revoked');
+        assert.deepEqual(decided()[2], { url: '/api/external/agents/xa-0123abcd/revoke', method: 'POST', body: null });
+        await panel.getByRole('button', { name: 'New registration code' }).click();
+        await until(async () => (await panel.innerText()).includes('xac_test-code'), 10_000, 'a rekey code');
       } finally {
         await close();
       }

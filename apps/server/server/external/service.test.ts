@@ -434,3 +434,57 @@ test('the claimed-sender default flips on its date, and either setting wins over
   assert.equal(claimedSendersOpen('0', CLAIMED_SENDERS_FLIP_AT - 1), false);
   assert.equal(claimedSendersOpen('1', CLAIMED_SENDERS_FLIP_AT), true);
 });
+
+
+test('All spaces (including future) is one grant: future Spaces, delivery, edit back, revoke', async () => {
+  const { registry, db, deps } = fixture();
+  const a = agent(registry);
+  const ids = await registry.request(await a.request(), 'local');
+  // A grant this wide is never taken from a shape nobody meant.
+  await assert.rejects(registry.decide(ids.id, 'Mac', { spaceIds: ['*'], allSpaces: false }), { status: 400 });
+  await assert.rejects(registry.decide(ids.id, 'Mac', { spaceIds: [], allSpaces: 'yes' }), { status: 400 });
+  await assert.rejects(registry.decide(ids.id, 'Mac', { spaceIds: [], allSpaces: true, admin: true }), { status: 400 });
+  await registry.decide(ids.id, 'Mac', { spaceIds: ['sp-one'], allSpaces: true });
+  const listed = (await registry.list()).agents[0];
+  assert.equal(listed.allSpaces, true);
+  assert.deepEqual(listed.spaceIds, [], 'the sentinel never leaves as a Space id');
+  assert.deepEqual((await db.externalGrant.findMany({ where: { revokedAt: null } })).map(g => g.spaceId), ['*']);
+  const me = await registry.read(a.signed(ids), Buffer.alloc(0));
+  assert.partialDeepStrictEqual(me, { spaceIds: [], allSpaces: true });
+  // A Space made after the grant, and no Space at all, are both let in.
+  deps.targets = async () => [
+    { uid: 'future', title: 'F', agent: 'codex', spaceId: 'sp-made-later', canMessage: true },
+    { uid: 'plain', title: 'P', agent: 'codex', spaceId: '', canMessage: true },
+  ];
+  const targets = await registry.read(a.signed(ids, undefined, '/api/agent/v1/targets'), Buffer.alloc(0));
+  assert.deepEqual('targets' in targets && targets.targets?.map(t => t.uid), ['future', 'plain']);
+  const { ExternalLedger } = await import('./ledger.ts');
+  const ledger = new ExternalLedger(deps);
+  const send = async (to: string) => {
+    const body = Buffer.from(JSON.stringify({ to, body: 'hello ' + to }));
+    const fields = { ...ids, method: 'POST', path: '/api/agent/v1/messages', at: deps.now(), requestId: randomUUID() };
+    return registry.dispatch({ ...fields, signature: a.signature(agentBytes('home', fields, body)) }, body, ledger);
+  };
+  await send('future');
+  let delivered = '';
+  await ledger.drain(async item => {
+    delivered = item.spaceId;
+    assert.equal(await item.claim({ adapter: 'claude', file: 'x', size: 1, seq: 0, at: Date.now() }), true);
+    return 'confirmed';
+  });
+  assert.equal(delivered, 'sp-made-later', 'delivery stands in the target’s own Space');
+  // Removing one Space never ends the all/future grant.
+  await registry.forgetSpace('sp-one');
+  assert.equal((await registry.list()).agents[0].allSpaces, true);
+  // Editing back to named Spaces takes every other Space back, queued words included.
+  await send('plain');
+  assert.deepEqual(await registry.grants(ids.agentId, 'Mac', { spaceIds: ['sp-two'], allSpaces: false }),
+    { spaceIds: ['sp-two'], allSpaces: false });
+  assert.equal(await db.externalMessage.count({ where: { state: 'queued' } }), 0);
+  await assert.rejects(send('future'), { status: 403 });
+  // And revoke ends the wildcard too, for good.
+  await registry.grants(ids.agentId, 'Mac', { spaceIds: [], allSpaces: true });
+  await registry.change(ids.agentId, 'Mac', 'revoke');
+  assert.equal(await db.externalGrant.count({ where: { revokedAt: null } }), 0);
+  await assert.rejects(registry.grants(ids.agentId, 'Mac', { spaceIds: [], allSpaces: true }), { status: 409 });
+});

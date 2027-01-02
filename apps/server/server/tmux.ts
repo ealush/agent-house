@@ -950,9 +950,12 @@ export async function sendKeysWhile(target: string, seen: Seen, rows: Rows | str
   return (await tmux('if-shell', '-F', '-t', target, `#{==:${is},${was}}`, type, 'display-message -p refused')).trim() === 'typed';
 }
 
-/** Forgets what was told of a request of a window (`entry`), in whichever of its three forms (bin/ah-hook.js). */
-export async function forgetTold(windowId: string, entry: string): Promise<void> {
-  if (/^[\w:-]+$/.test(entry)) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/(main|Main|MAIN|sub|Sub|SUB)${entry.replace(/^[a-z]+/, '').replaceAll(':', '.')} ?//:@ah-told}`);
+/**
+ * Takes what was told of a request of a window (`entry`), in whichever of its three forms (bin/ah-hook.js), for over: as one that asked before, at 0
+ * for its time (permission.ts `isOver`). Its own end, its turn's and the input box take it away.
+ */
+export async function markOver(windowId: string, entry: string): Promise<void> {
+  if (/^[\w:-]+$/.test(entry)) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/(main|Main|MAIN|sub|Sub|SUB)(${entry.replace(/^[a-z]+|\d+$/g, '').replaceAll(':', '.')})${entry.split(':').at(-1)}/${entry.slice(0, entry.startsWith('main') ? 4 : 3).toUpperCase()}\\20/:@ah-told}`);
 }
 
 /** Puts `kept` in the place of all that was told, unless a hook told something since (`told`). */
@@ -1038,15 +1041,14 @@ async function wholeFirst<T extends { text: string; over: string; history: numbe
   }
 }
 
-/** A window's rows, how wide it is, and what stands over them where a setup's line has been typed there: one answer, so they belong together. */
+/** A window's rows, how wide it is, what its agent's hooks have told (`RawWindow.told`), and what stands over them where a setup's line has been typed there: one answer, so they belong together. */
 const captureRowsOf = (windowId: string, from: number, ...to: string[]) =>
   wholeFirst(from, async (over) => {
-    const out = await tmux('display-message', '-p', '-t', windowId, '#{pane_width} #{history_size}', ';', 'capture-pane', '-p', '-J', '-t', windowId, '-S', String(-from), ...to, ...overToo(windowId, over, to));
-    const end = out.indexOf('\n');
-    const [width, history] = out.slice(0, end).split(' ').map(Number);
-    const [text, more] = out.slice(end + 1).split(`${END}\n`);
+    const out = await tmux('display-message', '-p', '-t', windowId, `#{pane_width} #{history_size} #{@ah-told}${END}`, ';', 'capture-pane', '-p', '-J', '-t', windowId, '-S', String(-from), ...to, ...overToo(windowId, over, to));
+    const [said, text, more] = out.split(`${END}\n`);
     if (more === undefined) throw new Error('tmux did not answer whole');
-    return { text, over: more, width: width || 0, history };
+    const [width, history, ...told] = said.split(' ');
+    return { text, over: more, width: Number(width) || 0, history: Number(history) || 0, told: told.join(' ') };
   });
 
 /** A window's screen. `above`: with that many rows of what has scrolled off. */

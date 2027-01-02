@@ -451,7 +451,9 @@ for (const [width, theme, options] of convShots) {
     await page.evaluate(() => document.fonts.ready);
     await page.getByText('Removed after a month').waitFor({ timeout: 15_000 });
     assert.equal(await page.getByText('Removed after a month').count(), 1, 'only the aged upload shows Removed after a month');
-    assert.equal(await page.locator(`img[alt="plain-missing.png"]`).count(), 1, 'other missing picture stays unchanged');
+    // Any other missing one says it isn't there, and never that age removal took it.
+    await page.getByText('Picture not found').waitFor({ timeout: 15_000 });
+    assert.equal(await page.getByText('Picture not found').count(), 1, 'another missing picture says it is not there');
     if (ageShots) await page.screenshot({ path: join(ageShots, `conversation-removed-${width}-${theme}.png`) });
     await ctx.close();
   });

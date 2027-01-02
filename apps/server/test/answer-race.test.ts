@@ -4,7 +4,7 @@
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,19 +22,23 @@ before(async () => {
   // had read the new screen, which nobody outside the agent can know, and is written down as "2~".
   for (const name of ['dialog', 'asks-y', 'asks-1', 'codex-like', 'agy-like']) writeFileSync(join(dir, `${name}.mjs`), `import { appendFileSync, readFileSync } from 'node:fs';
 const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0, shown = true;
-const draw = () => process.stdout.write('\\x1b[H' + screens[at].replace('{next}', '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
-const turn = (to) => { at = to; shown = false; draw(); process.stdout.write('\\x1b[6n'); };
+const draw = (ask = '') => process.stdout.write('\\x1b[H' + screens[at].replace(/\\{(?:next|late)\\}/g, '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J' + ask);
+const turn = (to) => { at = to; shown = false; if (screens[at].includes('{late}')) setTimeout(draw, 400, '\\x1b[6n'); else draw('\\x1b[6n'); };
 const typed = (key) => { appendFileSync(log, (at + 1) + (shown ? '' : '~') + JSON.stringify(key) + '\\n'); if (screens[at].includes('{next}')) turn(at + 1); };
 process.stdin.setRawMode(true); process.stdin.on('data', (d) => d.toString().split(/(\\x1b\\[\\d+;\\d+R)/).filter(Boolean).forEach((k) => (/^\\x1b\\[\\d+;\\d+R$/.test(k) ? shown = true : typed(k))));
-process.stdout.on('resize', draw); process.on('SIGUSR2', () => turn((at + 1) % screens.length));
+process.stdout.on('resize', () => draw()); process.on('SIGUSR2', () => turn((at + 1) % screens.length));
 setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
 `);
+  // Where a test may put a tmux of its own for a while.
+  mkdirSync(join(dir, 'odd'));
+  const path = process.env.PATH;
+  process.env.PATH = `${join(dir, 'odd')}:${path}`;
   const runs = (name: string) => ({ command: `exec ${process.execPath} ${join(dir, name)}.mjs keys.log screens.json`, match: `^${name}(\\.mjs)?$` });
   ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', ...runs('dialog'), approveKeys: ['Enter'], denyKeys: ['Escape'], questions: 'claude', waitingPatterns: ['Do you want to'] },
     ...['y', '1'].map((key) => ({ id: `asks-${key}`, name: key, ...runs(`asks-${key}`), waitingPatterns: ['Do you want to'], approveKeys: [key], denyKeys: ['n'] })),
     // Known by their ids, and drawn as they draw theirs.
     { id: 'codex', name: 'Codex', ...runs('codex-like'), waitingPatterns: ['Would you like to'], approveKeys: ['y'], denyKeys: ['Escape'] },
-    { id: 'gemini', name: 'Antigravity', ...runs('agy-like'), waitingPatterns: ['^\\s*Requesting permission for:'], approveKeys: ['1'], denyKeys: ['Escape'] }] }, dir);
+    { id: 'gemini', name: 'Antigravity', ...runs('agy-like'), waitingPatterns: ['^\\s*Requesting permission for:'], approveKeys: ['1'], denyKeys: ['Escape'] }] }, dir).finally(() => { process.env.PATH = path; });
 });
 after(() => cleanup(ah));
 /** The windows a test opened, closed as it ends: a stand-in is a whole Node each. */
@@ -213,8 +217,11 @@ const field = (words: string, question = QUESTION.question, on = 3) => ['─'.re
 const OPEN = field('Type something.', undefined, 1);
 const WORDS = 'Keep the old ones for a year';
 for (const hooked of [true, false])
-  for (const [name, screens, keys, status] of [
+  for (const [name, screens, keys, status, text = WORDS] of [
     ['its words in its row, then Enter', [OPEN, field(''), field(WORDS)], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
+    // The old rows still stand there: what opens the field is on its way, or was lost, and the words would go to a list.
+    ['its field opens late', [OPEN, `{late}${field('')}`, field(WORDS)], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
+    ['the key that opens its field does nothing', [OPEN], ['1"3"'], 409, '1 year is enough'],
     ['its words broken over two rows', [OPEN, field(''), field('Keep the old ones\n     for a year')], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
     ['a permission request as the field opens', [OPEN, dialog('rm -rf ./data')], ['1"3"'], 409],
     ['a permission request once the words are in', [OPEN, field(''), dialog('rm -rf ./data')], ['1"3"', `2"${WORDS}"`], 409],
@@ -222,16 +229,34 @@ for (const hooked of [true, false])
     ['the same question with other rows', [OPEN, field('').replace('1. Keep both', '1. Delete all')], ['1"3"'], 409],
     ["the words nowhere in its row", [OPEN, field(''), field('Keep')], ['1"3"', `2"${WORDS}"`], 409],
     ['no question on the screen any more', [OPEN, field(''), 'Thinking about it'], ['1"3"', `2"${WORDS}"`], 409],
-  ] as Array<[string, string[], string[], number]>)
+  ] as Array<[string, string[], string[], number, string?]>)
     test(`words of your own to a question, ${hooked ? 'with a hook' : 'without'}: ${name}`, { timeout: 60_000 }, async () => {
       const s = await asking(screens.map((l, i) => (i < screens.length - 1 ? `${l}{next}` : l)), hooked ? QUESTION : null);
       const { askId } = await s.waiting();
-      const answer = { picked: [], text: WORDS };
+      const answer = { picked: [], text };
       const r = await s.post('questions', hooked ? { answers: [answer], prompt: askId } : { current: { question: QUESTION.question, answer }, prompt: askId });
       await sleep(200);
       assert.deepEqual([r.status, s.keys()], [status, keys], r.body);
-      if (status === 409) assert.match(r.json().error, /part of your answer went in|finish it in the terminal/);
+      if (status === 409) assert.match(r.json().error, keys.length === 1 && screens.length === 1 ? /^ah didn’t see the field for your own words open, so they weren’t typed\. The question may have been changed/ : /part of your answer went in|finish it in the terminal/);
     });
+
+test('words of your own to a question whose cursor moves on right before they go in: not one of them does', { timeout: 60_000 }, async () => {
+  const s = await asking([`${OPEN}{next}`, field('Type something.'), field('Type something.', undefined, 4).replace('  4. Chat', '❯ 4. Chat')], QUESTION);
+  const { askId, id } = await s.waiting();
+  const real = spawnSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).stdout.trim();
+  const shim = join(dir, 'odd', 'tmux');
+  const moved = join(dir, 'moved');
+  const pid = ah.tmux('display-message', '-p', '-t', id, '#{pane_pid}').trim();
+  // The step that types the words, after ah's last look: the cursor goes on to the row below the field's before it. (To an option, and that row isn't the same any more.)
+  writeFileSync(shim, `#!/bin/sh\ncase "$*" in *'1 year is enough'*'display-message -p typed'*) [ -e '${moved}' ] || { : >'${moved}'; kill -USR2 ${pid}; sleep 0.4; } ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  try {
+    const r = await s.post('questions', { answers: [{ picked: [], text: '1 year is enough' }], prompt: askId });
+    assert.ok(existsSync(moved), 'the moment this is about has been');
+    assert.deepEqual([r.status, s.keys()], [409, ['1"3"']], r.body);
+  } finally {
+    rmSync(shim, { force: true });
+  }
+});
 
 // A request whose beginning is off the screen: its yes is given in the terminal, whatever a hook tells: that may be of another agent's command that ends the same.
 const WHOLE = 'make test && cp -r out /srv/orbit && echo done';
@@ -491,7 +516,8 @@ for (const hooked of [true, false])
         ways[way as string] = (ways[way as string] ?? 0) + 1;
         if (sent) {
           const r = await (sent as ReturnType<typeof http>);
-          await sleep(200);
+          // ah has sent the key by then; how soon its agent has read it is the computer's.
+          for (const since = Date.now(); r.status === 200 && !s.keys().length && Date.now() - since < 10_000;) await sleep(50);
           if (r.status !== 200 || !s.keys().length) wrong.push(`${f}: ${way}: ${r.status} ${r.body} ${s.keys().join(' ') || 'no key'}`);
         }
         await s.end();

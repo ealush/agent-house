@@ -32,7 +32,9 @@ dry run first (below): it says what would be sent, and with which text.
    request's). It sets release on approval, cancels a planned phased rollout,
    checks that iPhone and iPad screenshots are there, and fills in What's New.
    Availability stays as it is. It checks the build and the single review
-   item, submits, waits for Apple's submission date, and then does step 1.
+   item, submits, waits for Apple's submission date, tags `ios/v<version>` on
+   the exact commit that build came from (Settings → System lists those tags
+   as the host's app releases), and then does step 1.
 
 ## What's New
 

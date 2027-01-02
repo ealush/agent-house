@@ -50,9 +50,13 @@ cd apps/ios
 ./scripts/mac-release.sh --publish   # or: mise run mac:release
 ```
 
-This archives `Release` for Mac Catalyst, exports with Developer ID + Hardened Runtime, packages `Agent-House-<version>.dmg` and signs it with the same Developer ID, submits it to `xcrun notarytool` and staples the ticket, writes `.sha256`, and uploads both to GitHub Release `mac/v<version>`.
+This archives `Release` for Mac Catalyst, exports with Developer ID + Hardened Runtime, packages `Agent-House-<version>.dmg` and signs it with the same Developer ID, submits it to `xcrun notarytool` and staples the ticket, writes `.sha256`, and uploads both to GitHub Release `mac/v<version>`, with the DMG a second time as `Agent-House.dmg`: <https://github.com/ealush/agent-house/releases/latest/download/Agent-House.dmg> is the link the README and the site give, and it always leads to the newest release (not to a prerelease).
 
 `--publish` refuses a build that isn't notarized (`--unsigned`, `--skip-notarize`), a tag that doesn't name `MARKETING_VERSION`, and a tag that already exists on another commit: a release's tag is the commit its DMG was built from (a new release is created on `HEAD`). The version is the iPhone and iPad app's (`project.yml`), so a Mac release goes with the App Store version of the same number.
+
+A release that already has its DMG keeps it: `--publish` then builds and sends nothing, so the tag of a release made by hand doesn't replace its files. `--replace` (a box in the workflow) puts another there; correct the SHA-256 in the notes afterwards.
+
+**Nothing else may become the repository's "latest" release.** That link follows whichever release is marked latest: give one of the installer, the iPhone app or anything else `--latest=false`, or the download breaks.
 
 **Release the Mac before the version moves on.** Once a version is submitted to the App Store, a pull request raises `project.yml` to the next one ([app-store-auto-release.md](../app-store-auto-release.md)). Release the Mac's before you merge it: afterwards `main` is the next version, and publishing the old one from there is refused before anything is built. If you're late, tag the last commit whose `project.yml` still says it.
 

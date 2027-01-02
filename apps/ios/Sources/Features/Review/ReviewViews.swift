@@ -907,7 +907,7 @@ struct StackCockpitView: View {
         if hostContext, let root = stack.layers.first {
             ReviewStackAboutView(stack: stack, entry: model.context.entry(stack: stack.id, pr: root.pr), plan: model.plan?.text)
                 .id("about:\(stack.id)")
-                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try await review.image(id, src: src) }))
                 .task(id: "\(stack.id):\(root.pr):\(root.headSha)") {
                     async let context: Void = model.context.load(stack: stack.id, pr: root.pr, head: root.headSha, supported: hostContext)
                     if stack.planPath != nil { await model.loadPlan() }
@@ -1387,7 +1387,7 @@ struct LayerView: View {
                 #if targetEnvironment(macCatalyst)
                 .safeAreaInset(edge: .top, spacing: 0) { macTabs(layer, stack, proxy) }
                 #endif
-                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try? await review.image(id, src: src) }))
+                .environment(\.hostFiles, HostFiles(place: "review|\(stack.id)", load: { [review = model.review, id = stack.id] src in try await review.image(id, src: src) }))
                 .refreshable {
                     await model.refresh()
                     await model.context.load(stack: stack.id, pr: layer.pr, head: model.layer?.headSha ?? layer.headSha, supported: hostContext, force: true)
@@ -1920,7 +1920,7 @@ struct LayerView: View {
                 DisclosureGroup("The PR’s description") {
                     MarkdownView(blocks: ReviewContextText.markdown(description.body), compact: true)
                         .environment(\.dropsDeadLinks, true)
-                        .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try? await review.image(id, src: src) }))
+                        .environment(\.hostFiles, HostFiles(place: "review|\(model.stack?.id ?? "")", load: { [review = model.review, id = model.stack?.id ?? ""] src in try await review.image(id, src: src) }))
                 }
                 .modifier(ReviewBox())
             }

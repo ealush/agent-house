@@ -11,6 +11,7 @@ import { Point, PullChip } from './Points.tsx';
 import { ClosingAsk, remarkClosingAsk } from './ClosingAsk.tsx';
 import { useGui } from './context.ts';
 import { QuoteBlock } from './QuoteBlock.tsx';
+import { HostPicture } from './HostPicture.tsx';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
 import { pullOf, reviewable } from '../pullLinks.ts';
@@ -99,13 +100,17 @@ export const Markdown = memo(function Markdown({ text, points, writing = false, 
         if (!url) return <span className="md-img">[image: {alt || path}]</span>;
         const open = gui.media?.open ?? gui.mentions?.open;
         return (
-          <a className="md-picture-link" href={url} title={path} onClick={(e) => {
-            if (!open || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            e.preventDefault();
-            open(path);
-          }}>
-            <img className="md-picture" src={url} alt={alt ?? ''} loading="lazy" decoding="async" />
-          </a>
+          <HostPicture key={url} src={url} name={alt || path.slice(path.lastIndexOf('/') + 1)}>
+            {(asking, onError) => (
+              <a className="md-picture-link" href={url} title={path} onClick={(e) => {
+                if (!open || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                open(path);
+              }}>
+                <img key={asking} className="md-picture" src={url} alt={alt ?? ''} loading="lazy" decoding="async" onError={onError} />
+              </a>
+            )}
+          </HostPicture>
         );
       },
       pre,

@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { makeTempDir } from '../test/tempDir.ts';
 import { noteCopied } from './copied.ts';
 import { SourceControl, checksWord, pullOf, type RepoPull } from './scm.ts';
 
@@ -74,8 +74,8 @@ test("gh that can't answer keeps what it said last, and isn't asked every minute
   assert.equal(asked, 2, 'after a failure, asked again in minutes, not each one');
 });
 
-test("a real checkout's uncommitted files, untracked ones too", async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ah-scm-'));
+test("a real checkout's uncommitted files, untracked ones too", async (ctx) => {
+  const dir = makeTempDir(ctx, 'ah-scm-');
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   git('init', '-q', '-b', 'main');
   await writeFile(join(dir, 'a.txt'), 'a');
@@ -92,8 +92,8 @@ test("a real checkout's uncommitted files, untracked ones too", async () => {
   assert.equal(fresh.peek(t)?.dirty, 2);
 });
 
-test('a repository with no remote has no pull requests, and gh is never asked', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ah-scm-'));
+test('a repository with no remote has no pull requests, and gh is never asked', async (ctx) => {
+  const dir = makeTempDir(ctx, 'ah-scm-');
   const repo = join(dir, 'repo');
   const bin = join(dir, 'bin');
   execFileSync('mkdir', ['-p', repo, bin]);
@@ -116,13 +116,13 @@ test('a repository with no remote has no pull requests, and gh is never asked', 
   }
 });
 
-test("a pull request GitHub doesn't say is from this repository isn't a branch's own; one from a fork of yours is", async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ah-scm-'));
+test("a pull request GitHub doesn't say is from this repository isn't a branch's own; one from a fork of yours is", async (ctx) => {
+  const dir = makeTempDir(ctx, 'ah-scm-');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
   execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/o/r.git'], { cwd: dir });
   const of = (number: number, more: object) => ({ number, url: `https://github.com/o/r/pull/${number}`, state: 'OPEN', headRefName: 'main', ...more });
   const from = (login: string) => ({ isCrossRepository: true, headRepositoryOwner: { login } });
-  const bin = await mkdtemp(join(tmpdir(), 'ah-gh-'));
+  const bin = makeTempDir(ctx, 'ah-gh-');
   await writeFile(join(bin, 'gh'), `#!/bin/sh\nif [ "$1" = api ]; then echo me; exit; fi\necho '${JSON.stringify([of(9, {}), of(8, from('contributor')), of(7, { isCrossRepository: false }), of(6, from('contributor')), of(5, { ...from('Me'), headRefName: 'theirs' })])}'\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
@@ -139,12 +139,14 @@ test("a pull request GitHub doesn't say is from this repository isn't a branch's
   }
 });
 
-test('the files ah copied into a checkout aren’t counted among its changes', async () => {
-  const main = await mkdtemp(join(tmpdir(), 'ah-scm-'));
+test('the files ah copied into a checkout aren’t counted among its changes', async (ctx) => {
+  const base = makeTempDir(ctx, 'ah-scm-');
+  const main = join(base, 'main');
+  await mkdir(main);
   const git = (dir: string, ...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' });
   git(main, 'init', '-q', '-b', 'main');
   git(main, 'commit', '-q', '--allow-empty', '-m', 'one');
-  const root = join(main, '..', `${main.split('/').at(-1)}-x`);
+  const root = join(base, 'main-x');
   git(main, 'worktree', 'add', '-q', '-b', 'x', root);
   await noteCopied(root, ['.env.local']);
   await writeFile(join(root, '.env.local'), 'KEY=1\n');

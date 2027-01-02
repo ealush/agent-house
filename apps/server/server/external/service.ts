@@ -39,6 +39,10 @@ export function claimedSendersOpen(value: string | undefined, now: number): bool
 export const PENDING_PER_SOURCE = 2;
 export const PENDING_TOTAL = 5;
 export const REQUEST_TTL = 4 * 3600;
+/** The grant row that lets an agent into every Space, including ones made later. It is
+ * never a real Space id (those are `sp-…`, and '' is no Space), and clients say it as
+ * `allSpaces`, never as this sentinel. */
+export const ALL_SPACES = '*';
 type Tx = Prisma.TransactionClient;
 type Challenge = { expires: number; host: string; source: string; hash: string | null };
 
@@ -169,7 +173,8 @@ export class ExternalRegistry {
       return {
         pending: requests.map(({ askedSpaceIdsJson, ...r }) => ({ ...r, spaceIds: JSON.parse(askedSpaceIdsJson),
           permissions: ['message sessions in the Spaces you choose', 'receive replies'] })),
-        agents: agents.map(a => ({ ...a, fingerprint: fingerprints.get(a.id), spaceIds: grants.filter(g => g.agentId === a.id).map(g => g.spaceId) })),
+        agents: agents.map(a => { const mine = grants.filter(g => g.agentId === a.id).map(g => g.spaceId);
+          return { ...a, fingerprint: fingerprints.get(a.id), spaceIds: mine.filter(id => id !== ALL_SPACES), allSpaces: mine.includes(ALL_SPACES) }; }),
         spaces,
         // The legacy door's state, for the card and the agent page to say plainly:
         // open or closed here, and the day the default flips where nobody set it.
@@ -178,12 +183,28 @@ export class ExternalRegistry {
     });
   }
 
-  private async validate(ids: unknown) {
+  private async validate(input: unknown) {
     const epoch = this.spaceEpoch;
-    const requested = spaceIds(ids);
+    // Approving/editing says { spaceIds, allSpaces }; a bare list is the older shape.
+    // Anything else, an unknown key, or a non-boolean allSpaces is refused whole: a
+    // grant this wide is never taken from a shape nobody meant.
+    let ids: unknown = input;
+    let allSpaces = false;
+    if (!Array.isArray(input)) {
+      if (!input || typeof input !== 'object') throw invalid();
+      const body = input as Record<string, unknown>;
+      if (Object.keys(body).some(k => !['spaceIds', 'allSpaces'].includes(k))) throw invalid();
+      if (body.allSpaces !== undefined && typeof body.allSpaces !== 'boolean') throw invalid();
+      ids = body.spaceIds ?? [];
+      allSpaces = body.allSpaces === true;
+    }
+    const chosen = spaceIds(ids);
+    if (chosen.includes(ALL_SPACES)) throw invalid();
     const current = await this.d.spaces();
-    if (requested.some(id => id !== '' && current.filter(s => s === id).length !== 1)) throw invalid();
-    return { requested, epoch };
+    if (chosen.some(id => id !== '' && current.filter(s => s === id).length !== 1)) throw invalid();
+    // All Spaces stands alone: the individual ticks it covers are not kept as rows,
+    // so taking it back in Settings really takes every Space back.
+    return { requested: allSpaces ? [ALL_SPACES] : chosen, spaceIds: allSpaces ? [] : chosen, allSpaces, epoch };
   }
 
   private async setGrants(tx: Tx, agentId: string, device: string, ids: string[]) {
@@ -209,6 +230,7 @@ export class ExternalRegistry {
   }
 
   async forgetSpace(spaceId: string) {
+    if (spaceId === ALL_SPACES) return;
     this.spaceEpoch++;
     await this.d.db.$transaction(async tx => {
       for (const row of await tx.externalGrant.findMany({ where: { spaceId, revokedAt: null } })) await this.endGrant(tx, row);
@@ -247,7 +269,7 @@ export class ExternalRegistry {
       const a = await tx.externalAgent.findUnique({ where: { id: agentId } });
       if (!a || a.state === 'revoked' || ids.epoch !== this.spaceEpoch) throw stale();
       await this.setGrants(tx, agentId, device, ids.requested);
-      return { spaceIds: ids.requested };
+      return { spaceIds: ids.spaceIds, allSpaces: ids.allSpaces };
     });
   }
 
@@ -329,9 +351,10 @@ export class ExternalRegistry {
       if (a?.state !== 'active' || !await tx.externalKey.count({ where: { id: keyId, agentId, revokedAt: null } })) throw refused();
       const grants = await tx.externalGrant.findMany({ where: { agentId, revokedAt: null } });
       const allowed = new Set(grants.map(g => g.spaceId));
+      const allSpaces = allowed.has(ALL_SPACES);
       await tx.externalAgent.update({ where: { id: agentId }, data: { lastSeenAt: now } });
-      if (!targets) return { agentId, keyId, name: a.name, type: a.avatarType, icon: a.icon, spaceIds: [...allowed] };
-      return { targets: targets.filter(t => allowed.has(t.spaceId)).map(({ uid, title, agent, canMessage }) => ({ uid, title, agent, canMessage })) };
+      if (!targets) return { agentId, keyId, name: a.name, type: a.avatarType, icon: a.icon, spaceIds: [...allowed].filter(id => id !== ALL_SPACES), allSpaces };
+      return { targets: targets.filter(t => allSpaces || allowed.has(t.spaceId)).map(({ uid, title, agent, canMessage }) => ({ uid, title, agent, canMessage })) };
     });
   }
 }

@@ -32,6 +32,9 @@ final class LocalHostManager {
     private(set) var logLines: [String] = []
     private(set) var error: String?
 
+    /// Homebrew at work, or what it said when it failed.
+    private(set) var terminal: LocalTerminal?
+
     @ObservationIgnored private var activePID: pid_t?
 
     var allPrereqsSatisfied: Bool {
@@ -41,6 +44,21 @@ final class LocalHostManager {
     var missingPrereqs: [LocalHostConfig.Prereq] {
         prereqs.filter { !$0.satisfied }
     }
+
+    /// An Intel Mac without Homebrew, which Homebrew no longer installs on: the page says so before it starts.
+    var homebrewRefuses: Bool {
+        LocalHostConfig.homebrewRefuses(machine: Self.machine, brewPath: brewPath, missing: LocalHostConfig.missingFormulas(prereqs))
+    }
+
+    /// What `uname -m` says, which is what Homebrew's installer asks.
+    private static let machine: String = {
+        #if DEBUG
+        if let folder = emptyMac, FileManager.default.fileExists(atPath: "\(folder)/intel") { return "x86_64" }
+        #endif
+        var name = utsname()
+        guard uname(&name) == 0 else { return "arm64" }
+        return withUnsafeBytes(of: &name.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }()
 
     var realHome: String {
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
@@ -96,50 +114,80 @@ final class LocalHostManager {
     // MARK: Actions
 
     func cancelActiveCommand() {
+        terminal?.cancel()
         guard let pid = activePID, pid > 0 else { return }
         kill(pid, SIGTERM)
     }
 
-    func installMissingPrereqs() async {
-        guard !busy else { return }
-        let args = LocalHostConfig.brewInstallArguments(for: prereqs)
-        guard let brew = brewPath, !args.isEmpty else { return }
-        busy = true
-        error = nil
-        logLines = []
-        phase = "Installing \(args.dropFirst().joined(separator: ", ")) with Homebrew…"
-        defer {
-            busy = false
-            phase = nil
-        }
+    /// Installs what's missing with Homebrew, and Homebrew first when there is none, in a terminal
+    /// the setup page shows: its installer asks for your password there. Part of `setupAndStart`.
+    private func installTools() async -> Bool {
+        let formulas = LocalHostConfig.missingFormulas(prereqs)
+        phase = brewPath == nil ? "Installing Homebrew. It needs your password…" : "Installing \(formulas.joined(separator: ", ")) with Homebrew…"
+        var arguments = LocalHostConfig.toolsArguments(brewPath: brewPath, formulas: formulas)
+        #if DEBUG
+        if let folder = Self.emptyMac { arguments = ["\(folder)/install"] + formulas }
+        #endif
         do {
-            try await runStreaming(executable: brew, arguments: args)
-            await refresh()
-            if !allPrereqsSatisfied {
-                error = "Homebrew finished, but some tools still didn’t meet the minimum version."
+            let terminal = try LocalTerminal(
+                executable: "/bin/bash",
+                arguments: arguments,
+                environment: LocalHostConfig.toolsEnvironment(ProcessInfo.processInfo.environment, home: realHome, path: Self.buildPath(home: realHome))
+            )
+            self.terminal = terminal
+            let code = await terminal.exit()
+            if terminal.cancelled {
+                self.terminal = nil
+                await refresh()
+                return false
             }
+            await refresh()
+            guard code == 0 else {
+                // The terminal stays, with what it said.
+                error = "Homebrew didn’t finish. The terminal below says why. Fix that, then try again."
+                return false
+            }
+            self.terminal = nil
+            guard allPrereqsSatisfied else {
+                error = "Homebrew finished, but \(ListFormatter.localizedString(byJoining: missingPrereqs.map(\.name))) still isn’t right. An older copy may come first on this Mac."
+                return false
+            }
+            return true
         } catch {
             self.error = error.localizedDescription
+            return false
         }
     }
 
     /// Clones (if needed), builds (if needed), installs the tmux + server LaunchAgents, starts
     /// `ah` on `127.0.0.1:7681`, waits until it answers, and optionally installs agent hooks.
-    func setupAndStart(installHooks: Bool = true) async -> Bool {
+    /// Missing tools are installed first only where the page shows the terminal that asks for your
+    /// password (`installTools`).
+    func setupAndStart(installHooks: Bool = true, installTools: Bool = false) async -> Bool {
         guard !busy else { return false }
         busy = true
         error = nil
         logLines = []
+        terminal = nil
         defer {
             busy = false
             phase = nil
         }
 
         await refresh()
+        if installTools, !allPrereqsSatisfied, !homebrewRefuses {
+            guard await self.installTools() else { return false }
+        }
         guard allPrereqsSatisfied else {
             error = "Install the missing prerequisites first."
             return false
         }
+        #if DEBUG
+        if Self.emptyMac != nil {
+            error = "The tools are here. AH_DEBUG_TOOLS stops before it changes this Mac."
+            return false
+        }
+        #endif
         guard let git = prereqs.first(where: { $0.id == "git" })?.path,
               let tmux = prereqs.first(where: { $0.id == "tmux" })?.path,
               let node = prereqs.first(where: { $0.id == "node" })?.path,
@@ -197,9 +245,9 @@ final class LocalHostManager {
 
     /// Starts the local server (installing LaunchAgents if needed) and enrolls this Mac app via
     /// a one-time setup code generated by `node bin/ah.js auth code`.
-    func connectThisMac(app: AppModel, label: String, installHooks: Bool = true) async -> AccountSession? {
+    func connectThisMac(app: AppModel, label: String, installHooks: Bool = true, installTools: Bool = false) async -> AccountSession? {
         if state != .running {
-            guard await setupAndStart(installHooks: installHooks) else { return nil }
+            guard await setupAndStart(installHooks: installHooks, installTools: installTools) else { return nil }
         }
         guard !busy else { return nil }
         busy = true
@@ -469,20 +517,33 @@ final class LocalHostManager {
 
     // MARK: Nonisolated inspection & posix_spawn helpers
 
+    #if DEBUG
+    /// The setup page of a Mac with nothing on it, on one that has it all: the tools are looked for in
+    /// this folder, its `install` runs in place of Homebrew's, and nothing is set up after it. With a
+    /// file named `intel` in it, that Mac has an Intel processor.
+    nonisolated static let emptyMac = ProcessInfo.processInfo.environment["AH_DEBUG_TOOLS"]
+    #endif
+
     private nonisolated static func inspect(home: String) async -> Snapshot {
-        let running = await probeLocalServer()
-        let checkout = findCheckout(home: home)
+        var running = await probeLocalServer()
+        var checkout = findCheckout(home: home)
+        #if DEBUG
+        if emptyMac != nil {
+            running = false
+            checkout = nil
+        }
+        #endif
         let built = checkout.map(isCheckoutBuilt) ?? false
         let agentPath = "\(home)/Library/LaunchAgents/\(LocalHostConfig.serverLabel).plist"
         let agentInstalled = FileManager.default.fileExists(atPath: agentPath)
         let dirs = allSearchDirs(home: home)
         let pathEnv = dirs.joined(separator: ":")
 
-        func which(_ name: String) -> String? {
+        func which(_ name: String, except: (String) -> Bool = { _ in false }) -> String? {
             let fm = FileManager.default
             for dir in dirs {
                 let candidate = "\(dir)/\(name)"
-                if fm.isExecutableFile(atPath: candidate) { return candidate }
+                if !except(candidate), fm.isExecutableFile(atPath: candidate) { return candidate }
             }
             return nil
         }
@@ -494,7 +555,9 @@ final class LocalHostManager {
             return res.output.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
         }
 
-        let gitPath = which("git")
+        // Never run to find out: the stub answers with a dialog of its own.
+        let developerDir = version("/usr/bin/xcode-select", args: ["-p"])
+        let gitPath = which("git", except: { LocalHostConfig.isAppleStub($0, developerDir: developerDir) })
         let gitVer = version(gitPath, args: ["--version"])
         let tmuxPath = which("tmux")
         let tmuxVer = version(tmuxPath, args: ["-V"])
@@ -530,6 +593,9 @@ final class LocalHostManager {
     }
 
     private nonisolated static func allSearchDirs(home: String) -> [String] {
+        #if DEBUG
+        if let emptyMac { return [emptyMac, "/usr/bin", "/bin", "/usr/sbin", "/sbin"] }
+        #endif
         var extra: [String] = []
         let fm = FileManager.default
         let nvmDir = "\(home)/.nvm/versions/node"

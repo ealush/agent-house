@@ -1,0 +1,14 @@
+─────────────────────────────────────────────────
+  Ask  Header Color ✔   Toppings   Layout
+   Submit
+
+  Which toppings?
+    1. [ ] Basil (Green)
+           Basil, a green topping.
+    2. [ ] Olives (Black)
+           Olives, a black topping.
+  ❯ 3. [ ] Type something else
+       Next
+
+  enter to confirm · ctrl+g to edit in
+  Omarchy-launch-editor · esc to cancel

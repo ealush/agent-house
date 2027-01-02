@@ -3,23 +3,9 @@
 import { useEffect, useState } from 'react';
 
 /** Each section's name, all the page has of them before Settings opens; the rest is settingsSections.ts. */
-export const SECTION_NAMES = {
-  appearance: 'Appearance',
-  notifications: 'Notifications',
-  shortcuts: 'Shortcuts',
-  agents: 'Agents',
-  subscriptions: 'Subscriptions',
-  voice: 'Voice',
-  environment: 'Environment',
-  spaces: 'Spaces',
-  hosts: 'Hosts',
-  security: 'Security',
-  search: 'Search',
-  storage: 'Storage',
-  system: 'System',
-} as const;
-
-export type Section = keyof typeof SECTION_NAMES;
+const SECTION_IDS = ['appearance', 'notifications', 'shortcuts', 'agents', 'outside-agents', 'subscriptions', 'voice', 'environment', 'spaces', 'hosts', 'security', 'search', 'storage', 'system'] as const;
+export type Section = (typeof SECTION_IDS)[number];
+export const sectionName = (id: Section) => id[0].toUpperCase() + id.slice(1).replace('-', ' ');
 
 export const sectionHash = (id: Section) => `settings/${id}`;
 
@@ -29,7 +15,7 @@ export function sectionPart(hash = typeof location === 'undefined' ? '' : locati
   if (h === 'security') return h;
   const part = h.startsWith('settings/') ? h.slice('settings/'.length) : '';
   if (part.startsWith('storage/')) return 'storage';
-  return Object.hasOwn(SECTION_NAMES, part) ? (part as Section) : null;
+  return SECTION_IDS.includes(part as Section) ? (part as Section) : null;
 }
 
 /** The section in the hash, kept current: the phone's Settings sheet titles itself by it. */

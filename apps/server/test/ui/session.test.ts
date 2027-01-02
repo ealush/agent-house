@@ -1501,10 +1501,14 @@ test('desktop: New session is who and where, then the box; the first message is 
   await screen.locator('.ns-tile', { hasText: 'Starter' }).click();
   const box = screen.locator('.ns-dock textarea#ns-prompt');
   await box.waitFor();
-  // Who and where, then the box: nothing says what you can see.
-  assert.equal(await screen.getByText(/is ready|Send starts it/).count(), 0);
+  // Who and where, the line that says Send starts it, then the box. "is ready" is not that line.
+  const lead = screen.locator('.ns-lead');
+  assert.match((await lead.textContent()) ?? '', /^Send starts it/);
+  assert.equal(await screen.getByText(/is ready/).count(), 0);
   const where = (await screen.locator('.ns-where').boundingBox())!;
-  assert.ok((await box.boundingBox())!.y >= where.y + where.height, 'the box is under who and where');
+  const said = (await lead.boundingBox())!;
+  assert.ok(said.y >= where.y + where.height - 1, 'Send starts it is under where');
+  assert.ok((await box.boundingBox())!.y >= said.y + said.height - 1, 'the box is under who and where');
   // Held a moment on its way, to see it in place.
   await page.route('**/api/windows', async (route) => {
     if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1500));

@@ -23,6 +23,10 @@ on:
         description: 'Mark the GitHub Release as a prerelease'
         type: boolean
         default: false
+      replace:
+        description: 'Replace the DMG the release already has (then correct the SHA-256 in its notes)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,8 +37,13 @@ concurrency:
 
 jobs:
   release-dmg:
-    runs-on: macos-26
-    timeout-minutes: 45
+    # Xcode 26.6, the newest on macos-26, can't archive this app: it builds SwiftTerm's
+    # build tool twice into one place ("Multiple commands produce").
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    # Two architectures, then Apple's notary, which has no promised time.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
@@ -111,6 +120,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_REPLACE: ${{ inputs.replace }}
         run: |
           set -euo pipefail
           args=()
@@ -126,8 +136,11 @@ jobs:
             if [[ "$INPUT_PRERELEASE" == "true" ]]; then
               args+=(--prerelease)
             fi
+            if [[ "$INPUT_REPLACE" == "true" ]]; then
+              args+=(--replace)
+            fi
           fi
-          apps/ios/scripts/mac-release.sh "${args[@]}"
+          apps/ios/scripts/mac-release.sh ${args[@]+"${args[@]}"}
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v7

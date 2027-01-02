@@ -505,9 +505,9 @@ async function agentStatus(profile, json, quiet = false) {
   if (status.state === 'approved') me = await signed(profile, 'GET', '/api/agent/v1/me');
   const state = me ? 'active' : status.state;
   if (state !== profile.state) saveProfile({ ...profile, state });
-  const out = { profile: profile.profile, name: profile.name, agentId: profile.agentId, state, ...(me ? { spaceIds: me.spaceIds } : {}) };
+  const out = { profile: profile.profile, name: profile.name, agentId: profile.agentId, state, ...(me ? { spaceIds: me.spaceIds, allSpaces: !!me.allSpaces } : {}) };
   if (!quiet && json) console.log(JSON.stringify(out, null, 2));
-  else if (!quiet) console.log(`${profile.name} (${profile.profile})  ${state}${me ? `  Spaces: ${me.spaceIds.length}` : state === 'pending' ? '  waiting in Needs you for the owner to approve' : ''}`);
+  else if (!quiet) console.log(`${profile.name} (${profile.profile})  ${state}${me ? `  Spaces: ${me.allSpaces ? 'all, including future' : me.spaceIds.length}` : state === 'pending' ? '  waiting in Needs you for the owner to approve' : ''}`);
   return out;
 }
 

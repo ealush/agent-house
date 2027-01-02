@@ -10,7 +10,10 @@ struct HostFiles: Sendable {
     var place = ""
     /// They're on a machine the host can't read them from: no file is linked, and no picture shown.
     var away = false
-    let load: @Sendable (String) async -> Data?
+    /// Nil where it can't be had here; throwing why it didn't come otherwise (`PictureFault`).
+    let load: @Sendable (String) async throws -> Data?
+    /// Counts the times the host came back into reach: pictures that didn't come are asked for again.
+    var returns: (@MainActor @Sendable () -> Int)? = nil
     /// A claimed sender's picture by its path on the host (`MessageFrom.claimedAvatar`); nil
     /// where nothing can fetch it, and the emoji or terminal mark stands instead.
     var avatar: (@Sendable (String) async -> Data?)? = nil
@@ -1435,12 +1438,17 @@ private struct PlacedImage: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @State private var image: UIImage?
-    @State private var failed = false
+    /// Why it isn't here; nil while it's on its way.
+    @State private var fault: PictureFault?
+    /// Between two askings, by itself.
+    @State private var pausing = false
+    /// Goes up to ask anew: a tap, the host back, the app in front again.
+    @State private var round = 0
     /// A remote picture the person asked for: fetched, and kept asked while the app runs.
     @State private var asked = false
 
-    /// Drawn again (a row laid out anew), it starts as it last ended: the picture, or the line
-    /// saying it isn't there. Started over as loading, its row changed height and back.
+    /// Drawn again (a row laid out anew), it starts as it last ended: the picture, or the box
+    /// saying it isn't there.
     init(source: String, key: String, alt: String, maxHeight: CGFloat, maxWidth: CGFloat?) {
         self.source = source
         self.key = key
@@ -1448,7 +1456,7 @@ private struct PlacedImage: View {
         self.maxHeight = maxHeight
         self.maxWidth = maxWidth
         _image = State(initialValue: Self.shown.object(forKey: key as NSString))
-        _failed = State(initialValue: Self.missedLately(key))
+        _fault = State(initialValue: PictureMisses.shared.recent(key))
         _asked = State(initialValue: Self.askedFor.contains(key))
     }
 
@@ -1505,13 +1513,46 @@ private struct PlacedImage: View {
                 .accessibilityLabel("\(alt.isEmpty ? "Image" : alt), from \(remote.host() ?? "the web")")
                 .accessibilityHint("Loads it")
                 .accessibilityIdentifier("remote-image")
-            } else if failed {
-                Label(alt.isEmpty ? "Image not available" : alt, systemImage: "photo").font(.ah(.caption)).foregroundStyle(theme.muted)
             } else {
-                ProgressView().frame(height: 60)
+                PictureNotice(state: notice, name: name) { again() }
+                    .frame(maxWidth: maxWidth ?? 360, alignment: .leading)
             }
         }
-        .task(id: asked ? "asked \(source)" : source) { await load() }
+        .task(id: Ask(source: source, asked: asked, round: round)) { await load() }
+        .onChange(of: hostFiles?.returns?() ?? 0) { retryUnreached() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in retryUnreached() }
+    }
+
+    private struct Ask: Equatable {
+        let source: String
+        let asked: Bool
+        let round: Int
+    }
+
+    private var notice: PictureNotice.State {
+        switch fault {
+        case nil: pausing ? .pausing : .loading
+        case .unreached: .unreached
+        case .absent(let words): .absent(words)
+        case .refused: .refused
+        }
+    }
+
+    private var name: String {
+        if !alt.isEmpty { return alt }
+        if source.hasPrefix("data:") { return "Picture" }
+        return Uploads.stripTimestamp((source as NSString).lastPathComponent)
+    }
+
+    private func again() {
+        fault = nil
+        round += 1
+    }
+
+    /// One on its way is left to come (a slow transfer isn't started over).
+    private func retryUnreached() {
+        guard image == nil, fault == .unreached || pausing else { return }
+        again()
     }
 
     /// The picture's size within `maxWidth` and `maxHeight`, when there's a width to keep to.
@@ -1534,46 +1575,55 @@ private struct PlacedImage: View {
         return cache
     }()
 
-    /// Pictures that weren't there, and when: asked for again only after a while (a host that
-    /// was out of reach may be back).
-    @MainActor private static var missing: [String: Date] = [:]
-
-    @MainActor private static func missedLately(_ key: String) -> Bool {
-        missing[key].map { Date.now.timeIntervalSince($0) < 60 } ?? false
-    }
-
     private func load() async {
         if let seen = Self.shown.object(forKey: key as NSString) {
             image = seen
             return
         }
-        guard !Self.missedLately(key), remote == nil || asked else { return }
+        // Never a broken connection's: one of those is asked for whenever there's reason to.
+        if let miss = PictureMisses.shared.recent(key) {
+            fault = miss
+            return
+        }
+        guard remote == nil || asked else { return }
+        fault = nil
         // A picture the agent drew comes inline, megabytes of base64: read off the main thread.
         let found = await Task.detached(priority: .userInitiated) { [source] in WidgetModel.imageSource(source) }.value
-        let data: Data? = switch found {
-        case .inline(let data): data
-        case .hostFile(let path): await hostFiles?.load(path)
-        case .remote(let url): await Self.fetch(url)
-        case .unavailable: nil
+        let answer = await PictureAsk.run(asking: { pausing = false }, pausing: { pausing = true }) {
+            let data: Data? = switch found {
+            case .inline(let data): data
+            case .hostFile(let path): try await hostFiles?.load(path)
+            case .remote(let url): try await Self.fetch(url)
+            case .unavailable: nil
+            }
+            guard let data, let decoded = await Self.decode(data) else { throw PictureFault.refused }
+            return decoded
         }
-        if let data, let decoded = await Self.decode(data) {
+        switch answer {
+        case .success(let decoded):
             let bytes = decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
             Self.shown.setObject(decoded, forKey: key as NSString, cost: bytes)
             image = decoded
+        case .failure(let why):
+            PictureMisses.shared.note(why, for: key)
+            fault = why
+        case nil:
+            break
         }
-        failed = image == nil
-        if failed { Self.missing[key] = .now }
     }
 
     /// A remote picture, asked for: no cookies, cache or credentials go with it, and no more
     /// than 20 MB comes back.
-    private nonisolated static func fetch(_ url: URL) async -> Data? {
+    private nonisolated static func fetch(_ url: URL) async throws -> Data {
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpShouldHandleCookies = false
-        guard let (data, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), data.count <= 20 << 20 else { return nil }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw PictureFault.refused }
+        if http.statusCode == 404 { throw PictureFault.absent(nil) }
+        if http.statusCode >= 500 { throw PictureFault.unreached }
+        guard (200..<300).contains(http.statusCode), data.count <= 20 << 20 else { throw PictureFault.refused }
         return data
     }
 
@@ -1587,6 +1637,79 @@ private struct PlacedImage: View {
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return UIImage(data: data) }
             return UIImage(cgImage: image)
         }.value
+    }
+}
+
+/// Where a picture will be, and why it isn't yet: one box for every state, so the row keeps
+/// its height between them.
+private struct PictureNotice: View {
+    enum State: Equatable {
+        case loading, pausing, unreached, refused
+        case absent(String?)
+    }
+
+    let state: State
+    let name: String
+    let retry: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if state == .unreached {
+            Button {
+                Haptics.tap()
+                retry()
+            } label: {
+                box
+            }
+            .buttonStyle(TilePress())
+            .ahHover(mac: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityLabel("Couldn’t load \(name)")
+            .accessibilityHint("Tries again")
+            .accessibilityIdentifier("picture-retry")
+        } else {
+            box.accessibilityElement(children: .combine)
+        }
+    }
+
+    private var box: some View {
+        HStack(spacing: 10) {
+            Group {
+                switch state {
+                case .loading, .pausing: ProgressView()
+                case .unreached: Image(systemName: "arrow.clockwise").foregroundStyle(theme.accent)
+                case .absent, .refused: Image(systemName: "photo.badge.exclamationmark").foregroundStyle(theme.muted)
+                }
+            }
+            .font(.ah(.title3))
+            .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.text).lineLimit(2)
+                Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(minHeight: 60)
+        .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var title: String {
+        switch state {
+        case .loading: "Loading picture…"
+        case .pausing: "Trying again…"
+        case .unreached: "Couldn’t load the picture"
+        case .absent: "Picture not found"
+        case .refused: "Can’t show this picture"
+        }
+    }
+
+    private var detail: String {
+        switch state {
+        case .unreached: "Tap to try again"
+        case .absent(let words): words ?? "\(name) isn’t on your host"
+        case .loading, .pausing, .refused: name
+        }
     }
 }
 

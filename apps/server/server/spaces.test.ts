@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { makeTempDir } from '../test/tempDir.ts';
 import { archiveName, listSpaces, memoryFile, projectPathOf, removedView, shown, spaceFor, spaceName, startingFiles, stillRemoved, type Removed } from './spaces/model.ts';
 
 const removed = (name: string, refs: string[], removedAt = 100): Removed => ({ name, kind: 'folder', path: `/x/${name}`, removedAt, conversations: refs.length, archive: null, refs });
@@ -94,13 +95,12 @@ test("a removed plain Space's folder takes the next free name in the archive; th
   assert.deepEqual(v, { name: 'Trips', kind: 'space', path: '/x/Trips', removedAt: 100, conversations: 1, archived: true });
 });
 
-test("a removal hides every conversation the Space has, not only the newest History shows; an older one coming into view doesn't bring it back", async () => {
-  const { mkdtemp, mkdir } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
+test("a removal hides every conversation the Space has, not only the newest History shows; an older one coming into view doesn't bring it back", async (t) => {
+  const { mkdir } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { SpacesService } = await import('./spaces/service.ts');
   const { nodeSpaceFs } = await import('./spaces/files.ts');
-  const dir = await mkdtemp(join(tmpdir(), 'ah-spaces-'));
+  const dir = makeTempDir(t, 'ah-spaces-');
   await mkdir(join(dir, 'spaces', 'busy'), { recursive: true });
   // History shows the newest only ('new'); the Space also has 'old', past the cut.
   const spaces = new SpacesService({
@@ -128,13 +128,11 @@ test("a removal hides every conversation the Space has, not only the newest Hist
   await spaces.flushed();
 });
 
-test('projects attach to one Space: a session in one is in that Space; attaching it elsewhere moves it; a removed Space attaches nothing', async () => {
-  const { mkdtemp } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
+test('projects attach to one Space: a session in one is in that Space; attaching it elsewhere moves it; a removed Space attaches nothing', async (t) => {
   const { join } = await import('node:path');
   const { SpacesService } = await import('./spaces/service.ts');
   const { nodeSpaceFs } = await import('./spaces/files.ts');
-  const dir = await mkdtemp(join(tmpdir(), 'ah-spaces-'));
+  const dir = makeTempDir(t, 'ah-spaces-');
   const spaces = new SpacesService({
     root: join(dir, 'spaces'),
     stateFile: join(dir, 'spaces.json'),

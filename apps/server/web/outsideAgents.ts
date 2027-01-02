@@ -36,6 +36,8 @@ export type OutsideAgent = {
   lastSeenAt?: number;
   /** The Spaces it's let into, by id ('' is no Space). */
   spaceIds: string[];
+  /** Let into every Space, including ones made later. */
+  allSpaces: boolean;
 };
 
 /** The legacy claimed-sender door: open or closed here, and when its default flips. */
@@ -84,7 +86,8 @@ export function readOutsideAgents(body: unknown): OutsideAgents {
       state: str(r.state) ?? 'active',
       fingerprint: str(r.fingerprint),
       lastSeenAt: num(r.lastSeenAt),
-      spaceIds: strs(r.spaceIds ?? rows(r.grants).map((g) => g.spaceId)),
+      spaceIds: strs(r.spaceIds ?? rows(r.grants).map((g) => g.spaceId)).filter((id) => id !== '*'),
+      allSpaces: r.allSpaces === true || strs(r.spaceIds).includes('*'),
     }));
   const spaces = rows(b.spaces)
     .filter((r) => str(r.id) && str(r.name))
@@ -106,8 +109,24 @@ export const claimedWords = (claimed: ClaimedState | undefined): string | null =
 export const outsideAvatar = (type: string | undefined, base = ''): string | null =>
   type && /^[\w-]+$/.test(type) ? `${base}/api/avatars/v1/${type}-idle.png` : null;
 
-/** Approving sends exactly the Spaces ticked, and no others: none ticked is a plain yes. */
-export const approveBody = (spaceIds: Iterable<string>): { spaceIds: string[] } => ({ spaceIds: [...new Set(spaceIds)] });
+/** Approving sends exactly the Spaces ticked, and no others: none ticked is a plain yes.
+ * All spaces (including future) is its own word, never a Space id a client invents. */
+export const approveBody = (spaceIds: Iterable<string>, allSpaces = false): { spaceIds: string[]; allSpaces: boolean } => ({
+  spaceIds: allSpaces ? [] : [...new Set(spaceIds)],
+  allSpaces,
+});
+
+/** Where an agent is let in, in words: all/future first, else the Space names it holds. */
+export const letInto = (agent: Pick<OutsideAgent, 'spaceIds' | 'allSpaces'>, spaces: OutsideSpace[]): string => {
+  if (agent.allSpaces) return 'All spaces (including future)';
+  const names = agent.spaceIds.filter(Boolean).map((id) => spaces.find((s) => s.id === id)?.name ?? id);
+  return names.join(', ') || 'no Space';
+};
+
+export const grantsPath = (id: string): string => `/api/external/agents/${encodeURIComponent(id)}/grants`;
+export const changePath = (id: string, action: 'pause' | 'resume' | 'revoke'): string =>
+  `/api/external/agents/${encodeURIComponent(id)}/${action}`;
+export const codePath = '/api/external/codes';
 
 /** The registrations waiting on you, or null where none waits: what the Inbox asks once. */
 export const pendingOutside = async (base: string): Promise<OutsideAgents | null> => {

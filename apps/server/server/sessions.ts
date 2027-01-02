@@ -12,7 +12,7 @@ import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { movedOf } from './ending.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetWants, keepTold, listWindows, markOver, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type Over, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, onTerminal, processStarted, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
@@ -22,7 +22,7 @@ import { rowSetup, setupDetail, setupGate, type RowSetup } from './checkouts/set
 import { forgetSetupSaid, setupSaid, setupSaidNow, underSetup, withOver, type Left } from './setupSaid.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { PART_NOTE, REPORT, asksLeave, drawnWhole, hasTwin, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, boxDrawn, viewOpen, compileGates, inputBoxUp, mayBeAsking, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { menuFoot, modelOffer, beginsOn, screenLines, agyWriting, answersOf, approves, approving, asksHowToResume, asksModelSwitch, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -972,6 +972,22 @@ export function stillAsked(first: AskingNow, now: AskingNow, q: Asked): string[]
   return is.rows;
 }
 
+/**
+ * The row for words of your own, the one after the question's options, once it's open: Claude Code highlights it as the key for it
+ * lands, in every pane ah has recorded (2.1.358, down to 49x9). Typed before that, words go to the list: a digit there picks a row.
+ * `rows`: the question's own (stillAsked), which it stands under, its number in the column of the options'; a description or the
+ * conversation above may hold such a row too. A low pane scrolls the options away by then: their column is known from `first`,
+ * the screen as the answer began, or not at all. Null: it isn't open, as far as can be seen.
+ */
+export function fieldOpen(first: string[], drawn: string[], rows: string[], q: Asked): string | null {
+  const numbered = (l: string) => ({ n: Number(NUMBERED.exec(`${l} `)?.[1]), at: l.search(/\d/) });
+  const columns = [...rows, ...(questionRows(first, q)?.rows ?? [])].map(numbered).filter(({ n }) => n >= 1 && n <= q.options).map(({ at }) => at);
+  return drawn.slice(drawn.lastIndexOf(rows.at(-1)!) + 1).find((l) => {
+    const { n, at } = numbered(l);
+    return /^\s*(?:[↑↓]\s*)?❯/.test(l) && n === q.options + 1 && (!columns.length || columns.includes(at));
+  }) ?? null;
+}
+
 /** How much of a long text's end has to stand there, when a short pane has scrolled its start away. */
 const TYPED_END = 24;
 /** The rows the words just typed stand in, new since `before`: the question and its options may say the same. Null: they aren't there. */
@@ -1229,8 +1245,8 @@ const promptScroll = stillScreen((windowId) => captureScreen(windowId, 200));
  * on a busy machine the answer took a second, a question drawn meanwhile was missed, and nothing
  * printed after it to have the screen read again. Nor is one kept from before its window had this `width`: its rules are read by it.
  */
-export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number; /** Not null once a setup's line has been typed there. */ over?: Over | null }>, last = Infinity) {
-  const kept = new Map<string, { activity: number; asked: number } & Left>();
+export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number; /** Not null once a setup's line has been typed there. */ over?: Over | null; /** What its agent's hooks had told as the screen stood so. */ told?: string }>, last = Infinity) {
+  const kept = new Map<string, { activity: number; asked: number; told?: string } & Left>();
   const read = async (windowId: string, activity: number, wide?: number): Promise<string[]> => {
     const hit = kept.get(windowId);
     if (hit?.activity === activity && (!wide || hit.width === wide) && hit.asked > activity + 1) return hit.lines.slice(-last);
@@ -1238,10 +1254,10 @@ export function stillScreen(capture: (windowId: string) => Promise<string | { te
     const said = await capture(windowId).catch(() => null);
     // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
     if (said === null) return [];
-    const { text, width, over } = typeof said === 'string' ? { text: said, width: 0 } : said;
+    const { text, width, over, told } = typeof said === 'string' ? { text: said, width: 0 } : said;
     // All of it is kept: a request may be taller than the lines that tell whether there is one.
     const screen = screenLines(text, Infinity, width);
-    kept.set(windowId, withOver({ activity, asked, ...screen }, over));
+    kept.set(windowId, withOver({ activity, asked, told, ...screen }, over));
     return screen.lines.slice(-last);
   };
   return Object.assign(read, { kept });
@@ -1328,7 +1344,12 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // One that says only when a turn ended (Codex's) says nothing of the turn after it, nor that
       // it asks: the screen is read for those as it is for an agent without hooks.
       const onlyEnds = hookOnlyEnds(agent);
+      const before = screenTail.kept.get(w.windowId);
       const drawn = await screenTail(w.windowId, w.activity, w.width);
+      // A request told of and drawn since the windows were listed would stand there with nothing told of it, as if its
+      // agent's hooks couldn't: a screen read now comes with what was told by then. One kept from before is the older of the two.
+      const read = screenTail.kept.get(w.windowId);
+      if (read && read !== before && read.told !== undefined) w.told = read.told;
       // Without what a setup printed there: that's nobody's to have but who opens the window.
       let said = await setupSaid(w);
       // Its line went in since the windows were listed.
@@ -1469,7 +1490,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
-          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, was).catch(() => {});
+          if (was && entry && was !== entry && w.told.toLowerCase().includes(was) && !hasTwin(w.told, was)) markOver(w.windowId, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
           boxSince.delete(w.windowId);
         } else if (asksNothing(tail, w.width)) {
