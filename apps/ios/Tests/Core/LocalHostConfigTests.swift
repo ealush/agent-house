@@ -25,15 +25,28 @@ struct LocalHostConfigTests {
         #expect(!LocalHostConfig.isAppleStub("/opt/homebrew/bin/git", developerDir: nil))
     }
 
-    @Test func brewInstallArgumentsIncludeOnlyMissingUniqueFormulas() {
+    @Test func onlyTheMissingToolsAreInstalledAndHomebrewFirstWhenThereIsNone() {
         let prereqs: [LocalHostConfig.Prereq] = [
             .init(id: "git", name: "Git", brewFormula: "git", path: "/usr/bin/git", version: "2.48", satisfied: true, detail: "Ready"),
             .init(id: "tmux", name: "tmux", brewFormula: "tmux", path: nil, version: nil, satisfied: false, detail: "Missing"),
             .init(id: "node", name: "Node.js", brewFormula: "node", path: "/opt/homebrew/bin/node", version: "v20.11.0", satisfied: false, detail: "Needs 23.6+"),
             .init(id: "pnpm", name: "pnpm", brewFormula: "pnpm", path: nil, version: nil, satisfied: false, detail: "Missing"),
         ]
-        #expect(LocalHostConfig.brewInstallArguments(for: prereqs) == ["install", "tmux", "node", "pnpm"])
-        #expect(LocalHostConfig.brewInstallArguments(for: [prereqs[0]]) == [])
+        #expect(LocalHostConfig.missingFormulas(prereqs) == ["tmux", "node", "pnpm"])
+        #expect(LocalHostConfig.missingFormulas([prereqs[0]]) == [])
+
+        let with = LocalHostConfig.toolsArguments(brewPath: "/opt/homebrew/bin/brew", formulas: ["tmux"])
+        #expect(with.first == "-c")
+        #expect(Array(with.dropFirst(2)) == ["ah-setup", "/opt/homebrew/bin/brew", "tmux"])
+        // An empty name for brew is what makes the script install it.
+        #expect(Array(LocalHostConfig.toolsArguments(brewPath: nil, formulas: ["tmux"]).dropFirst(2)) == ["ah-setup", "", "tmux"])
+    }
+
+    @Test func homebrewIsNotToldItRunsByItself() {
+        let environment = LocalHostConfig.toolsEnvironment(["CI": "1", "NONINTERACTIVE": "1", "NO_COLOR": "1", "USER": "me"], home: "/Users/me", path: "/usr/bin")
+        #expect(environment["CI"] == nil && environment["NONINTERACTIVE"] == nil && environment["NO_COLOR"] == nil)
+        #expect(environment["USER"] == "me" && environment["HOME"] == "/Users/me" && environment["PATH"] == "/usr/bin")
+        #expect(environment["TERM"] == "xterm-256color")
     }
 
     @Test func setupCodeParsesFromNoisyOutput() {

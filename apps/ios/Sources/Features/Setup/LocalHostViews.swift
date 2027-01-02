@@ -16,8 +16,6 @@ struct LocalHostSetup<Top: View>: View {
     @State private var showLog = false
     @Environment(\.theme) private var theme
 
-    private static var brewInstallCommand: String { "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"" }
-
     private var alreadyConnected: Bool {
         app.accounts.contains { $0.origin == LocalHostConfig.defaultOrigin }
     }
@@ -29,65 +27,79 @@ struct LocalHostSetup<Top: View>: View {
 
     var body: some View {
         MacSetupPage {
-            top
+            if !installingTools { top }
         } content: {
-            serverGroup
-            if manager.state != .running && manager.state != .checking {
-                requirementsGroup
+            if let terminal = manager.terminal {
+                // Why it stopped, beside what it said: at the end of the page it's out of sight.
+                if let error = manager.error { Banner(text: error, tone: .error) }
+                toolsGroup(terminal)
             }
-            if needsManualCode {
-                MacFormGroup("Setup Code", footer: Text("Agent House is running from a folder of its own. Run \(Text.code("ah auth code")) there and paste the code here.")) {
-                    MacFieldRow("Setup code") {
-                        TextField("XXXXX-XXXXX", text: $manualCode)
-                            .font(.ahMono(.body))
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("localSetupCode")
-                    }
-                }
-            }
-            MacFormGroup("This Mac", footer: Text("Other devices list this Mac by this name.")) {
-                if manager.state != .running {
-                    Toggle(isOn: $installHooks) {
-                        VStack(alignment: .leading, spacing: MacSpace.line) {
-                            Text("Install Claude Code and Codex hooks")
-                            Text("Agent House then knows at once when an agent is working, waiting for approval or done.")
-                                .font(.ah(.footnote))
-                                .foregroundStyle(theme.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .tint(theme.accentStrong)
-                    .disabled(manager.busy)
-                }
-                MacFieldRow("Device name") {
-                    TextField("Name", text: $label)
-                        .accessibilityIdentifier("deviceLabel")
-                }
-            }
-            if !manager.logLines.isEmpty {
-                MacFormGroup {
-                    DisclosureGroup("Setup output (\(manager.logLines.count) lines)", isExpanded: $showLog) {
-                        ScrollView {
-                            Text(manager.logLines.joined(separator: "\n"))
-                                .font(.ahMono(.caption))
-                                .foregroundStyle(theme.muted)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                        }
-                        .frame(maxHeight: 160)
-                        .padding(.top, MacSpace.s)
-                    }
-                    .tint(theme.text2)
-                }
-            }
-            if let error = manualError ?? manager.error {
-                Banner(text: error, tone: .error)
-            }
+            if !installingTools { settings }
         } actions: {
             actionBar
         }
         .task { await manager.refresh() }
+    }
+
+    /// Homebrew is at work and may be asking for something. Its last line, where it asks, has to be in
+    /// sight in a small window too, so the page is only its terminal.
+    private var installingTools: Bool { manager.terminal != nil && manager.busy }
+
+    @ViewBuilder
+    private var settings: some View {
+        serverGroup
+        if manager.state != .running && manager.state != .checking {
+            requirementsGroup
+        }
+        if needsManualCode {
+            MacFormGroup("Setup Code", footer: Text("Agent House is running from a folder of its own. Run \(Text.code("ah auth code")) there and paste the code here.")) {
+                MacFieldRow("Setup code") {
+                    TextField("XXXXX-XXXXX", text: $manualCode)
+                        .font(.ahMono(.body))
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("localSetupCode")
+                }
+            }
+        }
+        MacFormGroup("This Mac", footer: Text("Other devices list this Mac by this name.")) {
+            if manager.state != .running {
+                Toggle(isOn: $installHooks) {
+                    VStack(alignment: .leading, spacing: MacSpace.line) {
+                        Text("Install Claude Code and Codex hooks")
+                        Text("Agent House then knows at once when an agent is working, waiting for approval or done.")
+                            .font(.ah(.footnote))
+                            .foregroundStyle(theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .tint(theme.accentStrong)
+                .disabled(manager.busy)
+            }
+            MacFieldRow("Device name") {
+                TextField("Name", text: $label)
+                    .accessibilityIdentifier("deviceLabel")
+            }
+        }
+        if !manager.logLines.isEmpty {
+            MacFormGroup {
+                DisclosureGroup("Setup output (\(manager.logLines.count) lines)", isExpanded: $showLog) {
+                    ScrollView {
+                        Text(manager.logLines.joined(separator: "\n"))
+                            .font(.ahMono(.caption))
+                            .foregroundStyle(theme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 160)
+                    .padding(.top, MacSpace.s)
+                }
+                .tint(theme.text2)
+            }
+        }
+        if let error = manualError ?? (manager.terminal == nil ? manager.error : nil) {
+            Banner(text: error, tone: .error)
+        }
     }
 
     // MARK: The server
@@ -143,6 +155,19 @@ struct LocalHostSetup<Top: View>: View {
         }
     }
 
+    // MARK: Server setup
+
+    private func toolsGroup(_ terminal: LocalTerminal) -> some View {
+        MacFormGroup("Server Setup", footer: Text(manager.brewPath == nil
+            ? "This is Homebrew’s own installer. Type your Mac password when it asks (nothing shows as you type), then press Return."
+            : "Homebrew is installing what this Mac needs to run Agent House.")) {
+            LocalTerminalView(terminal: terminal, palette: theme.palette.terminal)
+                .id(ObjectIdentifier(terminal))
+                .frame(height: installingTools ? 380 : 280)
+                .padding(.vertical, MacSpace.xs)
+        }
+    }
+
     // MARK: Requirements
 
     private var requirementsGroup: some View {
@@ -166,27 +191,6 @@ struct LocalHostSetup<Top: View>: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if !manager.missingPrereqs.isEmpty, manager.brewPath == nil {
-                VStack(alignment: .leading, spacing: MacSpace.s) {
-                    Text("Homebrew isn’t installed. Install it in Terminal, then check again:")
-                        .font(.ah(.footnote))
-                        .foregroundStyle(theme.muted)
-                    HStack(spacing: MacSpace.s) {
-                        Text(verbatim: Self.brewInstallCommand)
-                            .font(.ahMono(.caption))
-                            .foregroundStyle(theme.text2)
-                            .lineLimit(2)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, MacSpace.s)
-                            .padding(.vertical, MacSpace.xs)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(theme.sunken, in: RoundedRectangle(cornerRadius: MacSpace.corner - MacSpace.xs, style: .continuous))
-                        Button("Copy") { UIPasteboard.general.string = Self.brewInstallCommand }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
-                }
-            }
             HStack(spacing: MacSpace.s) {
                 Spacer()
                 Button {
@@ -197,16 +201,6 @@ struct LocalHostSetup<Top: View>: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityIdentifier("recheckPrereqs")
-                if !manager.missingPrereqs.isEmpty, manager.brewPath != nil {
-                    Button {
-                        Task { await manager.installMissingPrereqs() }
-                    } label: {
-                        Label("Install with Homebrew", systemImage: "shippingbox")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("installPrereqs")
-                }
             }
             .disabled(manager.busy)
         }
@@ -256,9 +250,9 @@ struct LocalHostSetup<Top: View>: View {
         case .checking: return nil
         case .running: return needsManualCode && manualCode.trimmingCharacters(in: .whitespaces).isEmpty ? "Paste a setup code to connect." : nil
         case .installedStopped, .notInstalled:
-            let missing = manager.missingPrereqs.map(\.name)
-            guard !missing.isEmpty else { return nil }
-            return "Install \(ListFormatter.localizedString(byJoining: missing)) to continue."
+            let missing = (manager.brewPath == nil ? ["Homebrew"] : []) + manager.missingPrereqs.map(\.name)
+            guard !manager.missingPrereqs.isEmpty else { return nil }
+            return "Installs \(ListFormatter.localizedString(byJoining: missing)) first."
         }
     }
 
@@ -280,7 +274,7 @@ struct LocalHostSetup<Top: View>: View {
             }
             return true
         case .installedStopped, .notInstalled:
-            return manager.allPrereqsSatisfied
+            return !manager.prereqs.isEmpty
         }
     }
 
@@ -300,7 +294,7 @@ struct LocalHostSetup<Top: View>: View {
             }
             return
         }
-        if let session = await manager.connectThisMac(app: app, label: label, installHooks: installHooks) {
+        if let session = await manager.connectThisMac(app: app, label: label, installHooks: installHooks, installTools: true) {
             done(session)
         }
     }
