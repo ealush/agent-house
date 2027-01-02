@@ -1,24 +1,36 @@
-// Preloaded into a test's ah (checkout-setup.test.ts): the first look for `got` in each setup's folder while `next` waits there
-// is a slow one. It says what was so as it began, but only once the window's shell has taken `next`.
+// Preloaded into a test's ah (checkout-setup.test.ts): in each setup's folder, the window's shell takes `next` just as ah looks for
+// `got`, the first time `next` is there. ah's own looks find `next` from when it was put there, but the shell finds it only once ah
+// looks for `got`, so that it can't come first. That look says what was so as it began, and is over only when the shell has taken the line.
 import fs from 'node:fs';
 import { appendFileSync, existsSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 
-const { lstat } = fs.promises;
+const { lstat, rename } = fs.promises;
 const held = new Set();
-fs.promises.lstat = async (path, ...rest) => {
-  const answer = lstat(path, ...rest);
-  const dir = dirname(String(path));
-  const next = join(dir, 'next');
-  if (!process.env.LATE_LOOK || basename(String(path)) !== 'got' || held.has(dir) || !existsSync(next)) return answer;
-  const was = await answer.then((value) => ({ value }), (error) => ({ error }));
-  if (was.value) return was.value;
-  held.add(dir);
-  for (let i = 0; i < 400 && existsSync(next); i++) await new Promise((r) => setTimeout(r, 25));
-  // Long enough for what starts then to have asked.
-  await new Promise((r) => setTimeout(r, 1000));
-  appendFileSync(process.env.LATE_LOOK, `${existsSync(next) ? 'still there' : 'taken'}\n`);
-  throw was.error;
-};
-syncBuiltinESMExports();
+/** The folders whose `next` only ah finds yet. */
+const unseen = new Set();
+if (process.env.LATE_LOOK) {
+  fs.promises.rename = async (from, to) => {
+    const dir = dirname(String(to));
+    if (basename(String(from)) !== 'next.new' || held.has(dir)) return rename(from, to);
+    held.add(dir);
+    unseen.add(dir);
+  };
+  fs.promises.lstat = async (path, ...rest) => {
+    const [dir, name] = [dirname(String(path)), basename(String(path))];
+    if (!unseen.has(dir) || (name !== 'next' && name !== 'got')) return lstat(path, ...rest);
+    const next = join(dir, 'next');
+    if (name === 'next') return lstat(`${next}.new`, ...rest);
+    const was = await lstat(path, ...rest).then((value) => ({ value }), (error) => ({ error }));
+    unseen.delete(dir);
+    await rename(`${next}.new`, next);
+    for (let i = 0; i < 1200 && existsSync(next); i++) await new Promise((r) => setTimeout(r, 25));
+    // Long enough for what starts then to have asked.
+    await new Promise((r) => setTimeout(r, 1000));
+    appendFileSync(process.env.LATE_LOOK, `${existsSync(next) ? 'still there' : 'taken'}\n`);
+    if (was.error) throw was.error;
+    return was.value;
+  };
+  syncBuiltinESMExports();
+}
