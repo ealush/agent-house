@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Archives, Developer ID-signs, notarizes, staples, and packages Agent House for macOS as a
-# GitHub Releases .dmg (+ .sha256). Works locally on a Mac and in GitHub Actions (macos-26).
+# GitHub Releases .dmg (+ .sha256). Works locally on a Mac and in GitHub Actions (xcode-27).
 #
 #   ./scripts/mac-release.sh                       # archive, Developer ID export, DMG, notarize + staple
 #   ./scripts/mac-release.sh --publish             # also create/update GitHub Release mac/v<version>
