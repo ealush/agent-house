@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasLegacy, isLegacyKey, upgradeKey, upgradeLayout, upgradeSpaces } from '../web/sessionKeys.ts';
+import { hasLegacy, isLegacyKey } from '../web/sessionKeys.ts';
+import { upgradeKey, upgradeLayout, upgradeSpaces } from '../web/oldKeys.ts';
 import { leaves, pickKey, type LayoutNode } from '../web/layout.ts';
 
 const leaf = (k: string): LayoutNode => ({ type: 'session', sessionKey: k });
