@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { kit, nudges, type Nudge } from './attention.ts';
 export { attend, observe, showing } from './attention.ts';
+export { notifyFromPage } from './pageNotice.ts';
 import { keepPlaced, outward, place } from './corner.ts';
 import { Icon } from './icons.tsx';
 

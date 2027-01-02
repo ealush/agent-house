@@ -1,6 +1,7 @@
 import { createElement, lazy, Suspense, useState, type ComponentProps, type ComponentType } from 'react';
 import { isMissingChunk } from './errors.ts';
 import { loadNewBuild, otherBuild } from './newBuild.ts';
+import { whenIdle } from './idle.ts';
 
 /** Whether the host answers at all (any build). */
 export async function hostUp(): Promise<boolean> {
@@ -83,6 +84,11 @@ export function untilHere(load: () => Promise<unknown>) {
   attempt();
 }
 const STEPS = ['focusin', 'pointerover', 'online', 'ah:host-back'];
+
+/** `untilHere` once the page is up and idle; `use` has the part when it's here. */
+export const later = <M,>(load: () => Promise<M>, use: (m: M) => void) => {
+  if (typeof window !== 'undefined') whenIdle(() => untilHere(() => load().then(use)));
+};
 
 /**
  * A part the page goes on without until it's here, asked for once however many want it. Missing, the new build is loaded

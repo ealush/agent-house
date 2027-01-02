@@ -33,4 +33,6 @@ export function installCaretDirection(doc: Document = document) {
   for (const type of ['input', 'focusin', 'keyup', 'pointerup'] as const) doc.addEventListener(type, (e) => follow(e.target), true);
   // A click, an arrow, a draft put in by the page: whatever else moves it.
   doc.addEventListener('selectionchange', () => follow(doc.activeElement));
+  // It comes once the page is idle (main.tsx): the field you are in already.
+  follow(doc.activeElement);
 }

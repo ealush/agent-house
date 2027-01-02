@@ -14,7 +14,7 @@ import type { HapticKind } from './haptic.ts';
 
 export type Kit = {
   say: (text: string) => void;
-  notify: typeof import('./notify.ts').notifyFromPage;
+  notify: typeof import('./pageNotice.ts').notifyFromPage;
   haptic: (kind: HapticKind) => void;
   AgentLogo: typeof import('./logos.tsx').AgentLogo;
   Pressable: typeof import('./Pressable.tsx').Pressable;

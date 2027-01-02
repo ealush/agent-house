@@ -3,14 +3,13 @@ import { blockingMoves } from './touchMoves.ts';
 import { backOwns, claimEdge, EDGE } from './edges.ts';
 import { Drag, settle } from './gesture.ts';
 import { calm } from './motion.ts';
-import { untilHere } from './hostReach.ts';
-import { whenIdle } from './idle.ts';
+import { later } from './hostReach.ts';
 import type { sideSwipe } from './sideSwipe.ts';
 
 let part: { sideSwipe: typeof sideSwipe } | undefined;
 let came: (() => void) | undefined;
 // What a finger does with it: here before one comes, once the page is idle. Not to be had, it's asked for again as you go on; the page is never loaded again for it.
-whenIdle(() => untilHere(() => import('./sideSwipe.ts').then((m) => ((part = m), came?.()))));
+later(() => import('./sideSwipe.ts'), (m) => ((part = m), came?.()));
 
 /**
  * The sidebar that slides over the page (an iPad in portrait, a narrow window), by

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
-import { beside, lazyPage, lazyRetry } from './hostReach.ts';
+import { beside, lazyPage, lazyRetry, quietly } from './hostReach.ts';
 // In the page's first load: what it says is that nothing more can be fetched.
 import { Reach } from './Reach.tsx';
 import { withGuiStyles } from './gui/styles.ts';
@@ -21,7 +21,7 @@ import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spa
 import { useTheme } from './useTheme.ts';
 import { setOmarchyPalette } from './theme.ts';
 import { focusPage } from './rove.ts';
-import { FRESH_WINDOW, hasLegacy, isLegacyKey, upgradeKey, upgradeLayout, upgradeSpaces } from './sessionKeys.ts';
+import { FRESH_WINDOW, hasLegacy, isLegacyKey } from './sessionKeys.ts';
 
 
 import { focusWhenThere } from './keepKeyboard.ts';
@@ -39,7 +39,7 @@ import { lastCwd } from './lastCwd.ts';
 import { onItsWayOut } from './letGo.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Branch.tsx';
-import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
+import { pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
 import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
@@ -1265,7 +1265,7 @@ export function App({ onLock }: { onLock: () => void }) {
   openRef.current = open;
   useEffect(() => {
     void nudges.here().then((m) => {
-      m.attend({ open: (key) => openRef.current(key), inbox: () => (setInboxProject(''), goRef.current({ page: 'inbox', selected: null })), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
+      m.attend({ open: (key) => openRef.current(key), inbox: () => (setInboxProject(''), goRef.current({ page: 'inbox', selected: null })), pushOn: () => pushActive.current, kit: { say, notify: m.notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
       attention.current = m;
       m.showing(onScreenRef.current);
       if (lastState.current) m.observe(lastState.current);
@@ -1290,9 +1290,13 @@ export function App({ onLock }: { onLock: () => void }) {
     go({ selected: key });
   }, []);
 
-  // Links, layouts and workspaces saved under tmux window ids: point them at the uid once.
+  // Links, layouts and workspaces saved under tmux window ids: point them at the uid once. What does it is
+  // loaded only for a browser that has some, and asked for again with the next state if it didn't come.
+  const [oldKeys, setOldKeys] = useState<typeof import('./oldKeys.ts') | null>(null);
   useEffect(() => {
     if (!state || !hasLegacy(layout, spaces, selected, scratchKey())) return;
+    if (!oldKeys) return void quietly(() => import('./oldKeys.ts')).then((m) => setOldKeys(m), () => {});
+    const { upgradeKey, upgradeLayout, upgradeSpaces } = oldKeys;
     if (layout) setLayout(upgradeLayout(layout, state.windows));
     setSpaces(upgradeSpaces(spaces, state.windows));
     const scratchWas = scratchKey();
@@ -1304,7 +1308,7 @@ export function App({ onLock }: { onLock: () => void }) {
       } catch {}
     }
     if (selected && isLegacyKey(selected)) go({ selected: upgradeKey(selected, state.windows) }, { history: 'replace' });
-  }, [state]);
+  }, [state, oldKeys]);
 
   // Handoff: tell the host which session this device is on whenever it is in use…
   const onScreen = layout ? focusKey : selected;
