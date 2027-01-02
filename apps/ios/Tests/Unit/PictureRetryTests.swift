@@ -78,6 +78,34 @@ struct PictureRetryTests {
         again.close()
     }
 
+    /// The composer's kept picture: one on its way isn't started over when the app comes to the front.
+    @Test func aKeptPictureOnItsWayIsLeftToCome() async throws {
+        let asked = Asked()
+        let folder = testFolder.appendingPathComponent(UUID().uuidString)
+        var files = HostFiles(load: { _ in nil })
+        files.kept = HostFileStore(fetch: { _, _, _, _, _ in
+            await asked.one()
+            try await Task.sleep(for: .seconds(2))
+            throw APIError.notFound("no such file")
+        }, folder: folder)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let path = "/tmp/\(UUID().uuidString).png"
+        let view = KeptPicture(attachment: .picture(path), side: 60, place: "kept").environment(\.hostFiles, files)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(500))
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await Task.sleep(for: .seconds(3))
+        #expect(asked.count == 1)
+    }
+
+    @MainActor final class Asked {
+        private(set) var count = 0
+        func one() { count += 1 }
+    }
+
     @Observable @MainActor final class Reach { var returns = 0 }
 
     /// A picture in a window of its own.

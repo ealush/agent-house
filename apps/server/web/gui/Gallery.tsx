@@ -29,7 +29,7 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
   const tiles = useRef<(HTMLElement | null)[]>([]);
   const look = usePictureLook();
   // The one on top of a pile won't come: the pile is its tiles then, so the others show.
-  const [topLost, setTopLost] = useState(false);
+  const [lostTop, setLostTop] = useState<string | null>(null);
   // One whose address isn't a picture's keeps its place, as its name.
   const pictures = given.map((p) => ({ name: p.name, src: pictureUrl(p.src) ?? undefined }));
   if (!pictures.length) return null;
@@ -41,12 +41,12 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
     setOpen(i);
   };
   const gallery = open !== null && <Gallery pictures={pictures} start={open} tile={(i) => tiles.current[look === 'stack' ? 0 : i] ?? null} onClose={() => setOpen(null)} />;
-  if (look === 'stack' && pictures.length > 1 && !topLost) {
+  if (look === 'stack' && pictures.length > 1 && lostTop !== pictures[0].src) {
     // The first on top, two more peeking out under it, and how many there are.
     const under = pictures.slice(1, 3);
     return (
       <>
-        <HostPicture src={pictures[0].src ?? ''} name={pictures[0].name} onNo={() => setTopLost(true)}>
+        <HostPicture key={pictures[0].src} src={pictures[0].src ?? ''} name={pictures[0].name} onNo={() => setLostTop(pictures[0].src ?? null)}>
           {(asking, onError) => (
             <a
               className="pic-pile"
@@ -77,7 +77,7 @@ export function Pictures({ pictures: given, natural = false, open: shown, onOpen
   return (
     <>
       {pictures.map((p, i) => (
-        <HostPicture key={i} src={p.src ?? ''} name={p.name}>
+        <HostPicture key={`${i} ${p.src}`} src={p.src ?? ''} name={p.name}>
           {(asking, onError) => (
             <a
               ref={(el) => void (tiles.current[i] = el)}

@@ -448,6 +448,8 @@ struct KeptPicture: View {
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
     @State private var drawn: Thumbnail?
+    @State private var fault: PictureFault?
+    @State private var pausing = false
     @State private var round = 0
 
     init(attachment: Attachment, side: CGFloat, place: String) {
@@ -476,7 +478,8 @@ struct KeptPicture: View {
         }
         .task(id: "\(round) \(key)") {
             guard drawn == nil, !Thumbnails.missedLately(key, .square), PictureMisses.shared.recent(key) == nil, let kept = hostFiles?.kept else { return }
-            let answer = await PictureAsk.run { () -> Thumbnail? in
+            fault = nil
+            let answer = await PictureAsk.run(asking: { pausing = false }, pausing: { pausing = true }) { () -> Thumbnail? in
                 guard let url = try await kept.fetched(attachment.source, atMost: attachment.look == .picture ? nil : HostFileStore.thumbnailLimit) else { return nil }
                 return await Thumbnails.draw(attachment, at: url, pixels: Thumbnails.pixels(.square, scale: displayScale))
             }
@@ -485,13 +488,22 @@ struct KeptPicture: View {
                 guard !Task.isCancelled else { return }
                 Thumbnails.remember(made, for: key, .square)
                 drawn = made
-            case .failure(let why): PictureMisses.shared.note(why, for: key)
+            case .failure(let why):
+                PictureMisses.shared.note(why, for: key)
+                fault = why
             case nil: break
             }
         }
         // Its tap is the composer's: asked again only by itself.
-        .onChange(of: hostFiles?.returns?() ?? 0) { if drawn == nil { round += 1 } }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in if drawn == nil { round += 1 } }
+        .onChange(of: hostFiles?.returns?() ?? 0) { retryUnreached() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in retryUnreached() }
+    }
+
+    /// One on its way is left to come, as in a row and a tile.
+    private func retryUnreached() {
+        guard drawn == nil, fault == .unreached || pausing else { return }
+        fault = nil
+        round += 1
     }
 }
 
