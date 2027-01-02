@@ -12,7 +12,7 @@ import Testing
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
 
 @Test func aRequestIsACardLikeAListsOwn() {
-    #expect(palettes.count == 17)
+    #expect(palettes.count == 18)
     for (name, palette) in palettes {
         let listed = RequestTones(palette, reading: false), asked = RequestTones(palette, reading: true)
         #expect(listed.card == CardTones(palette).card, "\(name): the Inbox's own card")

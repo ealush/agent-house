@@ -59,7 +59,7 @@ const stand = looks.flatMap(({ id, mode, own }): Array<{ id: string; mode: strin
 });
 
 test('an answer has an edge of 3:1 or more on what it stands on in every palette, and more with more contrast; in the dark it is filled a step off it, on a light page it has its color, not the grey of what is switched off', () => {
-  assert.equal(looks.length, 17);
+  assert.equal(looks.length, 18);
   const more = /--answer-edge: ([^;]+);/.exec(styles.slice(styles.indexOf(`  :root ${ANSWERS} {`)))![1];
   for (const { id, mode, fill, vars } of stand) {
     const under = colour('--answer-on', vars);

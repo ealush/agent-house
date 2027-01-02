@@ -26,7 +26,7 @@ const light = (c: string) => contrast(c, '#000000');
 
 test('reading is on the surface, and in a light theme on the lighter of surface and background', () => {
   const onBackground = themes.filter(({ vars }) => readingTones(vars)['--reading'] !== vars['--surface']);
-  assert.deepEqual(onBackground.map((t) => t.id), ['catppuccin-latte', 'gruvbox-light', 'solarized-light']);
+  assert.deepEqual(onBackground.map((t) => t.id), ['catppuccin-latte', 'gruvbox-light', 'solarized-light', 'e-ink']);
   for (const { id, mode, vars } of themes) {
     const ground = readingTones(vars)['--reading'];
     if (mode === 'light') assert.ok(light(ground) >= light(vars['--bg']) && light(ground) >= light(vars['--surface']), `${id}: ${ground}`);
@@ -34,7 +34,7 @@ test('reading is on the surface, and in a light theme on the lighter of surface 
 });
 
 test("nothing on a conversation is fainter than it was, on a phone or a desktop, in any theme", () => {
-  assert.equal(themes.length, 17);
+  assert.equal(themes.length, 18);
   for (const { id, mode, vars } of themes) {
     const t = readingTones(vars);
     const [bg, surface, raised, sunken, ink] = ['--bg', '--surface', '--raised', '--sunken', '--text'].map((k) => vars[k]);
@@ -130,7 +130,7 @@ test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and 
 });
 
 test("a chip's words read at 4.5:1 on whatever it stands on, with as much of its fill as they leave, in any theme", (ctx) => {
-  assert.equal(themes.length, 17);
+  assert.equal(themes.length, 18);
   const moved = new Set<string>();
   for (const { id, vars } of themes) {
     const t = readingTones(vars), accent = vars['--accent'], ink = vars['--text'], says: string[] = [];
@@ -186,7 +186,7 @@ test('grey words read on the background and the surface in every theme, no greye
     // Still grey beside the words: what says less is never the stronger of the two.
     assert.ok(contrast(t['--muted'], vars['--surface']) < contrast(vars['--text'], vars['--surface']), id);
   }
-  assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark']);
+  assert.deepEqual(themes.map((t) => t.id).filter((id) => !moved.includes(id)), ['ah dark', 'ah light', 'github-dark', 'e-ink']);
 });
 
 test("grey words read at 4.5:1 in your bubble, in another session's card and in an opened step, in every theme, and move no further than that takes", () => {
@@ -272,7 +272,7 @@ test("what waits reads in the box you type in, in every theme: its words, its gr
 test("in every theme, a desktop's own too, code and your message are seen on what they lie on, and an answer has an edge of 3:1 and a fill", () => {
   const desktop = JSON.parse(read('./fixtures/desktop-themes.json')) as Record<string, Record<string, string>>;
   const every = [...themes, ...Object.entries(desktop).map(([id, colors]) => ({ id: `the desktop's ${id}`, vars: omarchyVars({ colors } as unknown as OmarchyPalette) }))];
-  assert.equal(every.length, 41);
+  assert.equal(every.length, 42);
   const part = Number(/--answer-ground: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(read('../web/styles.css'))![1]) / 100;
   for (const { id, vars } of every) {
     const t = { ...vars, ...readingTones(vars) } as Record<string, string>;

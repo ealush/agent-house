@@ -14,7 +14,7 @@ private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .d
 private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading, .notice]
 
 @Test func anAnswerStandsOffWhatsUnderItInEveryPalette() {
-    #expect(palettes.count == 17)
+    #expect(palettes.count == 18)
     for (name, palette) in palettes {
         for place in places {
             let tones = AnswerTones(palette, on: place)

@@ -96,7 +96,7 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
 
 @Test func aCardStandsOutInEveryPalette() {
     let palettes = [("ah dark", ThemePalette.dark), ("ah light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
-    #expect(palettes.count == 17)
+    #expect(palettes.count == 18)
     for (name, palette) in palettes {
         let tones = CardTones(palette)
         let rise = ThemePalette.contrast(tones.card, tones.ground)

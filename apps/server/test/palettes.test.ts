@@ -31,7 +31,7 @@ function appPalettes() {
 
 test('the app carries the palettes the shared source has, in the same order, with the same colours', () => {
   const app = appPalettes();
-  assert.equal(app.length, 15);
+  assert.equal(app.length, 16);
   assert.deepEqual(app, source.palettes.map(({ id, name, mode, colors }) => ({ id, name, mode, colors })));
 });
 

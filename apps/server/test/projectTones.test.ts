@@ -16,7 +16,7 @@ const own = { dark, light: { ...dark, ...block(css.indexOf("\n:root[data-theme='
 const themes = [{ id: 'ah dark', vars: own.dark }, { id: 'ah light', vars: own.light }, ...palettes.map((p) => ({ id: p.id, vars: omarchyVars(p) }))];
 
 test('every project color reads as small text on every ground a row has, in every theme', () => {
-  assert.equal(themes.length, 17);
+  assert.equal(themes.length, 18);
   for (const { id, vars } of themes)
     for (const [name, color] of Object.entries(projectTones(vars))) {
       assert.notEqual(color, vars['--text'], `${id} ${name}: no color of its own`);

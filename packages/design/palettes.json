@@ -345,6 +345,29 @@
         "magenta": "#957fb8",
         "cyan": "#6a9589"
       }
+    },
+    {
+      "id": "e-ink",
+      "name": "E-Ink",
+      "mode": "light",
+      "colors": {
+        "background": "#f1ece3",
+        "dark_background": "#e4ded2",
+        "darker_background": "#d7d0c2",
+        "lighter_background": "#e4ded2",
+        "selection": "#c9c1b0",
+        "foreground": "#2a2822",
+        "bright_foreground": "#1c1b16",
+        "dark_foreground": "#635e54",
+        "muted": "#635e54",
+        "accent": "#1c3d5a",
+        "red": "#8e2e2e",
+        "green": "#2b5a36",
+        "yellow": "#6e480c",
+        "blue": "#1c3d5a",
+        "magenta": "#6a3054",
+        "cyan": "#1b5756"
+      }
     }
   ]
 }

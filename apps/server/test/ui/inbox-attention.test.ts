@@ -1407,7 +1407,7 @@ const themes: Array<{ id: string; mode?: 'dark' | 'light'; palette?: OmarchyPale
   })),
 ];
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: in every theme the Inbox's words read, and an answer has its line, and in the dark its fill, on what they stand on`, { skip, timeout: 120_000 }, async () => {
-  assert.equal(themes.length, 41);
+  assert.equal(themes.length, 42);
   const yes = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
   const { ctx, page, errors } = await open(browser, dist, phone ? { width: 393, height: 852 } : wide, { Asks: 'waiting', Waits: 'waiting', Third: 'waiting', Works: 'busy', Done: 'attention', Writes: 'attention', Stops: 'attention' }, {
     pins: ['Done'], drafts: { Writes: 'Then tag it' }, limits: { Stops: 'Resets at 5 pm' },
