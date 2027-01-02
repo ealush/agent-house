@@ -219,11 +219,8 @@ test("the words an empty box shows read at 4.5:1 on it, with the caret in it and
 });
 
 test('a green and a red read at 4.5:1 on the page, on a request and on a tint of their own, and keep their hue, in every theme', () => {
-  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  // A grey has no hue: hue() divides by the span of its channels, which is zero.
-  const grey = (hex: string) => { const [r, g, b] = channels(hex); return r === g && g === b; };
   const hue = (hex: string) => {
-    const [r, g, b] = channels(hex);
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
     const most = Math.max(r, g, b), span = most - Math.min(r, g, b);
     return (60 * (most === r ? (g - b) / span : most === g ? 2 + (b - r) / span : 4 + (r - g) / span) + 360) % 360;
   };
@@ -238,12 +235,8 @@ test('a green and a red read at 4.5:1 on the page, on a request and on a tint of
         reads(t[name], mix(ground, t[name], 0.12), 3);
       }
       for (const tone of [t[name], t[`${name}-tinted`]]) {
-        // Authored grey stays grey. Every other theme keeps its hue within 4 degrees.
-        if (grey(vars[name])) assert.ok(grey(tone), `${id}: ${name} was grey ${vars[name]} and came out ${tone}`);
-        else {
-          const turned = Math.abs(((hue(tone) - hue(vars[name]) + 540) % 360) - 180);
-          assert.ok(turned <= 4, `${id}: ${name} turned ${turned.toFixed(1)} degrees, from ${vars[name]} to ${tone}`);
-        }
+        const turned = Math.abs(((hue(tone) - hue(vars[name]) + 540) % 360) - 180);
+        assert.ok(turned <= 4, `${id}: ${name} turned ${turned.toFixed(1)} degrees, from ${vars[name]} to ${tone}`);
       }
       if (id === 'ah dark' || id === 'ah light') assert.equal(t[name], vars[name], `${id}: ${name} is as it was`);
     }
