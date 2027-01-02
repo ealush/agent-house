@@ -972,6 +972,22 @@ export function stillAsked(first: AskingNow, now: AskingNow, q: Asked): string[]
   return is.rows;
 }
 
+/**
+ * The row for words of your own, the one after the question's options, once it's open: Claude Code highlights it as the key for it
+ * lands, in every pane ah has recorded (2.1.358, down to 49x9). Typed before that, words go to the list: a digit there picks a row.
+ * `rows`: the question's own (stillAsked), which it stands under, its number in the column of the options'; a description or the
+ * conversation above may hold such a row too. A low pane scrolls the options away by then: their column is known from `first`,
+ * the screen as the answer began, or not at all. Null: it isn't open, as far as can be seen.
+ */
+export function fieldOpen(first: string[], drawn: string[], rows: string[], q: Asked): string | null {
+  const numbered = (l: string) => ({ n: Number(NUMBERED.exec(`${l} `)?.[1]), at: l.search(/\d/) });
+  const columns = [...rows, ...(questionRows(first, q)?.rows ?? [])].map(numbered).filter(({ n }) => n >= 1 && n <= q.options).map(({ at }) => at);
+  return drawn.slice(drawn.lastIndexOf(rows.at(-1)!) + 1).find((l) => {
+    const { n, at } = numbered(l);
+    return /^\s*(?:[↑↓]\s*)?❯/.test(l) && n === q.options + 1 && (!columns.length || columns.includes(at));
+  }) ?? null;
+}
+
 /** How much of a long text's end has to stand there, when a short pane has scrolled its start away. */
 const TYPED_END = 24;
 /** The rows the words just typed stand in, new since `before`: the question and its options may say the same. Null: they aren't there. */
