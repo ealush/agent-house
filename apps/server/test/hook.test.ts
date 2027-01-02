@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTold } from '../server/supervision.ts';
 
@@ -303,8 +303,10 @@ test('what needs permission is told as a digest, and says nothing about the turn
     // Until another agent starts here; not at a /clear or a compaction, which are the same one.
     for (const [p, keeps] of [[{ hook_event_name: 'SessionEnd', reason: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'compact' }, true], [{ hook_event_name: 'SessionStart', source: 'startup' }, false]] as const)
       assert.equal(event(p).startsWith('tells'), keeps, JSON.stringify(p));
-    // Hooks that never told of a request don't begin to with a call: an older set has that one too.
-    assert.equal(event({ hook_event_name: 'PreToolUse', ...call({ command: 'x' }) }), '');
+    // Hooks that never told of a request don't say with a call that they do: an older set has that one too. The call itself is told, and its end.
+    const first = event({ hook_event_name: 'PreToolUse', ...call({ command: 'x' }) });
+    assert.deepEqual([first.startsWith('tells'), begun(first)], [false, [exactly('x')]]);
+    assert.equal(event({ hook_event_name: 'PostToolUse', ...call({ command: 'x' }) }), '');
     told('e');
     told('f', { agent_id: 'a1' });
     // The next command, said before Claude Code goes on with it. What that agent asked before may be over, or still be on the screen: it stays, as one that may be. Another's is as it was.
@@ -343,6 +345,76 @@ test('what needs permission is told as a digest, and says nothing about the turn
     assert.deepEqual(digests(many), []);
     assert.match(told('last'), /^tells main:4:/, 'nothing was left of it');
     assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
+  } finally {
+    tmux('kill-server');
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Its report was lost without a word where tmux stood still for two seconds, and what came after it then passed for the one on the screen.
+test('a report tmux never took, or took without a word, is told by the next hook, in its place, and a command that begins first is told too', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  const sock = join(dir, 's');
+  const env = { ...process.env, TMUX: '', HOME: dir };
+  const tmux = (...args: string[]) => execFileSync('tmux', ['-S', sock, ...args], { encoding: 'utf8', env });
+  const real = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  for (const [name, then] of [['lost', ''], ['mute', `'${real}' "$@"`]]) {
+    mkdirSync(join(dir, name));
+    writeFileSync(join(dir, name, 'tmux'), `#!/bin/sh\n${then}\nexec sleep 30\n`, { mode: 0o755 });
+  }
+  const notes = () => readdirSync(dir).filter((f) => f.startsWith('ah-untold-')).flatMap((f) => readdirSync(join(dir, f)).map((n) => join(dir, f, n)));
+  try {
+    tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'hooktest');
+    const pid = tmux('display-message', '-p', '#{pid}').trim();
+    const paneOf = () => tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'hooktest').trim();
+    const hook = (pane: string, event: string, command: string, tmuxIs?: 'lost' | 'mute') =>
+      new Promise<void>((done, failed) => {
+        const at = Date.now();
+        const child = execFile(process.execPath, [HOOK, 'claude'], { env: { ...env, PATH: tmuxIs ? `${join(dir, tmuxIs)}:${env.PATH}` : env.PATH, TMUX: `${sock},${pid},0`, TMUX_PANE: pane } }, (e, out, err) => {
+          if (e || out || err) return failed(new Error(`${e} ${out} ${err}`));
+          return Date.now() - at < 4500 ? done() : failed(new Error(`${Date.now() - at} ms`));
+        });
+        child.stdin!.end(JSON.stringify({ session_id: 'c1', hook_event_name: event, tool_name: 'Bash', tool_input: { command } }));
+      });
+    /** What's told, without digests and times: whose, and how long. */
+    const told = (pane: string) => tmux('show-options', '-w', '-v', '-q', '-t', pane, '@ah-told').trim().replace(/:[0-9a-f]{64}:\d+/g, '');
+    const [begins, wants, ends] = ['PreToolUse', 'PermissionRequest', 'PostToolUse'];
+    type Step = [string, string, ('lost' | 'mute')?];
+    const runs: Array<[string, Step[], string]> = [
+      ['nothing lost', [[begins, 'a'], [wants, 'a'], [begins, 'bb'], [wants, 'bb']], 'tells main:2 MAIN:1'],
+      ['the first request', [[begins, 'a'], [wants, 'a', 'lost'], [begins, 'bb'], [wants, 'bb']], 'tells main:2 MAIN:1'],
+      ['all of the first', [[begins, 'a', 'lost'], [wants, 'a', 'lost'], [begins, 'bb'], [wants, 'bb']], 'tells main:2 MAIN:1'],
+      ['all of both, until something else is told', [[begins, 'a', 'lost'], [wants, 'a', 'lost'], [begins, 'bb', 'lost'], [wants, 'bb', 'lost'], ['PostToolUseFailure', 'ccc']], 'tells main:2 MAIN:1'],
+      ['one that has ended since', [[begins, 'a'], [wants, 'a', 'lost'], [ends, 'a'], [begins, 'bb'], [wants, 'bb']], 'tells main:2'],
+      ['one it took all the same is told once', [[wants, 'a', 'mute'], [ends, 'ccc'], [begins, 'bb']], 'tells Main:2 MAIN:1'],
+      ['one begun, before any request', [[begins, 'a']], 'Main:1'],
+      ['and its end', [[begins, 'a'], [ends, 'a']], ''],
+    ];
+    await Promise.all(runs.map(async ([what, steps, is]) => {
+      const pane = paneOf();
+      for (const [event, command, lost] of steps) await hook(pane, event, command, lost);
+      assert.equal(told(pane), is, what);
+    }));
+    assert.deepEqual(notes(), [], 'nothing is left written down');
+    // Written down: for this user alone, and no word of the command.
+    const pane = paneOf();
+    await hook(pane, wants, 'deploy --key=orbit-secret', 'lost');
+    const [note] = notes();
+    assert.deepEqual([statSync(note!).mode & 0o777, statSync(dirname(note!)).mode & 0o777], [0o600, 0o700]);
+    assert.match(readFileSync(note!, 'utf8'), /^main:\d+:[0-9a-f]{64}:\d+$/);
+    // What isn't of that form is no report, and does nothing.
+    writeFileSync(join(dirname(note!), '1'), `main:1:${'0'.repeat(64)}:1 #(touch ${join(dir, 'ran')})`);
+    await hook(pane, 'PostToolUseFailure', 'x');
+    assert.deepEqual([told(pane), existsSync(join(dir, 'ran')), notes()], ['tells main:24', false, []]);
+    // Two at once, while one is still written down: both tell it, and it's there once.
+    await hook(pane, wants, 'a', 'lost');
+    await Promise.all([hook(pane, 'PostToolUseFailure', 'x'), hook(pane, 'PostToolUseFailure', 'y')]);
+    assert.deepEqual([told(pane), notes()], ['tells main:1 main:24', []]);
+    await hook(pane, wants, 'a', 'lost');
+    // A pane that is gone has nobody to tell.
+    tmux('kill-pane', '-t', pane);
+    await hook(pane, ends, 'x');
+    assert.deepEqual(notes(), []);
   } finally {
     tmux('kill-server');
     rmSync(dir, { recursive: true, force: true });
