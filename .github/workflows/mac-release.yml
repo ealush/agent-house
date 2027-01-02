@@ -136,7 +136,7 @@ jobs:
               args+=(--replace)
             fi
           fi
-          apps/ios/scripts/mac-release.sh "${args[@]}"
+          apps/ios/scripts/mac-release.sh ${args[@]+"${args[@]}"}
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v7
