@@ -52,8 +52,8 @@ async function inbox(options: BrowserContextOptions, size: number, theme = 'ligh
   const ctx = await browser.newContext(options);
   await ctx.addInitScript((t) => localStorage.setItem('ah.theme', t), theme);
   const page = await ctx.newPage();
-  // Every session's row, the quiet ones too (closed by default beside a sidebar: inbox-attention.test.ts).
-  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
+  // Every session's row, on the page while the sidebar is away, the quiet ones too (closed by default: inbox-attention.test.ts).
+  await page.addInitScript(() => (localStorage.setItem('ah.inbox.quiet', 'open'), localStorage.setItem('ah.side', '0')));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Page.setFontSizes', { fontSizes: { standard: size } });
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });

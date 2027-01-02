@@ -103,11 +103,14 @@ test('desktop: the Inbox, the sidebar and the switcher say the same; the open se
   for (const [width, height] of [[1440, 900], [1180, 820]]) {
     for (const theme of ['light', 'dark']) {
       const { ctx, page, errors } = await open({ viewport: { width, height } }, '', theme);
+      // The Inbox's page has the rows while the sidebar is away.
+      await page.getByRole('button', { name: 'Hide sidebar' }).click();
       const inbox = row(page, 'main .rows .row', 'Fix the login redirect');
       await inbox.waitFor();
       assert.match(await inbox.innerText(), /Got: Rewrite the parser/);
       assert.match(await row(page, 'main .rows .row', 'Write the release notes').innerText(), /Draft: and mention the new keymap/);
       // The sidebar: the title, and under it what was last said, or the draft, each on one line; whole in the tooltip.
+      await page.getByRole('button', { name: 'Show sidebar' }).click();
       const side = row(page, '.side-session', 'Write the release notes');
       assert.match(await side.locator('.side-line').innerText(), /^Draft: and mention the new keymap/);
       assert.match((await side.getAttribute('title')) ?? '', /^Draft: and mention the new keymap$/m);

@@ -81,6 +81,13 @@ the field). On an iPad the search is over the title, out
 of sight under the bar until the list is pulled down; let go part way, it
 comes all the way out or goes back up. ⌘F brings it out on either.
 
+- **Beside the sidebar** (a computer, an iPad, the Mac; not a phone), which lists every session and filters them, the page lists
+  none: it has **Needs you** ("Nothing needs you." with none), the **Chief** (each in a card with its message box, the sessions it
+  manages behind their line), **Working now** and **Notices**, in that order. *Working now* has the sessions at work in the lists' order, a Chief in
+  its own card only: each says what it does now (a command as code), how long it has worked, and how many files have uncommitted
+  changes where its host says so. One that stops leaves, but while you're at them they stand; "Nothing is working." with none. A
+  Space's page is the same of that Space, its Chiefs first, and its switch says **Inbox** in place of Sessions. With the sidebar put away
+  the lists below are on the page.
 - **Space** (was Project, [17](17-spaces.md)): a small chevron after the title (one button with it) opens a
   menu, an action sheet on a phone: **All Spaces**, then every Space with
   a live session or a past conversation, and every plain Space (empty ones too), by name; a Space is a name on a

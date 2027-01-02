@@ -25,7 +25,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { pins?: string[]; /** What a session said last, and when you last wrote to it: hours ago. */ wrote?: Record<string, number>; /** What was left in a session's box. */ drafts?: Record<string, string>; /** Its plan's limit. */ limits?: Record<string, string>; /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** What waits in a session, and its pull request. */ marks?: Record<string, { queued: number; checks: string }>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** Who was there before, in their order: a session keeps its id when one before it has gone. */ ids?: string[]; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The sidebar is open: it has the sessions then, and the page what needs you and who works. */ beside?: true; pins?: string[]; /** What a session said last, and when you last wrote to it: hours ago. */ wrote?: Record<string, number>; /** What was left in a session's box. */ drafts?: Record<string, string>; /** Its plan's limit. */ limits?: Record<string, string>; /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** What waits in a session, and its pull request. */ marks?: Record<string, { queued: number; checks: string }>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** Who was there before, in their order: a session keeps its id when one before it has gone. */ ids?: string[]; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -52,6 +52,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   return state;
 }
 
+/** The lists on the page: a computer's sidebar, which has them otherwise, is put away unless it's asked for. */
 async function open(browser: Browser, dist: string, size: { width: number; height: number }, sessions: Record<string, Status>, more?: More) {
   const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 500 });
   const page = await ctx.newPage();
@@ -61,7 +62,8 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
   if (more?.from) state.focus = { client: more.from.client, device: more.from.device, at: Date.now(), key: state.windows.find((w: { title: string }) => w.title === more.from!.title).uid };
   const sent: string[] = [];
   await overHttp(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((beside) => {
+    if (localStorage.getItem('ah.side') === null) localStorage.setItem('ah.side', beside ? '1' : '0');
     const w = window as unknown as { push: (s: unknown) => void; feeds: EventTarget[] };
     w.feeds = [];
     w.push = (s) => w.feeds.forEach((f) => f.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(s) })));
@@ -80,7 +82,7 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
       close() { this.readyState = 2; }
     }
     window.EventSource = Events as unknown as typeof EventSource;
-  });
+  }, !!more?.beside);
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.host !== 'ah.test') return route.abort();
@@ -99,6 +101,12 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
   };
   return { ctx, page, errors, push, /** The answers the host was sent. */ sent };
 }
+
+/** Puts the sidebar away: the sessions it had are on the page then. */
+const putAway = async (page: Page) => {
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  await page.locator('.sidebar').waitFor({ state: 'detached' });
+};
 
 /** The page's own clock stands still from here, but for the time let pass: a pause of 600 ms can't run out between two looks from out here. */
 async function still(page: Page) {
@@ -158,13 +166,15 @@ after(async () => {
 });
 
 test('desktop: needs you, then every session in its own place; the old ones are one closed line that remembers', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, desktop, many, { wrote });
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, many, { wrote, beside: true });
+  await page.locator('.need-open').waitFor();
+  assert.equal(await page.locator('main .new-btn, main .inbox-search').count(), 0, 'the sidebar has New session and Search');
+  assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1', 'its count is what needs you');
+  await putAway(page);
   const closed = ['Needs you', 'Asks', 'Sessions', 'Asks', 'Works', 'Done', 'Rests', 'Sleeps', '2 older'];
   await reads(page, closed, 'the old ones are one line');
   const old = page.locator('.quiet-toggle');
   assert.equal(await old.getAttribute('aria-expanded'), 'false');
-  assert.equal(await page.locator('main .new-btn, main .inbox-search').count(), 0, 'the sidebar has New session and Search');
-  assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '1', 'its count is what needs you');
   // What one of those does is said on the line, and it stays there until you come back to the page; one you write to is back at once.
   await push({ ...many, Older: 'busy' }, { wrote });
   await reads(page, [...closed.slice(0, -1), '2 older · 1 working'], 'it works');
@@ -375,13 +385,15 @@ test('phone: the last row scrolls clear of the tab bar', { skip, timeout: 120_00
 
 test('the first two that need you are open, the next a line each; the count is one, everywhere', { skip, timeout: 120_000 }, async () => {
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', Z: 'waiting', B: 'waiting', C: 'waiting' });
+    const { ctx, page, errors, push } = await open(browser, dist, size, { A: 'waiting', Z: 'waiting', B: 'waiting', C: 'waiting' }, { beside: true });
+    await page.locator('.need-line').first().waitFor();
+    assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '4');
+    if (size.width > 500) await putAway(page);
     await reads(page, ['Needs you', 'A', 'Z', 'B', 'C', 'Sessions', 'A', 'Z', 'B', 'C'], 'four');
     assert.equal(await page.locator('.card-needs').count(), 2, 'two cards');
     const lines = page.locator('.need-line');
     assert.match(await lines.first().innerText(), /B[\s\S]*Where should sessions live\?/, 'its question on the line');
     assert.match(await page.locator('.section-label').first().innerText(), /4$/);
-    assert.equal(await page.locator(size.width > 500 ? '.nav-item .count' : '.tabbar .badge').first().innerText(), '4');
     assert.match(await page.title(), /^\(4\) /);
     // Opened in place, with the keyboard in it; the first two stay open.
     await named(page, '.need-line', 'C').focus();
@@ -862,7 +874,7 @@ test('an answer is never given by a key meant for something else', { skip, timeo
 });
 
 test('a session that finishes: its ring closes into the green dot in the sidebar, once', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, desktop, { Works: 'busy' });
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, { Works: 'busy' }, { beside: true });
   await page.locator('.side-session .dot.busy').waitFor();
   await push({ Works: 'attention' });
   const dot = page.locator('.side-session .dot.attention');
@@ -879,7 +891,7 @@ test('a session that finishes: its ring closes into the green dot in the sidebar
 });
 
 test('a tooltip is for what you point at or reach by key, not for what a closing menu gives focus back to', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors } = await open(browser, dist, desktop, all);
+  const { ctx, page, errors } = await open(browser, dist, desktop, all, { beside: true });
   const tip = page.locator('#ah-tooltip');
   await page.locator('.title-pick').click();
   await page.getByRole('menu').waitFor();
@@ -919,12 +931,17 @@ test('a session last used on another device says so on its own row, and only the
     assert.equal(await mark.count(), 1);
     assert.equal(await page.locator('main .rows .row', { hasText: 'There' }).locator('.from-device').innerText(), 'From iPad');
     if (size.width > 500) {
+      await page.getByRole('button', { name: 'Show sidebar' }).click();
+      await page.locator('.side-row .from-device').waitFor();
       assert.equal(await page.locator('.side-row .from-device').count(), 1);
       // Its menu stops it saying so.
       await page.locator('.side-row', { hasText: 'There' }).locator('.side-session').click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Hide “From iPad”' }).click();
-      await mark.waitFor({ state: 'detached' });
+      await page.locator('.side-row .from-device').waitFor({ state: 'detached' });
       assert.equal(await page.locator('.from-device').count(), 0);
+      await putAway(page);
+      await page.locator('main .rows .row', { hasText: 'There' }).waitFor();
+      assert.equal(await page.locator('.from-device').count(), 0, 'nor on the page');
     }
     assert.deepEqual(errors, []);
     await push({ Here: 'busy' });
@@ -999,7 +1016,7 @@ test('nothing comes or goes under the pointer: who ended leaves once it has gone
   assert.doesNotMatch(await row.innerText(), /working/i, 'it asks: nothing in its row says it works');
   assert.equal(await row.locator('.busy, .ring, .spinner').count(), 0, 'nor its mark');
   assert.match(await page.locator('.section-label').first().innerText(), /2$/, 'and it is counted at once');
-  assert.equal(await page.locator('.nav-item', { hasText: 'Inbox' }).locator('.count').innerText(), '2');
+  assert.match(await page.title(), /^\(2\) /);
   assert.deepEqual(await lists(page), before, 'each row stays where it was, One too, which has ended');
   assert.ok(Math.abs((await row.boundingBox())!.y - at.y) < 1, 'and the one under the pointer has not moved');
   await page.mouse.move(100, 500);
@@ -1077,7 +1094,7 @@ test('the keyboard stays on its session when its row moves, and when its card go
 });
 
 test('the highlight stays on the session on screen when the sidebar puts it in another place', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' }, { wrote: { A: 1, B: 2, C: 3 } });
+  const { ctx, page, push, errors } = await open(browser, dist, desktop, { A: 'attention', B: 'waiting', C: 'idle' }, { wrote: { A: 1, B: 2, C: 3 }, beside: true });
   const on = page.locator('.side-session.on');
   await named(page, '.side-session', 'B').first().click();
   await on.waitFor();

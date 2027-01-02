@@ -284,7 +284,7 @@ test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swi
 test('desktop: another session needing you is said aloud, through a region that was already there', { skip, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   await page.evaluate(() => {
     const w = window as unknown as { said: string[]; born: string[] };
     w.said = [];
@@ -341,7 +341,7 @@ test("desktop: a failure is an error toast, not a dialog in your way: it's said 
 test('desktop: toasts stack four at most, wait while the pointer is on them, and swipe away', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   const say = (text: string) => page.evaluate((t) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: t })), text);
   for (const n of [1, 2, 3, 4, 5]) await say(`Toast number ${n}`);
   const toasts = page.locator('.toast-stack .toast');
@@ -482,7 +482,7 @@ async function switcher(page: Page) {
 test('desktop: a selection dragged out of a dialog\'s field onto the backdrop leaves it, and its words, open', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   const dialog = await switcher(page);
   // Words typed, then selected by a drag that ends out on the backdrop.
   const field = dialog.locator('input').first();
@@ -506,7 +506,7 @@ test('desktop: a selection dragged out of a dialog\'s field onto the backdrop le
 test('desktop: every dialog has a name: its own, or its heading\'s', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   const named = () =>
     page.evaluate(() => {
       const d = document.querySelector('dialog[open]')!;
@@ -530,7 +530,7 @@ test('desktop: Escape plays a dialog out before it goes; under Reduce Motion it 
   for (const reduce of [false, true]) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: reduce ? 'reduce' : 'no-preference' });
     const { page, errors } = await open(ctx);
-    await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+    await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
     const dialog = await switcher(page);
     if (reduce) {
       const anim = await dialog.evaluate((d) => ({ name: getComputedStyle(d).animationName, ms: parseFloat(getComputedStyle(d).animationDuration) * 1000 }));
@@ -691,7 +691,7 @@ test('desktop: the switcher and the command palette are comboboxes: the current 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // From the inbox: a row has focus (no terminal there to take it on its own).
   const { page, errors } = await open(ctx);
-  const row = page.locator('.rows .row', { hasText: 'alpha' }).first();
+  const row = page.locator('.side-session', { hasText: 'alpha' }).first();
   await row.focus();
   // The switcher.
   await page.keyboard.press('Control+Shift+K');
@@ -704,7 +704,7 @@ test('desktop: the switcher and the command palette are comboboxes: the current 
   assert.ok(second.current && second.current !== first.current, `the current option moved: ${first.current} → ${second.current}`);
   await page.keyboard.press('Escape');
   await page.locator('dialog.switcher').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement?.matches('.rows .row') && document.activeElement.textContent?.includes('alpha'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.activeElement?.matches('.side-session') && document.activeElement.textContent?.includes('alpha'), null, { timeout: 5000 });
   // Enter picks: bravo, typed for.
   await page.keyboard.press('Control+Shift+K');
   await page.locator('dialog.switcher[open] input').fill('bravo');
@@ -876,7 +876,7 @@ test('phone: the page can be pinch-zoomed, and no text field is small enough for
 test('New session: who, where, how and the box share one edge within 720 px; starting it moves nothing', { skip, timeout: 90_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   await page.keyboard.press('Control+Shift+Enter');
   const box = page.locator('#ns-prompt');
   await box.waitFor();
@@ -918,7 +918,7 @@ test('New session: what the host says of the folder and its Spaces after the pag
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     if (folder) await ctx.addInitScript(([host, folder]) => localStorage.setItem(`ah.lastCwd.${host}`, folder), [(await http(ah, 'GET', '/api/state')).json().hostname, folder] as const);
     const { page, errors } = await open(ctx);
-    await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+    await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
     let answer!: () => void;
     const held = new Promise<void>((r) => (answer = r));
     let asked = 0;
@@ -997,7 +997,7 @@ test("desktop: New session's first message and a note are composers too: @ compl
     if (!w.SpeechRecognition && !w.webkitSpeechRecognition) w.webkitSpeechRecognition = class {};
   });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   await page.keyboard.press('Control+Shift+Enter');
   const box = page.locator('#ns-prompt');
   await box.waitFor();
@@ -1037,7 +1037,7 @@ test("desktop: New session's first message and a note are composers too: @ compl
 test("desktop: text follows the reader's text size: 14px at the browser's default, and the type tokens and icons scale with their setting", { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
-  await page.locator('.rows .row', { hasText: 'alpha' }).first().waitFor();
+  await page.locator('.side-session', { hasText: 'alpha' }).first().waitFor();
   const sizes = () =>
     page.evaluate(() => {
       const probe = document.createElement('span');

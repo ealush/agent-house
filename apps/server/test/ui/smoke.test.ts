@@ -89,6 +89,9 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
+/** Puts the sidebar away: the Inbox's page has every session's row then, and beside it only who works. */
+const putAway = (page: Page) => page.getByRole('button', { name: 'Hide sidebar' }).click();
+
 /** A page that records every script error and console error, to be asserted empty. */
 async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; errors: string[] }> {
   const page = await ctx.newPage();
@@ -106,6 +109,7 @@ async function open(ctx: BrowserContext, hash = ''): Promise<{ page: Page; error
 test('desktop: the inbox boots clean and reads status one way', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
+  await putAway(page);
   const busy = page.locator('.rows .row', { hasText: 'zz-busy' });
   await busy.waitFor();
   // One mark: the ring and its time, "working" for a screen reader; no pill beside it.
@@ -144,7 +148,7 @@ test("desktop: a row's age moves on with the clock, though nothing about its ses
   const page = await ctx.newPage();
   await page.clock.install();
   // Every session's row, the old ones too (closed by default beside a sidebar: inbox-attention.test.ts).
-  await page.addInitScript(() => localStorage.setItem('ah.inbox.quiet', 'open'));
+  await page.addInitScript(() => (localStorage.setItem('ah.inbox.quiet', 'open'), localStorage.setItem('ah.side', '0')));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   const when = page.locator('.rows .row', { hasText: 'zz-idle' }).first().locator('.when');
   await when.waitFor();
@@ -366,6 +370,7 @@ test('Needs you leads the Inbox in every grouping, and its sessions keep their p
       const { page, errors } = await open(ctx);
       await page.locator('.card-needs', { hasText: 'zz-ask' }).waitFor({ timeout: 30_000 });
       await page.waitForFunction(() => !document.documentElement.dataset.vt);
+      if (!('isMobile' in opts)) await putAway(page);
       await page.locator('.title-pick').click();
       await page.getByRole('group', { name: 'Group by' }).getByRole('menuitemradio', { name: 'Space' }).click();
       await page.locator('.section-label', { hasText: 'Sessions' }).waitFor({ state: 'detached' });
@@ -417,6 +422,7 @@ test("desktop: the Inbox's title picks one Space, and the Inbox and its search s
   try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const { page, errors } = await open(ctx);
+    await putAway(page);
     const rows = page.locator('.page .rows .row');
     await rows.filter({ hasText: 'zz-orbit' }).first().waitFor();
     await rows.filter({ hasText: 'zz-idle' }).first().waitFor();

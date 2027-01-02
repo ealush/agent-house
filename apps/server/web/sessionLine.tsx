@@ -31,7 +31,8 @@ export const join = (parts: ReactNode[]): ReactNode => (
 );
 
 /** A detail line that is a command ("$ pnpm test") reads as code; anything else as words. */
-function detailNode(detail: string): ReactNode {
+/** What it does now: a command as code. */
+export function detailNode(detail: string): ReactNode {
   return detail.startsWith('$ ') ? (
     <span key="d" className="mono">
       {inLine(detail)}
