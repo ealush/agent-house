@@ -37,8 +37,8 @@ concurrency:
 
 jobs:
   release-dmg:
-    # Xcode 26.6, the newest on macos-26, can't archive for two architectures here: it builds
-    # SwiftTerm's build tool twice into one place ("Multiple commands produce").
+    # Xcode 26.6, the newest on macos-26, can't archive this app: it builds SwiftTerm's
+    # build tool twice into one place ("Multiple commands produce").
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
