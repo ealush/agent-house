@@ -760,6 +760,66 @@ kbd {
 .side-block > .side-label {
   font-weight: 500;
 }
+/* The list's own heading (Sidebar.tsx): whose sessions these are, and how they stand. Its buttons are ways in, always shown. */
+.side-head + .side-block > .side-label,
+.side-head + .projects-label {
+  padding-top: var(--space-4);
+}
+.side-head .label-add {
+  opacity: 1;
+  pointer-events: auto;
+  margin-inline-start: 0;
+}
+.side-pick-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.side-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 100%;
+  min-height: 32px;
+  margin: -7px 0 -7px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--corner-icon);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+/* A finger's height around each, without the room. */
+.side-pick,
+.side-arrange {
+  position: relative;
+}
+.side-pick::after,
+.side-arrange::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--hit)) / 2)) 0;
+}
+.side-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-pick > svg {
+  flex: none;
+}
+:where(:root:not([data-touch])) .side-pick:hover,
+.side-pick[aria-expanded='true'],
+.side-arrange[aria-expanded='true'] {
+  background: var(--raised);
+}
+.side-none {
+  margin: 0;
+  padding: var(--space-4) 10px;
+  font-size: var(--type-13);
+  color: var(--page-muted);
+}
 /* Quieter than the sessions they hold, in the page's own grey, which reads in every palette
    (readingTones.ts): --muted in here is the ink for glass, close to the text's own. */
 :root {

@@ -11,8 +11,7 @@ import { THEMES } from './settingsNodes.ts';
 import { setWindowControls, type WindowControlsMode } from './windowControls.ts';
 import { useWindowControls } from './useWindowControls.ts';
 import { setPictureLook, usePictureLook, type PictureLook } from './gui/pictureLook.ts';
-import { setSessionOrder, setSessionSort, useSessionOrder, useSessionSort } from './groupOrder.ts';
-import type { SessionOrder, SessionSort } from './sessionOrder.ts';
+import { ORDERS, setSessionOrder, setSessionSort, SORTS, useSessionOrder, useSessionSort } from './groupOrder.ts';
 
 const WINDOW: { id: WindowControlsMode; label: string }[] = [
   { id: 'auto', label: 'In a window' },
@@ -175,17 +174,6 @@ function Swatch({ name, colors, on, onPick }: { name: string; colors?: Record<st
     </button>
   );
 }
-
-const SORTS: { id: SessionSort; label: string }[] = [
-  { id: 'project', label: 'By Space' },
-  { id: 'recent', label: 'All sessions' },
-];
-
-const ORDERS: { id: SessionOrder; label: string }[] = [
-  { id: 'yours', label: 'Your latest message' },
-  { id: 'message', label: 'Latest message' },
-  { id: 'manual', label: 'As arranged' },
-];
 
 /** Room for iPadOS's window buttons (windowControls.ts): only on an iPad, or once changed. */
 function WindowButtons() {

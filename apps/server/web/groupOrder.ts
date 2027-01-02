@@ -91,6 +91,17 @@ let folded: ReadonlySet<string> = read(FOLD_KEY, (raw) => {
   }
 });
 
+/** What Settings and the sidebar's own menu call them. */
+export const SORTS: { id: SessionSort; label: string }[] = [
+  { id: 'project', label: 'By Space' },
+  { id: 'recent', label: 'All sessions' },
+];
+export const ORDERS: { id: SessionOrder; label: string }[] = [
+  { id: 'yours', label: 'Your latest message' },
+  { id: 'message', label: 'Latest message' },
+  { id: 'manual', label: 'As arranged' },
+];
+
 export function setSessionSort(next: SessionSort) {
   if (next === sort) return;
   sort = next;

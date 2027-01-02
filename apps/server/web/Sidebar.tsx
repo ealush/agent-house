@@ -11,9 +11,12 @@ import { FromDevice, HandoffContext } from './Handoff.tsx';
 import { NewButton } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
-import { setGroupList, toggleFolded, useFoldedGroups, useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
+import { ORDERS, setGroupList, setSessionOrder, setSessionSort, SORTS, toggleFolded, useFoldedGroups, useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { asNow, teamLine, useSteady } from './inboxLayout.ts';
-import { besides, blockOf, chief, movedSessionOrders, PINNED_SECTION, RECENT_SECTION, saveGroupMove, sidebarSections, teamsOf } from './sessionOrder.ts';
+import { besides, blockOf, chief, movedSessionOrders, PINNED_SECTION, RECENT_SECTION, saveGroupMove, sidebarSections, teamsOf, type SessionOrder, type SessionSort } from './sessionOrder.ts';
+import { inProject, NOT_IN_A_SPACE, placedSpace, storedProject, type InboxProject, type SpacedHosts } from './inboxProject.ts';
+import { MenuButton, radios, spaceChoices } from './spaceChoices.tsx';
+import { spaceOn, type HostSpaces } from './spaces.ts';
 import { commandLabel, runCommand, runCommandSoon, type CommandId } from './shortcuts.ts';
 import { shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
@@ -51,6 +54,12 @@ type Props = {
   onOpenSpace?: (name: string, host: string) => void;
   /** Make a Space (docs/spec/17-spaces.md), from this project when one is named. */
   onNewSpace: (from?: { project: string; host: string }) => void;
+  /** The one Space whose sessions are listed (the Inbox's choice too), null for all; those there are to choose from, and every host's list of them. */
+  space: InboxProject | null;
+  spaces: InboxProject[];
+  spaced: SpacedHosts;
+  lists: HostSpaces[];
+  onSpace: (p: InboxProject | null) => void;
   /** The Spaces made on this host, the empty ones too. */
   made: string[];
   /** Their list has been read. Until then `made` is empty for want of an answer. */
@@ -83,6 +92,16 @@ export function confirmTerminate(w: Win) {
   });
 }
 
+/** How the list is grouped and ordered: what Settings → Appearance has, where the list is. */
+const Arrange = ({ sort, order, multiHost }: { sort: SessionSort; order: SessionOrder; multiHost: boolean }) => (
+  <MenuButton named="Group and order" label="Group and order" className="label-add side-arrange" align="end" items={[
+    { section: 'Group by', id: 'group-by', radio: true, items: radios(SORTS.map((o) => ({ id: o.id, label: o.id === 'recent' ? 'None' : multiHost ? 'Host' : 'Space' })), sort, setSessionSort) },
+    { section: 'Order', id: 'order', radio: true, items: radios(ORDERS, order, setSessionOrder) },
+  ]}>
+    <Icon name="sliders" size={14} />
+  </MenuButton>
+);
+
 /** Desktop navigation: inbox, hosts, and every live session grouped by host (or project). */
 /** A shell's folder inside its project ("web/gui"), or "" at the project root. */
 const lastFolder = (path: string) => (path.includes('/') ? `…/${path.replace(/\/+$/, '').split('/').pop()}` : path);
@@ -92,7 +111,7 @@ function subdir(w: Win): string {
   return w.cwd.startsWith(`${w.projectPath}/`) ? w.cwd.slice(w.projectPath.length + 1) : w.cwd;
 }
 
-export function Sidebar({ workspaces, onWorkspace, state, error, page, starting, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, made, madeRead, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
+export function Sidebar({ workspaces, onWorkspace, state, error, page, starting, selected, visibleKeys, device, onPage, onSelect, onSearch, onNew, onOpenSpace, onNewSpace, space, spaces, spaced, lists, onSpace, made, madeRead, onWorktrees, onReorder, onKill, onFork, onDragSession, onCollapse }: Props) {
   useShortcutRevision();
   const windows = state?.windows ?? [];
   /** A page this ah has. Until it says, every one: they come with the ah that serves this page, and showing them later moved the list under them. */
@@ -113,11 +132,13 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
   const order = useSessionOrder();
   const folded = useFoldedGroups();
   // Nothing starts or ends under your hand: the rows stand while you're at them (inboxLayout.ts).
-  const { it, mine, on: holding } = useSteady([sort, order, multiHost, savedGroups, made].join('\n'), () => sidebarSections(windows, multiHost, savedGroups, sort, made, order));
+  const { it, mine, on: holding } = useSteady([sort, order, multiHost, savedGroups, made, storedProject(space)].join('\n'), () => sidebarSections(windows.filter((w) => inProject(w, space, spaced)), multiHost, savedGroups, sort, space ? [] : made, order));
   const now = asNow(windows);
   const sections = it.map((s) => ({ ...s, windows: now(s.windows) }));
   const pinned = sections.find((s) => s.id === PINNED_SECTION);
   const blocks = sections.filter((s) => s !== pinned);
+  /** The chosen Space's own block: the list's heading has its name, so it has none. */
+  const only = space && blocks.length === 1 ? blocks[0] : null;
   // And how many of them are in each block below: questions, reviews and sessions cut off too, which no row there shows.
   const up = new Set(pinned?.windows.map((w) => w.key));
   const inBlock = (x: { project: string; space?: string | null; host: string; key?: string }) => { const b = blockOf(x, multiHost); return x.key && up.has(x.key) ? PINNED_SECTION : `${b.kind}\n${b.name}`; };
@@ -244,6 +265,18 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
     const n = needsThere.get(place) ?? 0;
     return n > said && <span className="side-needs" title={needWords(n)} aria-label={needWords(n)}>{n}</span>;
   };
+  const needsIn = state ? needsBy(state, (x) => `${x.host}\n${placedSpace(x, spaced)}`) : new Map<string, number>();
+  const spaceName = space ? space.name || NOT_IN_A_SPACE : '';
+  const listName = spaceName || 'All sessions';
+  /** A new session where these sessions are. A Space with nothing in it yet: New session finds its folder by its name. */
+  const newIn = (name: string, isSpace: boolean, its: Win[], on?: string) => {
+    const home = its.find((w) => !w.worktree) ?? its[0];
+    const host = home?.host ?? on ?? state?.hostname ?? '';
+    const chiefs = windows.filter((w) => w.host === host && w.supervision?.role === 'chief' && (w.supervision.space ?? w.space) === name);
+    onNew({ cwd: home?.projectPath ?? '~', host, ...(isSpace ? { spaceContext: { name, host, chiefs } } : {}) });
+  };
+  /** Here: outside the Spaces it starts at home, whatever folders the others are in. */
+  const newHere = () => space && newIn(space.name, !space.name || !!spaceOn(lists, space.host, space.name) || spaced.has(space.host), space.name ? windows.filter((w) => inProject(w, space, spaced)) : [], space.host);
   const newSpace = (
     <button type="button" className="label-add" title={shortcutTitle('New Space', 'new-project')} aria-label="New Space" onClick={() => onNewSpace()}>
       <Icon name="plus" size={12} />
@@ -349,20 +382,25 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
               </div>
             ))}
         {/* Only what's there has a heading: with no Space yet, the projects lead, and New Space is on theirs. */}
+        <div className="side-label side-head">
+          {/* Whose sessions these are, and the menu that chooses. */}
+          <MenuButton named="Show sessions from" label={`Sessions shown: ${listName}`} title={listName} wrap="side-pick-wrap" className="side-pick" align="start" menuClass="project-menu" items={spaceChoices({ projects: spaces, lists, needs: (p) => (p ? (needsIn.get(`${p.host}\n${p.name}`) ?? 0) : needs), chosen: space, multiHost, onPick: onSpace, onNewSpace })}>
+            <span className="side-pick-name" dir="auto">{listName}</span>
+            <Icon name="chevron-down" size={12} />
+          </MenuButton>
+          {only && needsHere(only.id === RECENT_SECTION ? `${blockOf(only.windows[0], multiHost).kind}\n${blockOf(only.windows[0], multiHost).name}` : `${only.kind}\n${only.name}`, only.windows.filter((w) => w.status === 'waiting').length)}
+          <Arrange sort={sort} order={order} multiHost={multiHost} />
+          {space ? <button type="button" className="label-add" title={`New session in ${spaceName}`} aria-label={`New session in ${spaceName}`} onClick={newHere}><Icon name="plus" size={12} /></button> : newSpace}
+        </div>
+        {space && !sections.some((s) => s.windows.length) && <p className="side-none">Nothing running in <bdi>{spaceName}</bdi>.</p>}
         {pinned && (
           <section className="side-block side-pinned" aria-label="Pinned">{rows(pinned.windows)}</section>
-        )}
-        {(sort === 'recent' || multiHost || sections.some((s) => s.kind === 'space') || !firstProject) && (
-          <div className="side-label projects-label">
-            <span className="grow">{sort === 'recent' ? 'All sessions' : multiHost ? 'Sessions' : 'Spaces'}</span>
-            {newSpace}
-          </div>
         )}
         {blocks.map((section) => {
           const group = section.id;
           const ws = section.windows;
           // The latest-active list (Sort sessions → Recent activity) is one block with no header.
-          if (group === RECENT_SECTION) return <section key="recent" className="side-block">{rows(ws)}</section>;
+          if (group === RECENT_SECTION || section === only) return <section key={group} className="side-block">{rows(ws)}</section>;
           const shut = folded.has(group);
           const dragging = drag?.kind === 'group' && drag.id === group;
           const over = overGroup === group && !dragging;
@@ -371,7 +409,6 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
             {group === firstProject && (
               <div className="side-label projects-label">
                 <span className="grow" title="Folders your sessions run in. Make one a Space to share preferences and memory between its sessions.">Projects</span>
-                {!multiHost && !sections.some((s) => s.kind === 'space') && newSpace}
               </div>
             )}
             <section
@@ -440,12 +477,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       // Its own, also where they're all pinned.
-                      const its = ws.length ? ws : windows.filter((w) => w.space === section.name);
-                      const home = its.find((w) => !w.worktree) ?? its[0];
-                      const host = home?.host ?? state?.hostname ?? '';
-                      const chiefs = windows.filter((w) => w.host === host && w.supervision?.role === 'chief' && (w.supervision.space ?? w.space) === section.name);
-                      // A Space with nothing in it yet: New session finds its folder by its name.
-                      onNew({ cwd: home?.projectPath ?? '~', host, ...(section.kind === 'space' ? { spaceContext: { name: section.name, host, chiefs } } : {}) });
+                      newIn(section.name, section.kind === 'space', ws.length ? ws : windows.filter((w) => w.space === section.name), ws[0]?.host);
                     }}
                   >
                     <Icon name="plus" size={12} />

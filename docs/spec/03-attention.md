@@ -12,10 +12,16 @@ On the window's own ground beside the page (glass when it slides over one), top 
 2. **Search or jump** (opens the switcher, ATT-6); its shortcut is in its tooltip.
 3. **Inbox** with one quiet number for everything that needs you (questions, reviews,
    job decisions, a crash's sessions), said once, here; then **Briefing** where the host supports it (ATT-9), **Review**, **Notes**, **Jobs**.
-4. **Spaces +** (New Space), a block per Space, then **Projects**, a block per folder
+4. The sessions' list, under a heading of its own: the Space it shows ("All sessions" with none chosen), which opens
+   the same menu as the Inbox's title (one choice for both) with **New Space**, and **Group and order**: by Space or
+   not at all (by host with several), and SET-2's three orders. With a Space chosen only its sessions are
+   listed, under no second heading, and next and previous session (Alt+↑ / ↓) go through those; the
+   switcher, the palette and the pane chooser keep them all. The list comes narrowed also before the Space's host has
+   listed its Spaces, where a session in it is known. An empty Space says so. On the web + ends the heading: New
+   Space, or with a Space chosen New session in it.
+   Under it a block per Space, then **Projects**, a block per folder
    for the sessions in no Space (SPC-6); with several hosts, by host, and one that
-   is offline said so. A heading with nothing under it isn't drawn: + is then on
-   Projects. A block's name starts on its rows' edge; make-a-Space, + and the fold
+   is offline said so. A block's name starts on its rows' edge; make-a-Space, + and the fold
    chevron show on its row's hover or focus. A block shut, or with rows out of sight, says how many in it need you; one whose rows say so doesn't count them again. On a single host, tmux sessions can group instead.
    Each row is always one line, blocked sessions too: agent mark, title, its one state at
    the end (a pink "Needs you", the working ring and time, a green dot when it finished
