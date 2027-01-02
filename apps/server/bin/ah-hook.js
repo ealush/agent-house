@@ -8,16 +8,18 @@
 // Never fails loudly: a broken hook must not break the agent.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { renderRolePlaybook, roleFromEnv } from '../server/mcp.ts';
 
 const pane = process.env.TMUX_PANE;
 const harness = process.argv[2];
 if (!pane || !harness) process.exit(0);
 
-setTimeout(() => process.exit(0), 3000).unref();
+/** Ends this hook `ms` after it began, whatever it still waits for: its settings give it 5 s (server/hooks.ts). What it has yet to tell is written down first. */
+const endBy = (ms) => setTimeout(() => (writeDown(), process.exit(0)), ms - performance.now()).unref();
+let end = endBy(3000);
 
 const CLAUDE_STATES = {
   SessionStart: 'idle',
@@ -125,7 +127,9 @@ const whose = (p) => (p.agent_id ? `sub-${digest(String(p.agent_id)).slice(0, 8)
 const begun = (p) => whose(p).replace(/^./, (c) => c.toUpperCase());
 const asked = (p) => whose(p).replace(/^[a-z]+/, (c) => c.toUpperCase());
 
-const tmux = (args) => new Promise((done) => execFile('tmux', args, { timeout: 2000 }, done));
+/** Whether tmux took it. Where it says there's no such pane, or there is no tmux, nobody is left to tell. */
+const tmux = (args) => new Promise((done) => execFile('tmux', args, { timeout: 2000 }, (e, _out, err) => done(took(e, err))));
+const took = (e, err) => !e || e.code === 'ENOENT' || /can't find|no server running|No such file/.test(err ?? '');
 /** What is told, changed by tmux itself (`to`, a format): two hooks at once undo nothing of each other's. */
 const retell = (to) => ['set-option', '-w', '-q', '-F', '-t', pane, '@ah-told', to];
 /** `@ah-told` without what `pattern` finds. In it dots stand for colons, which end a pattern of tmux's. */
@@ -134,11 +138,68 @@ const without = (pattern, of = '@ah-told') => `#{s/${pattern} ?//:${of}}`;
 const KEPT = 2000;
 const FULL = `#{?#{||:#{!=:#{=${KEPT}:@ah-told},#{@ah-told}},#{&&:#{m:tells full*,#{@ah-told}},#{m:*[0-9]*,#{@ah-told}}}},full ,}`;
 /** With one more in front, after the word that this agent's hooks tell at all (`tells`): from then on a request nothing was told of isn't taken for an older hook's. */
-const before = (name, p, rest) => `tells ${FULL}${[name, ...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=${KEPT}:#{s/^tells ?(full ?)?//:${rest}}}`;
+const before = (entry, rest) => `tells ${FULL}${entry} #{=${KEPT}:#{s/^tells ?(full ?)?//:${rest}}}`;
+const entryOf = (name, p) => [name, ...callOf(p), Math.floor(Date.now() / 1000)].join(':');
+/** What makes `entry` told: a request, or with a capital a command that begins. Before the first request that's said without `tells`: hooks that can't tell of one don't pass for some that can. */
+function telling(entry) {
+  const [name, ...call] = entry.split(':');
+  const [who, was] = [name.replace(/^./, (c) => c.toLowerCase()), name.replace(/^[A-Za-z]+/, (c) => c.toUpperCase())];
+  const begins = name !== who;
+  const to = begins
+    ? `#{?#{m:tells*,#{@ah-told}},${before(entry, `#{s/${who}/${was}/:@ah-told}`)},${entry} #{=${KEPT}:@ah-told}}`
+    : before(entry, without(`${name.replace(/^./, (c) => c.toUpperCase())}.${call.slice(0, 2).join('.')}.[0-9]+`));
+  // Told again, it's left as it is where it's there already: tmux may have taken, late, what its hook had given up on.
+  const names = [who, was, ...(begins ? [name] : [])];
+  return { first: retell(to), again: retell(`#{?#{m/r:(${names.join('|')}).${call.join('.')},#{@ah-told}},#{@ah-told},${to}}`) };
+}
 
-/** What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. */
+/**
+ * A report tmux didn't take in time was lost without a word, and what was told of another command then passed for this one: a
+ * supervisor's yes went in where only the owner's may. So it's written down (as it's told, no word of the command) beside tmux's
+ * socket, each in a file of its own, and the next hook of this pane tells it before anything else. It stays there until tmux has taken it.
+ */
+const [, socket, server] = /^(.+),(\d+),\d+$/.exec(process.env.TMUX ?? '') ?? [];
+const NOTES = socket ? join(dirname(socket), `ah-untold-${server}-${pane.replace(/\W/g, '')}`) : null;
+const ENTRY = /^(?:[Mm]ain|[Ss]ub-[0-9a-f]{8}):(?:\d+|x):[0-9a-f]{64}:\d+$/;
+/** This hook's own, until it's told. */
+let untold = null;
+function writeDown() {
+  try {
+    if (!NOTES || !untold) return;
+    mkdirSync(NOTES, { recursive: true, mode: 0o700 });
+    const note = join(NOTES, `${Date.now()}-${process.pid}`);
+    writeFileSync(`${note}.new`, untold, { mode: 0o600, flag: 'wx' });
+    renameSync(`${note}.new`, note);
+  } catch {}
+}
+/** Tells what was written down, the first one first. Two hooks at once may both: it's told once. */
+async function catchUp() {
+  if (!NOTES || !existsSync(NOTES)) return true;
+  try {
+    const notes = readdirSync(NOTES).filter((f) => !f.endsWith('.new')).sort();
+    // A few at a time: what one call of tmux may say has an end.
+    for (let at = 0; at < notes.length; at += 8) {
+      const some = notes.slice(at, at + 8).map((f) => join(NOTES, f));
+      const entries = some.filter((f) => existsSync(f)).map((f) => readFileSync(f, 'utf8')).filter((e) => ENTRY.test(e));
+      if (entries.length && !(await tmux(entries.flatMap((e, i) => [...(i ? [';'] : []), ...telling(e).again])))) return false;
+      for (const f of some) if (existsSync(f)) unlinkSync(f);
+    }
+    return true;
+  } catch {
+    // Another hook has just told them.
+    return readdirSync(NOTES).every((f) => f.endsWith('.new'));
+  }
+}
+
+/** What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. Claude draws it while this runs, so there's time to try again. */
 async function tellRequest(p) {
-  await tmux(retell(before(whose(p), p, without(`${begun(p)}.${callOf(p).join('.')}.[0-9]+`))));
+  clearTimeout(end);
+  end = endBy(3800);
+  untold = entryOf(whose(p), p);
+  const { first, again } = telling(untold);
+  // Never over one that was lost before it: this one alone would pass for that.
+  if ((await catchUp()) && ((await tmux(first)) || (await tmux(again)))) untold = null;
+  writeDown();
   process.exit(0);
 }
 
@@ -146,12 +207,12 @@ async function tellRequest(p) {
  * Changes what was told as the turn goes on. Claude Code waits for this before a call, and draws a request while the hook that
  * tells it still runs: so a command is told of as it begins, and until that one is over the request on the screen may be its. What
  * the same agent asked before may be over then (a no in the terminal tells no hook), or still be drawn: it's kept as that (`asked`).
+ * One that begins is written down where tmux doesn't take it (`untold`). What takes away may go missing: what stays told is for the owner.
  * A call that ended takes its own along, an agent's end or the main agent's turn all of that one's, and another agent that starts here everything.
  */
 function untell(p) {
   const event = p.hook_event_name;
-  // Hooks that never told of a request don't tell now: whether they can is what `tells` says.
-  if (event === 'PreToolUse' && p.tool_name === 'Bash') return retell(`#{?@ah-told,${before(begun(p), p, `#{s/${whose(p)}/${asked(p)}/:@ah-told}`)},}`);
+  if (event === 'PreToolUse' && p.tool_name === 'Bash') return telling((untold = entryOf(begun(p), p))).first;
   const any = `(${[whose(p), begun(p), asked(p)].join('|')})`;
   if (/^PostToolUse/.test(event)) return retell(without(p.tool_input ? `${any}.${callOf(p).join('.')}.[0-9]+` : `${any}.[^ ]*`));
   if (p.agent_id ? event === 'SubagentStop' : /^(?:Stop|UserPromptSubmit)$/.test(event)) return retell(without(`${any}.[^ ]*`));
@@ -229,6 +290,7 @@ if (harness === 'claude') {
   // The very call Claude is about to ask permission for, whoever's it is: the one word that names it.
   if (p.hook_event_name === 'PermissionRequest') await tellRequest(p);
   over = untell(p);
+  if (!(await catchUp())) over = null;
   // A subagent's own events (`agent_id`): one started in the background goes on after the turn
   // that started it has stopped, and its tool calls said "working" over that finished turn. ah
   // then held every message behind it, Send Now waited for a stop that never came, and an
@@ -236,7 +298,8 @@ if (harness === 'claude') {
   // of them blocks on (a permission, a question) is yours either way.
   // A call that failed says nothing of it either: its turn goes on, or you stopped it.
   if ((p.agent_id && p.hook_event_name !== 'Notification') || p.hook_event_name === 'PostToolUseFailure') {
-    if (over) await tmux(over);
+    if (over && (await tmux(over))) untold = null;
+    writeDown();
     process.exit(0);
   }
   state = CLAUDE_STATES[p.hook_event_name] ?? null;
@@ -314,7 +377,18 @@ if (sessionStartContext) {
   );
 }
 
-if (!state && !detail && !over) process.exit(0);
+/** What else is to say goes to tmux in one call, and this hook is over. */
+const say = () =>
+  execFile('tmux', args, (e, _out, err) => {
+    if (over && took(e, err)) untold = null;
+    writeDown();
+    process.exit(0);
+  });
+
+if (!state && !detail && !over) {
+  writeDown();
+  process.exit(0);
+}
 
 const now = String(Math.floor(Date.now() / 1000));
 const args = ['set-option', '-w', '-q', '-t', pane, '@ah-harness', harness];
@@ -336,10 +410,10 @@ if (ask === 'pending' || ask?.kind === 'question') {
   // Promote the open tool call to the question; needs a read, so do it as a second step.
   // A question dialog recorded at PreToolUse is richer than either, so it stays.
   execFile('tmux', ['-u', 'show-options', '-w', '-v', '-q', '-t', pane, '@ah-ask'], (_e, current) => {
-    if (/"kind":"choice"/.test(current ?? '')) return execFile('tmux', args, () => process.exit(0));
+    if (/"kind":"choice"/.test(current ?? '')) return say();
     if (ask !== 'pending') {
       args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-ask', JSON.stringify(ask));
-      return execFile('tmux', args, () => process.exit(0));
+      return say();
     }
     const read = (name) => new Promise((done) => execFile('tmux', ['-u', 'show-options', '-w', '-v', '-q', '-t', pane, name], (_e2, out) => done((out ?? '').trim())));
     Promise.all([read('@ah-call'), read('@ah-detail')]).then(([open, last]) => {
@@ -348,12 +422,12 @@ if (ask === 'pending' || ask?.kind === 'question') {
       // Again by itself: the main agent may go on while a subagent waits, and says "working" over it. Its screen tells
       // the server for how long it still asks (server/sessions.ts `standing`).
       args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-wants', `${now} ${wants}`);
-      execFile('tmux', args, () => process.exit(0));
+      say();
     });
   });
 } else {
   // Every other event writes its state here, clearing the ask (null) or setting it.
   if (ask === null) args.push(';', 'set-option', '-w', '-q', '-u', '-t', pane, '@ah-ask');
   else if (ask) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-ask', JSON.stringify(ask));
-  execFile('tmux', args, () => process.exit(0));
+  say();
 }

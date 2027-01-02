@@ -286,6 +286,11 @@ a request may be missing (`ask.cut`) where none that waits matches, once this ag
 told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
 The warning changes neither the request's id nor its clock.
 
+What tmux doesn't take in time (2 s; a request is tried twice) the hook writes down, the same digests, in a file
+beside tmux's socket that only you can read. The next hook of that pane tells it before anything of its own, and where that
+fails too it holds its own back as well: a report that was lost never leaves another to pass for it. A command that begins
+before the first request is told without `tells`, so losing the one report or the other doesn't hide it.
+
 ## FND-13 · Hosts — shipped
 
 - Every machine runs the same daemon. The one you open (the hub) proxies the
