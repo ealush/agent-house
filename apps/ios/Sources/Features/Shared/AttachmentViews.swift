@@ -171,6 +171,12 @@ struct AttachmentTile: View {
     /// Where Quick Look grows out of and goes back into.
     @State private var origin = QuickLookOrigin.Mark()
 
+    /// Why its thumbnail didn't come.
+    @State private var fault: PictureFault?
+    @State private var pausing = false
+    /// Goes up to ask anew: a tap, the host back, the app in front again.
+    @State private var round = 0
+
     static let side: CGFloat = 104
     static let loneHeight: CGFloat = 180
     static let cardPreview = CGSize(width: 36, height: 44)
@@ -190,6 +196,12 @@ struct AttachmentTile: View {
 
     var body: some View {
         Button {
+            // One that didn't come is asked for again; drawn, it opens.
+            if offersRetry {
+                Haptics.tap()
+                again()
+                return
+            }
             guard !opening, let open = hostFiles?.open else { return }
             Haptics.tap()
             opening = true
@@ -216,11 +228,34 @@ struct AttachmentTile: View {
             .ahHover(RoundedRectangle(cornerRadius: 12, style: .continuous), lift: true)
         }
         .buttonStyle(TilePress())
-        .disabled(hostFiles?.open == nil)
+        .disabled(hostFiles?.open == nil && !offersRetry)
         // Again once its file is here (a video too big for a thumbnail, opened).
-        .task(id: Redraw(key: key, here: hostFiles?.kept?.has(attachment.source) ?? false)) { await draw() }
+        .task(id: Redraw(key: key, here: hostFiles?.kept?.has(attachment.source) ?? false, round: round)) { await draw() }
+        .onChange(of: hostFiles?.returns?() ?? 0) { retryUnreached() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in retryUnreached() }
         .accessibilityLabel(spoken)
-        .accessibilityHint(hostFiles?.open == nil ? "" : "Opens it")
+        .accessibilityHint(offersRetry ? "Tries again" : hostFiles?.open == nil ? "" : "Opens it")
+    }
+
+    private var offersRetry: Bool { drawn == nil && shape != .card && fault == .unreached }
+
+    private func again() {
+        fault = nil
+        round += 1
+    }
+
+    private func retryUnreached() {
+        guard drawn == nil, fault == .unreached || pausing else { return }
+        again()
+    }
+
+    private var notCome: (symbol: String, words: String)? {
+        switch fault {
+        case nil: nil
+        case .unreached: ("arrow.clockwise", "Couldn’t load")
+        case .absent: ("photo.badge.exclamationmark", "Not found")
+        case .refused: ("photo.badge.exclamationmark", "Can’t show")
+        }
     }
 
     // MARK: Pictures and videos
@@ -249,19 +284,23 @@ struct AttachmentTile: View {
                         if ringShown {
                             FetchRing(files: hostFiles?.kept, source: attachment.source, size: shape == .lone ? 28 : 22, dims: false)
                         } else {
-                            Image(systemName: attachment.look == .video ? "play.circle" : "photo")
+                            Image(systemName: notCome?.symbol ?? (attachment.look == .video ? "play.circle" : "photo"))
                                 .font(.ah(shape == .lone ? .title : .title3))
-                                .foregroundStyle(theme.faint)
+                                .foregroundStyle(offersRetry ? theme.accent : theme.faint)
                         }
                     }
                     .frame(height: shape == .lone ? 34 : 26)
-                    Text(attachment.name)
+                    Text(notCome?.words ?? attachment.name)
                         .font(.ah(.caption2))
                         .foregroundStyle(theme.muted)
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .multilineTextAlignment(.center)
-                    if let size = size { Text(size).font(.ah(.caption2)).foregroundStyle(theme.faint).monospacedDigit() }
+                    if offersRetry {
+                        Text("Tap to retry").font(.ah(.caption2)).foregroundStyle(theme.faint).lineLimit(1).minimumScaleFactor(0.8)
+                    } else if notCome == nil, let size = size {
+                        Text(size).font(.ah(.caption2)).foregroundStyle(theme.faint).monospacedDigit()
+                    }
                 }
                 .padding(8)
             }
@@ -347,39 +386,54 @@ struct AttachmentTile: View {
         }
         let what = attachment.look == .picture ? "Image" : attachment.look == .video ? "Video" : Thumbnails.kindName(attachment)
         let length = drawn?.duration.map { Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)) }
-        return [what, attachment.name, length, size].compactMap { $0 }.joined(separator: ", ")
+        return [what, attachment.name, length, size, shape == .card ? nil : notCome?.words].compactMap { $0 }.joined(separator: ", ")
     }
 
     private struct Redraw: Equatable {
         let key: String
         let here: Bool
+        let round: Int
     }
 
     private func draw() async {
         let here = hostFiles?.kept?.has(attachment.source) ?? false
         guard drawn == nil, here || !Thumbnails.missedLately(key, shape), Thumbnails.drawable(attachment) else { return }
+        if !here, let miss = PictureMisses.shared.recent(key) {
+            fault = miss
+            return
+        }
+        fault = nil
         let pixels = Thumbnails.pixels(shape, scale: displayScale)
-        var made: Thumbnail?
-        if let kept = hostFiles?.kept {
-            // A picture whatever its size (it's what the tile is); anything else only when it's
-            // small enough to fetch just for this.
-            let limit = attachment.look == .picture ? nil : HostFileStore.thumbnailLimit
-            if let url = await kept.local(attachment.source, atMost: limit) {
-                made = await Thumbnails.draw(attachment, at: url, pixels: pixels)
+        let answer = await PictureAsk.run(asking: { pausing = false }, pausing: { pausing = true }) { () -> Thumbnail? in
+            if let kept = hostFiles?.kept {
+                // A picture whatever its size (it's what the tile is); anything else only when
+                // it's small enough to fetch just for this.
+                let limit = attachment.look == .picture ? nil : HostFileStore.thumbnailLimit
+                guard let url = try await kept.fetched(attachment.source, atMost: limit) else { return nil }
+                return await Thumbnails.draw(attachment, at: url, pixels: pixels)
             }
-        } else if attachment.look == .picture {
+            guard attachment.look == .picture else { return nil }
             // Where nothing's kept (a review's pictures), the picture's bytes as it's loaded.
             let found = await Task.detached(priority: .userInitiated) { [source = attachment.source] in WidgetModel.imageSource(source) }.value
             let data: Data? = switch found {
             case .inline(let data): data
-            case .hostFile(let path): await hostFiles?.load(path)
+            case .hostFile(let path): try await hostFiles?.load(path)
             case .remote, .unavailable: nil
             }
-            if let data { made = await Thumbnails.picture(data, pixels: pixels) }
+            guard let data else { return nil }
+            return await Thumbnails.picture(data, pixels: pixels)
         }
-        guard !Task.isCancelled else { return }
-        Thumbnails.remember(made, for: key, shape)
-        drawn = made
+        switch answer {
+        case .success(let made):
+            guard !Task.isCancelled else { return }
+            Thumbnails.remember(made, for: key, shape)
+            drawn = made
+        case .failure(let why):
+            PictureMisses.shared.note(why, for: key)
+            fault = why
+        case nil:
+            break
+        }
     }
 }
 
@@ -394,6 +448,9 @@ struct KeptPicture: View {
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
     @State private var drawn: Thumbnail?
+    @State private var fault: PictureFault?
+    @State private var pausing = false
+    @State private var round = 0
 
     init(attachment: Attachment, side: CGFloat, place: String) {
         self.attachment = attachment
@@ -419,16 +476,34 @@ struct KeptPicture: View {
                 Image(systemName: "play.fill").font(.ah(.caption2)).foregroundStyle(.white).shadow(radius: 2).padding(6)
             }
         }
-        .task(id: key) {
-            guard drawn == nil, !Thumbnails.missedLately(key, .square), let kept = hostFiles?.kept else { return }
-            var made: Thumbnail?
-            if let url = await kept.local(attachment.source, atMost: attachment.look == .picture ? nil : HostFileStore.thumbnailLimit) {
-                made = await Thumbnails.draw(attachment, at: url, pixels: Thumbnails.pixels(.square, scale: displayScale))
+        .task(id: "\(round) \(key)") {
+            guard drawn == nil, !Thumbnails.missedLately(key, .square), PictureMisses.shared.recent(key) == nil, let kept = hostFiles?.kept else { return }
+            fault = nil
+            let answer = await PictureAsk.run(asking: { pausing = false }, pausing: { pausing = true }) { () -> Thumbnail? in
+                guard let url = try await kept.fetched(attachment.source, atMost: attachment.look == .picture ? nil : HostFileStore.thumbnailLimit) else { return nil }
+                return await Thumbnails.draw(attachment, at: url, pixels: Thumbnails.pixels(.square, scale: displayScale))
             }
-            guard !Task.isCancelled else { return }
-            Thumbnails.remember(made, for: key, .square)
-            drawn = made
+            switch answer {
+            case .success(let made):
+                guard !Task.isCancelled else { return }
+                Thumbnails.remember(made, for: key, .square)
+                drawn = made
+            case .failure(let why):
+                PictureMisses.shared.note(why, for: key)
+                fault = why
+            case nil: break
+            }
         }
+        // Its tap is the composer's: asked again only by itself.
+        .onChange(of: hostFiles?.returns?() ?? 0) { retryUnreached() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in retryUnreached() }
+    }
+
+    /// One on its way is left to come, as in a row and a tile.
+    private func retryUnreached() {
+        guard drawn == nil, fault == .unreached || pausing else { return }
+        fault = nil
+        round += 1
     }
 }
 

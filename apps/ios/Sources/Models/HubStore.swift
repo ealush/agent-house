@@ -342,6 +342,8 @@ final class HubStore {
         guard let host, host != hostname else { return hub.phase == .live && !doubtful.contains("") && hubStream?.isQuiet == false }
         return peers[host]?.phase == .live && !doubtful.contains(host) && peerStreams[host]?.stream.isQuiet == false
     }
+    /// Counts the times a host came back into reach, for what failed while it was away.
+    private(set) var returns = 0
     /// Hosts whose state may be old by now ("" is the hub). Nothing drawn reads it.
     @ObservationIgnored private var doubtful: Set<String> = []
     /// The update without its doubt, which is kept aside: it changes nothing on screen.
@@ -356,6 +358,7 @@ final class HubStore {
         // The same state again changes nothing on screen: every view reading a row would
         // have drawn again.
         guard update != hub else { return }
+        if update.phase == .live, hub.phase != .live { returns += 1 }
         hub = update
         if update.state != nil, cachedState != nil { cachedState = nil }
         if update.phase == .signedOut {
@@ -400,6 +403,7 @@ final class HubStore {
                     let update = self.heard(update, from: name)
                     // A peer's sign-in is the hub's own token: only the hub's 401 signs out.
                     if self.peers[name] != update {
+                        if update.phase == .live, self.peers[name]?.phase != .live { self.returns += 1 }
                         self.peers[name] = update
                         self.spaces.observe(host: name, state: update.state, client: self.api.peer(name))
                     }

@@ -73,7 +73,7 @@ private struct MarkdownDocumentSheet: View {
     /// as files open where it came from.
     private var files: HostFiles {
         let fetch = fetch, pages = pages, outside = outside
-        var files = outside ?? HostFiles(load: { path in try? await fetch(path) })
+        var files = outside ?? HostFiles(load: { path in try await fetch(path) })
         files.open = { path in
             if Markdown.isDocument(path) {
                 QuickLookOrigin.set(nil)

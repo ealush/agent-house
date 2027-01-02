@@ -120,7 +120,7 @@ struct NoteScreen: View {
         .environment(\.hostFiles, doc.files.map { files in
             HostFiles(
                 place: doc.api?.place ?? "",
-                load: { [api = doc.api] path in try? await api?.file(path) },
+                load: { [api = doc.api] path in try await api?.file(path) },
                 open: { path in await preview(path, files: files) },
                 browse: { sources, index in await browse(sources, at: index, files: files) },
                 kept: files,
