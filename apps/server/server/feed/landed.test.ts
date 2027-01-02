@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync, openS
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered as answered, copiesBefore, findLanded, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
+import { conversationAnswered as answered, copiesBefore, findLanded, lastPrompt, lastSaidMayComeBack, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
 import { linkHints } from '../sessionLinks.ts';
 import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
@@ -191,6 +191,39 @@ test('a rewritten transcript needs one more copy than was already there', async 
     // The send did arrive, and the older copy is still there too.
     writeFileSync(file, grokUser('continue') + grokUser('continue') + line({ type: 'assistant', content: 'Q'.repeat(mark.size) }));
     assert.equal(await conversationHas(marked, file, 'continue'), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a Grok rewrite that still lands on a newline is this send only when its prompt index is new', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 'chat_history.jsonl');
+    const line = (row: unknown) => JSON.stringify(row) + '\n';
+    const grokUser = (text: string, i: number) => line({ type: 'user', content: [{ type: 'text', text: `<user_query>${text}</user_query>` }], prompt_index: i });
+    writeFileSync(file, grokUser('already there', 5) + line({ type: 'assistant', content: 'done' }));
+    const mark = await markConversation('grok', file);
+    assert.equal(mark.eol, true);
+    assert.equal(await lastPrompt(file), 5);
+    const sent = grokUser('the follow-up', 6);
+    const gap = mark.size - Buffer.byteLength(sent);
+    assert.ok(gap > 1, 'the new turn has to sit wholly before the old offset');
+    // The old offset is still a newline, so the byte rule does not call this a rewrite, and the new turn is before it.
+    const middle = 'M'.repeat(gap - 1) + '\n';
+    writeFileSync(file, sent + middle + 'AFTER\n');
+    const buf = readFileSync(file);
+    assert.equal(buf[mark.size - 1], 0x0a, 'the old offset is still a newline');
+    assert.ok(buf.indexOf('the follow-up') < mark.size);
+    assert.equal(await landing(mark, file, 'the follow-up'), 'no', 'bytes after that newline are not the send');
+    const indexed = { ...mark, prompt: 5 };
+    assert.equal(await conversationHas(indexed, file, 'the follow-up'), true);
+    // The same words at the old index are the earlier turn, including a handed-back pair.
+    writeFileSync(file, grokUser('finish the paragraph and the tests', 5) + middle + 'AFTER\n');
+    const found = await findLanded(file, [{ mark: indexed, text: 'and the tests', beside: 'finish the paragraph' }]);
+    assert.equal(found[0].landed, 'no');
+    writeFileSync(file, grokUser('the follow-up', 5) + middle + 'AFTER\n');
+    assert.equal(await landing(indexed, file, 'the follow-up'), 'no', 'an older index is not this send');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

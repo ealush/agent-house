@@ -19,8 +19,10 @@ import type { Entry } from './schema.ts';
  * turns before it are not this send.
  * `prior`: user turns that were already this text when the mark was taken. A rewritten file
  * confirms the send only when one more is there.
+ * `prompt`: the highest `prompt_index` already in a Grok transcript. A later index is this
+ * send, wherever a rewrite moved the bytes. An older index is not.
  */
-export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number };
+export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string; unread?: true; eol?: true; prior?: number; prompt?: number };
 
 /** How long a conversation was that couldn't be read then: nothing in it is known to come after. */
 export const UNREAD = Number.MAX_SAFE_INTEGER;
@@ -65,6 +67,37 @@ export async function copiesBefore(file: string, text: string, adapter: string):
     if (said.words === want.words && pictured(said, [want])) n++;
   }
   return n;
+}
+
+/**
+ * The highest `prompt_index` on a user line in `file`, or null when there is none or the
+ * file is longer than was read. Grok keeps the index across a rewrite; the byte offset does not.
+ */
+export async function lastPrompt(file: string): Promise<number | null> {
+  const size = (await stat(file).catch(() => null))?.size ?? 0;
+  if (!size || size > LANDED_READ) return null;
+  const fh = await open(file, 'r').catch(() => null);
+  if (!fh) return null;
+  try {
+    const buf = Buffer.alloc(size);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    let max: number | null = null;
+    for (let at = 0; at < bytesRead; ) {
+      const nl = buf.indexOf(0x0a, at);
+      const end = nl < 0 ? bytesRead : nl;
+      const line = buf.toString('utf8', at, end);
+      if (line.includes('"prompt_index"')) {
+        try {
+          const d = JSON.parse(line);
+          if (d?.type === 'user' && typeof d.prompt_index === 'number' && Number.isFinite(d.prompt_index) && (max === null || d.prompt_index > max)) max = d.prompt_index;
+        } catch { /* a line still being written */ }
+      }
+      at = end + 1;
+    }
+    return max;
+  } finally {
+    await fh.close();
+  }
 }
 
 /** A message ah typed, to look for in its conversation. */
@@ -192,8 +225,8 @@ export async function lastSaidMayComeBack(file: string, adapter: string): Promis
 /** How much of a conversation's end `lastSaidMayComeBack` reads: the entry that settles it stands there, or it can't be told. */
 const LAST_SAID_READ = 1 << 20;
 
-/** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). */
-type Turn = { key: number; entry: Entry };
+/** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). `prompt`: Grok's `prompt_index`, which a rewrite keeps. */
+type Turn = { key: number; entry: Entry; prompt?: number };
 
 async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; found: Landing[] }> {
   const { turns, since, queued } = await turnsAfter(file, sought.map((s) => s.mark));
@@ -317,21 +350,30 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
   // mid-line was not a rewrite. The line was still
   // being written, bytes before it are older, and an earlier copy of those words is not this send.
   const placed = await Promise.all(marks.map(async (mark) => {
-    const at = mark.file === file ? mark.size : 0;
-    const stale = mark.eol === true && mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
-    return { at, stale };
+    // Grok's prompt_index survives the rewrite that moves the bytes. Read the whole file and
+    // trust the index, including when the old offset still lands on a newline.
+    const byPrompt = typeof mark.prompt === 'number' && mark.file === file;
+    const at = byPrompt ? 0 : mark.file === file ? mark.size : 0;
+    const stale = !byPrompt && mark.eol === true && mark.file === file && at > 0 && at < size && !(await lineBoundary(file, at));
+    return { at, stale, byPrompt };
   }));
   const turns = new Map<number, Entry>();
+  const prompts = new Map<number, number>();
   const queued = new Map<number, string>();
   const ends = new Map<number, number>();
   let read = 0;
-  for (const from of [...new Set(placed.map((p) => (p.stale ? 0 : p.at)))].sort((a, b) => a - b)) {
+  for (const from of [...new Set(placed.map((p) => (p.stale || p.byPrompt ? 0 : p.at)))].sort((a, b) => a - b)) {
     // Shrunk below the mark: rewritten, and nobody can tell what came after it.
     if (from > size) continue;
-    if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued);
+    if (!ends.size || read < size) await readTurns(file, from, (read = Math.min(size, from + LANDED_READ)), parse, turns, queued, prompts);
     ends.set(from, read);
   }
   const since = placed.map((p, i): Since => {
+    if (p.byPrompt) {
+      const whole = ends.get(0) === size;
+      const n = marks[i].prompt as number;
+      return { whole, from: 0, came: (t) => typeof t.prompt === 'number' && t.prompt > n };
+    }
     // A count skips the copies already there. One more is this send. Anything else, including
     // a mark that never counted, is not claimed and not typed again: a compaction can drop the
     // old copy and leave only the new one, which looks the same as a send that never arrived.
@@ -345,7 +387,11 @@ async function turnsAfter(file: string, marks: ConversationMark[]): Promise<{ tu
     const whole = ends.get(from) === size;
     return { whole, from, came: !ends.has(from) ? () => false : mark.file === file ? (t) => t.key >= from : (t) => after(mark)(t.entry) };
   });
-  return { turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry })), since, queued: [...queued].map(([key, text]) => ({ key, text })) };
+  return {
+    turns: [...turns].sort(([a], [b]) => a - b).map(([key, entry]) => ({ key, entry, ...(prompts.has(key) ? { prompt: prompts.get(key) } : {}) })),
+    since,
+    queued: [...queued].map(([key, text]) => ({ key, text })),
+  };
 }
 
 /** Whether `at` is the start of a line: the start of the file, or the byte before it is a newline. */
@@ -363,7 +409,7 @@ async function lineBoundary(file: string, at: number): Promise<boolean> {
 }
 
 /** The entries of a line transcript between two offsets, each by where its line starts. */
-async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>, queued: Map<number, string>): Promise<void> {
+async function readTurns(file: string, from: number, to: number, parse: Adapter, into: Map<number, Entry>, queued: Map<number, string>, prompts: Map<number, number>): Promise<void> {
   if (to <= from) return;
   const fh = await open(file, 'r');
   try {
@@ -377,7 +423,10 @@ async function readTurns(file: string, from: number, to: number, parse: Adapter,
         try {
           const d = JSON.parse(line);
           const e = parse(d, into.size + 1);
-          if (e) into.set(from + at, e);
+          if (e) {
+            into.set(from + at, e);
+            if (typeof d.prompt_index === 'number' && Number.isFinite(d.prompt_index)) prompts.set(from + at, d.prompt_index);
+          }
           const held = ENQUEUED(d);
           if (held !== null) queued.set(from + at, held);
         } catch {}

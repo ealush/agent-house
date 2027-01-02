@@ -219,13 +219,15 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   and spinners apart); where tmux itself failed, one every 30 s. A session reads as working
   only once nothing stands in the way of typing.
 - Past `queue.maxWait`, for an agent that takes a message into its running turn
-  (preset `midTurnInput`: Claude Code, at its next tool call), the oldest goes in
+  (preset `midTurnInput`: Claude Code, at its next tool call; Grok, into the composer
+  it keeps up during the turn), the oldest goes in
   then, and the other sessions' messages behind it with it, as often as that
   happens in one turn: only into an empty prompt box (never over your typing,
   never into a dialog), never a slash command or a model switch. The box is empty
   when it shows only Claude Code's own hint ("Try …", "Press up to edit queued
   messages": it holds what it was given until its next tool call, and none of
-  that is typed again). Each is watched like any delivery, with those before it,
+  that is typed again). Grok's box is the ❯ inside its rounded frame; a plan
+  approval uses that frame and is not it. Each is watched like any delivery, with those before it,
   across ah restarting; its conversation is looked in now and then while the turn
   runs. One that isn't there once it stops goes back in line, and so does one
   the agent went past three tool calls without, unless the agent wrote down that
