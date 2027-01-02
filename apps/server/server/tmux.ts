@@ -1220,11 +1220,40 @@ export function codexInput(styled: string, between = ' '): string | null {
 /** What sits unsent in a Codex window's input box now (see codexInput). */
 export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then((s) => codexInput(s), () => null);
 
+/**
+ * What sits unsent in Grok's composer: ❯ inside the rounded frame it keeps up during a turn.
+ * '' when that frame is empty. Null when there is no frame, or a plan approval is using it
+ * (its keys sit under the frame; Enter would answer those).
+ */
+export function grokInput(screen: string, between = ' '): string | null {
+  const lines = screen.split('\n');
+  const round = lines.findLastIndex((l) => /^\s*╰.*╯\s*$/.test(l));
+  if (round < 0) return null;
+  const lid = lines.slice(0, round).findLastIndex((l) => /^\s*╭.*╮\s*$/.test(l));
+  if (lid < 0) return null;
+  const under = lines.slice(round, round + 4).join(' ');
+  if (/plan approval|a:approve|q:quit plan|Waiting for plan approval/.test((lines[lid - 1] ?? '') + under)) return null;
+  const inner: string[] = [];
+  for (const l of lines.slice(lid + 1, round)) {
+    const t = l.trim();
+    if (!t.startsWith('│') || !t.endsWith('│')) return null;
+    inner.push(t.slice(1, -1).trim());
+  }
+  if (!inner.length || !/^[❯›>](?:\s|$)/.test(inner[0])) return null;
+  return [inner[0].replace(/^[❯›>]\s?/, ''), ...inner.slice(1)].join(between).trim();
+}
+
+/** What sits unsent in a Grok window's composer now (see grokInput). */
+export const grokBox = (target: string) => tmux('capture-pane', '-p', '-t', target).then((s) => grokInput(s), () => null);
+
 const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then((s) => pendingInput(s), () => null);
-/** The rows of that box, as drawn; none when there's no box to read. */
-export const boxRows = async (target: string, codex: boolean): Promise<string[]> => {
+/** The rows of that box, as drawn; none when there's no box to read. `which`: Codex needs its styles; Grok its frame. */
+export const boxRows = async (target: string, which: boolean | 'grok' = false): Promise<string[]> => {
+  const grok = which === 'grok';
+  const codex = which === true;
   const s = await tmux('capture-pane', ...(codex ? ['-e'] : []), '-p', '-t', target);
-  return ((codex ? codexInput : pendingInput)(s, '\n') ?? '').split('\n');
+  const read = grok ? grokInput : codex ? codexInput : pendingInput;
+  return (read(s, '\n') ?? '').split('\n');
 };
 /** What sits unsent in the window's input box now (see pendingInput). */
 export const inputBox = screen;

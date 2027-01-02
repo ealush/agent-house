@@ -11,6 +11,7 @@ process.env.XDG_CONFIG_HOME = join(dir, 'config');
 process.env.TMUX_TMPDIR = dir;
 const { Core, CoreError } = await import('./core.ts');
 const { loadConfig } = await import('./config.ts');
+const { endedBy } = await import('./ending.ts');
 const { Registry } = await import('./registry.ts');
 let sequence = 0;
 
@@ -131,6 +132,8 @@ test('relaunch creates the new window before stopping the old one, and keeps the
   assert.equal(launched.meta['ah.launch.effort'], 'high');
   // An old window that is already gone is fine (no tmux server here at all).
   await launched.beforeCommand();
+  // Closed on purpose: a relaunch isn't a window that vanished mid-turn.
+  assert.equal(endedBy(c.registry.get('u1')!), 'you');
 });
 
 test('its draft moves whatever else of a relaunch goes wrong, and neither id stays the other’s', async () => {
@@ -225,12 +228,17 @@ test('relaunch with interrupt stops the turn in the old window, then asks the ag
   const order: string[] = [];
   c.stopTurn = async (uid: string) => {
     order.push(`stop ${uid}`);
+    // The window can die while the turn is being stopped. It is already ended on purpose.
+    assert.equal(endedBy(c.registry.get(uid)!), 'you');
     return true;
   };
   c.launch = async (o: any) => {
     // As launch does: the new record takes the conversation's queue, then the old window stops.
     c.registry.starting('u2', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@2' } });
+    // Noticed while the new window was being made, before the old one is marked.
+    c.registry.setMeta('u1', 'ah.interrupted', { cause: 'window', at: 1, lastSeenAt: 1, incident: 'window-1', lastStatus: 'waiting', midTurn: true });
     await o.beforeCommand();
+    assert.equal(c.registry.get('u1')!.meta['ah.interrupted'], undefined, 'a card from this relaunch does not stand');
     order.push(`run ${o.command}`);
     return { uid: 'u2', windowId: '@2' };
   };
