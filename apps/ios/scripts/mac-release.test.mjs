@@ -64,21 +64,27 @@ test('a version main has left behind is refused in plain words, before anything 
   assert.equal(late.archive, undefined);
 });
 
-test('signed by hand, the identity and the profile are given at export only', t => {
-  const run = mac(t)(['--tag', 'mac/v1.1.7', '--publish'], signing);
+test('signed by hand, no Apple Account is asked for, and only the app is given the profile', t => {
+  const run = mac(t)(['--tag', 'mac/v1.1.7', '--publish'], { ...signing, MAC_PUSH: '1' });
   assert.equal(run.status, 0, run.log);
-  assert.doesNotMatch(run.archive, /PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_IDENTITY|CODE_SIGN_STYLE/);
+  assert.match(run.archive, / CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=Developer ID Application: Someone AH_MAC_PROFILE=A profile /);
+  assert.match(run.archive, / AH_MAC_ENTITLEMENTS=Config\/AgentHubNative-macOS-push\.entitlements/);
+  // As build settings of their own these reach the Mac bridge and the packages' bundles too.
+  assert.doesNotMatch(run.archive, /-allowProvisioningUpdates|PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_ENTITLEMENTS/);
   assert.doesNotMatch(run.export, /-allowProvisioningUpdates/);
   assert.match(run.plist(), /<string>manual<\/string>[\s\S]*Developer ID Application: Someone[\s\S]*A profile/);
   assert.ok(run.calls.some(call => call.startsWith('xcrun notarytool submit')), run.calls.join('\n'));
   assert.ok(run.calls.some(call => call.startsWith('gh release create mac/v1.1.7 ') && call.includes('--target abc123')), run.calls.join('\n'));
   assert.ok(run.calls.some(call => call.includes('**SHA-256:** `feedc0de`')), run.calls.join('\n'));
+  // The README's and the site's link has no version in it, so each release carries that name too.
+  assert.ok(run.calls.some(call => /^gh release create .*\/Agent-House-1\.1\.7\.dmg .*\/Agent-House\.dmg /.test(call)), run.calls.join('\n'));
 });
 
 test("without them the export asks Xcode for the signing, and the tag is the app's version", t => {
   // The one the app is signed with is read off it.
   const run = mac(t)(['--publish'], { MAC_SIGN_IDENTITY: signing.MAC_SIGN_IDENTITY });
   assert.equal(run.status, 0, run.log);
+  assert.match(run.archive, /-allowProvisioningUpdates/);
   assert.match(run.export, /-allowProvisioningUpdates/);
   assert.match(run.plist(), /<string>automatic<\/string>/);
   assert.ok(run.calls.some(call => call.startsWith('gh release create mac/v1.1.7 ')));

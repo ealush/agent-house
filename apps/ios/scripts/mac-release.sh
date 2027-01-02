@@ -111,12 +111,14 @@ archive_args=(
 if [[ "$unsigned" -eq 1 ]]; then
   archive_args+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
 elif [[ -n "${MAC_SIGN_IDENTITY:-}" && -n "${MAC_PROVISIONING_PROFILE_SPECIFIER:-}" ]]; then
-  # Manual signing applies at export only (the ExportOptions plist below maps the bundle ID
-  # to the profile). Passing PROVISIONING_PROFILE_SPECIFIER to archive applies it to every
-  # target, including AgentHubMacBridge and SwiftPM resource bundles, which do not support
-  # provisioning profiles and fail the archive. Archive automatic, export manual.
+  # Signed by hand from the start: automatic signing needs an Apple Account in Xcode, which a
+  # GitHub runner hasn't got. The profile goes to the app alone, through AH_MAC_PROFILE
+  # (project.yml): PROVISIONING_PROFILE_SPECIFIER here would reach AgentHubMacBridge and the
+  # packages' resource bundles too, which can't have one and fail the archive.
   archive_args+=(
-    -allowProvisioningUpdates
+    CODE_SIGN_STYLE=Manual
+    "CODE_SIGN_IDENTITY=$MAC_SIGN_IDENTITY"
+    "AH_MAC_PROFILE=$MAC_PROVISIONING_PROFILE_SPECIFIER"
     "DEVELOPMENT_TEAM=$team_id"
     ENABLE_HARDENED_RUNTIME=YES
   )
@@ -135,7 +137,7 @@ if [[ "${MAC_PUSH:-}" == 1 ]]; then
     echo "MAC_PUSH=1 needs a signed build: push can't be had unsigned." >&2
     exit 1
   fi
-  archive_args+=("CODE_SIGN_ENTITLEMENTS=Config/AgentHubNative-macOS-push.entitlements")
+  archive_args+=("AH_MAC_ENTITLEMENTS=Config/AgentHubNative-macOS-push.entitlements")
   echo "With push (Config/AgentHubNative-macOS-push.entitlements)."
 fi
 
@@ -305,6 +307,10 @@ cat "$sha_file"
 
 if [[ "$publish" -eq 1 ]]; then
   checksum="$(awk '{print $1}' "$sha_file")"
+  # The same DMG under a name without the version: releases/latest/download/Agent-House.dmg is the
+  # link the README and the site give, and it stays right from one version to the next.
+  latest_dmg="$stage/Agent-House.dmg"
+  cp "$dmg_out" "$latest_dmg"
   notes="Agent House for macOS (v${version})
 
 ### Install
@@ -316,10 +322,10 @@ if [[ "$publish" -eq 1 ]]; then
 
   if gh release view "$tag" >/dev/null 2>&1; then
     echo "Uploading assets to existing GitHub Release $tag..."
-    gh release upload "$tag" "$dmg_out" "$sha_file" --clobber
+    gh release upload "$tag" "$dmg_out" "$sha_file" "$latest_dmg" --clobber
   else
     echo "Creating GitHub Release $tag..."
-    rel_args=(release create "$tag" "$dmg_out" "$sha_file" --target "$head" --title "Agent House for macOS v${version}" --notes "$notes")
+    rel_args=(release create "$tag" "$dmg_out" "$sha_file" "$latest_dmg" --target "$head" --title "Agent House for macOS v${version}" --notes "$notes")
     if [[ "$prerelease" -eq 1 ]]; then
       rel_args+=(--prerelease)
     fi

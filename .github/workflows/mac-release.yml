@@ -34,7 +34,8 @@ concurrency:
 jobs:
   release-dmg:
     runs-on: macos-26
-    timeout-minutes: 45
+    # Two architectures, then Apple's notary, which has no promised time.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
 
