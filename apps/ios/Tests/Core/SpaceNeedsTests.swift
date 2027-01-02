@@ -215,6 +215,41 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(scene.inboxProject == garden)
 }
 
+@MainActor
+@Test func theSidebarShowsTheChosenSpaceAndTheSwitcherEverySession() throws {
+    let origin = "https://desk.example.ts.net"
+    let services = AppServices(
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: DeskHost(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    try services.accounts.save(Account(origin: origin, hostname: "desk", deviceId: "d", label: "iPad", enrolledAt: 1, lastUsedAt: 1))
+    try services.vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4e12, idleHours: 24), origin: origin)
+    let scene = SceneModel(sceneID: "list", app: AppModel(services: services))
+    let windows = [window("pears", "idle", space: "Orchard"), window("peas", "idle", space: "Garden"), window("plums", "busy", space: "Orchard"), window("mail", "idle", space: nil)]
+    let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
+    try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+    func shown() -> [String] { scene.shownSidebarSections.flatMap(\.rows).map(\.dto.uid).sorted() }
+    #expect(shown() == ["mail", "pears", "peas", "plums"])
+    #expect(!scene.isUnheaded(scene.shownSidebarSections), "three blocks, told apart by their names")
+
+    scene.inboxProject = orchard
+    #expect(shown() == ["pears", "plums"])
+    #expect(scene.isUnheaded(scene.shownSidebarSections), "the list's heading has the Space's name")
+    #expect(Set(scene.cycleOrder) == Set(scene.shownSidebarSections.flatMap(\.rows).map(\.key)), "next and previous go through what's in the list")
+    #expect(scene.sidebarOrder.count == 4, "the switcher has the others")
+    // Folded in the list of all, where it has a heading to open it by.
+    scene.toggleGroup("Orchard")
+    #expect(scene.numberedSessions.count == 2)
+    scene.inboxProject = nil
+    #expect(scene.numberedSessions.map(\.dto.uid).sorted() == ["mail", "peas"])
+
+    // A phone has no sidebar: next and previous go through all of them, as before.
+    scene.inboxProject = orchard
+    scene.narrow = true
+    #expect(shown().count == 4)
+}
+
 @Test func aQuestionsAlertOpensTheInboxAtThatQuestion() {
     // Its address is `/#jobs`: read as a session's id, it opened a session that doesn't exist.
     for page in ["jobs", "interrupted", "sessions", "inbox"] {

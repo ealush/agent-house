@@ -116,7 +116,10 @@ final class SceneModel {
     /// gone shows every project, and comes back if it does).
     var shownInboxProject: InboxProject? {
         guard let hub, let chosen = inboxProject else { return nil }
-        return hub.inboxChoices.contains(chosen) ? chosen : nil
+        if hub.inboxChoices.contains(chosen) { return chosen }
+        // Before its host has listed its Spaces (a launch), a session in it says it's there: the lists came whole
+        // first, and then narrowed under the finger.
+        return !chosen.isOutside && hub.spaces.list(host: chosen.host) == nil && hub.rows.contains(where: { chosen.holds($0) }) ? chosen : nil
     }
 
     /// Jump straight to a Space's Portal in the Inbox (from a sidebar header or session header).
@@ -1040,6 +1043,18 @@ final class SceneModel {
     /// The sidebar's blocks, in the order this device keeps.
     var sidebarSections: [SessionOrdering.Section] { sidebarSections(of: hub?.rows ?? []) }
 
+    /// The blocks the sidebar draws: the chosen Space's alone, when one is. The switcher, the palette and the pane
+    /// chooser have every session (`sidebarOrder`): what's out of the list is found there.
+    var shownSidebarSections: [SessionOrdering.Section] {
+        guard let hub, !narrow, let project = shownInboxProject else { return sidebarSections }
+        return sidebarSections(of: hub.rows.filter { project.holds($0) })
+    }
+
+    /// Its one block stands under no heading, and can't be folded: the list's own says the same.
+    func isUnheaded(_ sections: [SessionOrdering.Section]) -> Bool {
+        sections.count == 1 && (sections[0].id == InboxProject.outsideTitle || (!narrow && shownInboxProject != nil))
+    }
+
     func sidebarSections(of rows: [SessionRow]) -> [SessionOrdering.Section] {
         guard let hub else { return [] }
         return SessionOrdering.sections(rows, multiHost: hub.multiHost, saved: app.preferences.groupOrder.saved(multiHost: hub.multiHost), sort: app.preferences.sessionSort, order: app.preferences.sessionOrder)
@@ -1939,9 +1954,15 @@ final class SceneModel {
         if let delta = workspace.nudge(dir) { workspace.panelWidth = SidePanel.clamped(workspace.panelWidth - delta) }
     }
 
-    /// What next and previous session go through: the sessions, then the notes (newest
-    /// first, as the switcher lists them).
-    var cycleOrder: [String] { sidebarOrder.map(\.key) + notes.summaries.map(\.key) }
+    /// What next and previous session go through: the sessions as the sidebar has them, then the
+    /// notes (newest first, as the switcher lists them).
+    var cycleOrder: [String] { shownSidebarSections.flatMap(\.rows).map(\.key) + sidebarNotes.map(\.key) }
+
+    /// The notes the sidebar draws: the chosen Space's, when one is.
+    var sidebarNotes: [NotesModel.Summary] {
+        guard let hub, !narrow, let project = shownInboxProject else { return notes.summaries }
+        return hub.notes(notes.summaries, in: project)
+    }
 
     private func cycle(_ direction: Int) {
         let keys = cycleOrder

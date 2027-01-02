@@ -14,8 +14,8 @@ On the window's own ground beside the page (glass when it slides over one), top 
    job decisions, a crash's sessions), said once, here; then **Briefing** where the host supports it (ATT-9), **Review**, **Notes**, **Jobs**.
 4. The sessions' list, under a heading of its own: the Space it shows ("All sessions" with none chosen), which opens
    the same menu as the Inbox's title (one choice for both) with **New Space**, and **Group and order**: by Space or
-   not at all (by host with several), and SET-2's three orders. With a Space chosen only its sessions are
-   listed, under no second heading, and next and previous session (Alt+↑ / ↓) go through those; the
+   not at all (by host with several), and SET-2's three orders. With a Space chosen only its sessions are listed (in
+   the app its notes too), under no second heading, and next and previous session (Alt+↑ / ↓) go through those; the
    switcher, the palette and the pane chooser keep them all. The list comes narrowed also before the Space's host has
    listed its Spaces, where a session in it is known. An empty Space says so. On the web + ends the heading: New
    Space, or with a Space chosen New session in it.
