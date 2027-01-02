@@ -13,6 +13,15 @@ enum SessionSnippet {
         said(dto, open: open).map(ending)
     }
 
+    /// The sidebar's second line, which every row has: what it asks, has in its box or last said, else what runs there, a
+    /// shell's folder (`web/Sidebar.tsx`).
+    static func doing(_ dto: SessionDTO, open: Bool = false) -> String {
+        if let said = line(dto, open: open) { return said }
+        if dto.panes > 1 { return "\(dto.panes) panes" }
+        guard let agent = dto.agent else { return dto.project.isEmpty ? "Shell" : dto.project }
+        return [agent.capitalized, LaunchState.shortModel(dto.model)].compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// What a draft's line begins with; a row draws it in the accent.
     static let draftLabel = "Draft:"
 

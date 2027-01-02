@@ -75,6 +75,18 @@ func tenSessionsThatChangeEveryTwoSecondsMoveNoRow(hostSendsUserAt: Bool) throws
     #expect(states.count > 6, "and all the while the counts changed")
 }
 
+/// However the sidebar is grouped and ordered: what's pinned, the Chief with its own, then the rest. Only the latest
+/// message, chosen by you, lets what an agent says move a row, and then none of those before the rest.
+@Test(arguments: DevicePreferences.SessionSort.allCases, DevicePreferences.SessionOrder.allCases)
+func theSidebarStandsStillInEveryOrderYouChoose(sort: DevicePreferences.SessionSort, order: DevicePreferences.SessionOrder) throws {
+    var times = YourTimes(), seen: Set<[String]> = []
+    for rows in try minute(sends: true) {
+        seen.insert(SessionOrdering.sections(times.keep(rows), multiHost: false, sort: sort, order: order).flatMap(\.rows).map(\.key))
+    }
+    #expect(seen.allSatisfy { $0.prefix(5) == ["s0", "chief", "s2", "s3", "s4"] && Set($0).count == 10 })
+    if order == .message { #expect(seen.count > 1) } else { #expect(seen == [["s0", "chief", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"]]) }
+}
+
 @Test func whoStandsWhere() throws {
     let rows = try [
         session("old", "busy", ["order": 5]), session("new", "idle", ["reply": ["role": "user", "text": "x", "at": noon * 1000, "userAt": noon * 1000]]),

@@ -479,10 +479,7 @@ struct InboxSections: Equatable, Sendable {
     }
 
     /// "Working 3", "Finished 1", "Held up": what the filter's menu says, always all three.
-    var counts: [StandingCount] {
-        let all = everyone.compactMap(Standing.init)
-        return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }
-    }
+    var counts: [StandingCount] { StandingCount.of(everyone) }
 
     /// "6 older · 1 working"; opened, their rows say the rest.
     static func older(_ rows: [SessionRow], open: Bool) -> String {
@@ -557,6 +554,14 @@ struct StandingCount: Equatable, Sendable, Identifiable {
     let standing: Standing
     let count: Int
     var id: Standing { standing }
+}
+
+extension StandingCount {
+    /// How many of `rows` do each.
+    static func of(_ rows: [SessionRow]) -> [StandingCount] {
+        let all = rows.compactMap(Standing.init)
+        return Standing.allCases.map { standing in StandingCount(standing: standing, count: all.count { $0 == standing }) }
+    }
 }
 
 /// What stands over a filtered list, true of the rows under it: "Working 1", "Working 1 · 2 changed" once two of them do

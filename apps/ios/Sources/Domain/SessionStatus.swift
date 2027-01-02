@@ -27,6 +27,9 @@ enum StatusWord: String, CaseIterable, Sendable {
         }
     }
 
+    /// A list says when it last did something: it neither works nor waits for something.
+    var hasTime: Bool { self == .idle || self == .done || self == .newOutput }
+
     /// News you haven't seen: its name is bold in a list (`SessionDTO.Status.unseen`).
     var unseen: Bool { self == .needsYou || self == .done || self == .newOutput }
 

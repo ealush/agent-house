@@ -83,6 +83,8 @@ struct FilterMenuButton: UIViewRepresentable {
 
 /// "Working 1", and at its end the way back to all of them, over a list that's filtered: what isn't there isn't lost.
 struct FilterHeading: View {
+    /// On the sidebar's own edges, under its heading.
+    var sidebar = false
     let standing: Standing
     /// The rows under it.
     let shown: [SessionRow]
@@ -93,9 +95,9 @@ struct FilterHeading: View {
 
     var body: some View {
         #if targetEnvironment(macCatalyst)
-        line.padding(.leading, MacInboxRow.edge).padding(.trailing, MacSpace.l).padding(.bottom, MacSpace.s)
+        if sidebar { line } else { line.padding(.leading, MacInboxRow.edge).padding(.trailing, MacSpace.l).padding(.bottom, MacSpace.s) }
         #else
-        if cards { line.cardHeading() } else { line.inboxHeading() }
+        if sidebar { line } else if cards { line.cardHeading() } else { line.inboxHeading() }
         #endif
     }
 
@@ -127,7 +129,7 @@ struct FilterHeading: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words.spoken)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("inbox-filtered")
+        .accessibilityIdentifier(sidebar ? "sidebar-filtered" : "inbox-filtered")
     }
 
     private var button: some View {
@@ -138,7 +140,7 @@ struct FilterHeading: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Shows every session")
-        .accessibilityIdentifier("inbox-show-all")
+        .accessibilityIdentifier(sidebar ? "sidebar-show-all" : "inbox-show-all")
     }
 
     /// Not by a finger that was going for a row, when something that came in over the list has just moved this under it.

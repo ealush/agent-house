@@ -215,6 +215,86 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(scene.inboxProject == garden)
 }
 
+@MainActor
+@Test func theSidebarShowsTheChosenSpaceAndTheSwitcherEverySession() throws {
+    let origin = "https://desk.example.ts.net"
+    let services = AppServices(
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: DeskHost(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    try services.accounts.save(Account(origin: origin, hostname: "desk", deviceId: "d", label: "iPad", enrolledAt: 1, lastUsedAt: 1))
+    try services.vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4e12, idleHours: 24), origin: origin)
+    let scene = SceneModel(sceneID: "list", app: AppModel(services: services))
+    let windows = [window("pears", "idle", space: "Orchard"), window("peas", "idle", space: "Garden"), window("plums", "busy", space: "Orchard"), window("mail", "idle", space: nil)]
+    let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
+    try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+    func shown() -> [String] { scene.shownSidebarSections.flatMap(\.rows).map(\.dto.uid).sorted() }
+    #expect(shown() == ["mail", "pears", "peas", "plums"])
+    #expect(!scene.isUnheaded(scene.shownSidebarSections), "three blocks, told apart by their names")
+
+    scene.inboxProject = orchard
+    #expect(shown() == ["pears", "plums"])
+    #expect(scene.isUnheaded(scene.shownSidebarSections), "the list's heading has the Space's name")
+    #expect(Set(scene.cycleOrder) == Set(scene.shownSidebarSections.flatMap(\.rows).map(\.key)), "next and previous go through what's in the list")
+    #expect(scene.sidebarOrder.count == 4, "the switcher has the others")
+    // Folded in the list of all, where it has a heading to open it by.
+    scene.toggleGroup("Orchard")
+    #expect(scene.numberedSessions.count == 2)
+    scene.inboxProject = nil
+    #expect(scene.numberedSessions.map(\.dto.uid).sorted() == ["mail", "peas"])
+
+    // A phone has no sidebar: next and previous go through all of them, as before.
+    scene.inboxProject = orchard
+    scene.narrow = true
+    #expect(shown().count == 4)
+}
+
+/// Its menu's Show: those that work alone, a Chief's workers without opening them. One that ends stays until you choose
+/// again, one that starts joins; ⌘1–⌘9 go by the rows, next and previous session by the whole list.
+@MainActor
+@Test func theSidebarsFilterShowsThoseThatWorkAndKeepsWhatItShowed() throws {
+    let (app, scene) = try deskScene()
+    defer { withExtendedLifetime(app) {} }
+    func host(_ windows: [String]) throws {
+        let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
+        try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+        scene.joinSidebarPick()
+    }
+    func listed() -> [String] { scene.listedSidebarSections.flatMap(\.rows).map(\.dto.uid).sorted() }
+    try host([window("pears", "busy", space: "Orchard"), window("plums", "idle", space: "Orchard"), window("peas", "busy", space: "Garden")])
+    #expect(listed() == ["pears", "peas", "plums"])
+    #expect(StandingCount.of(scene.shownSidebarSections.flatMap(\.rows)).first == StandingCount(standing: .working, count: 2))
+
+    scene.pickInSidebar(.working)
+    #expect(listed() == ["pears", "peas"])
+    #expect(scene.numberedSessions.map(\.dto.uid).sorted() == ["pears", "peas"], "⌘1 is the first you see")
+    #expect(Set(scene.cycleOrder).count == 3, "next and previous session go through all of them")
+
+    try host([window("pears", "idle", space: "Orchard"), window("plums", "busy", space: "Orchard"), window("peas", "busy", space: "Garden")])
+    #expect(listed() == ["pears", "peas", "plums"], "the one that ended stays, the one that began joins")
+    #expect(FilteredWords(.working, shown: scene.listedSidebarSections.flatMap(\.rows)).changed == "1 changed")
+    scene.inboxProject = orchard
+    #expect(listed() == ["pears", "plums"], "within the chosen Space")
+    scene.pickInSidebar(.working)
+    #expect(listed() == ["pears", "plums"], "the same again changes nothing")
+
+    scene.inboxProject = nil
+    scene.pickInSidebar(.held)
+    #expect(listed().isEmpty)
+    scene.pickInSidebar(nil)
+    #expect(listed().count == 3)
+}
+
+/// Every row has a second line: what it asks or last said, and with nothing yet what runs there.
+@Test func aSidebarsRowSaysWhatRunsThereUntilSomethingIsSaid() throws {
+    func dto(_ more: String) throws -> SessionDTO { try JSONDecoder().decode(SessionDTO.self, from: Data((window("pears", "idle", space: nil).dropLast() + more + "}").utf8)) }
+    #expect(SessionSnippet.doing(try dto("")) == "p", "a shell's folder: its name may be just Shell")
+    #expect(SessionSnippet.doing(try dto(#","panes":3"#)) == "3 panes")
+    #expect(SessionSnippet.doing(try dto(#","agent":"claude","model":"claude-haiku-4-5-20251001""#)) == "Claude · Haiku 4.5")
+    #expect(SessionSnippet.doing(try dto(#","agent":"claude","draft":{"text":"and the tests","at":1,"rev":1}"#)) == "Draft: and the tests")
+}
+
 @Test func aQuestionsAlertOpensTheInboxAtThatQuestion() {
     // Its address is `/#jobs`: read as a session's id, it opened a session that doesn't exist.
     for page in ["jobs", "interrupted", "sessions", "inbox"] {
@@ -282,4 +362,21 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(SpaceNeeds.words(3) == "3 need you")
     #expect(SpaceNeeds.elsewhere(2) == "2 need you elsewhere")
     #expect(SpaceNeeds.elsewhere(0) == nil, "nothing to lead to")
+}
+
+/// A wide window on that desk.
+@MainActor private func deskScene() throws -> (AppModel, SceneModel) {
+    let origin = "https://desk.example.ts.net"
+    let services = AppServices(
+        database: try AppDatabase(directory: testFolder.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: DeskHost(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    try services.accounts.save(Account(origin: origin, hostname: "desk", deviceId: "d", label: "iPad", enrolledAt: 1, lastUsedAt: 1))
+    try services.vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4e12, idleHours: 24), origin: origin)
+    let app = AppModel(services: services), scene = SceneModel(sceneID: "beside", app: app)
+    let windows = [window("apples", "idle", space: "Orchard"), window("beans", "idle", space: "Garden")]
+    let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(#"{"api":\#(HubStateDTO.supportedAPIVersion),"hostname":"desk","features":{"spaces":3},"windows":[\#(windows.joined(separator: ","))],"history":[]}"#.utf8))
+    try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+    return (app, scene)
 }
