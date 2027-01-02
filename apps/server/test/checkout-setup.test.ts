@@ -6,9 +6,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { get } from 'node:http';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureMigrated } from '../server/db.ts';
 import { activityState } from '../server/apns.ts';
@@ -1500,6 +1501,35 @@ test('what an agent asks is in its own words, whatever its setup printed last an
   } finally {
     stop();
     await cleanup(ah);
+  }
+});
+
+test('what an agent asks is there when its shell takes its line just as ah looks whether it did', { timeout: 90_000 }, async () => {
+  const env = ['NODE_OPTIONS', 'LATE_LOOK'] as const;
+  const saved = env.map((k) => process.env[k]);
+  const looks = join(mkdtempSync(join(tmpdir(), 'ah-late-')), 'looks');
+  process.env.NODE_OPTIONS = `--import ${fileURLToPath(new URL('./fixtures/late-look.mjs', import.meta.url))}`;
+  process.env.LATE_LOOK = looks;
+  const { ah, project } = await bed().finally(() => env.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i]))));
+  try {
+    writeFileSync(join(ah.dir, 'bin', 'asks'), ASKS, { mode: 0o755 });
+    const uids: string[] = [];
+    for (const command of ['cat .env.local', 'cat .env.local; false']) {
+      assert.equal((await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: ['.env.local'], secrets: ['.env.local'], proposal: null } })).status, 200);
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'asks', cwd: project, worktree: true } });
+      assert.equal(made.status, 201, made.body);
+      uids.push(made.json().uid);
+    }
+    const both = async () => { const rows = await windows(ah); return uids.map((uid) => rows.find((w) => w.uid === uid)); };
+    await until(async () => (await both()).every((w) => w && ['done', 'failed'].includes(w.setup?.state)), 30_000, 'their setups are over');
+    // The moment this is about has been, in both.
+    assert.equal(readFileSync(looks, 'utf8'), 'taken\ntaken\n');
+    for (const w of await both()) assert.ok(inWindow(ah, w).includes('Overwrite notes.txt? (y/n)'), 'it asks in its window');
+    await until(async () => (await both()).every((w) => w.status === 'waiting' && w.ask?.text === 'Overwrite notes.txt? (y/n)'), 10_000, 'they ask').catch(async (e) => assert.fail(`${e.message}: ${JSON.stringify((await both()).map((w) => [w?.status, w?.setup?.state, w?.ask]))}`));
+    for (const w of await both()) assert.ok(!JSON.stringify(w).includes(SECRET), 'and what its setup printed stays in the window');
+  } finally {
+    await cleanup(ah);
+    rmSync(dirname(looks), { recursive: true, force: true });
   }
 });
 
